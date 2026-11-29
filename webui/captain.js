@@ -15,9 +15,11 @@ const CAP = {qid: null, q: null, auto: {}, manual: [], impact: true, view: 'st',
 const n1 = v => v === null || v === undefined ? '–' : v;
 /* a player's line: role and figures; a player with no record in this format shows estimated figures (est.),
    what they are estimated from, and his domestic record where Wikipedia has one (engine/stand_in.py) */
+/* a bowler's figures: average, economy and strike rate (runs a wicket, runs an over, balls a wicket) */
+const bowlFig = p => ['bowl avg ' + n1(p.bowl_avg), 'econ ' + n1(p.bowl_econ), p.bowl_sr ? 'SR ' + p.bowl_sr : ''].filter(Boolean).join(', ');
 const statLine = p => { const e = p.est ? 'est. ' : '';
   return [p.role + (p.kind && p.role !== 'Batter' && p.role !== 'WK' ? ` (${p.kind})` : ''),
-    p.bat_avg ? `${e}bat avg ${p.bat_avg}, SR ${p.bat_sr}` : '', p.bowl_econ && p.overs_per_match >= 0.5 ? `${e}bowl econ ${p.bowl_econ}, ${p.overs_per_match} ov/match` : '',
+    p.bat_avg ? `${e}bat avg ${p.bat_avg}, SR ${p.bat_sr}` : '', p.bowl_econ && p.overs_per_match >= 0.5 ? `${e}${bowlFig(p)}, ${p.overs_per_match} ov/match` : '',
     p.est ? `no record in this format, estimated from ${p.est}` : '', p.dom || ''].filter(Boolean).join(' · '); };
 const osTag = p => p.overseas ? '<span class="os-tag">OS</span>' : '';
 /* how much the computer teams have seen of a player (engine/belief.py): p.seen = {bat: balls, bowl: balls} */
@@ -361,7 +363,7 @@ function qPick(q, kind) {
       const f = fig(p);
       return `<button class="bopt ${sug ? 'sug' : ''}" data-id="${esc(p.id)}">${kindIcon(p.kind)}<div class="bo-m"><b>${esc(p.name)}${osTag(p)}${tag}</b>
         <span class="fig">${f.overs}-${f.maidens}-${f.runs}-${f.wkts}</span>
-        <span class="full-only small">${esc(p.kind || p.role)} · expected econ${ph ? ' (' + ph + ')' : ''} ${n1(p.phase_econ)} · ${p.est ? 'est.' : 'career'} ${n1(p.bowl_econ)}</span></div>
+        <span class="full-only small">${esc(p.kind || p.role)} · expected econ${ph ? ' (' + ph + ')' : ''} ${n1(p.phase_econ)} · ${p.est ? 'est.' : 'career'} ${bowlFig(p).replace('bowl avg', 'avg')}</span></div>
         <span class="left"><b>${esc(p.quota_left)}</b> left</span></button>`;
     }
     return `<button class="bopt ${sug ? 'sug' : ''}" data-id="${esc(p.id)}"><div class="bo-m"><b>${esc(p.name)}${osTag(p)}${tag}${q.nightwatchman && p.id === q.nightwatchman ? '<span class="tag-s">NIGHTWATCHMAN</span>' : ''}</b>

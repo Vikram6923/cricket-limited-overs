@@ -818,6 +818,7 @@ class Match:
              "kind": (p.bowl_kind or "").replace("_", " "), "slot": p.usual_slot,
              "bat_avg": b.get("avg"), "bat_sr": b.get("sr"),
              "bowl_econ": w.get("econ") if p.rated_bowl else None, "bowl_avg": w.get("avg") if p.rated_bowl else None,
+             "bowl_sr": w.get("sr") if p.rated_bowl else None,
              "overs_per_match": round(p.bowl_overs_per_match, 1),
              **estimate_info(self.fmt, p)}
         if ph:
