@@ -44,9 +44,14 @@ function payload() {
     length: $('s-length').value, day_night: $('s-dn').checked};
   if (MODE === 'wtc') return {...base, fmt: 'test', teams: wtcTeams(), tests: +$('w-n').value, rain: false,
     length: $('w-length').value, day_night: $('w-dn').checked, home_series: $('w-home').value};
-  if (MODE === 'league') return {mode: 'league', league: $('l-league').value, season: $('l-season').value, seed: $('l-seed').value.trim(), venues: [],
-    rain: $('l-rain').checked, captain: $('l-captain').value, opponents: $('l-opp').value,
-    manual: [...$('l-manual').querySelectorAll('input:checked')].map(i => i.value).filter(k => k !== 'impact' || CAP.impact)};
+  if (MODE === 'league') {
+    const lf = $('l-fmt').value;
+    return {mode: 'league', fmt: lf, league: $('l-league').value, season: $('l-season').value, seed: $('l-seed').value.trim(), venues: [],
+      rain: lf !== 'test' && $('l-rain').checked, captain: $('l-captain').value, opponents: $('l-opp').value,
+      length: $('l-length').value, day_night: lf === 'test' && $('l-dn').checked,
+      manual: [...$('l-manual').querySelectorAll('input:checked')].map(i => i.value)
+        .filter(k => k !== 'impact' || (CAP.impact && lf === 't20')).filter(k => lf === 'test' || !TEST_ONLY_KINDS.includes(k))};
+  }
   if (MODE === 'domestic') return {mode: 'domestic', cup: 'sma', season: $('dm-season').value, seed: $('dm-seed').value.trim(),
     venues: [], rain: $('dm-rain').checked, captain: $('dm-captain').value, opponents: $('dm-opp').value,
     manual: [...$('dm-manual').querySelectorAll('input:checked')].map(i => i.value)};

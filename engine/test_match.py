@@ -49,8 +49,13 @@ def make_team(spec: dict, base: dict | None = None, rng: random.Random | None = 
             return player(FMT, x["id"], x.get("name"), spec.get("team_level_as") or None, years=yrs, years_mode=ym)
         return player(FMT, x, years=yrs, years_mode=ym)
     squad = [mk(x) for x in spec.get("squad") or []]
+    max_os = spec.get("max_overseas")            # a league's limit on overseas players in the XI (IPL: four)
+    overseas = set(spec.get("overseas") or [])
+    for p in squad:
+        p.overseas = p.id in overseas
     if squad:
-        ps = (test_selection.choose(squad, base, rng, host) if base else None) or test_captain.select_xi(squad)
+        ps = ((test_selection.choose(squad, base, rng, host, max_os) if base else None)
+              or test_captain.select_xi(squad, max_os))
     else:
         ps = [mk(x) for x in spec.get("players", [])]
     if len(ps) < 2:
@@ -63,7 +68,8 @@ def make_team(spec: dict, base: dict | None = None, rng: random.Random | None = 
     keeper = by_id.get(spec.get("keeper")) or choose_keeper(ps)
     capt = by_id.get(spec.get("captain")) or max(ps, key=lambda p: p.bat_balls + p.bowl_balls)
     return Team(spec["name"], ps, keeper, capt, order, fixed_order=bool(spec.get("order")),
-                bench=[p for p in squad if p not in ps], squad=ps + [p for p in squad if p not in ps])
+                bench=[p for p in squad if p not in ps], squad=ps + [p for p in squad if p not in ps],
+                max_overseas=max_os if squad else None)
 
 
 def draw_pitch(rng: random.Random, comp: str) -> dict:

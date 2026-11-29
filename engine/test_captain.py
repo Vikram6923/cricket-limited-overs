@@ -125,9 +125,19 @@ def batting_order(players: list[Player]) -> list[Player]:
     return sorted(players, key=lambda p: 4.0 if p.id in demoted else slot_position(p))
 
 
-def select_xi(squad: list[Player]) -> list[Player]:
+def select_xi(squad: list[Player], max_overseas: int | None = None) -> list[Player]:
     """XI from a squad by rule (the learned selection model is deferred): the best-batting keeper, the four best
-    specialist bowlers with a spinner among them if the squad has one, then the six best batters of the rest."""
+    specialist bowlers with a spinner among them if the squad has one, then the six best batters of the rest.
+    max_overseas: a league's limit on overseas players; the weakest overseas player is left out until it holds."""
+    pool = list(squad)
+    xi = _rule_xi(pool)
+    while max_overseas is not None and sum(p.overseas for p in xi) > max_overseas and len(pool) > 11:
+        pool.remove(min((p for p in xi if p.overseas), key=lambda p: max(batting_value(p), bowling_value(p))))
+        xi = _rule_xi(pool)
+    return xi
+
+
+def _rule_xi(squad: list[Player]) -> list[Player]:
     if len(squad) <= 11:
         return list(squad)
     keepers = [p for p in squad if p.keeper]

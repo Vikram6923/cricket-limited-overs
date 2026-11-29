@@ -138,8 +138,10 @@ def host_spin(host: str | None) -> float:
 
 
 def choose(squad: list[Player], base: dict, rng: random.Random | None = None,
-           host: str | None = None) -> list[Player] | None:
-    """The XI from a squad, or None when there is no fitted model."""
+           host: str | None = None, max_overseas: int | None = None) -> list[Player] | None:
+    """The XI from a squad, or None when there is no fitted model. max_overseas: a league's limit on overseas
+    players in the XI (IPL: four); while the best XI has more, its weakest overseas player is left out of the
+    squad and the XI picked again."""
     m = model()
     if not m:
         return None
@@ -147,7 +149,17 @@ def choose(squad: list[Player], base: dict, rng: random.Random | None = None,
         return list(squad)
     noise = [{k: rng.gauss(0.0, sd) for k, sd in posterior_sd(p).items()} for p in squad] if rng else None
     rows = features(squad, base, host_spin(host), None, noise)
-    B = bowler_mask(squad)
-    S = best_xi(utilities(rows, weights(m)), B, [p.keeper for p in squad], m["composition"],
-                [B[i] and p.bowl_type == "spin" for i, p in enumerate(squad)], m.get("mixes"))
+    u, B = utilities(rows, weights(m)), bowler_mask(squad)
+    K = [p.keeper for p in squad]
+    sp = [B[i] and p.bowl_type == "spin" for i, p in enumerate(squad)]
+
+    def pick(idx: list[int]) -> list[int]:
+        S = best_xi([u[i] for i in idx], [B[i] for i in idx], [K[i] for i in idx], m["composition"],
+                    [sp[i] for i in idx], m.get("mixes"))
+        return [idx[j] for j in S]
+    idx = list(range(len(squad)))
+    S = pick(idx)
+    while max_overseas is not None and sum(squad[i].overseas for i in S) > max_overseas and len(idx) > XI:
+        idx.remove(min((i for i in S if squad[i].overseas), key=lambda i: u[i]))
+        S = pick(idx)
     return [squad[i] for i in S] if len(S) == XI else None

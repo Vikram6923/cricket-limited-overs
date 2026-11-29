@@ -405,8 +405,13 @@ won; each league Test is at the first-named side's home; a drawn knockout goes t
 innings, else to the higher-placed side), in a **Fantasy draft** (squads of 15 from the Test players of the
 years you choose, then a league of Tests) and in an **Auction** from a range of years. The **World Test
 Championship** mode plays a cycle: every side plays six series, three at home and three away (fewer with under
-seven sides), of 1, 2, 3 or 5 Tests, and the top two meet in a final at Lord's. A league season and the Mushtaq
-Ali Trophy are T20 competitions: there the chips do not offer Test.
+seven sides), of 1, 2, 3 or 5 Tests, and the top two meet in a final at Lord's. A **League season** has its own
+Format choice under More options: T20 as the season was played, or the same squads, fixtures and playoffs as ODIs
+or Tests, in international conditions of that year. The season's overseas limit holds in every XI (the Test XI
+picker leaves out the weakest overseas player until it does). In Tests a side plays its home Tests at its own
+ground when that is a Test ground, otherwise round the country's Test grounds, and neither side has the home edge,
+since both are from the league's country. The Mushtaq Ali Trophy is a T20 competition: there the chips do not
+offer Test.
 
 **A Test career.** Under Career choose **Test cricket (the Test nations)**, a starting year from 2005 and your
 nation. Each season every nation plays every other (home and away, or once), the table is the Championship's

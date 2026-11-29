@@ -3,6 +3,7 @@ every mode uses: the page itself, the catalogue, saved teams, starting a run, it
 from __future__ import annotations
 
 from .core import *  # noqa: F401,F403
+from engine.conditions import venue_key
 from engine.test_series import home_grounds as test_grounds
 
 # ------------------------------------------------------------------------------------------------ job
@@ -82,6 +83,16 @@ def _augment(res: dict) -> None:
         f["winner"] = next((c["result"].get("winner") for c in res["matches"] if c["match_no"] == f["match_no"]), None)
 
 
+def league_test_grounds(league: str, teams: list[dict], specs: list[dict]) -> dict:
+    """A league season played as Tests: every side is of the league's country, so a side whose own ground is a
+    Test ground plays its home Tests there and the others go round that country's Test grounds
+    (engine/test_tournament.py). The caller turns off the home edge: both sides are at home. Returns the grounds."""
+    known = venue_table("test")["venues"]
+    for sp in specs:
+        sp["nation"] = LEAGUES[league].home
+    return {t["name"]: t["home_venue"] for t in teams if venue_key(t.get("home_venue")) in known}
+
+
 def _run(job: Job, params: dict, v: Visitor) -> None:
     """The run in a background thread, for visitor v (two players: the host). The results go to v's last run
     (two players: to everyone in the room)."""
@@ -91,7 +102,7 @@ def _run(job: Job, params: dict, v: Visitor) -> None:
             job.winners.append(card["result"].get("winner"))
             if job.cancel:
                 raise Stopped()
-        fmt, comp, year = params["fmt"], params["comp"], int(params["year"])
+        fmt, comp, year = params["fmt"], params.get("comp"), int(params["year"])
         seed = int(params["seed"]) if str(params.get("seed") or "").strip() else random.randrange(1 << 30)
         venues_ = params.get("venues") or None
         rain_ = bool(params.get("rain"))
@@ -109,9 +120,11 @@ def _run(job: Job, params: dict, v: Visitor) -> None:
             specs = [{"name": t["name"], "squad": t["players"], "overseas": t["overseas"],
                       "max_overseas": t["max_overseas"]} for t in s["teams"]]
             homes = {t["name"]: t["home_venue"] for t in s["teams"] if t.get("home_venue")}
-            res = play_tournament(specs, fmt="t20", comp=params["league"], year=s["year"], rounds=2, knockout="ipl",
+            if fmt == "test":
+                homes, test_kw = league_test_grounds(params["league"], s["teams"], specs), {**test_kw, "use_home": False}
+            res = play_tournament(specs, fmt=fmt, comp=comp, year=s["year"], rounds=2, knockout="ipl",
                                   venues=venues_, home_venues=homes, seed=seed, rain=rain_, on_match=on_match,
-                                  control=control, skill=skill)
+                                  control=control, skill=skill, match_kw=test_kw)
         elif params["mode"] == "domestic":
             s = domestic.season(params.get("cup") or "sma", params.get("season"))
             res = play_tournament(**domestic.tournament_args(s), seed=seed, rain=rain_, on_match=on_match,
@@ -386,7 +399,7 @@ def api_run():
             return jsonify(error="A simulation is already running."), 409
         if err := _capacity_error():
             return jsonify(error=err), 503
-        if p.get("mode") in ("league", "domestic", "career"):
+        if p.get("mode") in ("domestic", "career") or (p.get("mode") == "league" and not p.get("fmt")):
             p["fmt"] = "t20"
         test_career_run = False
         if p.get("mode") == "career":           # a Test career's seasons are Tests
@@ -430,9 +443,12 @@ def api_run():
             s = league_season(p.get("league"), p.get("season"))
             if not s:
                 return jsonify(error="Unknown league or season."), 400
-            p["comp"], p["year"] = p["league"], s["year"]
+            # an ODI or Test season: the same squads and fixtures, in that format's international conditions
+            p["comp"], p["year"] = p["league"] if fmt == "t20" else None, s["year"]
             total = match_count(len(s["teams"]), 2, None, "ipl")
-            title = f"{s['label']} {s['season']} - {len(s['teams'])} teams, double round robin + playoffs"
+            kind = {"t20": "", "odi": " in ODIs", "test": " in Tests"}[fmt]
+            title = (f"{s['label']} {s['season']}{kind} - {len(s['teams'])} teams, double round robin + playoffs"
+                     + (test_length_words(p) if test else ""))
             cap = p.get("captain") or None
             if cap and cap not in {t["name"] for t in s["teams"]}:
                 return jsonify(error="Choose a team from this season to captain."), 400

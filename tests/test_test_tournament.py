@@ -263,6 +263,45 @@ def test_server_runs():
     assert bad.status_code == 400 and "too few Test players" in bad.get_json()["error"]
 
 
+def test_league_season_as_tests_and_odis():
+    """A league season can be played as Tests or ODIs: the same squads, fixtures and playoffs, the season's overseas
+    limit in every XI, international conditions; Tests at the side's own ground (a Test ground) with no home edge."""
+    from server.core import league_season
+    tmp = Path(tempfile.mkdtemp())
+    web_ui.LAST = tmp / "last"
+    web_ui.TEAMS = tmp / "teams.json"
+    cl = web_ui.app.test_client()
+    s = league_season("lpl", "2021")                 # five sides, at most three overseas players in an XI
+    overseas = {t["name"]: set(t["overseas"]) for t in s["teams"]}
+    homes = {t["name"]: t["home_venue"] for t in s["teams"]}
+    base = {"mode": "league", "league": "lpl", "season": "2021", "seed": "5", "venues": [], "rain": False}
+    bad = cl.post("/api/run", json={**base, "fmt": "test", "length": "2"})
+    assert bad.status_code == 400 and "timeless" in bad.get_json()["error"]
+    r = cl.post("/api/run", json={**base, "fmt": "test", "length": "4"})
+    assert r.status_code == 200, r.get_json()
+    assert _wait(cl)["status"] == "done"
+    res = cl.get("/api/results").get_json()
+    assert res["format"] == "test" and res["competition"] == "test_full"
+    assert len(res["fixtures"]) == 24 and "in Tests" in res["title"] and "four-day Tests" in res["title"]
+    assert res["knockouts"] and res["winner"] in overseas
+    for i in range(1, 25):
+        card = cl.get(f"/api/match/{i}").get_json()["card"]
+        assert card["scheduled_days"] == 4 and card["conditions"]["home"] is None, "no home edge in a league"
+        if not card["knockout"]:
+            assert card["venue"] == homes[card["teams"][0]], "a side's home Tests are at its own Test ground"
+        for inn in card["innings"][:2]:
+            ids = {b["id"] for b in inn["batting"]}
+            assert len(ids & overseas[inn["team"]]) <= s["max_overseas"], (i, inn["team"])
+    r = cl.post("/api/run", json={**base, "fmt": "odi"})
+    assert r.status_code == 200, r.get_json()
+    assert _wait(cl)["status"] == "done"
+    res = cl.get("/api/results").get_json()
+    assert res["format"] == "odi" and res["competition"] == "odi_full" and len(res["fixtures"]) == 24
+    assert "in ODIs" in res["title"]
+    card = cl.get("/api/match/1").get_json()["card"]
+    assert card["venue"] == homes[card["teams"][0]], "ODIs keep the franchise grounds"
+
+
 def main() -> None:
     fns = [(n, f) for n, f in sorted(globals().items()) if n.startswith("test_") and callable(f)]
     for name, fn in fns:

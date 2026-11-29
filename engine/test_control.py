@@ -182,7 +182,7 @@ class Desk:
                     "Spin" if p.bowl_type == "spin" else "Pace")
         else:
             role = "Batter"
-        d = {"id": p.id, "name": p.name, "role": role, "hand": p.bat_hand, "overseas": False,
+        d = {"id": p.id, "name": p.name, "role": role, "hand": p.bat_hand, "overseas": p.overseas,
              "kind": (p.bowl_kind or p.bowl_type or "").replace("_", " "), "slot": p.usual_slot,
              "bat_avg": b.get("avg"), "bat_sr": b.get("sr"),
              "bowl_econ": w.get("econ") if p.rated_bowl else None, "bowl_avg": w.get("avg") if p.rated_bowl else None,
@@ -366,7 +366,7 @@ class Desk:
             self.control[team.name].post({
                 "kind": "xi", "team": team.name, "match_key": self.m.key, "innings": None,
                 "state": self.pre_state(team), "options": [self.pinfo(p) for p in squad], "default": default,
-                "max_overseas": None, "n_subs": 0, "batting_first": team is first, "toss": toss_text})
+                "max_overseas": team.max_overseas, "n_subs": 0, "batting_first": team is first, "toss": toss_text})
             asked.append((team, squad, default))
         for team, squad, default in asked:
             self._xi(team, squad, default, self.control[team.name].wait())
@@ -375,7 +375,8 @@ class Desk:
         by = {p.id: p for p in squad}
         xi = [by[i] for i in (ans or {}).get("xi") or [] if i in by] if isinstance(ans, dict) else []
         keeper = by.get(ans.get("keeper")) if isinstance(ans, dict) else None
-        if len(xi) != len(team.players) or len(set(xi)) != len(xi) or keeper not in xi:
+        too_many = team.max_overseas is not None and sum(p.overseas for p in xi) > team.max_overseas
+        if len(xi) != len(team.players) or len(set(xi)) != len(xi) or keeper not in xi or too_many:
             self.note(team, "xi", "after the toss", "the computer's XI", "the computer's XI")
             return
         same = [p.id for p in xi] == default["xi"] and keeper.id == default["keeper"]

@@ -14,6 +14,8 @@ function setMode(m, show = true) {
   if (m === 'mp') mpPane('');
   if (m === 'auction') aRefresh();
   testModeGuard();
+  if (m === 'league') leagueFmt();
+  else document.body.classList.toggle('fmt-test', $('c-fmt').value === 'test');
   if (m === 'wtc' && $('c-fmt').value !== 'test') { $('c-fmt').value = 'test'; $('c-fmt').dispatchEvent(new Event('change')); }
   capHome();
   capOptions();
@@ -281,17 +283,29 @@ function initLeague() {
     const l = league(), s = l && l.seasons.find(x => x.season === $('l-season').value);
     if (!s) { $('l-teams').textContent = 'No league data - run scripts/build_league_presets.py'; return; }
     $('l-teams').innerHTML = s.teams.map(t => `${esc(t.name)} <span class="muted">(${t.n} players, ${t.overseas} overseas)</span>`).join('<br>');
-    $('l-total').textContent = `${s.teams.length} teams · ${matchCount(s.teams.length, 2, 1, 'ipl')} matches · ${l.label} ${s.year} conditions · max ${s.max_overseas} overseas per XI`;
+    const lf = $('l-fmt').value, n = matchCount(s.teams.length, 2, 1, 'ipl');
+    $('l-total').textContent = `${s.teams.length} teams · ${n} ${lf === 'test' ? 'Tests' : lf === 'odi' ? 'ODIs' : 'matches'} · `
+      + (lf === 't20' ? `${l.label} ${s.year} conditions` : `${lf === 'test' ? 'Test' : 'ODI'} conditions of ${s.year}`)
+      + ` · max ${s.max_overseas} overseas per XI`;
     const keep = $('l-captain').value;
     fillSelect($('l-captain'), [{v: '', t: 'None - the computer plays everything'}, ...s.teams.map(t => ({v: t.name, t: t.name}))]);
     if (s.teams.some(t => t.name === keep)) $('l-captain').value = keep;
     CAP.impact = l.id === 'ipl' && s.year >= 2023;
-    $('l-impact-opt').style.display = CAP.impact ? '' : 'none';
+    $('l-impact-opt').style.display = CAP.impact && lf === 't20' ? '' : 'none';
     $('l-manual-box').style.display = $('l-captain').value ? '' : 'none';
   };
+  $('l-fmt').onchange = () => { leagueFmt(); show(); };
   $('l-captain').onchange = () => { $('l-manual-box').style.display = $('l-captain').value ? '' : 'none'; };
   const seasons = () => { const l = league(); fillSelect($('l-season'), l ? l.seasons.map(s => ({v: s.season, t: s.season})) : []); show(); };
   $('l-league').onchange = seasons; $('l-season').onchange = show; seasons();
+}
+
+/* a league season's format (under More options): T20 as it was played, or the same season as ODIs or Tests. The
+   page's Test-only and limited-overs-only parts follow it while the League season form is open. */
+function leagueFmt() {
+  const lf = $('l-fmt').value;
+  document.body.classList.toggle('fmt-test', lf === 'test');
+  $('l-fmt-hint').style.display = lf === 't20' ? 'none' : '';
 }
 
 /* ───────────────────────── domestic cup (Mushtaq Ali Trophy) ───────────────────────── */

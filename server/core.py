@@ -73,12 +73,13 @@ def league_season(league: str | None, season: str | None) -> dict | None:
     s = next((x for x in lg["seasons"] if x["season"] == season), None) if season else lg["seasons"][0]
     return {**s, "label": lg["label"]} if s else None
 
-# The formats, in one place. A league season, a domestic cup and a career are real T20 competitions; a two-player
-# draft or auction is limited overs only. Everything else can be a Test.
+# The formats, in one place. A domestic cup and a career are real T20 competitions; a league season is T20 unless an
+# ODI or Test season is asked for (the same squads and fixtures); a two-player draft or auction is limited overs
+# only. Everything else can be a Test.
 LIMITED = ("t20", "odi")
 FMTS = LIMITED + ("test",)
 FMT_NAME = history.FMT_NAME
-TEST_MODES = ("series", "tournament", "draft", "auction", "wtc")       # the run modes a Test can be played in
+TEST_MODES = ("series", "tournament", "draft", "auction", "wtc", "league")       # the run modes a Test can be played in
 TEST_LENGTHS = ("3", "4", "5", "6", "timeless")       # days in a Test (every mode that plays Tests chooses)
 SERIES_MAX = 10                # matches in a limited-overs series (a Test series: engine/test_series.py SIZES)
 
@@ -106,8 +107,9 @@ def test_length_words(p: dict) -> str:
     return "".join(f", {w}" for w in out)
 
 
-NOT_FOR_TESTS = ("Tests can be played as a Match / Series, a Tournament, the World Test Championship, a draft "
-                 "or auction league, a Test career, or a Two players game; this mode is for T20 and ODI.")
+NOT_FOR_TESTS = ("Tests can be played as a Match / Series, a Tournament, the World Test Championship, a League "
+                 "season, a draft or auction league, a Test career, or a Two players game; this mode is for T20 and "
+                 "ODI.")
 
 COMP_LABELS = {
     "t20i_full": "T20 internationals (full members)", "t20i": "T20 internationals (all teams)",
