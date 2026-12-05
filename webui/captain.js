@@ -503,11 +503,18 @@ function drawBars() {
   const q = CAP.q, bat = q.side === 'bat';
   const who = bat ? (CAP.view === 'ns' ? q.non_striker : q.striker) : q.bowler, other = CAP.view === 'ns' ? q.striker : q.non_striker;
   const words = bat ? BAT_WORD : BOWL_WORD, v = CAP.vals[who.id];
+  const chips = (bat ? `<button class="ns-chip" id="cap-ns">${CAP.view === 'ns' ? 'Back to striker' : `${esc(sur(other.name))}: ${BAT_WORD[CAP.vals[other.id]]} &#9662;`}</button>` : '')
+    + (q.unit === 'over' ? testBarChips(q) : '');
   $('cap-bars').innerHTML = `<div class="bars-h"><span class="who"><b>${esc(sur(who.name))}</b>’s ${bat ? 'approach' : 'plan'}</span>
       <button class="info" id="cap-info" title="How the bars work">i</button>
-      ${bat ? `<button class="ns-chip" id="cap-ns">${CAP.view === 'ns' ? 'Back to striker' : `${esc(sur(other.name))}: ${BAT_WORD[CAP.vals[other.id]]} &#9662;`}</button>` : ''}${q.unit === 'over' ? testBarChips(q) : ''}
+      ${chips ? `<span class="bh-chips">${chips}</span>` : ''}
       <span class="word"><small class="full-only">${v} · </small>${words[v]}</span></div>${barsHTML(who.id, v, words)}`;
   $('cap-bars').querySelectorAll('.cbars button').forEach(b => b.onclick = () => setBars(+b.dataset.v));
+  const strip = $('cap-bars').querySelector('.bh-chips');
+  if (strip) {                                // chips cut off on a phone: fade the edge until scrolled to the end
+    const fade = () => strip.classList.toggle('more', strip.scrollLeft + strip.clientWidth < strip.scrollWidth - 1);
+    fade(); strip.onscroll = fade;
+  }
   if ($('cap-ns')) $('cap-ns').onclick = () => { CAP.view = CAP.view === 'ns' ? 'st' : 'ns'; drawBars(); };
   if (q.unit === 'over' && CAP.send) testBarWire(q, CAP.send);
   $('cap-info').onclick = () => { CAP.sheetKind = 'info'; openSheet(bat
