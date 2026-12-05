@@ -131,6 +131,9 @@ def _run(job: Job, params: dict, v: Visitor) -> None:
                                   control=control, skill=skill)
             res["domestic"] = {"cup": s["comp"], "label": s["label"], "season": s["season"], "squads": s["squads"],
                                "real": s["real"]}
+        elif params["mode"] == "firstclass":    # a County Championship, Sheffield or Plunket Shield season
+            s = first_class.season(params.get("cup") or "cch", params.get("season"))
+            res = play_first_class(s, seed=seed, on_match=on_match, control=control, skill=skill)
         elif params["mode"] == "draft":
             groups = int(params.get("groups") or 1)
             dr = v.draft
@@ -322,6 +325,16 @@ def api_meta():
                                   for s in c["seasons"]],
                       "career_seasons": start_seasons() if k == "sma" else []}
                      for k, c in domestic.competitions().items()],
+        # domestic first-class seasons (data/first_class_seasons.json): County Championship, Sheffield and Plunket
+        # Shields, with their divisions, real outcome and points
+        "first_class": [{"id": k, "label": c["label"], "long": c["long"],
+                         "seasons": [{"season": s["season"], "year": s["year"], "divisions": s["divisions"],
+                                      "games": s["games"], "matches": first_class.match_total({**s, "comp": k}),
+                                      "up": s.get("up", 0), "down": s.get("down", 0), "real": s["real"],
+                                      "final": bool(first_class.rules(k, s["year"])["final"]),
+                                      "teams": [{"name": t["name"], "n": len(t["players"])} for t in s["teams"]]}
+                                     for s in c["seasons"]]}
+                        for k, c in first_class.competitions().items()],
         "years": {f: [history.first_year(f), history.last_year(f)] for f in FMTS},
         "test_hosts": sorted(test_grounds()),          # nations with Test grounds (a series' host)
         "teams": with_estimates(load_teams()), "has_results": (V().last / "summary.json").exists(), "saved": saved_runs(),
@@ -409,7 +422,7 @@ def api_run():
                 return jsonify(error="Unknown career."), 400
             if test_career_run:
                 p["fmt"] = "test"
-        if p.get("mode") == "wtc":
+        if p.get("mode") in ("wtc", "firstclass"):
             p["fmt"] = "test"
         fmt = p.get("fmt")
         if fmt not in FMTS:
@@ -464,6 +477,18 @@ def api_run():
             cap = p.get("captain") or None
             if cap and cap not in {t["name"] for t in s["teams"]}:
                 return jsonify(error="Choose a team from this season to captain."), 400
+            if cap:
+                title += f" - you captain {cap}"
+        elif p.get("mode") == "firstclass":
+            s = first_class.season(p.get("cup") or "cch", p.get("season"))
+            if not s:
+                return jsonify(error="Unknown competition or season."), 400
+            p["comp"], p["year"] = s["comp"], s["year"]
+            total = first_class.match_total(s)
+            title = f"{s['label']} {s['season']} - {len(s['teams'])} sides, four-day matches"
+            cap = p.get("captain") or None
+            if cap and cap not in {t["name"] for t in s["teams"]}:
+                return jsonify(error="Choose a side from this season to captain."), 400
             if cap:
                 title += f" - you captain {cap}"
         elif p.get("mode") == "draft":
@@ -555,7 +580,7 @@ def api_run():
             sides = [label(e) for e in teams]
         else:
             return jsonify(error="Unknown mode."), 400
-        cap = p.get("captain") if p.get("mode") in ("league", "domestic", "auction", "career") else None
+        cap = p.get("captain") if p.get("mode") in ("league", "domestic", "firstclass", "auction", "career") else None
         if p.get("mode") in ("series", "tournament", "draft", "wtc") and str(p.get("captain_i", "")).strip() != "":
             try:
                 cap = sides[int(p["captain_i"])]

@@ -370,11 +370,11 @@ def test_bowling_choices_and_the_workload_limit():
 
 def test_report():
     cards = []
-    for seed in range(3):
+    for seed in range(4):              # four Tests: enough bowling calls (> 20) whatever the ratings
         cap = RandomCaptain("India", seed)
         cards.append(play(200 + seed, {"India": cap}))
     rep = season_report(cards, "India")
-    assert rep["team"] == "India" and rep["matches"] == 3 and rep["runs_per_win"] > 100
+    assert rep["team"] == "India" and rep["matches"] == 4 and rep["runs_per_win"] > 100
     assert {"toss", "xi", "bowler"} <= set(rep["kinds"])
     assert rep["kinds"]["bowler"]["valued"] == rep["kinds"]["bowler"]["calls"] > 20
     assert rep["kinds"]["toss"]["valued"] == 0 and rep["wins"] is not None

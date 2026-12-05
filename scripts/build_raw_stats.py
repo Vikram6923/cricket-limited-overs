@@ -1,15 +1,16 @@
 """Build per-player raw career stats for ODI, T20I, franchise T20 leagues and Tests from the cached Cricsheet zips.
 
-Reads   data/raw/odis_male_json.zip, t20s_male_json.zip, tests_male_json.zip, leagues/*.zip, people.csv
+Reads   data/raw/odis_male_json.zip, t20s_male_json.zip, tests_male_json.zip, leagues/*.zip, first_class/*.zip,
+        people.csv
 Writes  data/raw_stats/players_<fmt>.json   full records (overall, by phase, by year, positions;
-                                            t20_league also has by_league)
+                                            t20_league and first_class also have by_league)
         data/raw_stats/players_<fmt>.csv    headline numbers, one row per player
         data/raw_stats/coverage_<fmt>.json  which official match numbers Cricsheet has / lacks
         data/raw_stats/years_<fmt>.json     scoring by calendar year (for era adjustment later)
 
 Pure function of the raw files, so it is safe to re-run any time:
 
-    python scripts/build_raw_stats.py            # all formats (odi, t20, t20_league, test)
+    python scripts/build_raw_stats.py            # all formats (odi, t20, t20_league, test, first_class)
     python scripts/build_raw_stats.py --format t20
 """
 from __future__ import annotations
@@ -25,7 +26,7 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from engine.leagues import ZIPS  # noqa: E402
+from engine.leagues import FC_ZIPS, ZIPS  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 RAW = ROOT / "data" / "raw"
@@ -47,6 +48,8 @@ FORMATS = {
     # pitch) acts on pace or spin as a group and is fitted by the engine, not split per player.
     "test": {"zip": "tests_male_json.zip", "overs": None, "missing_section": "Test Matches",
              "phases": (("all", 0, 10 ** 6),)},
+    # Domestic first-class competitions pooled like the T20 leagues (by_league splits them), with the Tests' phase.
+    "first_class": {"zips": FC_ZIPS, "overs": None, "missing_section": None, "phases": (("all", 0, 10 ** 6),)},
 }
 
 # Dismissals credited to the bowler. Everything else (run out, retired out, obstructing...) is not.

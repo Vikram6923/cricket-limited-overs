@@ -11,6 +11,7 @@ const ICON = {
   tournament: '<path d="M7 4h10v4a5 5 0 0 1-10 0z"/><path d="M12 13v4M8 20h8M7 6H4a3 3 0 0 0 3 4M17 6h3a3 3 0 0 1-3 4"/>',
   league: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M8 2v4M16 2v4"/>',
   domestic: '<path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6z"/><path d="M9 12l2 2 4-4"/>',
+  firstclass: '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 7h8M8 11h8M8 15h5"/>',
   career: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
   auction: '<path d="M14 4l6 6-3 3-6-6zM11 7l-8 8 3 3 8-8M3 21h8"/>',
   draft: '<path d="M4 6h16M4 12h10M4 18h13"/>',
@@ -26,6 +27,7 @@ const MODES = {
   wtc: {t: 'World Test Championship', s: 'Test nations, home and away series, a final at Lord\'s', g: 'Quick play', c: '#ff4061'},
   league: {t: 'League season', s: 'Any IPL, BBL, PSL… season with the real squads', g: 'Seasons and careers', c: '#f6c453', feat: true},
   domestic: {t: 'Mushtaq Ali Trophy', s: "India's 38 states: a real season's groups, format and squads", g: 'Seasons and careers', c: '#ff9f43'},
+  firstclass: {t: 'First-class season', s: 'County Championship, Sheffield Shield or Plunket Shield: four-day cricket, real squads', g: 'Seasons and careers', c: '#9bc4e2'},
   career: {t: 'Career', s: 'Run a franchise or a state for years: ageing, auctions, trophies', g: 'Seasons and careers', c: '#b26bff', feat: true},
   auction: {t: 'Auction', s: 'Bid live with retentions and Right to Match', g: 'Seasons and careers', c: '#ff4061'},
   draft: {t: 'Fantasy draft', s: 'Snake draft from any era, then a league', g: 'Seasons and careers', c: '#39c5cf'},
@@ -210,11 +212,12 @@ async function drawHomeCont() {
 /* four doors instead of eleven tiles; each opens a chooser with 2-5 big cards */
 const DOORS = [
   {t: 'Play a friend', s: 'on two phones, Tests too', ic: 'mp', modes: ['mp']},
-  {t: 'Seasons & careers', ic: 'league', modes: ['league', 'domestic', 'career']},
+  {t: 'Seasons & careers', ic: 'league', modes: ['league', 'domestic', 'firstclass', 'career']},
   {t: 'Auction & draft', ic: 'auction', modes: ['auction', 'draft']},
   {t: 'What-if sandbox', ic: 'classic', modes: ['series', 'tournament', 'wtc', 'classic', 'classic_t', 'builder']}];
 const DOOR_LINE = {league: 'Any season of 11 leagues, real squads.', career: 'Run a franchise or a state, year after year.',
   domestic: "India's domestic T20: captain a state.",
+  firstclass: 'Four-day cricket: a county or a state.',
   auction: 'Bid for a squad, then play.', draft: 'Pick players in turns, then a league.',
   series: 'Two teams, T20, ODI or Test.', tournament: 'Your own World Cup or league, Tests too.',
   wtc: 'Series home and away, then a final.',
@@ -310,7 +313,7 @@ async function init() {
   fillSelect($('t-ko'), META.knockouts.map(k => ({v: k.id, t: k.label})));
   ['t-rounds', 't-groups', 't-ko'].forEach(id => $(id).onchange = updateTournamentTotal);
   $('t-search').oninput = filterTeams;
-  fillConditions(); fillTeams(); initClassic(); initDraftForm(); initAuctionForm(); initCareerForm(); initLeague(); initDomestic(); initBuilder(); initMatchNav();
+  fillConditions(); fillTeams(); initClassic(); initDraftForm(); initAuctionForm(); initCareerForm(); initLeague(); initDomestic(); initFirstClass(); initBuilder(); initMatchNav();
   document.querySelectorAll('input[data-chips]').forEach(numChips);
   $('w-n').addEventListener('change', updateWtcTotal); $('w-home').addEventListener('change', updateWtcTotal); $('w-length').addEventListener('change', updateWtcTotal);
   presetChips($('t-preset'), 't'); presetChips($('ct-preset'), 'ct');

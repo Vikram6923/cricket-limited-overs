@@ -1222,3 +1222,15 @@ Details and the differences from the plan are in `docs/test_design.md` ("Phase 6
   Farm chip beside the bars to turn it off for their side; over 500 Tests each way it made no measurable
   difference to runs or results. Modern calibration: 29 of 32 gates. 26 of 26 test scripts and the golden
   test pass. Details: `docs/test_design.md` ("Batting with the tail").
+
+- 2026-12-05: **First-class competitions.** The County Championship, Sheffield Shield and Plunket Shield
+  (Cricsheet `cch`, `ssh`, `pks`: 2,056 four-day matches) join the Test ratings as leagues with counties and
+  states as side tiers; the Test scale stays anchored on Test players (`ANCHOR_INTL`). Test ratings 3,268 ->
+  4,421 players. Out of sample (fit to 2023, Test balls since): batters' dismissals 33.5% -> 42.6% skill, runs
+  38.4% -> 42.1%, bowlers' wickets 24.0% -> 25.3%. Tests replayed: 29 of 32 gates before and after. Seasons
+  (`engine/first_class.py`, `data/first_class_seasons.json`): 34 real seasons with their divisions, squads, home
+  grounds, bonus points, the Shield final and promotion and relegation; the points give the real champions in
+  every complete season. First-class calibration (`--suite fc`, every match replayed twice): 27 of 32 gates on the
+  first run; misses: no home edge, first innings +4%, chases of 200-299, five-fors, pace spells.
+  `tests/test_first_class.py` (8 tests). Details: `docs/first_class_design.md`.
+

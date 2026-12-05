@@ -1,0 +1,542 @@
+[
+ {
+  "when": "2026-12-05T15:37:34",
+  "suite": "fc",
+  "label": "first-class: first replay (ratings with the first-class competitions)",
+  "flags": {
+   "use_venue": true,
+   "use_pitch": true,
+   "use_spin": true,
+   "use_weather": true
+  },
+  "fixtures": 2056,
+  "reps": 2,
+  "real": {
+   "runs per wicket": 31.42417209533108,
+   "run rate": 3.3395319274278576,
+   "1st inns runs mean": 308.8528395061728,
+   "1st inns runs sd": 126.64330807267918,
+   "draw %": 36.96498054474708,
+   "won by an innings %": 12.743190661478598,
+   "won by runs %": 23.200389105058367,
+   "won by wickets %": 26.994163424124512,
+   "home win %": 36.610169491525426,
+   "over in 3 days or fewer %": 21.88715953307393,
+   "over on day 4 %": 77.91828793774319,
+   "went to day 5 %": 0.19455252918287938,
+   "overs per match": 287.215953307393,
+   "all out % of innings": 67.21222040370976,
+   "overs per innings": 80.53955264593563,
+   "chase won %, target under 200": 89.97429305912597,
+   "chase won %, target 200-299": 41.82389937106918,
+   "chase won %, target 300+": 11.815068493150685,
+   "declarations per match": 0.5379377431906615,
+   "lead at 3rd-innings declarations": 345.5778985507246,
+   "follow-ons enforced per match": 0.1220817120622568,
+   "hundreds per match": 1.5102140077821011,
+   "five-fors per match": 0.9771400778210116,
+   "double hundreds per match": 0.10019455252918288,
+   "ten-fors per match": 0.10408560311284047,
+   "spin % of overs": 25.71290617954617,
+   "spin % of wickets": 21.164011486474127,
+   "spell length, pace": 4.612500597200325,
+   "spell length, spin": 5.528684286718782,
+   "overs by the most-used bowler": 22.770900974025974,
+   "dismissals: caught %": 60.100516990252416,
+   "dismissals: bowled %": 18.880548041679337,
+   "dismissals: lbw %": 18.40837428173568,
+   "dismissals: run out %": 1.5477695792051476,
+   "dismissals: stumped %": 1.0211757926917107
+  },
+  "sim": {
+   "runs per wicket": 31.33291921533872,
+   "run rate": 3.339299930509172,
+   "1st inns runs mean": 321.7969630173892,
+   "1st inns runs sd": 123.44213616203045,
+   "draw %": 36.18677042801556,
+   "won by an innings %": 12.5,
+   "won by runs %": 22.42217898832685,
+   "won by wickets %": 28.745136186770427,
+   "home win %": 32.71186440677966,
+   "over in 3 days or fewer %": 23.905642023346303,
+   "over on day 4 %": 75.99708171206225,
+   "went to day 5 %": 0.09727626459143969,
+   "overs per match": 289.5250486381323,
+   "all out % of innings": 67.1608206485771,
+   "overs per innings": 78.79066843150231,
+   "chase won %, target under 200": 80.93145869947276,
+   "chase won %, target 200-299": 26.002587322121602,
+   "chase won %, target 300+": 5.617977528089888,
+   "declarations per match": 0.5590953307392996,
+   "lead at 3rd-innings declarations": 336.0690265486726,
+   "follow-ons enforced per match": 0.122568093385214,
+   "hundreds per match": 1.4554961089494163,
+   "five-fors per match": 0.8302529182879378,
+   "double hundreds per match": 0.10286964980544747,
+   "ten-fors per match": 0.0646887159533074,
+   "spin % of overs": 25.515015086929452,
+   "spin % of wickets": 21.283414735435645,
+   "spell length, pace": 4.138142804685296,
+   "spell length, spin": 5.013721836354396,
+   "overs by the most-used bowler": 22.93200630666141,
+   "dismissals: caught %": 59.32517230737579,
+   "dismissals: bowled %": 18.56409201332563,
+   "dismissals: lbw %": 17.078015082335625,
+   "dismissals: run out %": 1.4583811415413102,
+   "dismissals: stumped %": 0.9582743149248653
+  },
+  "gates": {
+   "runs per wicket": true,
+   "run rate": true,
+   "1st inns runs mean": false,
+   "1st inns runs sd": true,
+   "draw %": true,
+   "won by an innings %": true,
+   "won by runs %": true,
+   "won by wickets %": true,
+   "home win %": false,
+   "over in 3 days or fewer %": true,
+   "over on day 4 %": true,
+   "went to day 5 %": true,
+   "overs per match": true,
+   "all out % of innings": true,
+   "overs per innings": true,
+   "chase won %, target under 200": true,
+   "chase won %, target 200-299": false,
+   "chase won %, target 300+": null,
+   "declarations per match": true,
+   "lead at 3rd-innings declarations": true,
+   "follow-ons enforced per match": true,
+   "hundreds per match": true,
+   "five-fors per match": false,
+   "double hundreds per match": null,
+   "ten-fors per match": null,
+   "spin % of overs": true,
+   "spin % of wickets": true,
+   "spell length, pace": false,
+   "spell length, spin": true,
+   "overs by the most-used bowler": true,
+   "dismissals: caught %": true,
+   "dismissals: bowled %": true,
+   "dismissals: lbw %": true,
+   "dismissals: run out %": true,
+   "dismissals: stumped %": true
+  },
+  "gates_met": [
+   27,
+   32
+  ],
+  "by_host": {
+   "real": {
+    "Auckland Aces": {
+     "matches": 60,
+     "draw %": 31.7,
+     "home win %": 43.3,
+     "spin % of overs": 34.5,
+     "overs per match": 304.2
+    },
+    "Canterbury": {
+     "matches": 58,
+     "draw %": 17.2,
+     "home win %": 52.6,
+     "spin % of overs": 29.8,
+     "overs per match": 303.9
+    },
+    "Central Stags": {
+     "matches": 60,
+     "draw %": 30.0,
+     "home win %": 45.0,
+     "spin % of overs": 33.5,
+     "overs per match": 310.6
+    },
+    "Derbyshire": {
+     "matches": 14,
+     "draw %": 28.6,
+     "home win %": 30.0,
+     "spin % of overs": 27.7,
+     "overs per match": 257.1
+    },
+    "Durham": {
+     "matches": 82,
+     "draw %": 32.9,
+     "home win %": 45.1,
+     "spin % of overs": 16.9,
+     "overs per match": 278.9
+    },
+    "Essex": {
+     "matches": 316,
+     "draw %": 41.1,
+     "home win %": 51.1,
+     "spin % of overs": 28.8,
+     "overs per match": 280.5
+    },
+    "Glamorgan": {
+     "matches": 80,
+     "draw %": 40.0,
+     "home win %": 27.5,
+     "spin % of overs": 23.0,
+     "overs per match": 283.1
+    },
+    "Gloucestershire": {
+     "matches": 23,
+     "draw %": 21.7,
+     "home win %": 30.4,
+     "spin % of overs": 23.1,
+     "overs per match": 307.4
+    },
+    "Hampshire": {
+     "matches": 84,
+     "draw %": 42.9,
+     "home win %": 33.3,
+     "spin % of overs": 27.2,
+     "overs per match": 280.6
+    },
+    "Kent": {
+     "matches": 75,
+     "draw %": 41.3,
+     "home win %": 28.0,
+     "spin % of overs": 24.6,
+     "overs per match": 279.9
+    },
+    "Lancashire": {
+     "matches": 83,
+     "draw %": 49.4,
+     "home win %": 32.5,
+     "spin % of overs": 30.6,
+     "overs per match": 287.3
+    },
+    "Leicestershire": {
+     "matches": 80,
+     "draw %": 40.0,
+     "home win %": 15.0,
+     "spin % of overs": 20.7,
+     "overs per match": 268.8
+    },
+    "Middlesex": {
+     "matches": 81,
+     "draw %": 35.8,
+     "home win %": 40.7,
+     "spin % of overs": 19.1,
+     "overs per match": 282.0
+    },
+    "New South Wales": {
+     "matches": 34,
+     "draw %": 50.0,
+     "home win %": 26.5,
+     "spin % of overs": 36.0,
+     "overs per match": 301.4
+    },
+    "Northamptonshire": {
+     "matches": 143,
+     "draw %": 45.5,
+     "home win %": 27.0,
+     "spin % of overs": 23.7,
+     "overs per match": 287.3
+    },
+    "Northern Districts": {
+     "matches": 60,
+     "draw %": 35.0,
+     "home win %": 40.7,
+     "spin % of overs": 33.9,
+     "overs per match": 292.8
+    },
+    "Nottinghamshire": {
+     "matches": 85,
+     "draw %": 31.8,
+     "home win %": 38.8,
+     "spin % of overs": 22.5,
+     "overs per match": 290.8
+    },
+    "Otago Volts": {
+     "matches": 58,
+     "draw %": 36.2,
+     "home win %": 29.8,
+     "spin % of overs": 32.0,
+     "overs per match": 307.4
+    },
+    "Queensland": {
+     "matches": 36,
+     "draw %": 27.8,
+     "home win %": 33.3,
+     "spin % of overs": 19.3,
+     "overs per match": 279.2
+    },
+    "South Australia": {
+     "matches": 46,
+     "draw %": 32.6,
+     "home win %": 20.5,
+     "spin % of overs": 27.9,
+     "overs per match": 325.8
+    },
+    "Surrey": {
+     "matches": 78,
+     "draw %": 42.3,
+     "home win %": 44.9,
+     "spin % of overs": 23.2,
+     "overs per match": 292.1
+    },
+    "Sussex": {
+     "matches": 7,
+     "draw %": 42.9,
+     "home win %": 28.6,
+     "spin % of overs": 35.0,
+     "overs per match": 300.6
+    },
+    "Tasmania": {
+     "matches": 38,
+     "draw %": 23.7,
+     "home win %": 37.8,
+     "spin % of overs": 21.1,
+     "overs per match": 303.3
+    },
+    "Victoria": {
+     "matches": 36,
+     "draw %": 36.1,
+     "home win %": 38.9,
+     "spin % of overs": 33.3,
+     "overs per match": 316.3
+    },
+    "Warwickshire": {
+     "matches": 87,
+     "draw %": 46.0,
+     "home win %": 32.2,
+     "spin % of overs": 25.3,
+     "overs per match": 274.9
+    },
+    "Wellington Firebirds": {
+     "matches": 49,
+     "draw %": 26.5,
+     "home win %": 38.8,
+     "spin % of overs": 27.0,
+     "overs per match": 273.7
+    },
+    "Western Australia": {
+     "matches": 34,
+     "draw %": 20.6,
+     "home win %": 52.9,
+     "spin % of overs": 16.5,
+     "overs per match": 306.7
+    },
+    "Worcestershire": {
+     "matches": 83,
+     "draw %": 26.5,
+     "home win %": 38.6,
+     "spin % of overs": 20.8,
+     "overs per match": 268.3
+    },
+    "Yorkshire": {
+     "matches": 86,
+     "draw %": 34.9,
+     "home win %": 43.0,
+     "spin % of overs": 22.6,
+     "overs per match": 280.3
+    }
+   },
+   "sim": {
+    "Auckland Aces": {
+     "matches": 120,
+     "draw %": 30.8,
+     "home win %": 32.5,
+     "spin % of overs": 31.9,
+     "overs per match": 306.2
+    },
+    "Canterbury": {
+     "matches": 116,
+     "draw %": 37.1,
+     "home win %": 34.2,
+     "spin % of overs": 29.8,
+     "overs per match": 285.6
+    },
+    "Central Stags": {
+     "matches": 120,
+     "draw %": 39.2,
+     "home win %": 35.8,
+     "spin % of overs": 32.8,
+     "overs per match": 300.1
+    },
+    "Derbyshire": {
+     "matches": 28,
+     "draw %": 21.4,
+     "home win %": 30.0,
+     "spin % of overs": 26.5,
+     "overs per match": 292.6
+    },
+    "Durham": {
+     "matches": 164,
+     "draw %": 33.5,
+     "home win %": 36.6,
+     "spin % of overs": 19.5,
+     "overs per match": 273.5
+    },
+    "Essex": {
+     "matches": 632,
+     "draw %": 38.6,
+     "home win %": 46.8,
+     "spin % of overs": 26.7,
+     "overs per match": 285.2
+    },
+    "Glamorgan": {
+     "matches": 160,
+     "draw %": 39.4,
+     "home win %": 27.5,
+     "spin % of overs": 24.0,
+     "overs per match": 278.9
+    },
+    "Gloucestershire": {
+     "matches": 46,
+     "draw %": 37.0,
+     "home win %": 17.4,
+     "spin % of overs": 24.6,
+     "overs per match": 311.8
+    },
+    "Hampshire": {
+     "matches": 168,
+     "draw %": 36.3,
+     "home win %": 28.0,
+     "spin % of overs": 24.9,
+     "overs per match": 292.1
+    },
+    "Kent": {
+     "matches": 150,
+     "draw %": 30.7,
+     "home win %": 26.7,
+     "spin % of overs": 23.1,
+     "overs per match": 288.3
+    },
+    "Lancashire": {
+     "matches": 166,
+     "draw %": 42.8,
+     "home win %": 30.7,
+     "spin % of overs": 28.7,
+     "overs per match": 288.4
+    },
+    "Leicestershire": {
+     "matches": 160,
+     "draw %": 31.9,
+     "home win %": 20.6,
+     "spin % of overs": 21.3,
+     "overs per match": 277.7
+    },
+    "Middlesex": {
+     "matches": 162,
+     "draw %": 37.0,
+     "home win %": 35.8,
+     "spin % of overs": 22.6,
+     "overs per match": 289.8
+    },
+    "New South Wales": {
+     "matches": 68,
+     "draw %": 30.9,
+     "home win %": 45.6,
+     "spin % of overs": 32.7,
+     "overs per match": 304.8
+    },
+    "Northamptonshire": {
+     "matches": 286,
+     "draw %": 35.3,
+     "home win %": 33.1,
+     "spin % of overs": 24.0,
+     "overs per match": 292.3
+    },
+    "Northern Districts": {
+     "matches": 120,
+     "draw %": 39.2,
+     "home win %": 41.5,
+     "spin % of overs": 32.0,
+     "overs per match": 298.4
+    },
+    "Nottinghamshire": {
+     "matches": 170,
+     "draw %": 30.6,
+     "home win %": 39.4,
+     "spin % of overs": 22.5,
+     "overs per match": 275.0
+    },
+    "Otago Volts": {
+     "matches": 116,
+     "draw %": 30.2,
+     "home win %": 28.9,
+     "spin % of overs": 31.4,
+     "overs per match": 299.6
+    },
+    "Queensland": {
+     "matches": 72,
+     "draw %": 37.5,
+     "home win %": 26.4,
+     "spin % of overs": 23.2,
+     "overs per match": 312.5
+    },
+    "South Australia": {
+     "matches": 92,
+     "draw %": 43.5,
+     "home win %": 20.5,
+     "spin % of overs": 26.5,
+     "overs per match": 304.7
+    },
+    "Surrey": {
+     "matches": 156,
+     "draw %": 36.5,
+     "home win %": 39.7,
+     "spin % of overs": 23.4,
+     "overs per match": 293.8
+    },
+    "Sussex": {
+     "matches": 14,
+     "draw %": 50.0,
+     "home win %": 35.7,
+     "spin % of overs": 26.3,
+     "overs per match": 297.9
+    },
+    "Tasmania": {
+     "matches": 76,
+     "draw %": 48.7,
+     "home win %": 20.3,
+     "spin % of overs": 25.7,
+     "overs per match": 305.4
+    },
+    "Victoria": {
+     "matches": 72,
+     "draw %": 30.6,
+     "home win %": 37.5,
+     "spin % of overs": 32.2,
+     "overs per match": 300.0
+    },
+    "Warwickshire": {
+     "matches": 174,
+     "draw %": 38.5,
+     "home win %": 28.7,
+     "spin % of overs": 25.7,
+     "overs per match": 286.1
+    },
+    "Wellington Firebirds": {
+     "matches": 98,
+     "draw %": 35.7,
+     "home win %": 31.6,
+     "spin % of overs": 30.5,
+     "overs per match": 287.5
+    },
+    "Western Australia": {
+     "matches": 68,
+     "draw %": 30.9,
+     "home win %": 35.3,
+     "spin % of overs": 17.8,
+     "overs per match": 296.6
+    },
+    "Worcestershire": {
+     "matches": 166,
+     "draw %": 36.1,
+     "home win %": 24.1,
+     "spin % of overs": 21.8,
+     "overs per match": 285.9
+    },
+    "Yorkshire": {
+     "matches": 172,
+     "draw %": 33.7,
+     "home win %": 41.9,
+     "spin % of overs": 23.9,
+     "overs per match": 280.5
+    }
+   }
+  }
+ }
+]

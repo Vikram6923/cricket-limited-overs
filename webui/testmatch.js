@@ -138,7 +138,7 @@ function testChartsHTML(c) {
 }
 
 /* ── the set-up form: what changes when the format is Test ── */
-const TEST_MODES = ['series', 'classic', 'mp', 'tournament', 'classic_t', 'draft', 'auction', 'wtc'];
+const TEST_MODES = ['series', 'classic', 'mp', 'tournament', 'classic_t', 'draft', 'auction', 'wtc', 'firstclass'];
 const MP_PLAY_OPTS = {lo: [[1, '1 match'], [3, 'Best of 3'], [5, 'Best of 5'], [7, 'Best of 7']],
   test: [[1, '1 Test'], [2, '2 Tests'], [3, '3 Tests'], [4, '4 Tests'], [5, '5 Tests']]};
 function fmtChanged() {

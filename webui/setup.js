@@ -1,5 +1,5 @@
 'use strict';
-/* The set-up forms: conditions, teams, tournament, Classic, League Season, domestic seasons. */
+/* The set-up forms: conditions, teams, tournament, Classic, League Season, domestic seasons (T20 and first-class). */
 
 function setMode(m, show = true) {
   MODE = m;
@@ -7,7 +7,7 @@ function setMode(m, show = true) {
   const b = m === 'builder' || m === 'saved';
   if (m === 'saved') drawSaved();
   if (m === 'career') drawCareers();
-  $('go-wrap').style.display = b ? 'none' : ''; $('cond').style.display = b || m === 'league' || m === 'domestic' || m === 'career' ? 'none' : '';
+  $('go-wrap').style.display = b ? 'none' : ''; $('cond').style.display = b || m === 'league' || m === 'domestic' || m === 'firstclass' || m === 'career' ? 'none' : '';
   $('mp-clock-box').style.display = m === 'mp' ? '' : 'none';
   // a Test's length: a series and the WTC choose it in their own form, a two-player room in the room
   $('g-test-box').style.display = ['tournament', 'classic_t', 'draft', 'auction'].includes(m) ? '' : 'none';
@@ -15,7 +15,7 @@ function setMode(m, show = true) {
   if (m === 'auction') aRefresh();
   testModeGuard();
   if (m === 'league') leagueFmt();
-  else document.body.classList.toggle('fmt-test', $('c-fmt').value === 'test');
+  else document.body.classList.toggle('fmt-test', m === 'firstclass' || $('c-fmt').value === 'test');
   if (m === 'wtc' && $('c-fmt').value !== 'test') { $('c-fmt').value = 'test'; $('c-fmt').dispatchEvent(new Event('change')); }
   capHome();
   capOptions();
@@ -26,7 +26,7 @@ function setMode(m, show = true) {
   $('su-sum-t').textContent = M.t; syncSum();
   $('go-btn').innerHTML = {mp: '&#9654;&nbsp; Open a room', draft: '&#9654;&nbsp; Start the draft', auction: '&#9654;&nbsp; Start the auction',
     career: '&#9654;&nbsp; Start the career', league: '&#9654;&nbsp; Start the season',
-    domestic: '&#9654;&nbsp; Start the season'}[m] || '&#9654;&nbsp; Start';
+    domestic: '&#9654;&nbsp; Start the season', firstclass: '&#9654;&nbsp; Start the season'}[m] || '&#9654;&nbsp; Start';
   if (!show) return;
   if (m === 'builder') { showView('v-builder'); loadBuilderPool(); }
   else showView('v-setup');
@@ -331,4 +331,31 @@ function initDomestic() {
   };
   $('dm-captain').onchange = () => { $('dm-manual-box').style.display = $('dm-captain').value ? '' : 'none'; };
   $('dm-season').onchange = show; show();
+}
+
+/* ───────────────────────── first-class season (County Championship, Sheffield Shield, Plunket Shield) ───────────────────────── */
+function initFirstClass() {
+  const cups = META.first_class || [];
+  if (!cups.length) { $('fc-total').textContent = 'No first-class seasons - run scripts/build_first_class_presets.py'; return; }
+  fillSelect($('fc-cup'), cups.map(c => ({v: c.id, t: c.label})));
+  const cup = () => cups.find(c => c.id === $('fc-cup').value);
+  const show = () => {
+    const c = cup(), s = c && c.seasons.find(x => x.season === $('fc-season').value);
+    if (!s) return;
+    const divs = Object.entries(s.divisions), r = s.real || {};
+    $('fc-teams').innerHTML = divs.map(([d, ts]) => `${divs.length > 1 ? `<b>${esc(d)}</b>: ` : ''}${ts.map(esc).join(', ')}`).join('<br>')
+      + (r.champion ? `<br><span class="muted">Real champions: ${esc(r.champion)}${r.runner_up ? ` (runners-up ${esc(r.runner_up)})` : ''}`
+        + (r.promoted && r.promoted.length ? ` · up: ${r.promoted.map(esc).join(', ')} · down: ${(r.relegated || []).map(esc).join(', ')}` : '') + '</span>' : '');
+    const games = Object.values(s.games)[0];
+    $('fc-total').textContent = `${s.teams.length} sides · ${s.matches} four-day matches · ${games} a side`
+      + (divs.length > 1 ? ` · ${s.up} up, ${s.down} down` : '') + (s.final ? ' · a five-day final' : '');
+    const keep = $('fc-captain').value;
+    const opts = divs.flatMap(([d, ts]) => ts.map(t => ({v: t, t: divs.length > 1 ? `${t} (${d})` : t})));
+    fillSelect($('fc-captain'), [{v: '', t: 'None - the computer plays everything'}, ...opts]);
+    if (s.teams.some(t => t.name === keep)) $('fc-captain').value = keep;
+    $('fc-manual-box').style.display = $('fc-captain').value ? '' : 'none';
+  };
+  const seasons = () => { const c = cup(); fillSelect($('fc-season'), c ? c.seasons.map(s => ({v: s.season, t: s.season})) : []); show(); };
+  $('fc-captain').onchange = () => { $('fc-manual-box').style.display = $('fc-captain').value ? '' : 'none'; };
+  $('fc-cup').onchange = seasons; $('fc-season').onchange = show; seasons();
 }

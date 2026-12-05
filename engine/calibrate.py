@@ -8,6 +8,7 @@ individual scores, chase success. Rain-reduced and no-result matches are skipped
     python -m engine.calibrate --suite t20i --reps 10
     python -m engine.calibrate --jobs 1              # one process (default: most of this computer's cores)
     python -m engine.calibrate --suite test          # Test matches: engine/test_calibrate.py
+    python -m engine.calibrate --suite fc            # domestic first-class matches (same module)
 Every replay has its own seed, so the worker processes give exactly the numbers one process gives.
 Writes data/engine/calibration_<suite>.json (history of results, newest last).
 """
@@ -250,7 +251,7 @@ def run_suite(name: str, reps: int, limit: int | None, flags: dict, label: str, 
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--suite", choices=sorted(SUITES) + ["test"], action="append")
+    ap.add_argument("--suite", choices=sorted(SUITES) + ["test", "fc"], action="append")
     ap.add_argument("--reps", type=int, default=4)
     ap.add_argument("--limit", type=int, help="only the most recent N fixtures")
     ap.add_argument("--label", default="", help="name of this calibration step (stored in the history)")
@@ -268,11 +269,12 @@ def main(argv: list[str] | None = None) -> int:
     flags = {"use_venue": not args.no_venue, "use_pitch": not args.no_pitch, "use_matchups": not args.no_matchups,
              "use_spin": not args.no_spin, "use_depth": not args.no_depth}
     for name in args.suite or ["t20i", "ipl", "odi"]:
-        if name == "test":               # Tests have their own targets and gates: engine/test_calibrate.py
+        if name in ("test", "fc"):       # Tests and first-class: their own targets and gates (engine/test_calibrate.py)
             from . import test_calibrate
             test_calibrate.run(args.reps, args.limit, {"use_venue": not args.no_venue, "use_pitch": not args.no_pitch,
                                                        "use_spin": not args.no_spin, "use_weather": not args.no_weather,
-                                                       "use_home": not args.no_home}, args.label, args.jobs)
+                                                       "use_home": not args.no_home}, args.label, args.jobs,
+                               suite=name)
             continue
         run_suite(name, args.reps, args.limit, flags, args.label, args.jobs)
     return 0

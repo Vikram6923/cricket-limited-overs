@@ -6,9 +6,15 @@ match length, declarations, hundreds, who bowled. Each target has a gate (the pl
 
     python -m engine.calibrate --suite test                 # 4 replays per Test
     python -m engine.calibrate --suite test --reps 8 --label "with weather"
+    python -m engine.calibrate --suite fc                   # domestic first-class: County Championship, Sheffield
+                                                            # Shield, Plunket Shield (engine/first_class.py)
 
 Every replay has its own seed, so any number of worker processes gives the same numbers.
-Writes data/engine/calibration_test.json (history of runs, newest last).
+Writes data/engine/calibration_test.json (calibration_fc.json for the first-class suite; history of runs, newest
+last). The first-class suite replays every match of the three competitions on Cricsheet with its real XIs in its
+competition's conditions (four days, five for a Sheffield Shield final; the home country's weather; no home
+edge, as engine/first_class.py plays them); "home win %" there is the side whose ground it is (the side that
+plays there most often).
 """
 from __future__ import annotations
 
@@ -31,6 +37,7 @@ OUT = ROOT / "data" / "engine"
 ZIP = "tests_male_json.zip"
 YEARS = (2015, 2026)
 COMP = "test_full"
+FC_YEARS = (2012, 2026)
 FULL = {"Afghanistan", "Australia", "Bangladesh", "England", "India", "Ireland", "New Zealand", "Pakistan",
         "South Africa", "Sri Lanka", "West Indies", "Zimbabwe"}
 BOWLER_WICKETS = {"bowled", "caught", "caught and bowled", "lbw", "stumped", "hit wicket"}
@@ -158,14 +165,14 @@ def finish(s: dict, inns: list) -> dict:
     return s
 
 
-def summarize_real(m: dict) -> dict:
+def summarize_real(m: dict, host_of: dict | None = None) -> dict:
     info = m["info"]
     reg = info["registry"]["people"]
     oc = info.get("outcome", {})
     by = oc.get("by", {})
     result = ("innings" if "innings" in by else "runs" if "runs" in by else "wickets" if "wickets" in by
               else oc.get("result", "draw"))
-    host = hosts().get(venue_key(info.get("venue")))
+    host = (host_of if host_of is not None else hosts()).get(venue_key(info.get("venue")))
     s = {"result": result, "days": len(info["dates"]), "host": host,
          "home_win": (oc.get("winner") == host) if host in info["teams"] else None}
     inns = []
@@ -218,44 +225,77 @@ def summarize_sim(card: dict, host: str | None) -> dict:
 
 
 # ---------------------------------------------------------------------- fixtures
-def fixtures(years: tuple = YEARS) -> list[dict]:
+def fc_hosts(zips: list[str]) -> dict:
+    """First-class grounds: venue key -> the side that plays there most often."""
+    by = defaultdict(Counter)
+    for z in zips:
+        with zipfile.ZipFile(RAW / z) as zf:
+            for n in zf.namelist():
+                if n.endswith(".json"):
+                    info = json.loads(zf.read(n))["info"]
+                    by[venue_key(info.get("venue"))].update(info["teams"])
+    return {v: c.most_common(1)[0][0] for v, c in by.items() if v}
+
+
+def fixtures(years: tuple = YEARS, suite: str = "test") -> list[dict]:
+    """Real matches to replay. suite "test": Tests between full members; "fc": the domestic first-class
+    competitions (engine/leagues.FIRST_CLASS)."""
+    from .leagues import FC_ZIPS, FIRST_CLASS
     out = []
-    with zipfile.ZipFile(RAW / ZIP) as zf:
-        for n in sorted(zf.namelist()):
-            if not n.endswith(".json"):
+    zips = [ZIP] if suite == "test" else FC_ZIPS
+    host_of = fc_hosts(zips) if suite == "fc" else None
+    for z in zips:
+        code = Path(z).name.split("_json")[0]
+        with zipfile.ZipFile(RAW / z) as zf:
+            out += _fixtures(zf, years, suite, code, host_of, FIRST_CLASS.get(code))
+    return out
+
+
+def _fixtures(zf, years: tuple, suite: str, code: str, host_of: dict | None, lg) -> list[dict]:
+    out = []
+    for n in sorted(zf.namelist()):
+        if not n.endswith(".json"):
+            continue
+        m = json.loads(zf.read(n))
+        info = m["info"]
+        yr = int(info["dates"][0][:4])
+        if info.get("gender") != "male" or not (years[0] <= yr <= years[1]) \
+                or info.get("balls_per_over", 6) != 6 \
+                or (suite == "test" and not all(t in FULL for t in info["teams"])):
+            continue
+        inns = [i for i in m.get("innings", []) if i.get("overs")]
+        if not inns:
+            continue
+        reg = info["registry"]["people"]
+        order = {}
+        for inn in inns:                         # each side's first innings gives its batting order
+            if inn["team"] in order:
                 continue
-            m = json.loads(zf.read(n))
-            info = m["info"]
-            yr = int(info["dates"][0][:4])
-            if info.get("gender") != "male" or not (years[0] <= yr <= years[1]) \
-                    or info.get("balls_per_over", 6) != 6 or not all(t in FULL for t in info["teams"]):
-                continue
-            inns = [i for i in m.get("innings", []) if i.get("overs")]
-            if not inns:
-                continue
-            reg = info["registry"]["people"]
-            order = {}
-            for inn in inns:                         # each side's first innings gives its batting order
-                if inn["team"] in order:
-                    continue
-                seen = []
-                for ov in inn["overs"]:
-                    for d in ov["deliveries"]:
-                        for nm in (d["batter"], d["non_striker"]):
-                            if nm not in seen:
-                                seen.append(nm)
-                order[inn["team"]] = [reg[x] for x in seen]
-            teams = info["teams"]
-            try:
-                specs = [{"name": t, "players": [reg[x] for x in info["players"][t]], "order": order.get(t, [])}
-                         for t in teams]
-            except KeyError:
-                continue
-            tw = info.get("toss", {}).get("winner")
-            first = inns[0]["team"]
-            out.append({"id": n, "year": yr, "a": specs[0], "b": specs[1], "toss": "a" if tw == teams[0] else "b",
-                        "decision": "bat" if tw == first else "bowl", "venue": info.get("venue"),
-                        "real": summarize_real(m)})
+            seen = []
+            for ov in inn["overs"]:
+                for d in ov["deliveries"]:
+                    for nm in (d["batter"], d["non_striker"]):
+                        if nm not in seen:
+                            seen.append(nm)
+            order[inn["team"]] = [reg[x] for x in seen]
+        teams = info["teams"]
+        try:
+            specs = [{"name": t, "players": [reg[x] for x in info["players"][t]], "order": order.get(t, [])}
+                     for t in teams]
+        except KeyError:
+            continue
+        tw = info.get("toss", {}).get("winner")
+        first = inns[0]["team"]
+        f = {"id": n, "year": yr, "a": specs[0], "b": specs[1], "toss": "a" if tw == teams[0] else "b",
+             "decision": "bat" if tw == first else "bowl", "venue": info.get("venue"),
+             "real": summarize_real(m, host_of)}
+        if suite == "fc":
+            final = (info.get("event") or {}).get("stage") == "Final"
+            f["id"] = f"{code}/{n}"
+            f["kw"] = {"comp": code, "host": lg.home, "days": 5 if final else 4, "day_overs": 96,
+                       "use_home": False}
+            f["home"] = host_of.get(venue_key(info.get("venue")))
+        out.append(f)
     return out
 
 
@@ -351,14 +391,16 @@ def seed_for(match_id: str, rep: int) -> int:
 
 def _replay(task: tuple) -> dict:
     f, r, flags = task
-    card = simulate_test(f["a"], f["b"], COMP, f["year"], f["venue"], seed_for(f["id"], r),
-                         toss=f["toss"], decision=f["decision"], **flags)
-    return summarize_sim(card, hosts().get(venue_key(f["venue"])))
+    kw = dict(f.get("kw") or {})
+    comp = kw.pop("comp", COMP)
+    card = simulate_test(f["a"], f["b"], comp, f["year"], f["venue"], seed_for(f["id"], r),
+                         toss=f["toss"], decision=f["decision"], **{**flags, **kw})
+    return summarize_sim(card, f["home"] if "home" in f else hosts().get(venue_key(f["venue"])))
 
 
 def simulate_all(fx: list[dict], reps: int, flags: dict, jobs: int = 1) -> list[dict]:
-    tasks = [({k: f[k] for k in ("id", "year", "a", "b", "toss", "decision", "venue")}, r, flags)
-             for f in fx for r in range(reps)]
+    tasks = [({k: f[k] for k in ("id", "year", "a", "b", "toss", "decision", "venue", "kw", "home") if k in f}, r,
+              flags) for f in fx for r in range(reps)]
     if jobs <= 1 or len(tasks) < 2 * jobs:
         return [_replay(t) for t in tasks]
     from concurrent.futures import ProcessPoolExecutor
@@ -367,16 +409,19 @@ def simulate_all(fx: list[dict], reps: int, flags: dict, jobs: int = 1) -> list[
 
 
 def run(reps: int = 4, limit: int | None = None, flags: dict | None = None, label: str = "", jobs: int = 1,
-        save: bool = True) -> dict:
-    flags = flags or {}
-    fx = fixtures()
+        save: bool = True, suite: str = "test") -> dict:
+    flags = dict(flags or {})
+    if suite == "fc":
+        flags.pop("use_home", None)                   # never a home edge (engine/first_class.py)
+    years = FC_YEARS if suite == "fc" else YEARS
+    fx = fixtures(years, suite)
     if limit:
         fx = fx[-limit:]
     t = time.time()
     sims = simulate_all(fx, reps, flags, jobs)
     reals = [f["real"] for f in fx]
     real, sim = aggregate(reals), aggregate(sims)
-    print(f"\n=== test [{label}]: {len(fx)} real Tests ({YEARS[0]}-{YEARS[1]}), {len(sims)} simulations "
+    print(f"\n=== {suite} [{label}]: {len(fx)} real matches ({years[0]}-{years[1]}), {len(sims)} simulations "
           f"in {time.time() - t:.0f}s")
     print(f"   {'':36}{'real':>9}{'sim':>9}{'diff':>9}  gate")
     passed = failed = 0
@@ -397,12 +442,12 @@ def run(reps: int = 4, limit: int | None = None, flags: dict | None = None, labe
             print(f"   {h:14}{hr[h]['matches']:4}  " + "   ".join(
                 f"{hr[h][k]:9.1f} /{hs[h][k]:6.1f}" for k in ("draw %", "home win %", "spin % of overs",
                                                               "overs per match")))
-    rec = {"when": datetime.now().isoformat(timespec="seconds"), "suite": "test", "label": label, "flags": flags,
+    rec = {"when": datetime.now().isoformat(timespec="seconds"), "suite": suite, "label": label, "flags": flags,
            "fixtures": len(fx), "reps": reps, "real": real, "sim": sim, "gates": gates,
            "gates_met": [passed, passed + failed], "by_host": {"real": hr, "sim": hs}}
     if save:
         OUT.mkdir(parents=True, exist_ok=True)
-        path = OUT / "calibration_test.json"
+        path = OUT / f"calibration_{suite}.json"
         hist = json.loads(path.read_text(encoding="utf-8")) if path.exists() else []
         hist.append(rec)
         path.write_text(json.dumps(hist, indent=1), encoding="utf-8")

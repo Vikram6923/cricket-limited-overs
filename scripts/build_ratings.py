@@ -36,7 +36,7 @@ from collections import defaultdict
 from pathlib import Path
 
 from build_raw_stats import BOWLER_WICKETS, FORMATS as RAW_FORMATS, NOT_OUT_KINDS, phase_of
-from engine.leagues import LEAGUES
+from engine.leagues import competition
 
 ROOT = Path(__file__).resolve().parent.parent
 RAW = ROOT / "data" / "raw"
@@ -60,8 +60,12 @@ MODELS = {
                        [(Path(z).name.split("_json")[0], z) for z in RAW_FORMATS["t20_league"]["zips"]],
             "phases": RAW_FORMATS["t20"]["phases"], "quota": 24, "intl": "t20i", "raw": ["t20", "t20_league"]},
     # quota: a specialist bowls at least half of it per innings he bowls in (Tests: 10 overs).
-    "test": {"sources": [("test", "tests_male_json.zip")], "phases": RAW_FORMATS["test"]["phases"],
-             "quota": 120, "intl": "test", "raw": ["test"]},
+    # Tests with the domestic first-class competitions (County Championship, Sheffield Shield, Plunket Shield) as
+    # leagues: each has its own conditions, counties and states are side tiers, and the players they share with the
+    # Tests link their level to the Tests' (docs/first_class_design.md).
+    "test": {"sources": [("test", "tests_male_json.zip")] +
+                        [(Path(z).name.split("_json")[0], z) for z in RAW_FORMATS["first_class"]["zips"]],
+             "phases": RAW_FORMATS["test"]["phases"], "quota": 120, "intl": "test", "raw": ["test", "first_class"]},
 }
 
 
@@ -88,6 +92,9 @@ MIN_BALLS_TAU = 120     # players with at least this many balls estimate the pri
 TEAM_PSEUDO_BALLS = 5000  # team level shrinks toward its tier level (full/associate/league); tuned by validate_ratings.py
 YEAR_PSEUDO_BALLS = 3000  # thin years borrow from neighbouring years with this weight
 THIN_GROUP_EVENTS = 40  # a role group with fewer expected events than this borrows its mean (group_prior)
+# Formats whose indexes are scaled so the international players average 1.0, not everyone in the data: Tests,
+# where the first-class competitions bring more players than the Tests themselves (docs/first_class_design.md).
+ANCHOR_INTL = {"test": True}
 REF_YEARS = 5           # "reference era" for readable stats = last N complete-ish years of internationals
 
 
@@ -345,7 +352,7 @@ def player_groups(fmt: str, ids: list[str], styles: dict, afghans: set[str]) -> 
         if p.exists():
             raw[f] = json.loads(p.read_text(encoding="utf-8"))
     intl = raw.get(MODELS[fmt]["raw"][0], {})
-    league = raw.get("t20_league", {}) if fmt == "t20" else {}
+    league = raw.get({"t20": "t20_league", "test": "first_class"}.get(fmt, ""), {})
     quota_share = MODELS[fmt]["quota"] / 2  # balls per match bowled by a "specialist" (half his quota)
     bat_g, bowl_g, team, info = [], [], [], {}
     for pid in ids:
@@ -366,7 +373,7 @@ def player_groups(fmt: str, ids: list[str], styles: dict, afghans: set[str]) -> 
         elif rl:
             lg, rec = max(rl["by_league"].items(), key=lambda kv: kv[1]["m"])
             t = "league:" + lg
-            if lg in LEAGUES and LEAGUES[lg].side_level and rec.get("teams"):
+            if competition(lg) and competition(lg).side_level and rec.get("teams"):
                 t += ":" + max(rec["teams"].items(), key=lambda kv: kv[1])[0]   # e.g. league:sma:Mumbai
         else:
             t = "unknown"
@@ -503,6 +510,7 @@ def fit(fmt: str, until: int | None = None, iters: int = 25, opponent: bool = Tr
             A[m].append(c[col[m]])
             e0[m].append(c[0] * b[m])
         var_runs.append(c[0] * max(b["runs_sq"] - b["runs"] ** 2, 0.1))
+    anchor = [k[0] == MODELS[fmt]["intl"] for k in ckey]    # cells the scale is set on (ANCHOR_INTL)
     NB, NW = len(bat_ids), len(bowl_ids)
     nb_balls, nw_balls = [0] * NB, [0] * NW
     for i, j, n in zip(cb, cw, balls):
@@ -516,12 +524,14 @@ def fit(fmt: str, until: int | None = None, iters: int = 25, opponent: bool = Tr
         idx_of_cell = cb if side == "bat" else cw
         opp_of_cell = cw if side == "bat" else cb
         N = NB if side == "bat" else NW
-        Aa, Ee, Vv = [0.0] * N, [0.0] * N, [0.0] * N
+        Aa, Ee, Vv, Ea = [0.0] * N, [0.0] * N, [0.0] * N, [0.0] * N
         for k in range(len(cb)):
             i, o = idx_of_cell[k], opp_of_cell[k]
             f = other_idx[o] if opponent else 1.0
             Aa[i] += A[m][k]
             Ee[i] += e0[m][k] * f
+            if anchor[k]:
+                Ea[i] += e0[m][k] * f
             if m == "runs":
                 Vv[i] += var_runs[k] * f * f
         prior, gmean, teff = group_prior(Aa, Ee, roles, teams, tl[m][0 if side == "bat" else 1])
@@ -535,9 +545,12 @@ def fit(fmt: str, until: int | None = None, iters: int = 25, opponent: bool = Tr
         else:
             idx = [a / e if e > 0 else 1.0 for a, e in zip(Aa, Ee)]
             tau2, wts = float("inf"), [1.0] * N
-        # normalise: exposure-weighted mean 1 (keeps bat x bowl x baseline on the data's scale)
-        tot_e = sum(Ee) or 1
-        mean = sum(x * e for x, e in zip(idx, Ee)) / tot_e or 1
+        # normalise: exposure-weighted mean 1 (keeps bat x bowl x baseline on the data's scale). Tests: over the
+        # Tests' exposure only, so 1.0 stays the average Test player and not the average of a pool that is mostly
+        # county and state players (the baselines absorb the scale, so every product is unchanged)
+        wt = Ea if ANCHOR_INTL.get(fmt) else Ee
+        tot_e = sum(wt) or 1
+        mean = sum(x * e for x, e in zip(idx, wt)) / tot_e or 1
         idx = [x / mean for x in idx]
         prior = [x / mean for x in prior]
         return {"idx": idx, "A": Aa, "E": Ee, "noise": noise, "prior": prior, "tau2": tau2, "w": wts,

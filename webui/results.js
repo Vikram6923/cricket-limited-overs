@@ -21,8 +21,10 @@ async function showResults(run) {
   const lead = R.kind === 'series' ? (R.winner || '') : R.winner;
   $('r-hero').setAttribute('style', lead ? tStyle(lead) : '');
   const single = R.fixtures.length === 1;
-  $('r-kick').textContent = `${fmt} · ${compName(R.format, R.competition)} conditions ${R.year}${R.best_of > 1 ? (tests ? (R.fixtures.length < R.best_of ? ` · ${R.best_of}-Test series, stopped once decided` : '') : ` · best of ${R.best_of}`) : ''}${single ? '' : ` · ${R.fixtures.length} ${tests ? 'Tests' : 'matches'}`}${tests && R.host ? ` · in ${R.host}` : ''}`;
-  $('r-title').innerHTML = R.kind === 'series' ? esc(dnText(R.result, RTEAMS)) : `${badge(R.winner)} ${esc(dn(R.winner))} win the ${R.wtc ? 'World Test Championship' : 'tournament'}`;
+  const fc = R.first_class;                         // a first-class season: four-day matches, not Tests
+  $('r-kick').textContent = fc ? `First-class · ${compName(R.format, R.competition)} ${fc.season} · ${R.fixtures.length} four-day matches`
+    : `${fmt} · ${compName(R.format, R.competition)} conditions ${R.year}${R.best_of > 1 ? (tests ? (R.fixtures.length < R.best_of ? ` · ${R.best_of}-Test series, stopped once decided` : '') : ` · best of ${R.best_of}`) : ''}${single ? '' : ` · ${R.fixtures.length} ${tests ? 'Tests' : 'matches'}`}${tests && R.host ? ` · in ${R.host}` : ''}`;
+  $('r-title').innerHTML = R.kind === 'series' ? esc(dnText(R.result, RTEAMS)) : `${badge(R.winner)} ${esc(dn(R.winner))} win the ${R.wtc ? 'World Test Championship' : fc ? (fc.cup === 'cch' ? 'County Championship' : R.label) : 'tournament'}`;
   /* one match: the scoreboard below names the teams, so no "India v Australia" line (6.8) */
   $('r-sub').textContent = single ? '' : dnt(R.title || '');
   $('r-sub').style.display = single ? 'none' : '';
@@ -74,10 +76,13 @@ function seriesBoard() {
     <div class="sb-side r" style="${tStyle(b)}">${badge(b, 'lg')}<b>${esc(dn(b))}</b></div></div>`;
 }
 function champBanner() {
-  const ru = R.runner_up, d = R.domestic;
+  const ru = R.runner_up, d = R.domestic, fc = R.first_class;
   const final = eliteKO().some(k => k.stage === 'Final');
-  const extra = [R.promoted ? `${esc(dn(R.promoted))} promoted from the Plate` : '', R.relegated ? `${esc(dn(R.relegated))} relegated` : '',
-    d && d.real ? `real ${esc(d.season)}: ${esc(d.real.winner)}` : ''].filter(Boolean).join(' · ');
+  const names = l => l.map(t => esc(dn(t))).join(' and ');
+  const extra = (fc ? [fc.promoted.length ? `${names(fc.promoted)} promoted` : '', fc.relegated.length ? `${names(fc.relegated)} relegated` : '',
+      fc.real && fc.real.champion ? `real ${esc(fc.season)}: ${esc(fc.real.champion)}` : '']
+    : [R.promoted ? `${esc(dn(R.promoted))} promoted from the Plate` : '', R.relegated ? `${esc(dn(R.relegated))} relegated` : '',
+      d && d.real ? `real ${esc(d.season)}: ${esc(d.real.winner)}` : '']).filter(Boolean).join(' · ');
   return `<div class="card champ" style="${tStyle(R.winner)}"><div class="trophy">🏆</div>${badge(R.winner, 'lg')}
     <div><div class="kicker">Champions</div><div class="cn">${esc(dn(R.winner))}</div>
     <div class="muted">${ru ? `beat ${esc(dn(ru))}${final ? ' in the final' : ''}` : ''}${!R.knockouts.length ? ' · top of the table' : ''}</div>
@@ -98,6 +103,18 @@ function bracketHTML(list = eliteKO(), title = 'Knockouts') {
     return `<a class="card kmatch" data-match="${k.match_no}">${k.teams.map((t, i) => `<div class="kt ${f.winner === t ? 'win' : f.winner ? 'lose' : ''}">${badge(t, 'sm')}<span>${esc(dn(t))}</span>
       <b>${esc((sc.find(x => x.startsWith(t + ' ')) || '').slice(t.length + 1))}</b></div>`).join('')}<div class="kr">${esc(dnt(k.result))}</div></a>`; }).join('')}</div>`).join('')}</div>`;
 }
+/* first-class points: whole numbers, or two decimals (the Sheffield Shield's bonus points) */
+const fmtPts = x => Number.isInteger(x) ? String(x) : x.toFixed(2);
+function fcRulesText(fc) {
+  const r = fc.rules, bat = Array.isArray(r.bat) ? `a batting point at each of ${r.bat.join(', ')} runs` : `${r.bat.per_run} a run over ${r.bat.over}`,
+    bowl = Array.isArray(r.bowl) ? `a bowling point at each of ${r.bowl.join(', ')} wickets` : `${r.bowl.per_wkt} a wicket`;
+  return `${r.win} points a win, ${r.draw} a draw, ${r.tie} a tie, plus bonus points in each side's first innings up to ${r.overs} overs: ${bat}; ${bowl}.`
+    + (fc.divisions.length > 1 ? ` The top of ${esc(fc.divisions[0])} are champions; ${fc.promoted.length} go up, ${fc.relegated.length} go down.` : '')
+    + (r.final ? ` The top two play a ${r.final.days}-day final at the home of the side on top; a drawn final goes to `
+      + (r.final.draw === 'bonus' ? 'the side with more first-innings bonus points in it, then the side on top.' : 'the side on top.')
+      : fc.divisions.length > 1 ? '' : ' No final: the top of the table wins.')
+    + ' RpW: runs made a wicket over runs conceded a wicket (the last tie-break).';
+}
 function perfCard(title, rows, val, sub) {
   return `<div class="card perf"><div class="kicker">${title}</div>${rows.length ? rows.map((r, i) => `<div class="prow ${i ? '' : 'top'}">
     <span class="rk">${i + 1}</span>${avatar(r.name, r.team)}<div class="what"><b>${esc(r.name)}</b><span>${esc(dn(r.team))} · ${sub(r)}</span></div>
@@ -110,8 +127,9 @@ function renderSummary() {
   else {
     h += champBanner();
     for (const label of Object.keys(R.tables))
-      h += `<div class="sec-h"><h2>${label === 'League' ? 'Points table' : 'Group ' + esc(label)}</h2></div><div class="tbl pts" data-table="${esc(label)}"></div>`;
-    if (R.format === 'test') h += `<div class="hint" style="margin:6px 0 0">12 points a win, 6 a tie, 4 a draw. PCT: the share of the points played for that were won. RpW: runs made a wicket over runs conceded a wicket (the tie-break).${R.knockouts.length ? ' A drawn knockout goes to the side ahead on first innings, else to the higher-placed side.' : ''}</div>`;
+      h += `<div class="sec-h"><h2>${label === 'League' ? 'Points table' : R.first_class ? esc(label) : 'Group ' + esc(label)}</h2></div><div class="tbl pts" data-table="${esc(label)}"></div>`;
+    if (R.first_class) h += `<div class="hint" style="margin:6px 0 0">${fcRulesText(R.first_class)}</div>`;
+    else if (R.format === 'test') h += `<div class="hint" style="margin:6px 0 0">12 points a win, 6 a tie, 4 a draw. PCT: the share of the points played for that were won. RpW: runs made a wicket over runs conceded a wicket (the tie-break).${R.knockouts.length ? ' A drawn knockout goes to the side ahead on first innings, else to the higher-placed side.' : ''}</div>`;
     if (R.wtc) h += '<div class="sec-h"><h2>Series</h2></div><div class="tbl" id="wtc-series"></div>';
     for (const label of Object.keys(R.super_league || {}))
       h += `<div class="sec-h"><h2>${esc(label)}</h2></div><div class="tbl pts" data-table="${esc(label)}"></div>`;
@@ -147,14 +165,19 @@ function renderSummary() {
         {k: 'pos', label: '#', num: true}, {k: 'team', label: 'Team', html: r => teamCell(r.team)}, {k: 'played', label: 'P', num: true},
         {k: 'won', label: 'W', num: true, html: r => `<span class="w">${r.won}</span>`},
         {k: 'lost', label: 'L', num: true, html: r => `<span class="l">${r.lost}</span>`},
-        ...(R.format === 'test' ? [{k: 'drawn', label: 'D', num: true}, {k: 'tied', label: 'T', num: true},
+        ...(R.first_class ? [{k: 'drawn', label: 'D', num: true}, {k: 'tied', label: 'T', num: true},
+            {k: 'bat_pts', label: 'Bat', num: true, f: r => fmtPts(r.bat_pts)}, {k: 'bowl_pts', label: 'Bowl', num: true, f: r => fmtPts(r.bowl_pts)},
+            {k: 'points', label: 'Pts', num: true, html: r => `<b class="pts-n">${fmtPts(r.points)}</b>`},
+            {k: 'nrr', label: 'RpW', num: true, f: r => r.nrr.toFixed(3)}]
+          : R.format === 'test' ? [{k: 'drawn', label: 'D', num: true}, {k: 'tied', label: 'T', num: true},
             {k: 'points', label: 'Pts', num: true, html: r => `<b class="pts-n">${r.points}</b>`},
             {k: 'pct', label: 'PCT', num: true, f: r => r.pct.toFixed(1)}, {k: 'nrr', label: 'RpW', num: true, f: r => r.nrr.toFixed(3)}]
           : [{k: 'tied', label: 'T', num: true}, {k: 'nrr', label: 'NRR', num: true, f: r => (r.nrr >= 0 ? '+' : '') + r.nrr.toFixed(3)},
             {k: 'points', label: 'Pts', num: true, html: r => `<b class="pts-n">${r.points}</b>`}]),
         {k: 'form', label: 'Last 5', nosort: true, html: r => `<span class="formg">${formOf(r.team)}</span>`},
         {k: 'for', label: 'For', nosort: true}, {k: 'against', label: 'Against', nosort: true},
-      ], rows, {rowClass: r => thru[label].has(r.team) ? 'q' : (r.team === R.relegated ? 'rel' : '')});
+      ], rows, {rowClass: r => thru[label].has(r.team) || (R.first_class && R.first_class.promoted.includes(r.team)) ? 'q'
+        : (r.team === R.relegated || (R.first_class && R.first_class.relegated.includes(r.team)) ? 'rel' : '')});
     }
   }
   if (R.wtc && $('wtc-series')) table($('wtc-series'), [

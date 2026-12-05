@@ -36,7 +36,7 @@ import re
 from functools import lru_cache
 
 from .data import DATA, METRICS, phase_names, ratings
-from .leagues import LEAGUES
+from .leagues import competition
 
 FIT_BALLS = 300                 # balls in each format for a player to count in the fit
 # formats tried, in order, for a player with no record in this one: the nearest in length first
@@ -106,7 +106,7 @@ def _country(rec: dict) -> str | None:
     """His home country: his national side, or the home of the league he mostly plays in ("league:ipl")."""
     team = rec.get("team") or ""
     if team.startswith("league:"):
-        lg = LEAGUES.get(team.split(":")[1])
+        lg = competition(team.split(":")[1])
         return lg.home if lg else None
     return team or None
 

@@ -52,6 +52,9 @@ function payload() {
       manual: [...$('l-manual').querySelectorAll('input:checked')].map(i => i.value)
         .filter(k => k !== 'impact' || (CAP.impact && lf === 't20')).filter(k => lf === 'test' || !TEST_ONLY_KINDS.includes(k))};
   }
+  if (MODE === 'firstclass') return {mode: 'firstclass', fmt: 'test', cup: $('fc-cup').value, season: $('fc-season').value,
+    seed: $('fc-seed').value.trim(), venues: [], rain: false, captain: $('fc-captain').value, opponents: $('fc-opp').value,
+    manual: [...$('fc-manual').querySelectorAll('input:checked')].map(i => i.value)};
   if (MODE === 'domestic') return {mode: 'domestic', cup: 'sma', season: $('dm-season').value, seed: $('dm-seed').value.trim(),
     venues: [], rain: $('dm-rain').checked, captain: $('dm-captain').value, opponents: $('dm-opp').value,
     manual: [...$('dm-manual').querySelectorAll('input:checked')].map(i => i.value)};

@@ -1,8 +1,9 @@
 # Cricket simulator (ODI, T20 and Test matches)
 
 A ball-by-ball simulator for **One-Day Internationals (50 overs)**, **Twenty20 (20 overs)** and **Test matches**
-(five days, two innings a side), with players rated from real ball-by-ball data. Pick any XIs from about 8,900 rated players (internationals since ~2002, ODI players back
-to 1971, eleven franchise leagues and India's Syed Mushtaq Ali Trophy). Play them in any era's conditions and get a
+(five days, two innings a side), with players rated from real ball-by-ball data. Pick any XIs from about 10,700 rated players (internationals since ~2002, ODI players back
+to 1971, eleven franchise leagues, India's Syed Mushtaq Ali Trophy, and the County Championship, Sheffield Shield
+and Plunket Shield). Play them in any era's conditions and get a
 full scorecard, a match report, charts (run worm, Manhattan, win probability, partnerships) and a player of the
 match. Rain with DLS targets and the IPL Impact Player rule are modelled.
 
@@ -133,6 +134,13 @@ on a phone too. Modes:
   quarter-finals) and, from 2020-21, the Plate with promotion and relegation. Real squads for 2015-16 and 2017-18
   to 2021-22; 2025-26 uses each player's latest state in the data. Captain any state or just watch. To run one
   state for years, start a Career and pick the Mushtaq Ali Trophy (below).
+- **First-class season** (Seasons & careers): four-day cricket at home. England's County Championship (2014-2019,
+  2022-2026: two divisions, sides going up and down), Australia's Sheffield Shield (2017-18 to 2025-26: a
+  five-day final between the top two) or New Zealand's Plunket Shield (2012-13 to 2025-26). A real season's sides,
+  squads, home grounds and, where Cricsheet has them all, fixtures; points for a win and a draw plus bonus points
+  for first-innings runs and wickets as that competition gives them; that competition's own conditions. Captain
+  any side with the Test decisions (declarations, follow-on, new ball, nightwatchman, the bars) or just watch.
+  Details: [`docs/first_class_design.md`](docs/first_class_design.md).
 - **Captain a team (every mode except Team Builder):** pick one side and make its calls in its matches while the computer
   plays everything else: the toss, the XI in batting order with the keeper (and the 5 Impact substitutes), the
   bowler for every over, the next batter at every wicket, and when to use the Impact Player. Each screen shows a
@@ -542,8 +550,9 @@ save(res, "results/my_cup")
 
 ## How it works
 
-1. **Data**: [Cricsheet](https://cricsheet.org) ball-by-ball files for ODIs, T20Is, eleven T20 leagues and the
-   Syed Mushtaq Ali Trophy (India's domestic T20), plus Wikipedia/Wikidata for batting hand, bowling type, and career
+1. **Data**: [Cricsheet](https://cricsheet.org) ball-by-ball files for ODIs, T20Is, Tests, eleven T20 leagues, the
+   Syed Mushtaq Ali Trophy (India's domestic T20) and three first-class competitions (County Championship,
+   Sheffield Shield, Plunket Shield: they rate Test players' and county players' long-format skills together), plus Wikipedia/Wikidata for batting hand, bowling type, and career
    totals of Afghanistan players (Cricsheet withholds Afghanistan matches) and of ODI players from before Cricsheet
    (1971-2002). Pre-2002 strike rates come from
    Wikipedia's match summaries (top scorers' runs and balls in about 1,600 pre-2002 ODIs), corrected for the
@@ -607,6 +616,11 @@ replayed 8 times):
 sides finish more Tests on the last day; too few five-fors. Details are in
 [`docs/test_design.md`](docs/test_design.md) ("Phase 3").
 
+First-class matches (`python -m engine.calibrate --suite fc`: all 2,056 County Championship, Sheffield Shield and
+Plunket Shield matches on Cricsheet, 2012-26, each replayed twice) meet 27 of the same 32 targets: runs per wicket
+31.3 v 31.4, draws 36.2% v 37.0%. Known gaps: no home edge (home sides win 32.7% v 36.6%), first innings 4% high,
+chases of 200-299 won too rarely. Details: [`docs/first_class_design.md`](docs/first_class_design.md).
+
 ## Rebuilding the data
 
 The repository includes the derived data (ratings and fitted tables) so the engine works straight after cloning.
@@ -625,6 +639,7 @@ python scripts/build_ratings.py        # player ratings -> data/ratings_{odi,t20
 python scripts/build_league_presets.py # every season of 11 leagues (+ home grounds) -> data/league_seasons.json
 python scripts/build_home_grounds.py   # national sides' home grounds -> data/home_grounds.json
 python scripts/build_domestic_presets.py # Mushtaq Ali Trophy seasons -> data/domestic_seasons.json
+python scripts/build_first_class_presets.py # County Championship, Sheffield and Plunket Shield seasons -> data/first_class_seasons.json
 python -m engine.fit.fit_basics        # dismissal mix, run splits, extras, free hit (Tests: add "test")
 python -m engine.fit.probe_test        # Test data probes (cell sizes and raw rates; docs/test_design.md)
 python -m engine.fit.fit_test_situation # Tests: settling in, pitch wear, ball age, innings x wickets x lead
@@ -649,6 +664,7 @@ python -m engine.fit.fit_career        # career mode: age curves, season form, r
 python -m engine.fit.fit_depth         # T20 batting depth still to come, a trend that extrapolates (after fit_situation)
 python -m engine.calibrate             # compare simulated v real
 python -m engine.calibrate --suite test # the same for Test matches (targets and gates of the plan)
+python -m engine.calibrate --suite fc  # the same for first-class matches (County, Sheffield and Plunket Shield)
 python tests/run_all.py                # every test script, several at a time (about a minute); -j 1: one by one
 python tests/test_golden.py            # 63 fixed matches still play exactly as recorded (--write: record them again)
 python tests/test_test_data.py         # Test ratings: players of every era load and rate sensibly
@@ -666,6 +682,7 @@ python tests/test_test_tail.py         # batting with the tail: farming the stri
 python tests/test_engine.py            # laws and bookkeeping invariants
 python tests/test_tournament.py        # points, net run rate, stats totals, knockout structure
 python tests/test_domestic.py          # Mushtaq Ali Trophy seasons are complete and play through
+python tests/test_first_class.py       # first-class seasons: points, bonus points, fixtures, every season, the server
 python tests/test_state_career.py      # state career: promotion, relegation, squads, the IPL alongside, the server
 python tests/test_selection.py         # also test_history.py, test_draft.py
 ```
@@ -696,6 +713,7 @@ engine/            match engine (library)
   belief.py        what teams believe a player is worth before a season (his record up to then), apart from his rating
   state_career.py  state career: a Mushtaq Ali Trophy state over many seasons (Elite, Plate, no auction)
   ipl_link.py      the IPL played by the computer alongside a state career, sharing its players
+  first_class.py   County Championship, Sheffield and Plunket Shield seasons: bonus points, divisions, the final
   render.py        text scorecard and match report
   test_match.py    Test matches: days and sessions, two innings a side, follow-on, results
   test_captain.py  Test captaincy: declarations, follow-on, bowling spells, nightwatchman
@@ -752,6 +770,7 @@ tests/             engine, tournament, mode and server tests; run_all.py runs th
 - [x] IPL-style auction with retentions and Right to Match, then a league; saved runs
 - [x] Career mode: a franchise league season after season, with ageing, retirements, newcomers and auctions
 - [x] State career: a Mushtaq Ali Trophy state season after season, Elite and Plate with promotion and relegation
+- [x] First-class seasons: County Championship, Sheffield Shield, Plunket Shield, rated with the Tests
 - [x] Teams' belief apart from true rating: auctions and squad decisions use only what was known before the season;
       in a career the teams learn from its own seasons; you see what they know (realistic) or the real ratings
 - [x] The IPL alongside a state career: the best uncapped Trophy players reach the IPL auction

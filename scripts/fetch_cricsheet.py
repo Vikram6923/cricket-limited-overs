@@ -1,4 +1,4 @@
-"""Download Cricsheet ball-by-ball zips (internationals + T20 leagues) and the player register into data/raw/.
+"""Download Cricsheet ball-by-ball zips (internationals, T20 leagues, domestic first-class) and the player register into data/raw/.
 
 Files that already exist are never re-downloaded unless --refresh is given
 (use that once a season to pick up new matches).
@@ -16,7 +16,7 @@ from pathlib import Path
 import requests
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from engine.leagues import ZIPS  # noqa: E402
+from engine.leagues import FC_ZIPS, ZIPS  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 RAW = ROOT / "data" / "raw"
@@ -33,7 +33,9 @@ FILES = {
 # Men's 20-over franchise / domestic leagues (saved under data/raw/leagues/; the list is engine/leagues.py). Used
 # for players with no usable international data - above all Afghanistan, whose matches Cricsheet withholds. The
 # Hundred is left out on purpose: 100-ball innings with 5-ball overs don't fit the T20 phase splits.
-for _zip in ZIPS:
+# Domestic first-class competitions (County Championship, Sheffield Shield, Plunket Shield), rated with the Tests
+# and saved under data/raw/first_class/.
+for _zip in ZIPS + FC_ZIPS:
     FILES[_zip] = f"https://cricsheet.org/downloads/{Path(_zip).name}"
 
 HEADERS = {"User-Agent": "cricket-limited-overs-sim/0.1 (personal research project)"}

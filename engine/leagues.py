@@ -66,6 +66,33 @@ ZIPS: list[str] = [zip_name(c) for c in CODES]
 HOME: dict[str, str] = {c: lg.home for c, lg in LEAGUES.items()}
 
 
+# Domestic first-class competitions (four-day cricket), rated with the Tests (docs/first_class_design.md). Their
+# downloads are https://cricsheet.org/downloads/<code>_json.zip, saved as data/raw/first_class/<code>_json.zip.
+# Counties and states keep their players for years and differ a lot in strength, so every one is side_level.
+FIRST_CLASS: dict[str, League] = {
+    "cch": League("County Championship", "County Championship (England)", "England", 1,
+                  ("COUNTY", "#14365d", "#fff", "#c8102e", "England"), league_season=False, side_level=True),
+    "ssh": League("Sheffield Shield", "Sheffield Shield (Australia)", "Australia", 7,
+                  ("SHIELD", "#00543c", "#fff", "#ffcd00", "Australia"), league_season=False, side_level=True),
+    "pks": League("Plunket Shield", "Plunket Shield (New Zealand)", "New Zealand", 7,
+                  ("PLUNKET", "#111", "#fff", "#9bc4e2", "New Zealand"), league_season=False, side_level=True),
+}
+FC_CODES: tuple[str, ...] = tuple(FIRST_CLASS)
+
+
+def fc_zip_name(code: str) -> str:
+    """Path of a first-class competition's Cricsheet zip, relative to data/raw."""
+    return f"first_class/{code}_json.zip"
+
+
+FC_ZIPS: list[str] = [fc_zip_name(c) for c in FC_CODES]
+
+
+def competition(code: str) -> League | None:
+    """A T20 league or a first-class competition by its Cricsheet code."""
+    return LEAGUES.get(code) or FIRST_CLASS.get(code)
+
+
 def ui_info() -> list[dict]:
     """For the browser (/api/meta): label, long name and badge of each league, in order."""
     return [{"id": c, "label": lg.label, "long": lg.long, "badge": list(lg.badge)} for c, lg in LEAGUES.items()]

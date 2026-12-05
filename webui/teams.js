@@ -63,6 +63,22 @@ const TEAM_ID = {
   'Sikkim': ['SKM', '#e53935', '#fff', '#fff59d'], 'Tamil Nadu': ['TN', '#fbc02d', '#111', '#1565c0'],
   'Tripura': ['TRI', '#6d4c41', '#fff', '#a5d6a7'], 'Uttar Pradesh': ['UP', '#1e88e5', '#fff', '#ffee58'],
   'Uttarakhand': ['UKD', '#00897b', '#fff', '#ffab91'], 'Vidarbha': ['VID', '#ff8f00', '#111', '#283593'],
+  // first-class sides: the 18 counties, Australia's six states, New Zealand's six associations (engine/first_class.py)
+  'Derbyshire': ['DER', '#1b3f7a', '#fff', '#ffcc00'], 'Durham': ['DUR', '#0b2d6b', '#fff', '#f5c400'],
+  'Essex': ['ESS', '#1e2c5a', '#fff', '#c8102e'], 'Glamorgan': ['GLA', '#00205b', '#fff', '#f9b700'],
+  'Gloucestershire': ['GLO', '#00338d', '#fff', '#e31b23'], 'Hampshire': ['HAM', '#163a63', '#fff', '#e8b923'],
+  'Kent': ['KNT', '#d2232a', '#fff', '#f2f2f2'], 'Lancashire': ['LAN', '#d71920', '#fff', '#0b2a5b'],
+  'Leicestershire': ['LEI', '#1b7a3e', '#fff', '#f6c400'], 'Middlesex': ['MDX', '#13264f', '#fff', '#e5007e'],
+  'Northamptonshire': ['NHT', '#7d2248', '#fff', '#f2b705'], 'Nottinghamshire': ['NOT', '#0f5132', '#fff', '#f6c400'],
+  'Somerset': ['SOM', '#111', '#fff', '#a3203f'], 'Surrey': ['SUR', '#1a2b6d', '#fff', '#bfa15a'],
+  'Sussex': ['SUS', '#00539f', '#fff', '#ffd100'], 'Warwickshire': ['WAR', '#0a1d3b', '#fff', '#e4002b'],
+  'Worcestershire': ['WOR', '#00553d', '#fff', '#d9d9d9'], 'Yorkshire': ['YOR', '#1a3a8f', '#fff', '#ffcd00'],
+  'New South Wales': ['NSW', '#6cace4', '#002b5c', '#002b5c'], 'Queensland': ['QLD', '#7b0e2f', '#fff', '#f6c400'],
+  'South Australia': ['SA', '#e4002b', '#fff', '#002b5c'], 'Tasmania': ['TAS', '#006a4e', '#fff', '#c8102e'],
+  'Victoria': ['VIC', '#002b5c', '#fff', '#7fb2e5'], 'Western Australia': ['WAU', '#f6c400', '#111', '#00205b'],
+  'Auckland Aces': ['AKL', '#1a3a8f', '#fff', '#6cace4'], 'Canterbury': ['CTB', '#c8102e', '#fff', '#111'],
+  'Central Stags': ['CD', '#007a3d', '#fff', '#f2c94c'], 'Northern Districts': ['ND', '#111', '#fff', '#00a651'],
+  'Otago Volts': ['OTG', '#f6c400', '#111', '#003b70'], 'Wellington Firebirds': ['WEL', '#a50021', '#fff', '#f6c400'],
 };
 // leagues (setup cards): badge text, background, text colour, accent, country. Filled from /api/meta
 // (engine/leagues.py, the one list of leagues) by setLeagueInfo().

@@ -40,14 +40,15 @@ from engine.state_career import StateCareer, load as career_from_json, start_sea
 from engine import test_career
 from engine.test_career import TestCareer
 from engine.draft import DEFAULT_TEAMS, Draft
-from engine import domestic
-from engine.leagues import LEAGUES, ui_info as league_info
+from engine import domestic, first_class
+from engine.leagues import FIRST_CLASS, LEAGUES, ui_info as league_info
 from engine import stand_in
 from engine.data import ratings
 from engine.render import full_text, match_report
 from engine.tournament import KO_NEED, match_count, play_series, play_tournament, save
 from engine.test_series import SIZES as TEST_SIZES, nation_of, play_test_series
 from engine.test_tournament import WTC_TESTS, play_wtc, wtc_match_count
+from engine.first_class import play_first_class
 
 ROOT = Path(__file__).resolve().parent.parent
 UI = ROOT / "webui"
@@ -79,7 +80,7 @@ def league_season(league: str | None, season: str | None) -> dict | None:
 LIMITED = ("t20", "odi")
 FMTS = LIMITED + ("test",)
 FMT_NAME = history.FMT_NAME
-TEST_MODES = ("series", "tournament", "draft", "auction", "wtc", "league")       # the run modes a Test can be played in
+TEST_MODES = ("series", "tournament", "draft", "auction", "wtc", "league", "firstclass")       # the run modes a Test can be played in
 TEST_LENGTHS = ("3", "4", "5", "6", "timeless")       # days in a Test (every mode that plays Tests chooses)
 SERIES_MAX = 10                # matches in a limited-overs series (a Test series: engine/test_series.py SIZES)
 
@@ -108,12 +109,13 @@ def test_length_words(p: dict) -> str:
 
 
 NOT_FOR_TESTS = ("Tests can be played as a Match / Series, a Tournament, the World Test Championship, a League "
-                 "season, a draft or auction league, a Test career, or a Two players game; this mode is for T20 and "
-                 "ODI.")
+                 "season, a first-class season, a draft or auction league, a Test career, or a Two players game; "
+                 "this mode is for T20 and ODI.")
 
 COMP_LABELS = {
     "t20i_full": "T20 internationals (full members)", "t20i": "T20 internationals (all teams)",
     **{c: lg.long for c, lg in LEAGUES.items()},
+    **{c: lg.long for c, lg in FIRST_CLASS.items()},
     "odi_full": "ODIs (full members)", "odi": "ODIs (all teams)",
     "test_full": "Tests (full members)", "test": "Tests (all teams)",
 }
