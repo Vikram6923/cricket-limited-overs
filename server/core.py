@@ -22,6 +22,7 @@ import shutil
 import socket
 import threading
 import time
+import mimetypes
 import traceback
 import webbrowser
 from collections import Counter
@@ -147,6 +148,8 @@ def league_format_error(n_teams: int, rounds: int, groups: int, ko: str) -> str 
         return f"This knockout format needs at least {need} teams."
     return None
 
+# ES modules (webui/vendor/three) are refused unless served as JavaScript; some Windows set-ups map .js to text/plain
+mimetypes.add_type("text/javascript", ".js")
 app = Flask(__name__, static_folder=None)
 # MULTI (set by --public): every browser is its own visitor. Otherwise everyone shares LOCAL (one person, maybe
 # with a phone on the same Wi-Fi), with the folders above.

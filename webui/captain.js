@@ -52,6 +52,7 @@ function capRender(st) {
     return;
   }
   if (q.id === CAP.qid) return;
+  if (b3Intercept(st, q)) return;
   const prev = CAP.q;
   CAP.qid = q.id; CAP.q = q; CAP.manual = cap.manual; CAP.auto = {};
   CAP.land = null;                            // a replay still playing from the last question must not land on this one
@@ -112,8 +113,8 @@ function capReplay(q, ask, prev) {
     if (/INPUT|SELECT|TEXTAREA/.test(e.target.tagName) || sheetOpen()) return;
     if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); skip(); }
   };
-  if (!evs.length) { land(); if (q.kind === 'ball') HL.idle($('hl-box'), nextBall(q)); return; }
-  HL.play(evs, $('hl-box'), {onLand: () => land(false)});
+  if (!evs.length) { land(); if (q.kind === 'ball' && !b3On(q)) HL.idle($('hl-box'), nextBall(q)); return; }
+  HL.play(evs, $('hl-box'), {onLand: () => land(false), fmt: (q.state || {}).format});
 }
 /* after a stretch played on (Key moments, a Sim): one line over the field, e.g. "Wicket · Overs 2–5: 43/1 ·
    Kohli 27*". It starts after the person's own last ball when that ball is in `since`. */
@@ -139,7 +140,7 @@ function gapLine(prev, q) {
 }
 function nextBall(q) {
   return {phase: q.phase, plan: q.side === 'bowl' ? (q.bowler.bars || 5) : 5, bowl_type: isSpin(q.bowler.kind) ? 'spin' : 'pace',
-    bowler: q.bowler.name, batter: q.striker.name, foot: q.free_hit ? 'Free hit' : ''};
+    bowler: q.bowler.name, batter: q.striker.name, foot: q.free_hit ? 'Free hit' : '', fmt: (q.state || {}).format};
 }
 
 /* the score bug, this over and the one-line player cards, from a question (or a bare state: two players waiting) */
@@ -483,8 +484,10 @@ function qBall(q) {
   drawBars();
   const test = q.unit === 'over';              // a Test: the bars are set before an over
   const send = (until, more) => { CAP.keys = null; HL.stop(); capSend({...(bat ? {bat: CAP.vals} : {bowl: CAP.vals}), until, ...(bat && q.tail ? {farm: !!q.tail.on} : {}), ...(more || {})}); };
-  const next = () => send(capLen() === 'key' ? 'key' : test ? 'over' : 'ball');     // Key moments: the engine plays on between them
+  const until = capLen() === 'key' ? 'key' : test ? 'over' : 'ball';     // Key moments: the engine plays on between them
+  const next = () => (b3On(q) ? b3Ball(q, until) : send(until));
   CAP.send = send;
+  if (b3On(q)) b3Ready(q);
   actMain(test ? MAIN_OVER : MAIN_LABEL.ball, next, true);
   btns(false);
   $('cap-over-btn').textContent = test ? 'Sim session' : 'Sim over';
@@ -508,6 +511,7 @@ function drawBars() {
   $('cap-bars').innerHTML = `<div class="bars-h"><span class="who"><b>${esc(sur(who.name))}</b>’s ${bat ? 'approach' : 'plan'}</span>
       <button class="info" id="cap-info" title="How the bars work">i</button>
       ${chips ? `<span class="bh-chips">${chips}</span>` : ''}
+      ${b3Can(q) ? `<button class="b3-tog ${b3Pref() ? 'on' : ''}" id="cap-b3" aria-pressed="${b3Pref()}" title="Face the ball yourself in 3D: swipe or drag to play each shot">&#127951; Play shots</button>` : ''}
       <span class="word"><small class="full-only">${v} · </small>${words[v]}</span></div>${barsHTML(who.id, v, words)}`;
   $('cap-bars').querySelectorAll('.cbars button').forEach(b => b.onclick = () => setBars(+b.dataset.v));
   const strip = $('cap-bars').querySelector('.bh-chips');
@@ -516,6 +520,7 @@ function drawBars() {
     fade(); strip.onscroll = fade;
   }
   if ($('cap-ns')) $('cap-ns').onclick = () => { CAP.view = CAP.view === 'ns' ? 'st' : 'ns'; drawBars(); };
+  if ($('cap-b3')) $('cap-b3').onclick = () => b3Toggle(q);
   if (q.unit === 'over' && CAP.send) testBarWire(q, CAP.send);
   $('cap-info').onclick = () => { CAP.sheetKind = 'info'; openSheet(bat
     ? `<h3>Approach</h3><p>Higher = more runs, more risk. 5 is how real teams bat here.</p><p class="muted" style="margin-top:8px">Keys 1–9, Space = next ${q.unit === 'over' ? 'over' : 'ball'}.</p>
@@ -531,7 +536,57 @@ function setBars(v) {
   CAP.vals[who.id] = v;
   drawBars();
 }
-document.addEventListener('keydown', e => { if (CAP.keys) CAP.keys(e); });
+document.addEventListener('keydown', e => {
+  if (BAT3D.onKey(e)) { e.preventDefault(); return; }
+  if (CAP.keys) CAP.keys(e);
+});
+
+/* Play shots (webui/bat3d.js, docs/physics_play_research.md): the person faces the ball in 3D and swipes; the shot
+   goes with the ball's answer, the engine rolls the ball, and the 3D view shows what it decided. Batting only, in
+   T20s and ODIs, one person (two players would need the timing judged on the server). The choice is remembered. */
+const B3_KEY = 'lo.playShots';
+const b3Pref = () => lsGet(B3_KEY) === '1';
+const b3Can = q => !!q && q.kind === 'ball' && q.side === 'bat' && q.unit !== 'over' && !mpOn() && BAT3D.supported();
+const b3On = q => b3Can(q) && b3Pref();
+function b3Toggle(q) {
+  lsSet(B3_KEY, b3Pref() ? '0' : '1');
+  drawBars();
+  if (b3On(q)) b3Ready(q);
+  else { BAT3D.unmount(); HL.idle($('hl-box'), nextBall(q)); }
+}
+function b3Ready(q) {
+  BAT3D.ready($('hl-box'), q).catch(err => {
+    lsSet(B3_KEY, '0'); toast('Play shots needs 3D: ' + err.message, true);
+    drawBars(); HL.idle($('hl-box'), nextBall(q));
+  });
+}
+/* bowl the ball in 3D; the shot is sent the moment it is played, while the ball is still on its way */
+function b3Ball(q, until) {
+  if (CAP.b3) return;
+  CAP.keys = null; btns(true); coachHide(true);
+  CAP.b3 = {q, st: 'bowl'};
+  BAT3D.onAbort(() => { CAP.b3 = null; poll(); });
+  BAT3D.bowl($('hl-box'), q, shot => { if (CAP.b3) CAP.b3.st = 'wait'; CAP.send(until, {shot}); })
+    .catch(err => { CAP.b3 = null; toast(err.message, true); btns(false); });
+}
+/* the status after a played shot: the 3D view shows the person's ball first (it leaves the 2D replay), then the
+   screen moves on with the newest status. True while it is showing. */
+function b3Intercept(st, q) {
+  const b = CAP.b3;
+  if (!b) return false;
+  if (b.st === 'show') { b.next = st; return true; }
+  if (b.st !== 'wait') return false;
+  const ev = (q.since || []).find(e => e.shot);
+  if (!ev) { CAP.b3 = null; BAT3D.unmount(); return false; }
+  b.st = 'show'; b.next = st;
+  BAT3D.result(ev, () => {
+    const s2 = b.next, p = s2.captain && s2.captain.pending;
+    CAP.b3 = null;
+    if (p) p.since = (p.since || []).filter(x => !(x.innings === ev.innings && x.n === ev.n));
+    capRender(s2);
+  });
+  return true;
+}
 
 /* the XI: the suggested side as a list and one button; editing (order, keeper, swaps, substitutes) behind Edit */
 function qXI(q) {

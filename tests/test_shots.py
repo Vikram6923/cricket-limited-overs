@@ -1,0 +1,210 @@
+"""Shots the person plays (webui/bat3d.js, docs/physics_play_research.md): a shot's intent sets that ball's bars and
+its quality moves the odds; a neutral shot is the engine unchanged; a shot lasts one ball; junk is ignored. Where the
+ball met the bat (middle, edge, miss: design C, section 9.9) conditions the ball, and averaged over the contacts the
+engine itself implies it is the engine exactly."""
+from __future__ import annotations
+
+import json
+import math
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+from engine import simulate_match  # noqa: E402
+from engine.ballmodel import CONTACTS, BallModel  # noqa: E402
+from engine.control import Controller  # noqa: E402
+from engine.situation import SHOT_BARS, Situation, shot_of  # noqa: E402
+from test_aggression import GAMES, TEAMS, play  # noqa: E402
+from test_engine import check_card  # noqa: E402
+
+
+class Shots(Controller):
+    """Ball by ball, every ball: plays `shot` when batting (and sends it when bowling too, where it must be
+    ignored); records the balls sent back for the highlights."""
+
+    def __init__(self, team, shot):
+        super().__init__(team, {"ball"})
+        self.shot, self.balls, self.asked = shot, [], 0
+
+    def decide(self, q):
+        self.balls += q["since"]
+        self.asked += 1
+        ans = {"until": None, "shot": self.shot}
+        if q["side"] == "bat":
+            ans["bat"] = {q["striker"]["id"]: 5, q["non_striker"]["id"]: 5}
+        return ans
+
+
+def main() -> None:
+    # the checks on an answer
+    assert shot_of(None) is None and shot_of({"intent": "smash", "q": 1}) is None
+    assert shot_of({"intent": "loft", "q": "x"}) is None and shot_of({"intent": "loft", "q": float("nan")}) is None
+    assert shot_of({"intent": "loft", "q": 7})["q"] == 1.0 and shot_of({"intent": "block"})["q"] == 0.0
+    assert shot_of({"intent": "ground", "q": 0.2, "angle": 400})["angle"] == 40.0
+    assert "angle" not in shot_of({"intent": "ground", "q": 0.2, "angle": "left"})
+    assert shot_of({"intent": "ground", "q": 0.2, "contact": "edge"})["contact"] == "edge"
+    assert "contact" not in shot_of({"intent": "ground", "contact": "thick"})
+    assert "contact" not in shot_of({"intent": "leave", "contact": "miss"})          # a leave never touches the bat
+
+    assert shot_of({"intent": "leave", "wide": True})["wide"] is True and "wide" not in shot_of({"intent": "leave", "wide": 1})
+
+    contact_given()
+    contact_matches()
+    wides_follow()
+
+    # the multipliers: 0 changes nothing, better shots score more and get out less
+    sit = Situation("t20", GAMES["t20"][2], GAMES["t20"][3])
+    base = sit.multipliers(1, 60, 2, 80, None, 20)
+    assert sit.with_shot(base, 0.0) is base
+    good, bad = sit.with_shot(base, 1.0), sit.with_shot(base, -1.0)
+    for m in ("four", "six", "runs"):
+        assert bad[m] < base.get(m, 1.0) < good[m], m
+    assert good["wkt"] < base["wkt"] < bad["wkt"]
+    assert math.isclose(good["wkt"] * bad["wkt"], base["wkt"] ** 2)
+
+    # a neutral ground shot (5 bars, q = 0) every ball is the engine as calibrated, ball for ball; the balls sent
+    # back carry the shot
+    for fmt in GAMES:
+        for seed in range(4):
+            c = Shots(GAMES[fmt][0], {"intent": "ground", "q": 0, "angle": 30})
+            card = play(fmt, seed, c)
+            assert json.dumps(play(fmt, seed)["innings"]) == json.dumps(card["innings"]), (fmt, seed)
+            mine = [b for b in c.balls if b["batting"] == GAMES[fmt][0]]
+            assert mine and all(b["shot"] == {"intent": "ground", "q": 0.0, "angle": 30.0} and b["bars"] == 5
+                                for b in mine), mine[:2]
+            assert all(b["shot"] is None for b in c.balls if b["batting"] != GAMES[fmt][0])   # bowling: ignored
+
+    # each intent is its bars; random shots keep the laws
+    for intent, bars in SHOT_BARS.items():
+        c = Shots(GAMES["t20"][0], {"intent": intent, "q": 0.3})
+        card = play("t20", 1, c)
+        check_card(card, "t20")
+        assert all(b["bars"] == bars for b in c.balls if b["batting"] == GAMES["t20"][0]), intent
+
+    # good shots score faster and lose fewer wickets than bad ones (same seeds, batting first)
+    a, b, comp, year = GAMES["t20"]
+    rate, wk = {}, {}
+    for q in (-1.0, 1.0):
+        r = bl = w = 0
+        for seed in range(40):
+            card = simulate_match(TEAMS[a], TEAMS[b], "t20", comp, year, seed=seed,
+                                  control={a: Shots(a, {"intent": "ground", "q": q})}, toss=a, decision="bat")
+            r += card["innings"][0]["runs"]
+            bl += card["innings"][0]["balls"]
+            w += card["innings"][0]["wickets"]
+        rate[q], wk[q] = 6 * r / bl, w / 40
+    assert rate[1.0] > rate[-1.0] + 1 and wk[1.0] < wk[-1.0] - 2, (rate, wk)
+    print("shot tests passed: run rate", {k: round(v, 2) for k, v in rate.items()},
+          "wickets", {k: round(v, 1) for k, v in wk.items()})
+
+
+def contact_given() -> None:
+    """Bayes on where it met the bat: for every format, phase and type of bowler the contacts' balls, weighted by
+    how often the engine implies each contact, are the engine's ball; and each contact looks like itself."""
+    probs = {"t20": {"W": 0.05, "RO": 0.004, "6": 0.05, "4": 0.1, "0": 0.33, "1": 0.37, "2": 0.091, "3": 0.005},
+             "odi": {"W": 0.03, "RO": 0.003, "6": 0.01, "4": 0.08, "0": 0.5, "1": 0.32, "2": 0.052, "3": 0.005},
+             "test": {"W": 0.018, "RO": 0.001, "6": 0.003, "4": 0.06, "0": 0.75, "1": 0.13, "2": 0.03, "3": 0.008}}
+    for fmt, p in probs.items():
+        m = BallModel(json.loads((ROOT / "data" / "engine" / f"basics_{fmt}.json").read_text(encoding="utf-8")))
+        for phase in m.b["dismissal"]:
+            for bt in ("pace", "spin"):
+                mix = m.mix(phase, bt)
+                got = {c: m.given(p, mix, c) for c in CONTACTS}
+                assert math.isclose(sum(g[2] for g in got.values()), 1.0)
+                for k in p:
+                    assert math.isclose(sum(g[2] * g[0][k] for g in got.values()), p[k], abs_tol=1e-12), (fmt, phase, k)
+                tot = sum(mix.values())
+                for d in mix:
+                    assert math.isclose(sum(g[2] * g[0]["W"] * g[1][d] for g in got.values()) / p["W"], mix[d] / tot,
+                                        abs_tol=1e-9), (fmt, phase, d)
+                mid, edge, miss = (got[c][0] for c in CONTACTS)
+                assert miss["4"] == miss["6"] == miss["1"] == miss["RO"] == 0 and miss["0"] > 0.8    # nothing off the bat
+                assert edge["W"] > 2 * p["W"] > mid["W"] * 2 and mid["6"] > p["6"] > edge["6"]
+                assert got["edge"][1]["caught_keeper"] > mix["caught_keeper"] / tot
+                assert set(k for k, v in got["miss"][1].items() if v) <= {"bowled", "lbw", "stumped"}
+                if fmt == "t20":                # false shots about one ball in four, a wicket every 4.5-5.5 of them
+                    false = got["edge"][2] + got["miss"][2]
+                    assert 0.2 < false < 0.28 and 4.5 < false / p["W"] < 5.5, (phase, bt, false)
+
+
+class Contacts(Shots):
+    """Plays a ground shot that always meets the bat the same way."""
+
+    def __init__(self, team, contact):
+        super().__init__(team, {"intent": "ground", "q": 0.0, "contact": contact})
+
+
+def contact_matches() -> None:
+    """Whole matches: a batting side that always misses scores nothing off the bat and is out only bowled, lbw or
+    stumped; one that always edges is caught behind far more; middling every ball scores fastest and loses fewest;
+    with a contact, a match still replays the same."""
+    a, b, comp, year = GAMES["t20"]
+    rate, wk, kinds, bat_runs = {}, {}, {}, {}
+    for c in CONTACTS:
+        r = bl = w = br = 0
+        kk = {}
+        for seed in range(12):
+            ctl = Contacts(a, c)
+            card = simulate_match(TEAMS[a], TEAMS[b], "t20", comp, year, seed=seed, control={a: ctl}, toss=a,
+                                  decision="bat")
+            inn = card["innings"][0]
+            r, bl, w = r + inn["runs"], bl + inn["balls"], w + inn["wickets"]
+            for x in ctl.balls:
+                if x["batting"] == a:
+                    br += x["runs"]
+                    if x["wicket"]:
+                        kk[x["wicket"]] = kk.get(x["wicket"], 0) + 1
+        rate[c], wk[c], kinds[c], bat_runs[c] = 6 * r / bl, w / 12, kk, br
+    assert bat_runs["miss"] == 0 and set(kinds["miss"]) <= {"bowled", "lbw", "stumped"}, kinds["miss"]
+    assert kinds["edge"].get("caught_keeper", 0) > 3 * kinds["middle"].get("caught_keeper", 0), kinds
+    assert rate["middle"] > rate["edge"] > rate["miss"] and wk["middle"] < wk["edge"], (rate, wk)
+    ctl1, ctl2 = Contacts(a, "edge"), Contacts(a, "edge")
+    one = simulate_match(TEAMS[a], TEAMS[b], "t20", comp, year, seed=3, control={a: ctl1}, toss=a, decision="bat")
+    two = simulate_match(TEAMS[a], TEAMS[b], "t20", comp, year, seed=3, control={a: ctl2}, toss=a, decision="bat")
+    assert json.dumps(one["innings"]) == json.dumps(two["innings"])
+    print("contact: run rate", {k: round(v, 2) for k, v in rate.items()}, "wickets", {k: round(v, 1) for k, v in wk.items()})
+
+
+class Wides(Shots):
+    """Says each ball's wide the way the 3D view does: at the p_wide the question sends (or never, with p=0)."""
+
+    def __init__(self, team, seed, never=False):
+        super().__init__(team, {"intent": "ground", "q": 0.0})
+        self.r, self.never, self.p = __import__("random").Random(seed), never, []
+
+    def decide(self, q):
+        ans = super().decide(q)
+        if q["side"] == "bat":
+            self.p.append(q["bowler"]["p_wide"])
+            ans["shot"] = {**self.shot, "wide": (not self.never) and self.r.random() < q["bowler"]["p_wide"]}
+        return ans
+
+
+def wides_follow() -> None:
+    """The wide the 3D view says is the wide: told never, a side faces none (no-balls still come); told at the
+    question's p_wide, wides come at about the engine's own rate."""
+    a, b, comp, year = GAMES["t20"]
+    count = {"engine": [0, 0], "never": [0, 0], "told": [0, 0]}      # wides, no-balls
+    for seed in range(16):
+        base = Shots(a, {"intent": "ground", "q": 0.0})
+        simulate_match(TEAMS[a], TEAMS[b], "t20", comp, year, seed=seed, control={a: base}, toss=a, decision="bat")
+        for key, ctl in (("engine", base), ("never", Wides(a, seed, True)), ("told", Wides(a, seed))):
+            if key != "engine":
+                simulate_match(TEAMS[a], TEAMS[b], "t20", comp, year, seed=seed, control={a: ctl}, toss=a, decision="bat")
+            for x in ctl.balls:
+                if x["batting"] == a:
+                    count[key][0] += x["extra"] == "w"
+                    count[key][1] += x["extra"] == "nb"
+    assert count["never"][0] == 0 and count["never"][1] > 0, count
+    assert 0.6 * count["engine"][0] <= count["told"][0] <= 1.5 * count["engine"][0], count
+    print("wides: engine", count["engine"], "told never", count["never"], "told at p_wide", count["told"])
+
+
+def test_shots():
+    main()
+
+
+if __name__ == "__main__":
+    main()

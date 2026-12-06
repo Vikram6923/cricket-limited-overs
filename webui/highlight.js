@@ -1,8 +1,9 @@
 /* Highlights for ball-by-ball play (docs/match_play_design.md): a top-down ground with the field, the ball's
    path, runners, flying stumps, and a side-on strip showing the length. The engine decides what happened (runs,
    extras, the wicket and the catcher: Match.log_ball); Cricsheet records no shot direction, field or length, so
-   those are drawn here from rules (the batter's hand, the phase, the bowling plan, the kind of outcome), seeded by
-   the ball so a replay looks the same. Presentation only. */
+   those are drawn here, seeded by the ball so a replay looks the same: the length behind each outcome, the speed
+   and where the shot went come from ball tracking (hawkeye.js: Hawk-Eye's wagon wheels and lengths by format), the
+   field from rules (the phase, the bowling plan), and a boundary goes through a gap in it. Presentation only. */
 'use strict';
 
 const HL = (() => {
@@ -29,7 +30,7 @@ const HL = (() => {
   const LEN_ZB = {yorker: 0.95, full: 0.82, good: 0.66, short: 0.45};  // bounce point, top-down
   const LEN_WORD = {yorker: 'yorker', full: 'full', good: 'good length', short: 'short'};
 
-  let token = 0;
+  let token = 0, fmtNow = 't20';            // the match's format (play / idle say it): which tracking tables
   const level = () => { try { return localStorage.getItem('hlLevel') || 'all'; } catch (e) { return 'all'; } };   // every ball, fast
   const still = () => { try { return matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) { return false; } };
   const setLevel = v => { try { localStorage.setItem('hlLevel', v); } catch (e) { /* private window */ } };
@@ -71,11 +72,26 @@ const HL = (() => {
   // what the ball did, from what the engine says happened
   function plan(e) {
     const r = rng(`${e.innings}|${e.over}|${e.ball}|${e.batter_id}|${e.n}`);
-    const hand = e.hand, spin = e.bowl_type === 'spin';
+    const hand = e.hand, spin = e.bowl_type === 'spin', fmt = e.fmt || fmtNow;
+    const lenOf = (outcome, rule) => (HK.ok && HK.lenFor(fmt, spin, outcome, r)) || pick(r, rule);
+    // where a shot for these runs goes (tracking), tried a few times for the one furthest from the deep fielders
+    const wheel = (runs, len, n, rule) => {
+      if (!HK.ok) return rule();
+      let best = null, bd = -1;
+      for (let k = 0; k < n; k++) {
+        const a = HK.shotAngle(fmt, runs, len, r);
+        if (a === null) return rule();
+        const d = Math.min(...field.filter(f => f.deep).map(f => angDist(a, f.a)), 999);
+        if (d > bd) { bd = d; best = a; }
+      }
+      return best;
+    };
     const field = fieldFor(e).map(n => ({name: n, a: POS[n][0], deep: POS[n][1] >= 0.9, p: place(n, hand)}));
     const keeper = {x: BAT.x, y: BAT.y + 22};
     const s = {hand, field, keeper, len: 'good', line: 0, shot: null, label: '', color: 'var(--text)', runs: e.runs,
       ran: e.ran || 0, stumps: false, catcher: null, chaser: null, speed: spin ? Math.round(between(r, 80, 95)) : Math.round(between(r, 126, 148))};
+    const kind = e.bowl_kind || e.bowl_type, mean = HK.ok && HK.bowlerSpeed(fmt, kind, rng(`bowler|${e.bowler || kind}`)());
+    if (mean) s.speed = Math.round(3.6 * Math.max(spin ? 17 : 24, mean + (HK.speedDelta(fmt, kind, e.phase, e.over, r) || 0)));
     const gapAngle = (lo, hi) => {                     // the angle in [lo, hi] furthest from any deep fielder
       let best = lo, bd = -1;
       for (let k = 0; k < 12; k++) {
@@ -95,50 +111,51 @@ const HL = (() => {
       return s;
     }
     if (w === 'bowled' || w === 'hit_wicket') {
-      s.len = spin ? pick(r, ['full', 'good']) : pick(r, ['yorker', 'yorker', 'full', 'good']);
+      s.len = lenOf('bowled', spin ? ['full', 'good'] : ['yorker', 'yorker', 'full', 'good']);
       s.shot = {to: {x: BAT.x, y: BAT.y + 9}, h: 0, kind: 'stumps'}; s.stumps = true;
       s.label = w === 'bowled' ? 'BOWLED' : 'HIT WICKET'; s.color = 'var(--red)';
     } else if (w === 'lbw') {
-      s.len = spin ? pick(r, ['full', 'good']) : pick(r, ['yorker', 'full', 'full']);
+      s.len = lenOf('lbw', spin ? ['full', 'good'] : ['yorker', 'full', 'full']);
       s.shot = {to: {x: BAT.x + 4, y: BAT.y - 3}, h: 0, kind: 'pad'}; s.label = 'LBW'; s.color = 'var(--red)';
     } else if (w === 'stumped') {
-      s.len = pick(r, ['full', 'good']);
+      s.len = lenOf('stumped', ['full', 'good']);
       s.shot = {to: keeper, h: 0, kind: 'keeper'}; s.stumps = true; s.charge = true;
       s.label = 'STUMPED'; s.color = 'var(--red)';
     } else if (w === 'caught_keeper') {
-      s.len = pick(r, ['good', 'good', 'short']);
+      s.len = lenOf('caught', ['good', 'good', 'short']);
       s.catcher = {name: e.fielder, p: e.fielder_role === 'keeper' ? keeper : place('slip', hand)};
       s.shot = {to: s.catcher.p, h: 6, kind: 'edge'}; s.label = 'CAUGHT BEHIND'; s.color = 'var(--red)';
     } else if (w === 'caught_bowler') {
-      s.len = pick(r, ['full', 'good']);
+      s.len = lenOf('caught', ['full', 'good']);
       s.catcher = {name: e.fielder, p: {x: BOWL_END.x + 6, y: BOWL_END.y + 6}};
       s.shot = {to: s.catcher.p, h: 10, kind: 'air'}; s.label = 'CAUGHT AND BOWLED'; s.color = 'var(--red)';
     } else if (w === 'caught_fielder') {
-      s.len = pick(r, ['short', 'good', 'good', 'full']);
+      s.len = lenOf('caught', ['short', 'good', 'good', 'full']);
       const deep = field.filter(f => f.deep), ring = field.filter(f => !f.deep);
       const f = (deep.length && (e.phase === 'death' || r() < 0.6)) ? pick(r, deep) : pick(r, ring);
       s.catcher = {name: e.fielder, p: f.p, pos: f.name};
       s.shot = {to: f.p, h: f.deep ? 60 : 16, kind: 'air'}; s.label = 'CAUGHT'; s.color = 'var(--red)';
     } else if (w === 'run_out') {
+      s.len = lenOf('run', ['good', 'full']);
       const f = pick(r, field.filter(x => !x.deep));
       s.shot = {to: lerpP(BAT, f.p, 0.8), h: 0, kind: 'ground'}; s.chaser = f;
       s.throwTo = e.out_end === 'striker' ? {x: BAT.x, y: BAT.y + 8} : {x: BOWL_END.x, y: BOWL_END.y - 8};
       s.label = 'RUN OUT'; s.color = 'var(--red)'; s.runout = e.out_end;
     } else if (e.runs === 6) {
-      s.len = pick(r, ['short', 'full', 'full', 'good']);
-      const a = s.len === 'short' ? gapAngle(-110, -60) : gapAngle(-50, 45);
+      s.len = lenOf(6, ['short', 'full', 'full', 'good']);
+      const a = wheel(6, s.len, 3, () => (s.len === 'short' ? gapAngle(-110, -60) : gapAngle(-50, 45)));
       s.shot = {to: at(a, 1.14, hand), h: 95, kind: 'air'}; s.label = 'SIX'; s.color = 'var(--green)';
     } else if (e.runs === 4) {
-      s.len = pick(r, ['short', 'full', 'good']);
-      const a = s.len === 'short' ? (r() < 0.5 ? gapAngle(70, 120) : gapAngle(-110, -70))
-        : s.len === 'full' ? (r() < 0.5 ? gapAngle(10, 70) : gapAngle(-70, -10)) : gapAngle(-150, 150);
+      s.len = lenOf(4, ['short', 'full', 'good']);
+      const a = wheel(4, s.len, 3, () => (s.len === 'short' ? (r() < 0.5 ? gapAngle(70, 120) : gapAngle(-110, -70))
+        : s.len === 'full' ? (r() < 0.5 ? gapAngle(10, 70) : gapAngle(-70, -10)) : gapAngle(-150, 150)));
       const to = at(a, 1.0, hand);
       s.shot = {to, h: 0, kind: 'ground'}; s.chaser = nearest(to, true);
       s.label = 'FOUR'; s.color = 'var(--blue)';
     } else if (e.runs > 0) {
-      s.len = pick(r, ['good', 'full', 'short']);
-      const frac = {1: 0.42, 2: 0.74, 3: 0.9}[e.runs] || 0.42;
-      const a = between(r, -150, 150), to = at(a, frac, hand);
+      s.len = lenOf(e.runs, ['good', 'full', 'short']);
+      const frac = (HK.ok && HK.reach(fmt, e.runs, r)) || {1: 0.42, 2: 0.74, 3: 0.9}[e.runs] || 0.42;
+      const a = wheel(e.runs, s.len, 1, () => between(r, -150, 150)), to = at(a, Math.min(0.95, frac), hand);
       s.shot = {to, h: e.runs >= 2 ? 0 : 0, kind: 'ground'}; s.chaser = nearest(to, e.runs >= 2);
       s.label = `${e.runs} RUN${e.runs > 1 ? 'S' : ''}`; s.color = 'var(--text)';
     } else if (e.extra === 'b' || e.extra === 'lb') {
@@ -147,9 +164,14 @@ const HL = (() => {
       s.shot = {to, h: 0, kind: 'ground'}; s.chaser = nearest(to, false);
       s.label = `${e.extra_runs} ${e.extra === 'lb' ? 'LEG BYE' : 'BYE'}${e.extra_runs > 1 ? 'S' : ''}`; s.color = 'var(--muted)';
     } else {
-      s.len = pick(r, ['good', 'good', 'full', 'short']);
+      s.len = lenOf(0, ['good', 'good', 'full', 'short']);
       if (!spin && r() < 0.3) { s.shot = {to: keeper, h: 0, kind: 'keeper'}; s.label = 'LEFT ALONE'; }
-      else { const f = pick(r, field.filter(x => !x.deep)); s.shot = {to: lerpP(BAT, f.p, 0.92), h: 0, kind: 'ground'}; s.label = 'DOT BALL'; }
+      else {
+        // pushed towards a fielder in the ring: the one nearest where dot-ball shots go (tracking), else any
+        const ring = field.filter(x => !x.deep), a = HK.ok ? HK.shotAngle(fmt, 0, s.len, r) : null;
+        const f = a === null ? pick(r, ring) : ring.reduce((m, x) => (angDist(x.a, a) < angDist(m.a, a) ? x : m));
+        s.shot = {to: lerpP(BAT, f.p, 0.92), h: 0, kind: 'ground'}; s.label = 'DOT BALL';
+      }
       s.color = 'var(--muted)';
     }
     if (e.extra === 'nb') { s.label = `NO BALL${e.runs ? ' · ' + s.label : ''}`; s.color = 'var(--amber)'; }
@@ -331,6 +353,7 @@ const HL = (() => {
      ticks then), at once when nothing plays. A newer call stops this one. */
   async function play(events, box, opt = {}) {
     const my = ++token;
+    if (opt.fmt) fmtNow = opt.fmt;
     if (!box) return;
     const lv = level(), evs = events || [];
     const list = lv === 'off' ? [] : evs.filter(e => keyBall(e) || (lv === 'all' && evs.length <= 2));
@@ -363,6 +386,7 @@ const HL = (() => {
   /* the ground with nothing moving: the field for the coming ball (phase, plan, the striker's hand) */
   function idle(box, n) {
     token++;
+    if (n.fmt) fmtNow = n.fmt;
     const e = {innings: 0, over: 0, ball: 0, n: 0, batter_id: '', phase: n.phase || 'powerplay', plan: n.plan || 5,
       hand: n.hand || 'right', bowl_type: n.bowl_type || 'pace', bowler: n.bowler || '', batter: n.batter || '', runs: 0};
     const s = plan(e), d = build(box, e, s);
