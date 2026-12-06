@@ -218,8 +218,22 @@ on a phone too. Modes:
     page, no sound files; M mutes), phones vibrate on contact, a good shot freezes for an instant, and after each
     ball you are told your timing in ms. *Measure my timing* under *?* sets the time offset for a laggy screen
     by having you swipe to a beat (or set it by hand), *Show the pitching spot* helps a beginner read the length,
-    and *Sharp graphics* there (on by default: sun shadows, full resolution) can be turned off on a slow device. Not yet in a Test or with two players. See
-    [docs/physics_play_research.md](docs/physics_play_research.md).
+    and *Sharp graphics* there (on by default: sun shadows, full resolution) can be turned off on a slow device.
+    Each shot is a real cricket stroke picked from the ball and your swipe, as Cricket 07 and the mobile games do
+    it (webui/b3shots.js): forward and back-foot defence, the straight, cover, square and on drives, the flick,
+    glance, late cut, cut, back-foot punch, pull, hook, sweep and slog sweep against spin, the lofted drives, the
+    slog and the upper cut, each with its own bat path, follow-through and footwork (down on one knee for a sweep),
+    and named after the ball. Your swipe leaves a streak on the screen. ⛶ (or F) fills the screen (landscape on
+    a phone) with the score at the top, and a tap between balls (or *▶ Bowl*) bowls the next one. *Level* (Easy,
+    Normal, Hard) widens or narrows the timing window; 🎥 (or C) switches to the TV camera behind the bowler, with
+    the swipe turned to match. Sixes, fours and wickets are replayed side-on in slow motion (a tap skips; it can be
+    turned off). *Practise in the nets* (under *?*) bowls balls that do not count, from pace, left-arm swing,
+    off-spin or leg-spin as you pick, with a chart of every ball's timing, the runs and the average, then takes you
+    back to the match ball. The ground is drawn as on television: bold mowing stripes, the fielding circle, grain
+    in the turf, the sky's light on the players, a crowd that jumps up for a boundary or a wicket, and a willow bat.
+    Not yet in a Test or with two players. See
+    [docs/physics_play_research.md](docs/physics_play_research.md) and
+    [docs/engine_overnight.md](docs/engine_overnight.md) (how other cricket games do it).
   - **Opponent captains: Expert / Average / Easy.** Expert is the engine's own best calls. Weaker computer
     captains sometimes make another call (bowler, next batter, a swap in the XI, the toss, the Impact Player
     moment), the less costly ones more often, so their mistakes are plausible. Measured over 900 IPL 2024 games:
@@ -730,7 +744,7 @@ python tests/test_first_class.py       # first-class seasons: points, bonus poin
 python tests/test_state_career.py      # state career: promotion, relegation, squads, the IPL alongside, the server
 python tests/test_selection.py         # also test_history.py, test_draft.py
 python tests/test_shots.py             # shots played in 3D: intent sets the bars, quality moves the odds, contact (middle/edge/miss) conditions the ball; calibration kept
-python tests/test_ballphys.py          # the 3D view's ball physics against published numbers (swing, bounce, spin, pitches, running), where the bat met the ball, its people (IK, no skating feet, the bowler's release) and the tracking tables (lengths, speeds, wagon wheel); matches the page's copy
+python tests/test_ballphys.py          # the 3D view's ball physics against published numbers (swing, bounce, spin, pitches, running), where the bat met the ball, its people (IK, no skating feet, the bowler's release) and the tracking tables (lengths, speeds, wagon wheel) and the strokes picked for a ball and a swipe; matches the page's copy
 ```
 
 Optional checks: `python scripts/validate_ratings.py` (out-of-sample test of the ratings) and
@@ -784,7 +798,8 @@ webui/             the page: index.html, style.css, one script per screen (base,
                    matchcentre, stats, builder, app) and per room (captain, auction, career, two players),
                    teams.js (team colours, badges); hawkeye.js (draws from the ball-tracking tables in
                    hawkeye_data.js: lengths, lines, speeds, wagon wheels); ballphys.js (ball flight, bounce, roll, pitches, running and
-                   fielding), bat3d.js (the 3D batting view, Play shots), b3body.js (its people: joints, IK, the
+                   fielding), bat3d.js (the 3D batting view, Play shots, its replays and nets),
+                   b3shots.js (its strokes: which one for a ball and a swipe, and its shape), b3body.js (its people: joints, IK, the
                    run cycle, the bowling action, the batter's stance and stride, and the skinned body from
                    b3model.bin) and b3sound.js (its sounds, made
                    with WebAudio), with three.js kept in vendor/three; no scripts or fonts loaded
@@ -854,7 +869,8 @@ tests/             engine, tournament, mode and server tests; run_all.py runs th
 - [ ] Play shots, better physics: the eight-step plan in section 9 of the research doc (steps 1 to 6: real swing
       ranges, spin, pitches and outfields, fielders and running, edges and misses from where the bat met the ball,
       and feel, done; 7, people in motion, a first version done (jointed figures moved by code); 8, lengths, lines,
-      speeds and wagon wheels from Hawk-Eye tracking, done)
+      speeds and wagon wheels from Hawk-Eye tracking, done); strokes, full screen, levels, replays, the TV camera
+      and the nets done (docs/engine_overnight.md)
 - [ ] Later: match settings panel (overs, toss, pitch), player-v-player matchups, an international career world
 
 ## Data, credits and licences

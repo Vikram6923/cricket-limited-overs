@@ -1258,3 +1258,49 @@ svg.chart .dayline{stroke:var(--muted);stroke-dasharray:2 4;stroke-width:1;opaci
 .b3-hk>div span{font-weight:650;letter-spacing:.04em;text-transform:uppercase;font-size:11px}
 .b3-hk>div i{font-style:normal;font-weight:750;font-size:11px;padding:3px 8px;border-radius:5px;background:#2a313c;min-width:92px;text-align:center}
 .b3-hk-note{margin:6px 0 0;font-size:11px;color:#b9c4d4;min-height:1em}
+/* full screen (bat3d.js: setFull): the browser's own, or the page's full-window fallback (an iPhone) */
+.b3-wrap.b3-max{position:fixed;inset:0;z-index:1000;border-radius:0}
+.b3-wrap:fullscreen{border-radius:0}
+body.b3-maxed{overflow:hidden}
+.b3-score{display:none;font-size:.9rem;font-weight:750;margin-bottom:2px}
+.b3-max .b3-score{display:block}
+.b3-ctl .b3-full.on{background:#2b3a4f;border-color:#9fb4d0}
+/* between balls: tap the view, or this, to bowl */
+.b3-go{position:absolute;left:50%;bottom:58px;transform:translateX(-50%);border:0;border-radius:99px;padding:10px 22px;font-weight:750;font-size:1rem;
+  background:rgba(46,232,138,.92);color:#04210f;box-shadow:0 4px 16px rgba(0,0,0,.4);animation:b3pulse 1.6s ease-in-out infinite}
+@keyframes b3pulse{50%{transform:translateX(-50%) scale(1.06)}}
+.b3-level{display:flex;align-items:center;gap:6px;margin-top:10px}
+.b3-level span{margin-right:4px}
+.b3-level button{border:1px solid var(--border2);background:transparent;color:inherit;border-radius:99px;padding:3px 12px;font-size:.8rem}
+.b3-level button.on{background:var(--green);border-color:var(--green);color:#04210f;font-weight:700}
+.b3-fb .b3-stroke{color:#fff;font-weight:700}
+/* the replay (bat3d.js: rpStart) */
+.b3-rp{position:absolute;top:10px;left:50%;transform:translateX(-50%);padding:4px 12px;border-radius:6px;background:rgba(200,30,40,.88);color:#fff;
+  font-weight:800;font-size:.8rem;letter-spacing:.12em;pointer-events:none}
+.b3-rp small{font-weight:500;letter-spacing:0;opacity:.85;margin-left:6px}
+.b3-rping .b3-fb{opacity:0}
+.b3-ctl .b3-cam.on{background:#3a2b4f;border-color:#c0a6e8}
+/* the finger's streak (bat3d.js: swipeDraw) */
+.b3-sw{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible}
+.b3-sw path{fill:none;stroke:rgba(255,255,255,.85);stroke-width:7;stroke-linecap:round;stroke-linejoin:round;filter:drop-shadow(0 0 6px rgba(120,200,255,.8))}
+.b3-sw.off{opacity:0;transition:opacity .35s}
+/* the nets (bat3d.js): the bowler picker, the timing chart and the tally, top left (the words after a ball move down) */
+.b3-nets{position:absolute;left:8px;top:58px;width:min(330px,calc(100% - 16px));background:rgba(8,13,24,.78);border-radius:10px;padding:6px 8px;color:#dfe6ee;font-size:.74rem}
+.b3-nets-h{display:flex;align-items:center;gap:6px}
+.b3-nets-h b{color:#fff}
+.b3-nets-k{display:flex;gap:3px;flex:1;flex-wrap:wrap}
+.b3-nets-k button,.b3-nets-x{background:rgba(255,255,255,.1);color:#dfe6ee;border:0;border-radius:99px;padding:2px 8px;font-size:.7rem;cursor:pointer}
+.b3-nets-k button.on{background:#2f8f5b;color:#fff}
+.b3-nets-x{background:rgba(255,255,255,.18)}
+.b3-nets-ch{position:relative;height:14px;margin:6px 2px 4px;background:rgba(255,255,255,.08);border-radius:7px}
+.b3-nets-win{position:absolute;left:25%;width:50%;top:0;bottom:0;background:rgba(80,200,130,.28);border-radius:7px}
+.b3-nets-mid{position:absolute;left:50%;top:-2px;bottom:-2px;width:2px;margin-left:-1px;background:rgba(255,255,255,.7)}
+.b3-nets-dot{position:absolute;top:50%;width:8px;height:8px;margin:-4px 0 0 -4px;border-radius:50%;background:#6fe3a5;opacity:.85}
+.b3-nets-dot.edge{background:#f0b44a}.b3-nets-dot.miss{background:#ff7a6a}
+.b3-nets-dot.new{box-shadow:0 0 0 2px #fff;opacity:1;z-index:1}
+.b3-nets-s{color:#b8c3d1}
+.b3-netsing .b3-flash{top:calc(13% + 74px)}.b3-netsing .b3-fb{top:calc(13% + 74px + 3.2rem)}
+/* a soft vignette over the 3D view, as a camera lens gives (under the words and buttons) */
+.b3-vig{position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse 75% 70% at 50% 46%,rgba(0,0,0,0) 55%,rgba(0,0,0,.26) 100%)}
+/* a phone: the hint goes above the buttons, which take the whole width */
+@media (max-width:560px){.b3-hint{bottom:58px;right:12px}.b3-go{bottom:96px}}

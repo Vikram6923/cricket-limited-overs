@@ -487,6 +487,7 @@ function qBall(q) {
   const until = capLen() === 'key' ? 'key' : test ? 'over' : 'ball';     // Key moments: the engine plays on between them
   const next = () => (b3On(q) ? b3Ball(q, until) : send(until));
   CAP.send = send;
+  BAT3D.onNext(next);                          // a tap on the 3D view between balls bowls the next one
   if (b3On(q)) b3Ready(q);
   actMain(test ? MAIN_OVER : MAIN_LABEL.ball, next, true);
   btns(false);
