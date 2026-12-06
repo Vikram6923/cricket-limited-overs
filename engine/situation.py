@@ -10,6 +10,7 @@ import math
 import json
 from functools import lru_cache
 
+from .ballmodel import CONTACTS
 from .data import DATA, FORMATS
 
 
@@ -31,6 +32,45 @@ def aggression_table(fmt: str) -> dict | None:
 
 
 NORMAL_BARS = 5   # the middle of the 9-bar dials: the engine's own intent (what real sides do)
+
+# A shot the person played (webui/bat3d.js, docs/physics_play_research.md): what they tried sets the ball's bars,
+# how well they played it moves the odds. The bars come from the fitted aggression dials; the quality slopes are a
+# first guess, not fitted (there is no data on how people swipe yet): q = +1, a perfect shot, takes a wicket
+# chance of e^-0.9 = 0.41 times and boundaries 1.8 times; q = -1 the reverse; q = 0 is the bars unchanged.
+# A shot may also say where the ball met the bat (contact: middle, edge, miss; engine/ballmodel.py,
+# CONTACT_GIVEN). Then the ball is rolled given that, and q counts only off the middle: an edge or a miss is
+# already the bad part of a poor shot.
+SHOT_BARS = {"leave": 1, "block": 2, "ground": 5, "loft": 8}
+SHOT_SLOPES = {"wkt": -0.9, "four": 0.6, "six": 0.6, "runs": 0.3, "dot": -0.35}
+
+
+def shot_q(shot: dict) -> float:
+    """The quality that moves the odds: q off the middle (or with no contact said), else 0."""
+    return shot["q"] if shot.get("contact") in (None, "middle") else 0.0
+
+
+def shot_of(ans) -> dict | None:
+    """A shot from an answer ({"intent", "q", ...}), checked; None if absent or malformed."""
+    if not isinstance(ans, dict) or ans.get("intent") not in SHOT_BARS:
+        return None
+    try:
+        q = float(ans.get("q", 0.0))
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(q):
+        return None
+    out = {"intent": ans["intent"], "q": round(min(1.0, max(-1.0, q)), 3)}
+    if ans.get("contact") in CONTACTS and ans["intent"] != "leave":     # a leave never touches the bat
+        out["contact"] = ans["contact"]
+    if isinstance(ans.get("wide"), bool):                               # the 3D view's ball was (not) a wide
+        out["wide"] = ans["wide"]
+    try:
+        a = float(ans.get("angle"))
+        if math.isfinite(a):
+            out["angle"] = round(((a + 180.0) % 360.0) - 180.0, 1)   # degrees, 0 = straight, + = off side
+    except (TypeError, ValueError):
+        pass
+    return out
 
 
 def bat_quality(p, tail: float) -> float:
@@ -160,6 +200,16 @@ class Situation:
                     f[m] = math.exp(b * lr)
             out = {m: mult.get(m, 1.0) * f.get(m, 1.0) for m in set(mult) | set(f)}
             self._cache[key] = out
+        return out
+
+    @staticmethod
+    def with_shot(mult: dict, q: float) -> dict:
+        """x how well a played shot was timed and aimed (SHOT_SLOPES), q in [-1, 1]; 0 leaves `mult` as it is."""
+        if not q:
+            return mult
+        out = dict(mult)
+        for m, b in SHOT_SLOPES.items():
+            out[m] = out.get(m, 1.0) * math.exp(b * q)
         return out
 
     def settled(self, balls: int) -> float:

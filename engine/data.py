@@ -80,6 +80,7 @@ class Player:
     bat_hand: str | None = None
     bowl_type: str | None = None   # pace / spin / None
     bowl_kind: str | None = None
+    bowl_arm: str | None = None    # left / right, where the ratings know it
     keeper: bool = False
     rated_bat: bool = True
     rated_bowl: bool = True
@@ -160,7 +161,7 @@ def player(fmt: str, pid: str, name: str | None = None, team: str | None = None,
     p = Player(id=pid, name=name or rec["name"], team=team or rec.get("team") or "unknown",
                position=rec.get("position"), bat_role=rec.get("bat_role") or "middle",
                bowl_role=rec.get("bowl_role") or "part_unk", bat_hand=rec.get("bat_hand"),
-               bowl_type=rec.get("bowl_type"), bowl_kind=rec.get("bowl_kind"),
+               bowl_type=rec.get("bowl_type"), bowl_kind=rec.get("bowl_kind"), bowl_arm=rec.get("bowl_arm"),
                keeper=pid in _keepers(fmt) or bool(rec.get("keeper")), estimated_from=rec.get("estimated_from"))
     b, w = rec.get("bat"), rec.get("bowl")
     pre = rec.get("pre2002") or rec.get("pre")

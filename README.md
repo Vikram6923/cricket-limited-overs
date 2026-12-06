@@ -181,6 +181,42 @@ on a phone too. Modes:
     bails, the catcher's name, and a side-on strip for the length. The engine decides what happened; the direction,
     length and field are drawn by rules (Cricsheet records none of them), and the field follows the phase and your
     bowling plan.
+  - **Play shots (3D batting, a first version):** the 🏏 *Play shots* chip beside the bars turns ball by ball
+    into batting in a 3D view (three.js). The bowler runs in, you face the ball and play it: swipe or drag
+    (mouse) in the direction you want to hit it, tap to block, leave it alone to leave it; on a keyboard ←, ↑, →
+    hit, Space blocks, L or Shift lofts (or the *Loft* button). Your timing (ms early or late, against a window that
+    is wider for a settled batter and for spin) and your direction against the line of the ball make a shot
+    quality from -1 to +1. The engine still decides each ball: what you tried sets that ball's bars (leave 1,
+    block 2, along the ground 5, lofted 8) and the quality tilts the odds (a perfect shot about halves the wicket
+    chance and lifts boundaries by about 1.8 times; a neutral shot on the ground is the engine exactly). Where the
+    ball met the bat comes from the swipe too: late takes the outside edge, early the inside, playing across the
+    line the leading edge, a ball that seams or turns late can find the edge of a good swing, and far enough out
+    you miss. The engine then rolls the ball given that (an edge is far likelier to be caught behind, a miss scores
+    nothing off the bat), worked out so that contacts at the rate the engine itself implies give its fitted
+    results exactly. The ball then flies with drag, swing, bounce and roll to show what the engine decided, with
+    the field from your plan.
+    The deliveries follow real ranges: the new ball swings as much as Test ball tracking shows, less as it ages,
+    and quick bowlers get reverse swing late in an innings; bowlers release at their own height and some overs
+    come round the wicket. Spinners really spin the ball: it drifts, dips and turns off the pitch by its spin,
+    and wrist spinners mix in the googly, top-spinner and flipper (a chip after the ball names it and the turn).
+    Each match has a pitch from the engine's conditions (good, flat, hard, green, dry or slow; it wears as the
+    match goes on) and the ground's outfield is fast or slow; both are shown under the score. Fielders chase,
+    dive, catch and throw at their own speed, and the batters run, so a two is a ball the deep fielder reaches
+    late and a run-out is a throw that beats the batter. The people wear a skinned body in their team's colours
+    (Quaternius, CC0; see Credits) over joints moved by code: the bowler runs in, bounds,
+    lands side-on and bowls with his hand at the ball's release point, then follows through off the pitch; the
+    batter keeps both hands on the bat, strides forward to a full ball and back to a short one and watches the
+    ball; fielders walk in, run, dive, catch and throw, the keeper rises to take it, the non-striker backs up.
+    Lengths, lines and speeds come from Hawk-Eye ball tracking by format, phase and kind of bowler (yorkers and
+    slower balls and full tosses at the death, a quick's own pace kept from ball to ball), and the highlights send
+    fours, sixes and singles where real ones go (see Credits). A wide is a ball you see go wide: the 3D view draws
+    it at the bowler's rate, behind your legs or past the guideline, and the engine takes its call.
+    Bat, ball, stumps and crowd make sounds (made in the
+    page, no sound files; M mutes), phones vibrate on contact, a good shot freezes for an instant, and after each
+    ball you are told your timing in ms. *Measure my timing* under *?* sets the time offset for a laggy screen
+    by having you swipe to a beat (or set it by hand), *Show the pitching spot* helps a beginner read the length,
+    and *Sharp graphics* there (on by default: sun shadows, full resolution) can be turned off on a slow device. Not yet in a Test or with two players. See
+    [docs/physics_play_research.md](docs/physics_play_research.md).
   - **Opponent captains: Expert / Average / Easy.** Expert is the engine's own best calls. Weaker computer
     captains sometimes make another call (bowler, next batter, a swap in the XI, the toss, the Impact Player
     moment), the less costly ones more often, so their mistakes are plausible. Measured over 900 IPL 2024 games:
@@ -640,6 +676,8 @@ python scripts/build_league_presets.py # every season of 11 leagues (+ home grou
 python scripts/build_home_grounds.py   # national sides' home grounds -> data/home_grounds.json
 python scripts/build_domestic_presets.py # Mushtaq Ali Trophy seasons -> data/domestic_seasons.json
 python scripts/build_first_class_presets.py # County Championship, Sheffield and Plunket Shield seasons -> data/first_class_seasons.json
+python scripts/build_body.py           # the 3D view's people -> webui/b3model.bin (from Quaternius's CC0 pack, downloaded by hand into data/raw/quaternius/)
+python scripts/build_hawkeye.py        # ball-tracking tables for the 3D view and highlights -> webui/hawkeye_data.js (downloads ~145 MB into data/raw/hawkeye/ first)
 python -m engine.fit.fit_basics        # dismissal mix, run splits, extras, free hit (Tests: add "test")
 python -m engine.fit.probe_test        # Test data probes (cell sizes and raw rates; docs/test_design.md)
 python -m engine.fit.fit_test_situation # Tests: settling in, pitch wear, ball age, innings x wickets x lead
@@ -685,6 +723,8 @@ python tests/test_domestic.py          # Mushtaq Ali Trophy seasons are complete
 python tests/test_first_class.py       # first-class seasons: points, bonus points, fixtures, every season, the server
 python tests/test_state_career.py      # state career: promotion, relegation, squads, the IPL alongside, the server
 python tests/test_selection.py         # also test_history.py, test_draft.py
+python tests/test_shots.py             # shots played in 3D: intent sets the bars, quality moves the odds, contact (middle/edge/miss) conditions the ball; calibration kept
+python tests/test_ballphys.py          # the 3D view's ball physics against published numbers (swing, bounce, spin, pitches, running), where the bat met the ball, its people (IK, no skating feet, the bowler's release) and the tracking tables (lengths, speeds, wagon wheel); matches the page's copy
 ```
 
 Optional checks: `python scripts/validate_ratings.py` (out-of-sample test of the ratings) and
@@ -699,6 +739,7 @@ engine/            match engine (library)
   ballmodel.py     per-delivery outcome model
   captain.py       XI selection, batting order, bowling plan, toss
   situation.py     settling in, intent, par, matchups, win probability
+  ballphys.py      the 3D view's ball physics in Python, a twin of webui/ballphys.js, for tests
   conditions.py    venue factor, pitch of the day
   periods.py       ratings for a year range
   selection.py     XI selection learned from real XIs
@@ -735,7 +776,13 @@ server/            the Flask server by mode: core.py (app, visitors, storage), r
                    draft.py, auction.py, rooms.py (two players), careers.py, saved.py
 webui/             the page: index.html, style.css, one script per screen (base, home, setup, draft, run, results,
                    matchcentre, stats, builder, app) and per room (captain, auction, career, two players),
-                   teams.js (team colours, badges); no external scripts or fonts
+                   teams.js (team colours, badges); hawkeye.js (draws from the ball-tracking tables in
+                   hawkeye_data.js: lengths, lines, speeds, wagon wheels); ballphys.js (ball flight, bounce, roll, pitches, running and
+                   fielding), bat3d.js (the 3D batting view, Play shots), b3body.js (its people: joints, IK, the
+                   run cycle, the bowling action, the batter's stance and stride, and the skinned body from
+                   b3model.bin) and b3sound.js (its sounds, made
+                   with WebAudio), with three.js kept in vendor/three; no scripts or fonts loaded
+                   from the internet
 scripts/           data pipeline: download, raw stats, Afghanistan, pre-2002 players, Test career totals,
                    styles, ratings, league presets, validation
 data/              ratings_*.json (+ ratings_*_years.json for year ranges), engine/*.json (fitted tables), raw_stats/ (derived),
@@ -796,6 +843,12 @@ tests/             engine, tournament, mode and server tests; run_all.py runs th
 - [x] Two players on two devices (same Wi-Fi): one bats, one bowls, ball by ball; single match or best of 3 / 5;
   a draft against each other (optionally with computer teams and a league); a live auction against each other
   and the computer franchises, then a league or a series
+- [x] Play shots, a first version: bat ball by ball in a 3D view by swipe, mouse or keys; the shot's intent and
+      quality steer the engine, and the ball's flight shows its answer
+- [ ] Play shots, better physics: the eight-step plan in section 9 of the research doc (steps 1 to 6: real swing
+      ranges, spin, pitches and outfields, fielders and running, edges and misses from where the bat met the ball,
+      and feel, done; 7, people in motion, a first version done (jointed figures moved by code); 8, lengths, lines,
+      speeds and wagon wheels from Hawk-Eye tracking, done)
 - [ ] Later: match settings panel (overs, toss, pitch), player-v-player matchups, an international career world
 
 ## Data, credits and licences
@@ -823,6 +876,19 @@ tests/             engine, tournament, mode and server tests; run_all.py runs th
   cricketer since 1877, and runs per wicket and per over by year). Jamie collected them from ESPNcricinfo's public
   statistics; this project's owner has kept his copy up to date and corrected it against Wikipedia and Cricsheet.
   They rate the Test cricketers Cricsheet's ball-by-ball data does not reach.
+
+- **3D view: [three.js](https://threejs.org)** (r187, MIT licence, © three.js authors), kept unchanged in
+  `webui/vendor/three/` with its licence file. The ball physics (`webui/ballphys.js`) is this project's own, with
+  numbers from published research on ball flight, swing and bounce (see the research doc).
+- **3D people: [Quaternius](https://quaternius.com)**, *Universal Base Characters* (CC0). The male base body and
+  its skeleton are packed into `webui/b3model.bin` by `scripts/build_body.py`; textures and hair are left out.
+  Thanks to Quaternius for releasing it free.
+- **Ball tracking: [HawkeyeStats](https://github.com/alittlefitness/HawkeyeStats)** by alittlefitness: men's
+  Tests, ODIs and the IPL, tidied from the ICC match centre's Hawk-Eye feed (release speed, where the ball pitched,
+  where it passed the stumps, where the shot went). The repository has no licence and the tracking belongs to
+  Hawk-Eye and the ICC, so only small aggregate tables are kept (`webui/hawkeye_data.js`, made by
+  `scripts/build_hawkeye.py`: length, line and speed mixes and wagon wheels); the per-ball files are downloaded
+  into `data/raw/hawkeye/`, which git ignores, and are never published.
 
 Code licence: [MIT](LICENSE). Data keeps the licences of its sources above.
 

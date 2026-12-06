@@ -14,6 +14,30 @@ from dataclasses import dataclass
 DISMISSALS = ("bowled", "lbw", "caught_fielder", "caught_keeper", "caught_bowler", "stumped", "hit_wicket")
 NO_SITUATION = {}
 
+# Where a played ball met the bat (webui/bat3d.js works it out from the swipe and the ball: design C,
+# docs/physics_play_research.md 9.9): off the middle, off an edge, or missed. Given that, the ball is rolled from
+# P(outcome | contact) = P(outcome) P(contact | outcome) / P(contact), with P(contact | outcome) below: of the
+# balls that went for four, the share that came off an edge, and so on. So when contacts come at the rate the
+# engine itself implies (P(contact) = sum over outcomes), the balls are exactly the engine's on average; a better
+# player middles more and gets out less. The same random numbers are drawn either way.
+# The shares are judgement, set so that false shots (edges and misses) come about once in four balls in a T20
+# and a wicket about every five false shots (CricViz-based counts: 5.6 in T20Is, 7.7 in ODIs, 10.1 in Tests).
+CONTACTS = ("middle", "edge", "miss")
+CONTACT_GIVEN = {                              # outcome -> P(contact | outcome); runs off the bat need the bat
+    "0": {"middle": 0.59, "edge": 0.11, "miss": 0.30},
+    "1": {"middle": 0.86, "edge": 0.14}, "2": {"middle": 0.86, "edge": 0.14}, "3": {"middle": 0.88, "edge": 0.12},
+    "4": {"middle": 0.88, "edge": 0.12}, "6": {"middle": 0.98, "edge": 0.02}, "RO": {"middle": 0.9, "edge": 0.1},
+}
+CONTACT_KIND = {                               # dismissal -> P(contact | dismissal)
+    "bowled": {"middle": 0.05, "edge": 0.35, "miss": 0.6},       # played on off an inside edge, or beaten
+    "lbw": {"miss": 1.0},
+    "caught_fielder": {"middle": 0.7, "edge": 0.3},              # slips, gully and leading edges; the rest mishits
+    "caught_keeper": {"middle": 0.08, "edge": 0.92},             # gloved down the leg side counts as middle
+    "caught_bowler": {"middle": 0.65, "edge": 0.35},
+    "stumped": {"miss": 1.0},
+    "hit_wicket": {"middle": 1.0},
+}
+
 
 @dataclass(slots=True)
 class Outcome:
@@ -100,12 +124,18 @@ class BallModel:
 
     # ------------------------------------------------------------------ sampling
     def delivery(self, rng: random.Random, base: dict, striker, bowler, phase: str, bowl_type: str,
-                 sit: dict = NO_SITUATION, free_hit: bool = False) -> Outcome:
+                 sit: dict = NO_SITUATION, free_hit: bool = False, contact: str | None = None,
+                 wide: bool | None = None) -> Outcome:
+        """One ball. contact: where a played ball met the bat (CONTACTS), or None for the engine as fitted.
+        wide: whether the ball the person faced in 3D was a wide (webui/bat3d.js draws it at p_wide below, so the
+        rate is the engine's), or None to roll it here. The same random numbers are drawn either way."""
         w = base["wide"] * bowler.wide * sit.get("wide", 1.0)
         nb = base["noball"] * bowler.noball
         tot = 1.0 + w + nb
         u = rng.random()
-        if u < w / tot:
+        if wide is False:                    # decided in 3D: not a wide; a no-ball keeps its own rate
+            w, tot = 0.0, 1.0 + nb
+        if wide or (wide is None and u < w / tot):
             runs = _pick(rng, self.wide_runs)
             return Outcome(legal=False, faced=False, extra="w", extra_runs=runs, ran=max(runs - 1, 0) % 4)
         bat, bwl = striker.bat[phase], bowler.bowl[phase]
@@ -113,7 +143,7 @@ class BallModel:
             # no-ball: the batter plays it, can't be out except run out; one extra run; next ball is a free hit.
             # Byes and leg byes run off it count as well as the penalty run.
             probs = self.legal_probs(base, bat, bwl, striker.other_out, sit, "nb", phase)
-            o = self._legal(rng, probs, phase, bowl_type, self.no_ball.get(phase))
+            o = self._legal(rng, probs, phase, bowl_type, self.no_ball.get(phase), contact)
             o.legal = False
             if o.extra:
                 o.byes, o.bye_kind = o.extra_runs, o.extra
@@ -121,12 +151,41 @@ class BallModel:
             o.extra_runs = 1 + o.byes
             return o
         probs = self.legal_probs(base, bat, bwl, striker.other_out, sit, free_hit, phase)
-        return self._legal(rng, probs, phase, bowl_type)
+        return self._legal(rng, probs, phase, bowl_type, None, contact)
 
-    def _legal(self, rng: random.Random, probs: dict, phase: str, bowl_type: str, nb: dict | None = None) -> Outcome:
+    @staticmethod
+    def p_wide(base: dict, bowler, sit: dict = NO_SITUATION) -> float:
+        """The chance this ball is a wide, as delivery() draws it (sent to the 3D view with each ball)."""
+        w = base["wide"] * bowler.wide * sit.get("wide", 1.0)
+        return w / (1.0 + w + base["noball"] * bowler.noball)
+
+    def mix(self, phase: str, bowl_type: str) -> dict:
+        """The dismissal kinds' shares for the phase and type of bowler."""
+        return self.b["dismissal"][phase].get(bowl_type) or self.b["dismissal"][phase]["unknown"]
+
+    @staticmethod
+    def given(probs: dict, mix: dict, contact: str) -> tuple[dict, dict, float]:
+        """The ball's outcomes and the dismissal kinds given where it met the bat (Bayes, CONTACT_GIVEN), and
+        P(contact) for this ball as the engine has it. Keys keep their order, so a pick reads the same way."""
+        tot = sum(mix.values()) or 1.0                 # the shares as stored add up to 1 only to rounding
+        lik = {k: (sum(m * CONTACT_KIND.get(d, {}).get(contact, 0.0) for d, m in mix.items()) / tot if k == "W"
+                   else CONTACT_GIVEN[k].get(contact, 0.0)) for k in probs}
+        joint = {k: p * lik[k] for k, p in probs.items()}
+        pc = sum(joint.values())
+        kinds = {d: m * CONTACT_KIND.get(d, {}).get(contact, 0.0) for d, m in mix.items()}
+        sk = sum(kinds.values())
+        return ({k: v / pc for k, v in joint.items()} if pc > 0 else probs,
+                {d: v / sk for d, v in kinds.items()} if sk > 0 else mix, pc)
+
+    def _legal(self, rng: random.Random, probs: dict, phase: str, bowl_type: str, nb: dict | None = None,
+               contact: str | None = None) -> Outcome:
+        mix = self.mix(phase, bowl_type)
+        miss_share = 1.0
+        if contact:
+            probs, mix, _ = self.given(probs, mix, contact)
+            miss_share = CONTACT_GIVEN["0"]["miss"]
         k = _pick(rng, probs)
         if k == "W":
-            mix = self.b["dismissal"][phase].get(bowl_type) or self.b["dismissal"][phase]["unknown"]
             return Outcome(legal=True, faced=True, wicket=_pick(rng, mix))
         if k == "RO":
             runs = _pick(rng, self.ro_runs)
@@ -136,6 +195,8 @@ class BallModel:
         if r == 0:
             bys = self.b["byes"][phase]
             p_lb, p_b = (nb["p_legbye"], nb["p_bye"]) if nb and "p_bye" in nb else (bys["p_legbye"], bys["p_bye"])
+            if contact:                    # byes and leg byes go past the bat: all of them on a missed ball
+                p_lb, p_b = ((p_lb / miss_share, p_b / miss_share) if contact == "miss" else (0.0, 0.0))
             v = rng.random()
             if v < p_lb:
                 runs = int(_pick(rng, bys["legbye_runs"]))
