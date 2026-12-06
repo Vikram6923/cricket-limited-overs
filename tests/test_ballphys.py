@@ -699,6 +699,38 @@ def twins():
     print("the page's copy (node) agrees")
 
 
+STROKES_JS = r"""
+const B = require(process.argv[1]);
+const c = (len, intent, angle, o = {}) => B.choose({len, spin: false, lineAtBat: 0.1, ...o}, {intent, angle});
+const out = {
+  block: [c('good', 'block', 0), c('short', 'block', 0)],
+  short: [c('short', 'ground', 85), c('short', 'ground', -70), c('short', 'loft', -70), c('short', 'ground', 10), c('short', 'ground', 150)],
+  full: [c('full', 'ground', 0), c('full', 'ground', 50), c('full', 'ground', -35, {lineAtBat: 0.1}), c('full', 'ground', -35, {lineAtBat: -0.1}),
+         c('full', 'ground', -90), c('full', 'loft', 0), c('full', 'loft', -60), c('full', 'ground', -150)],
+  spin: [c('good', 'ground', -80, {spin: true}), c('good', 'loft', -80, {spin: true})],
+  leave: c('good', 'leave', 0),
+  ok: Object.values(B.S).every(s => s.name && s.hit.length === 3 && (s.fin === 'hold' || (s.fin.length === 2 && s.fin.every(k => k[0] > 0 && k[1].length === 3 && k[2].length === 3)))),
+};
+console.log(JSON.stringify(out));
+"""
+
+
+def page_strokes():
+    """The stroke for a ball and a swipe (webui/b3shots.js): a cut or pull to a short one, drives to a full one, a
+    flick off the pads, the sweep to a spinner, defence for a tap; every stroke's shape is well formed."""
+    node = shutil.which("node")
+    if not node:
+        print("node not found: the strokes were not checked")
+        return
+    p = subprocess.run([node, "-e", STROKES_JS, str(ROOT / "webui" / "b3shots.js")], capture_output=True, text=True, check=True)
+    r = json.loads(p.stdout)
+    assert r["block"] == ["fwdDef", "backDef"], r
+    assert r["short"] == ["cut", "pull", "hook", "punch", "glide"], r
+    assert r["full"] == ["straight", "cover", "onDrive", "flick", "flick", "loftDrive", "slog", "glance"], r
+    assert r["spin"] == ["sweep", "slogSweep"] and r["leave"] is None and r["ok"], r
+    print("strokes (page): cut, pull, drives, flick, sweep and defence chosen as they should be")
+
+
 def main() -> None:
     flight()
     spinning()
@@ -709,6 +741,7 @@ def main() -> None:
     page_contact()
     page_body()
     page_tracking()
+    page_strokes()
     print("ball physics tests passed")
 
 

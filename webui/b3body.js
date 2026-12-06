@@ -454,12 +454,19 @@ const B3BODY = (() => {
     // the front leg takes the weight; in a long stride the back heel lifts and the toe drags (it does not hold
     // the hips down)
     const stride = Math.hypot(feet.L.x - feet.R.x, feet.L.z - feet.R.z);
-    hip.y = Math.max(0.74, Math.min(y0, maxHip(hip, yaw, stride > 0.7 ? {[fk]: feet[fk]} : feet)));
+    // down on one knee (a sweep): the hips drop and the back knee goes towards the ground
+    const kn = o.kneel || 0;
+    hip.y = Math.max(0.74 - 0.3 * kn, Math.min(y0 - 0.36 * kn, maxHip(hip, yaw, stride > 0.7 ? {[fk]: feet[fk]} : feet)));
+    if (o.lean) lean = Math.min(0.95, lean + o.lean);   // asked for by the stroke (head over the ball)
+    if (kn) {
+      lean = Math.min(0.95, lean + 0.25 * kn);
+      feet[bk].y += 0.09 * kn;                          // up on the back toe, the knee bent down to the turf
+    }
     const P = {hip, yaw, twist, lean, roll, footL: feet.L, footR: feet.R, look: o.look,
       ['fyaw' + fk]: o.yawFront ?? 0.5, ['fyaw' + bk]: o.yawBack ?? 0, ['hand' + fk]: o.top, ['hand' + bk]: o.bot};
     const st = fk === 'L' ? 1 : -1;
     P['pole' + fk + 's'] = V(st * 1, -0.7, 0.1);
-    P['pole' + bk + 's'] = V(-st * 0.6, -0.8, -0.4);
+    P['pole' + bk + 's'] = V(-st * 0.6, -0.8, -0.4).lerp(V(-st * 0.2, -1, 0.5), kn);
     solve(f, P);
   }
 
