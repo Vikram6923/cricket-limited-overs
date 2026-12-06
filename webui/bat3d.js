@@ -472,20 +472,35 @@ const BAT3D = (() => {
     if (torso) torso.scale.z = 0.7;
     part(spine, geo('neck', () => new T.CylinderGeometry(0.045, 0.05, 0.1, 10)), skin, 0, 0.6, 0);
     part(head, geo('head', () => new T.SphereGeometry(0.1, 20, 14)), skin, 0, 0, 0)?.scale.set(0.92, 1.05, 0.98);
+    // what is on the head, fitted to the body's skull (b3body.js: headGroup; origin at the middle of the skull,
+    // +z the way the face looks); on the old round head without the body
+    const hg = (body && B3BODY.headGroup(f)) || head;
+    const rim = (gm, m, x, y, z, rx = 0, sx = 1, sy = 1, sz = 1) => { const o = put(hg, gm, m, x, y, z); o.rotation.x = rx; o.scale.set(sx, sy, sz); return o; };
     if (opt.helmet) {
-      const hm = mat(opt.helmet, {roughness: 0.35}), metal = mat('#9aa3ad', {roughness: 0.3, metalness: 0.7});
-      put(head, geo('shell', () => new T.SphereGeometry(0.122, 20, 12, 0, Math.PI * 2, 0, Math.PI / 1.8)), hm, 0, 0.02, -0.01);
-      put(head, geo('peak', () => new T.BoxGeometry(0.2, 0.012, 0.07)), hm, 0, 0.06, 0.12).rotation.x = -0.15;
-      const bar = geo('grille', () => new T.TorusGeometry(0.115, 0.006, 4, 16, Math.PI));
-      for (const y of [-0.07, -0.025]) put(head, bar, metal, 0, y, 0).rotation.x = Math.PI / 2;
+      // a batting helmet: the shell over the crown and down the back of the head, tilted so its front edge is above
+      // the eyes; ear guards down to the jaw; the peak over the eyes; a grille of three bars in front of the face
+      // (eyes, mouth, chin) with a bar down the middle and one each side into the ear guards
+      const hm = mat(opt.helmet, {roughness: 0.35, side: T.DoubleSide}), metal = mat('#9aa3ad', {roughness: 0.3, metalness: 0.7});
+      rim(geo('shell', () => new T.SphereGeometry(0.118, 28, 16, 0, Math.PI * 2, 0, Math.PI * 0.57)), hm, 0, 0.005, -0.008, -0.4, 0.93, 0.92, 1);
+      for (const s of [1, -1]) {
+        const ear = geo('ear' + s, () => new T.SphereGeometry(0.118, 10, 6, s > 0 ? Math.PI - 0.6 : -0.3, 0.9, Math.PI * 0.42, Math.PI * 0.3));
+        rim(ear, hm, 0, 0.005, -0.008, 0, 0.93, 0.92, 1);
+        rim(geo('strut', () => new T.CylinderGeometry(0.005, 0.005, 0.1, 6)), metal, s * 0.105, -0.07, -0.02);
+      }
+      rim(geo('peak', () => new T.CylinderGeometry(0.17, 0.17, 0.007, 24, 1, false, -Math.PI / 2, Math.PI)), hm, 0, 0.026, 0, 0.14, 0.66, 1, 1);
+      for (const [y, r] of [[-0.045, 0.15], [-0.085, 0.145], [-0.12, 0.13]])
+        rim(geo('grille' + r, () => new T.TorusGeometry(r, 0.005, 5, 20, Math.PI)), metal, 0, y, -0.02, Math.PI / 2, 0.75, 1, 1);
+      rim(geo('bar', () => new T.CylinderGeometry(0.005, 0.005, 0.08, 6)), metal, 0, -0.083, 0.118, 0.26);
     } else if (opt.hat) {
+      // the umpire's wide-brimmed hat, the brim at the forehead
       const hm = mat(opt.hat);
-      put(head, geo('brim', () => new T.CylinderGeometry(0.19, 0.19, 0.012, 20)), hm, 0, 0.05, 0);
-      put(head, geo('crown', () => new T.CylinderGeometry(0.095, 0.105, 0.09, 16)), hm, 0, 0.1, 0);
+      rim(geo('brim', () => new T.CylinderGeometry(0.19, 0.19, 0.01, 28)), hm, 0, 0.025, -0.005, 0.05);
+      rim(geo('crown', () => new T.CylinderGeometry(0.1, 0.108, 0.1, 22)), hm, 0, 0.075, -0.005, 0.05, 1, 1, 1.05);
     } else if (opt.cap) {
-      const hm = mat(opt.cap);
-      put(head, geo('cap', () => new T.SphereGeometry(0.106, 18, 10, 0, Math.PI * 2, 0, Math.PI / 2.2)), hm, 0, 0.02, 0);
-      put(head, geo('visor', () => new T.CylinderGeometry(0.075, 0.075, 0.01, 14, 1, false, -Math.PI / 2, Math.PI)), hm, 0, 0.035, 0.075);
+      // a cap: the crown over the top of the head, its front edge on the forehead, and the bill over the eyes
+      const hm = mat(opt.cap, {side: T.DoubleSide});
+      rim(geo('cap', () => new T.SphereGeometry(0.106, 22, 12, 0, Math.PI * 2, 0, Math.PI / 2)), hm, 0, 0.004, -0.008, -0.2, 0.9, 0.9, 1.04);
+      rim(geo('visor', () => new T.CylinderGeometry(0.165, 0.165, 0.008, 20, 1, false, -Math.PI / 2, Math.PI)), hm, 0, 0.02, 0, 0.15, 0.6, 1, 1);
     }
     for (const k of ['L', 'R']) {
       part(f['sh' + k], geo('upper', () => new T.CapsuleGeometry(0.046, 0.16, 4, 10)), skin, 0, -0.17, 0);

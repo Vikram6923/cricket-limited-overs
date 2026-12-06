@@ -413,6 +413,19 @@ eval(fs.readFileSync(process.argv[1], 'utf8') + ';globalThis.B3BODY = B3BODY;');
     out.body.tip = [0, 0.5, 1].map(c => { B3BODY.grip(st, c); st.body.mesh.updateMatrixWorld(true);
       return +bone(st, 'middle_04_leaf_r').distanceTo(bone(st, 'hand_r')).toFixed(3); });
     out.body.groups = st.body.mesh.geometry.groups.length;
+    // what is worn on the head (bat3d.js) hangs on headGroup: standing, and in the drive with the head turned to
+    // the ball, the skinned eyes are where that frame says, in front of the middle of the skull and a little below
+    out.body.eyes = [st, dr].map(f => {
+      const hg = B3BODY.headGroup(f), m = f.body.mesh, g = m.geometry, pos = g.attributes.position;
+      B3BODY.wear(f); f.g.updateMatrixWorld(true);
+      const eg = g.groups.find(x => x.materialIndex === 4), c = V(), v = V(), seen = new Set();
+      for (let i = eg.start; i < eg.start + eg.count; i++) {
+        const k = g.index.getX(i);
+        if (seen.has(k)) continue;
+        seen.add(k); v.fromBufferAttribute(pos, k); m.applyBoneTransform(k, v); c.add(v.applyMatrix4(m.matrixWorld));
+      }
+      return hg.worldToLocal(c.divideScalar(seen.size)).toArray().map(x => +x.toFixed(4));
+    });
     Object.assign(out.body, {joint: +joint.toFixed(6), wrist: +wrist.toFixed(6), bad});
   }
   console.log(JSON.stringify(out));
@@ -457,8 +470,13 @@ def page_body():
     assert bd["groups"] == 6, bd
     t0, t5, t1 = bd["tip"]
     assert t0 > 0.18 and t0 > t5 > t1 and t1 < 0.12, bd
+    # the helmet, cap or hat stays on the head: the eyes 7 cm in front of the head frame's origin and 1.6 cm below,
+    # centred, standing and with the head turned in a drive (they were 10 cm off when hung on the rig's head joint)
+    for x, y, z in bd["eyes"]:
+        assert abs(x) < 0.01 and abs(y + 0.016) < 0.01 and abs(z - 0.071) < 0.01, bd["eyes"]
     print("bodies (page): worn body", f"{bd['height']:.2f} m, knees forward {min(bd['knees']) * 100:.0f} cm in a drive,",
           f"fingertip {t0 * 100:.0f}/{t5 * 100:.0f}/{t1 * 100:.0f} cm from the hand open/at rest/in a fist;",
+          "eyes under the helmet's frame to", f"{max(abs(z - 0.071) for _, _, z in bd['eyes']) * 1000:.0f} mm;",
           "bowler's hand at the release to", f"{b['err'] * 1000:.1f} mm, heel {-b['heel'] * 100:.0f} cm behind the crease;",
           "worst skate", max(g["slip"] for g in r["gait"].values()), "m/s")
 

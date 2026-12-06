@@ -1043,8 +1043,17 @@ mapped bones from the rig's own joints, which are still posed by code (9.10):
   short of the grip point, so the hands close round the handle.
 - **Scale.** The body is scaled to each person's height.
 - **Kit.** The trousers are a shade darker than the shirt in the team's colour. Gloves are the body's own hands
-  in white, 15% bigger for a batter and 35% for the keeper. Pads, helmet, cap and the umpire's hat are still the
-  old shapes, worn over the body.
+  in white, 15% bigger for a batter and 35% for the keeper. The pads are still the old shapes, worn over the body.
+- **On the head.** The helmet, cap and umpire's hat hang on `headGroup(f)`: a frame on the body's Head bone, in the
+  model's own metres with its origin at the middle of the skull (measured in `b3model.bin`). A child of the bone
+  with the bone's inverse bind as its transform moves exactly as the skin does. (At first they hung on the rig's
+  head joint, sized for the old round head, so on the new body the helmet sat about 10 cm off, over one side of
+  the face; fixed after play.)
+  - The helmet: a shell over the crown and down the back of the head, tilted so its front edge is above the eyes;
+    ear guards to the jaw; the peak; a grille of three bars (eyes, mouth, chin) with a bar down the middle and one
+    each side.
+  - The cap: a crown with its front edge on the forehead, and the bill. The umpire's hat: a wide brim at the
+    forehead and a flat crown.
 - **Fingers.** `grip(f, c)` curls each finger's three joints towards the palm (the thumb folds over them):
   - 1 is a fist round the handle, for the batters;
   - 0.65 holds the ball in the bowler's hand;
@@ -1068,7 +1077,9 @@ mapped bones from the rig's own joints, which are still posed by code (9.10):
 - in a drive both knees bend forward (17 cm);
 - a bowler runs through the whole action and a fielder runs at 7 m/s without errors;
 - the hands are a group of their own, and the fingers close: the middle fingertip is 21 cm from the hand bone
-  open, 18 at rest and 10 in a fist.
+  open, 18 at rest and 10 in a fist;
+- the head frame holds: standing and with the head turned in a drive, the skinned eyes are where it says (7 cm in
+  front of its origin, 1.6 below), to 4 mm.
 
 ### 9.7 Open questions for the user
 

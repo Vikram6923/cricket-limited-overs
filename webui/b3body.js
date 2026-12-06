@@ -429,6 +429,24 @@ const B3BODY = (() => {
     return mesh;
   }
 
+  /* a group that stays on the body's head, for a helmet, cap or hat (bat3d.js): on the Head bone, in the model's
+     own frame (metres, +y up, +z the way the face looks) with its origin at the middle of the skull. The skull,
+     measured in b3model.bin: 9 cm either side, 10.5 cm back and 11.5 cm forward (the nose) of here; the crown
+     9.5 cm above, the eyes 1.5 cm below and 6.5 cm forward, the chin 13 cm below. A vertex all on the Head bone is
+     drawn at bone x inverse bind x its bind position, so a child of the bone with the inverse bind as its own
+     transform stays on the skin whatever the head does. */
+  const SKULL = [0, 1.715, -0.005];
+  function headGroup(f) {
+    const bd = f.body;
+    if (!bd) return null;
+    const i = MODEL.bones.findIndex(b => b.name === 'Head'), bind = new T.Group(), g = new T.Group();
+    MODEL.ibm[i].decompose(bind.position, bind.quaternion, bind.scale);
+    g.position.set(...SKULL);
+    bind.add(g);
+    bd.bones[i].add(bind);
+    return g;
+  }
+
   /* the fingers' curl: 0 is the body's flat open hand, 0.5 a hand at rest, 1 a fist round a handle. Each finger's
      three joints bend about their own x axis (towards the palm, in this body's bones), the knuckle less than the
      middle joint; the thumb folds over the fingers about its own x. The fingers are not moved by wear(), so this
@@ -483,6 +501,6 @@ const B3BODY = (() => {
     }
   }
 
-  return {init, rig, ik2, solve, stand, gait, bowl, bowlerAt, fitBowler, batter, throwArm, L, KIND, model, dress, wear, grip};
+  return {init, rig, ik2, solve, stand, gait, bowl, bowlerAt, fitBowler, batter, throwArm, L, KIND, model, dress, wear, grip, headGroup};
 })();
 if (typeof module !== 'undefined') module.exports = B3BODY;
