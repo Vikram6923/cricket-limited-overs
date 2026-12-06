@@ -22,15 +22,22 @@ NO_SITUATION = {}
 # player middles more and gets out less. The same random numbers are drawn either way.
 # The shares are judgement, set so that false shots (edges and misses) come about once in four balls in a T20
 # and a wicket about every five false shots (CricViz-based counts: 5.6 in T20Is, 7.7 in ODIs, 10.1 in Tests).
-CONTACTS = ("middle", "edge", "miss")
+# "pad_out" is a miss that ball tracking would give out lbw (bat3d.js: track; research doc 9.16): it struck the
+# batter, did not pitch outside leg, hit him in line (or outside off with no shot) and would go on to hit the
+# stumps. Only such a ball can be an lbw, and it is one about a third of the time (the rest are not given, or not
+# appealed); a plain miss can be bowled or stumped but never lbw. Its share of the dot balls (PAD_OUT) is set so
+# that the engine implies it for about 16% of missed balls, as often as the 3D view's deliveries do it when the
+# batter misses them (measured: 13% from pace, 22% from spin).
+PAD_OUT = 0.036
+CONTACTS = ("middle", "edge", "miss", "pad_out")
 CONTACT_GIVEN = {                              # outcome -> P(contact | outcome); runs off the bat need the bat
-    "0": {"middle": 0.59, "edge": 0.11, "miss": 0.30},
+    "0": {"middle": 0.59, "edge": 0.11, "miss": 0.30 - PAD_OUT, "pad_out": PAD_OUT},
     "1": {"middle": 0.86, "edge": 0.14}, "2": {"middle": 0.86, "edge": 0.14}, "3": {"middle": 0.88, "edge": 0.12},
     "4": {"middle": 0.88, "edge": 0.12}, "6": {"middle": 0.98, "edge": 0.02}, "RO": {"middle": 0.9, "edge": 0.1},
 }
 CONTACT_KIND = {                               # dismissal -> P(contact | dismissal)
     "bowled": {"middle": 0.05, "edge": 0.35, "miss": 0.6},       # played on off an inside edge, or beaten
-    "lbw": {"miss": 1.0},
+    "lbw": {"pad_out": 1.0},
     "caught_fielder": {"middle": 0.7, "edge": 0.3},              # slips, gully and leading edges; the rest mishits
     "caught_keeper": {"middle": 0.08, "edge": 0.92},             # gloved down the leg side counts as middle
     "caught_bowler": {"middle": 0.65, "edge": 0.35},
@@ -125,10 +132,12 @@ class BallModel:
     # ------------------------------------------------------------------ sampling
     def delivery(self, rng: random.Random, base: dict, striker, bowler, phase: str, bowl_type: str,
                  sit: dict = NO_SITUATION, free_hit: bool = False, contact: str | None = None,
-                 wide: bool | None = None) -> Outcome:
+                 wide: bool | None = None, lbw: bool | None = None) -> Outcome:
         """One ball. contact: where a played ball met the bat (CONTACTS), or None for the engine as fitted.
         wide: whether the ball the person faced in 3D was a wide (webui/bat3d.js draws it at p_wide below, so the
-        rate is the engine's), or None to roll it here. The same random numbers are drawn either way."""
+        rate is the engine's), or None to roll it here. lbw: False for a ball left alone that ball tracking would
+        not give out (it cannot be lbw: the wicket, if one falls, is another kind). The same random numbers are
+        drawn either way."""
         w = base["wide"] * bowler.wide * sit.get("wide", 1.0)
         nb = base["noball"] * bowler.noball
         tot = 1.0 + w + nb
@@ -143,7 +152,7 @@ class BallModel:
             # no-ball: the batter plays it, can't be out except run out; one extra run; next ball is a free hit.
             # Byes and leg byes run off it count as well as the penalty run.
             probs = self.legal_probs(base, bat, bwl, striker.other_out, sit, "nb", phase)
-            o = self._legal(rng, probs, phase, bowl_type, self.no_ball.get(phase), contact)
+            o = self._legal(rng, probs, phase, bowl_type, self.no_ball.get(phase), contact, lbw)
             o.legal = False
             if o.extra:
                 o.byes, o.bye_kind = o.extra_runs, o.extra
@@ -151,7 +160,7 @@ class BallModel:
             o.extra_runs = 1 + o.byes
             return o
         probs = self.legal_probs(base, bat, bwl, striker.other_out, sit, free_hit, phase)
-        return self._legal(rng, probs, phase, bowl_type, None, contact)
+        return self._legal(rng, probs, phase, bowl_type, None, contact, lbw)
 
     @staticmethod
     def p_wide(base: dict, bowler, sit: dict = NO_SITUATION) -> float:
@@ -178,12 +187,14 @@ class BallModel:
                 {d: v / sk for d, v in kinds.items()} if sk > 0 else mix, pc)
 
     def _legal(self, rng: random.Random, probs: dict, phase: str, bowl_type: str, nb: dict | None = None,
-               contact: str | None = None) -> Outcome:
+               contact: str | None = None, lbw: bool | None = None) -> Outcome:
         mix = self.mix(phase, bowl_type)
+        if lbw is False and mix.get("lbw"):
+            mix = {d: (0.0 if d == "lbw" else m) for d, m in mix.items()}
         miss_share = 1.0
         if contact:
             probs, mix, _ = self.given(probs, mix, contact)
-            miss_share = CONTACT_GIVEN["0"]["miss"]
+            miss_share = CONTACT_GIVEN["0"]["miss"] + CONTACT_GIVEN["0"]["pad_out"]
         k = _pick(rng, probs)
         if k == "W":
             return Outcome(legal=True, faced=True, wicket=_pick(rng, mix))
@@ -195,8 +206,10 @@ class BallModel:
         if r == 0:
             bys = self.b["byes"][phase]
             p_lb, p_b = (nb["p_legbye"], nb["p_bye"]) if nb and "p_bye" in nb else (bys["p_legbye"], bys["p_bye"])
-            if contact:                    # byes and leg byes go past the bat: all of them on a missed ball
-                p_lb, p_b = ((p_lb / miss_share, p_b / miss_share) if contact == "miss" else (0.0, 0.0))
+            if contact:                    # byes and leg byes go past the bat: all of them on a missed ball (one
+                # that hit the pad is a leg bye, never a bye)
+                p_lb, p_b = ((p_lb / miss_share, p_b / miss_share) if contact == "miss"
+                             else (p_lb / miss_share, 0.0) if contact == "pad_out" else (0.0, 0.0))
             v = rng.random()
             if v < p_lb:
                 runs = int(_pick(rng, bys["legbye_runs"]))

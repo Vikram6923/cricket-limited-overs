@@ -60,8 +60,11 @@ def shot_of(ans) -> dict | None:
     if not math.isfinite(q):
         return None
     out = {"intent": ans["intent"], "q": round(min(1.0, max(-1.0, q)), 3)}
-    if ans.get("contact") in CONTACTS and ans["intent"] != "leave":     # a leave never touches the bat
-        out["contact"] = ans["contact"]
+    c = ans.get("contact")
+    if c in CONTACTS and (ans["intent"] != "leave" or c == "pad_out"):   # a leave never touches the bat, but can
+        out["contact"] = c                                               # be struck on the pad in line
+    if ans.get("lbw") is False and out.get("contact") != "pad_out":     # ball tracking would not give it out
+        out["lbw"] = False
     if isinstance(ans.get("wide"), bool):                               # the 3D view's ball was (not) a wide
         out["wide"] = ans["wide"]
     try:

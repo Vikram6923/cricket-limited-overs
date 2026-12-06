@@ -1103,6 +1103,116 @@ stands.
 - It stops when the ball slows to a stop or is fielded, so the throw back has none.
 - Seen in the page on a six against the sky and a four along the grass.
 
+### 9.15 From play: night matches, a better trail, 3D on by default, no 2D replay after a ball (2026-12-06)
+
+**Night.** A moon/sun button in the view (or N, or a box in the ? panel) turns on a night match under the
+floodlights. It is remembered (`bat3d.night`).
+- The sky is near black, with a glow low down where the lights light the haze, and stars drawn as sharp points
+  (as part of the sky's picture they were blurred blobs).
+- The four towers glow. The one behind the bowler's left casts the shadows (the sun's light, moved to the tower),
+  and the other three fill without shadows, as on a floodlit ground. The fill lights are always in the scene, at
+  zero by day, so switching does not rebuild every shader.
+- The stands are darkened and the boards brighter, so the light falls on the field.
+
+**The trail, made again.** The first one was a flat yellow band of points taken each frame, which started 5 m from
+the bat.
+- It now has a point every 0.35 m from the moment the ball leaves the bat. The newest point rides on the ball, so
+  the trail comes out of the ball and stays smooth whatever the frame rate. It still shows only once the ball is
+  5 m out.
+- Across it there is a soft profile: a hot core in a warm glow, with soft edges. It is about 14 px wide at the ball
+  and thins to nothing at the tail; each point fades over 1.4 s.
+- At night it adds light (white-hot, it glows). By day white is lost on the pale sky, so it is tinted deep orange.
+
+**3D on by default.** Play shots is now on unless the person turns it off. The setting has a new key
+(`lo.play3d`), so an old "off" saved while it was opt-in does not stick. If 3D fails, it is off until the page is
+loaded again, not for good.
+
+**No 2D replay after a 3D ball.** Sometimes the 2D highlight played after the person's own ball.
+- **Cause.** The page polls the status every 0.7 s. A poll already on its way when the shot was sent could come
+  back with the question just played. The page took it for the answer: it found no ball of the person's in it and
+  replayed that question's last ball in 2D (or showed an older ball again).
+- **Fix.** A status with the question just played is passed over while the 3D ball is waiting or showing.
+- **Checked.** In a real match with status replies slowed by 0.45 s, a stale reply came in 3 times in 4 balls. Each
+  was passed over, and no 2D replay played.
+- Key moments still plays the balls between the person's in 2D, as it should.
+
+### 9.16 From play: ball tracking for lbw, LED stumps, no spoilers, night by default (2026-12-06)
+
+**The rules, researched.** The rules come from ball tracking under the ICC's DRS playing conditions. The ECB's DRS
+2025 document refused automated reading, so these rest on secondary accounts of those conditions:
+[cricket.com.au](https://www.cricket.com.au/news/3319658/umpires-call-explained-why-is-that-not-out-lbw-cricket-law-drs-decision-review-system-pitching-outside-leg-impact-in-line)
+(2022), [Wisden](https://www.wisden.com/series/england-in-india-2023-24/cricket-news/explained-where-exactly-the-ball-has-to-land-to-be-pitching-in-line)
+(2024) and [Wikipedia](https://en.wikipedia.org/wiki/Decision_Review_System).
+- **The line of the stumps** is the outer edges of the stumps (22.86 cm), from one set to the other.
+- **Pitching.** Judged by the centre of the ball: in line, outside off, or outside leg. Outside leg is never out,
+  and there is no umpire's call here.
+- **Impact** is where the ball first meets the batter. If the centre is inside the line, it is in line. If only part
+  of the ball is inside, it is umpire's call. If none of it is, it is outside. The sources say nothing on outside
+  off; this uses the Law (36): outside off is not out if he offered a shot, and can be out if he did not.
+- **Wickets.** The zone runs up to the top of the bails (since April 2021). If the centre is inside, it is hitting;
+  if only part of the ball is, umpire's call; otherwise missing.
+- **Distance.** Impact 3 m or more from the stumps turns hitting into umpire's call. So does impact more than 2.5 m
+  out and within 40 cm of where the ball pitched (only cricket.com.au gives the 2.5 m part).
+- **Colours.** The sources do not give the broadcast colours. Here it is red where a panel goes with out, green
+  where it saves the batter, and amber for umpire's call. It is labelled "Ball tracking", not a brand.
+
+**The judgement** (`bat3d.js: track`).
+- **The batter's legs.** His own shins and lower thighs are used, posed at the moment the ball reaches him (the
+  stride made), with a pad's width round them. A ball that goes outside his legs, or between them, is no lbw.
+- **Where it would have gone.** The ball's own path through the batter to the stumps is the prediction.
+- **Out.** It is out when it did not pitch outside leg, the impact is in line or umpire's call (or outside off with
+  no shot), and the wickets are hitting or umpire's call. Umpire's call goes with the umpire's out.
+
+**A stride fix it needed.** The batter's front foot used to stride 28 cm inside the line of the ball, so a straight
+ball from pace passed his pads: no pace lbw was possible. The front ankle is now 14 cm inside the line
+(`FRONT_IN`), so the pad is just behind the bat, as in a real forward stride.
+- **Measured** over 240 deliveries: 13% of balls from pace and 22% from spin would be out lbw by tracking if missed.
+- **Left alone:** about the same, more from spin.
+
+**The engine agrees with it.** The engine still decides each ball. A missed ball is now one of two contacts:
+- **`miss`** can be bowled or stumped, but never lbw.
+- **`pad_out`** is a miss that tracking says is out. It can only be an lbw or a dot (or a leg bye).
+- **`PAD_OUT`** = 0.036 of the dot balls, out of the old 0.30 for a miss. The engine then implies a pad_out for 13-16%
+  of missed balls, against 16% measured in 3D. So averaged over the contacts the ball is still exactly the engine's,
+  as with the other contacts (`tests/test_shots.py: contact_given`).
+- **How often it is given.** A pad_out ball is given lbw 15-35% of the time in a T20 (the rest are not given or not
+  appealed).
+- **A ball left alone** that tracking would give out goes as `pad_out`. One that it would not give goes with
+  `lbw: false`, and then it cannot be lbw (the lbw share goes to the other kinds).
+
+**The replay** (`hkStart`). After an lbw the ball strikes the pad where tracking says, there is the appeal, and then:
+- The people go, and the line of the stumps is marked down the pitch.
+- From high behind the bowler, the path is drawn from his hand to the pad, with a mark where it pitched and a ring
+  where it hit him.
+- Then, from low near the stumps, the light part shows where it would have gone, into the wicket zone.
+- Three panels fill in as the path gets there, with "Hit 1.1 m in front of the stumps" (and "no shot offered" for a
+  leave). Then the word LBW comes up. It takes about 5 s; a tap skips it.
+
+**LED stumps.** The stumps and bails are now the lit kind used in the professional game (the Zing wicket): dark
+stumps with frosted tops, and frosted bails.
+- When the wicket is broken, the bails and the tops of the stumps flash red three times a second, with a red glow
+  (strongest at night).
+- Only the end that was broken lights.
+
+**No spoilers.** The result's word used to come up the moment the bat met the ball, so a six or a catch was known
+while the ball was still in the air. Now each result has its moment (`P.sayT`):
+- **Six:** as it clears the rope. **Four:** as it crosses it.
+- **Catch:** in the catcher's hands.
+- **Bowled, stumped, run out:** when the stumps are broken.
+- **Runs:** when the last run is made. **Dot:** when it is gathered.
+- **Lbw:** after the replay.
+- A no-ball is still called at once.
+- The hit stop and the camera shake no longer tell a four or a six: the hit stop is for timing only, and the shake
+  comes with the six.
+- Checked: SIX came at 3.15 s, as the ball left the field; a catch at 3.8 s, as it was taken.
+
+**Night by default.** A night match is now the default (`bat3d.night`), and the moon/sun button still turns it off.
+
+**Not yet.**
+- Tracking is shown only for an lbw that is given, not for a not-out pad hit.
+- There are no reviews.
+- A ball left alone is still unconditioned apart from lbw, so it can come out caught behind.
+
 ### 9.7 Open questions for the user
 
 1. ~~Go towards design C (step 5)?~~ Built (9.9). The engine change keeps its calibration exactly when the

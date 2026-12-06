@@ -543,12 +543,16 @@ document.addEventListener('keydown', e => {
 
 /* Play shots (webui/bat3d.js, docs/physics_play_research.md): the person faces the ball in 3D and swipes; the shot
    goes with the ball's answer, the engine rolls the ball, and the 3D view shows what it decided. Batting only, in
-   T20s and ODIs, one person (two players would need the timing judged on the server). The choice is remembered. */
-const B3_KEY = 'lo.playShots';
-const b3Pref = () => lsGet(B3_KEY) === '1';
+   T20s and ODIs, one person (two players would need the timing judged on the server). On unless the person turns
+   it off (remembered; a new key, so an old "off" from before it was the default does not stick). If 3D fails it is
+   off until the page is loaded again, not for good. */
+const B3_KEY = 'lo.play3d';
+let B3_FAILED = false;
+const b3Pref = () => lsGet(B3_KEY) !== '0' && !B3_FAILED;
 const b3Can = q => !!q && q.kind === 'ball' && q.side === 'bat' && q.unit !== 'over' && !mpOn() && BAT3D.supported();
 const b3On = q => b3Can(q) && b3Pref();
 function b3Toggle(q) {
+  B3_FAILED = false;
   lsSet(B3_KEY, b3Pref() ? '0' : '1');
   drawBars();
   if (b3On(q)) b3Ready(q);
@@ -556,7 +560,7 @@ function b3Toggle(q) {
 }
 function b3Ready(q) {
   BAT3D.ready($('hl-box'), q).catch(err => {
-    lsSet(B3_KEY, '0'); toast('Play shots needs 3D: ' + err.message, true);
+    B3_FAILED = true; toast('Play shots needs 3D: ' + err.message, true);
     drawBars(); HL.idle($('hl-box'), nextBall(q));
   });
 }
@@ -570,10 +574,13 @@ function b3Ball(q, until) {
     .catch(err => { CAP.b3 = null; toast(err.message, true); btns(false); });
 }
 /* the status after a played shot: the 3D view shows the person's ball first (it leaves the 2D replay), then the
-   screen moves on with the newest status. True while it is showing. */
+   screen moves on with the newest status. True while it is showing. A poll already on its way when the shot was
+   sent can still bring the question just played: it is passed over, or the page would take it for the answer and
+   replay that question's last ball in 2D. */
 function b3Intercept(st, q) {
   const b = CAP.b3;
   if (!b) return false;
+  if (q.id === b.q.id) return true;
   if (b.st === 'show') { b.next = st; return true; }
   if (b.st !== 'wait') return false;
   const ev = (q.since || []).find(e => e.shot);

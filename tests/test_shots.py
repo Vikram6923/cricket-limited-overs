@@ -1,7 +1,8 @@
 """Shots the person plays (webui/bat3d.js, docs/physics_play_research.md): a shot's intent sets that ball's bars and
 its quality moves the odds; a neutral shot is the engine unchanged; a shot lasts one ball; junk is ignored. Where the
-ball met the bat (middle, edge, miss: design C, section 9.9) conditions the ball, and averaged over the contacts the
-engine itself implies it is the engine exactly."""
+ball met the bat (middle, edge, miss: design C, section 9.9; or a miss that ball tracking would give out lbw,
+pad_out: 9.16) conditions the ball, and averaged over the contacts the engine itself implies it is the engine
+exactly. Only a pad_out ball can be lbw."""
 from __future__ import annotations
 
 import json
@@ -47,6 +48,8 @@ def main() -> None:
     assert shot_of({"intent": "ground", "q": 0.2, "contact": "edge"})["contact"] == "edge"
     assert "contact" not in shot_of({"intent": "ground", "contact": "thick"})
     assert "contact" not in shot_of({"intent": "leave", "contact": "miss"})          # a leave never touches the bat
+    assert shot_of({"intent": "leave", "contact": "pad_out"})["contact"] == "pad_out"    # but can be hit in line
+    assert shot_of({"intent": "leave", "lbw": False})["lbw"] is False and "lbw" not in shot_of({"intent": "leave", "lbw": 0})
 
     assert shot_of({"intent": "leave", "wide": True})["wide"] is True and "wide" not in shot_of({"intent": "leave", "wide": 1})
 
@@ -119,13 +122,19 @@ def contact_given() -> None:
                 for d in mix:
                     assert math.isclose(sum(g[2] * g[0]["W"] * g[1][d] for g in got.values()) / p["W"], mix[d] / tot,
                                         abs_tol=1e-9), (fmt, phase, d)
-                mid, edge, miss = (got[c][0] for c in CONTACTS)
-                assert miss["4"] == miss["6"] == miss["1"] == miss["RO"] == 0 and miss["0"] > 0.8    # nothing off the bat
+                mid, edge, miss, pad = (got[c][0] for c in CONTACTS)
+                for x in (miss, pad):           # nothing off the bat
+                    assert x["4"] == x["6"] == x["1"] == x["RO"] == 0 and x["0"] > 0.5
                 assert edge["W"] > 2 * p["W"] > mid["W"] * 2 and mid["6"] > p["6"] > edge["6"]
                 assert got["edge"][1]["caught_keeper"] > mix["caught_keeper"] / tot
-                assert set(k for k, v in got["miss"][1].items() if v) <= {"bowled", "lbw", "stumped"}
+                assert set(k for k, v in got["miss"][1].items() if v) <= {"bowled", "stumped"}
+                if mix.get("lbw"):              # only lbw off a pad_out ball, one in three to one in ten
+                    assert set(k for k, v in got["pad_out"][1].items() if v) == {"lbw"}
+                    assert 0.05 < pad["W"] < 0.6, (fmt, phase, bt, pad["W"])       # 9-35%
+                    share = got["pad_out"][2] / (got["miss"][2] + got["pad_out"][2])
+                    assert 0.1 < share < 0.25, (fmt, phase, bt, share)     # of the missed balls (16% measured in 3D)
                 if fmt == "t20":                # false shots about one ball in four, a wicket every 4.5-5.5 of them
-                    false = got["edge"][2] + got["miss"][2]
+                    false = got["edge"][2] + got["miss"][2] + got["pad_out"][2]
                     assert 0.2 < false < 0.28 and 4.5 < false / p["W"] < 5.5, (phase, bt, false)
 
 
@@ -137,9 +146,10 @@ class Contacts(Shots):
 
 
 def contact_matches() -> None:
-    """Whole matches: a batting side that always misses scores nothing off the bat and is out only bowled, lbw or
-    stumped; one that always edges is caught behind far more; middling every ball scores fastest and loses fewest;
-    with a contact, a match still replays the same."""
+    """Whole matches: a batting side that always misses scores nothing off the bat and is out only bowled or
+    stumped (struck in line, pad_out, only lbw); one that always edges is caught behind far more; middling every
+    ball scores fastest and loses fewest; with a contact, a match still replays the same. Left alone with lbw
+    False, no ball is lbw."""
     a, b, comp, year = GAMES["t20"]
     rate, wk, kinds, bat_runs = {}, {}, {}, {}
     for c in CONTACTS:
@@ -157,7 +167,12 @@ def contact_matches() -> None:
                     if x["wicket"]:
                         kk[x["wicket"]] = kk.get(x["wicket"], 0) + 1
         rate[c], wk[c], kinds[c], bat_runs[c] = 6 * r / bl, w / 12, kk, br
-    assert bat_runs["miss"] == 0 and set(kinds["miss"]) <= {"bowled", "lbw", "stumped"}, kinds["miss"]
+    assert bat_runs["miss"] == 0 and set(kinds["miss"]) <= {"bowled", "stumped"}, kinds["miss"]
+    assert bat_runs["pad_out"] == 0 and set(kinds["pad_out"]) == {"lbw"}, kinds["pad_out"]
+    for seed in range(12):
+        ctl = Shots(a, {"intent": "leave", "q": 0.0, "lbw": False})
+        simulate_match(TEAMS[a], TEAMS[b], "t20", comp, year, seed=seed, control={a: ctl}, toss=a, decision="bat")
+        assert not any(x["wicket"] == "lbw" for x in ctl.balls if x["batting"] == a), seed
     assert kinds["edge"].get("caught_keeper", 0) > 3 * kinds["middle"].get("caught_keeper", 0), kinds
     assert rate["middle"] > rate["edge"] > rate["miss"] and wk["middle"] < wk["edge"], (rate, wk)
     ctl1, ctl2 = Contacts(a, "edge"), Contacts(a, "edge")
