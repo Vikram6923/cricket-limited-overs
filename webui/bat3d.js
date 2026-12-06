@@ -21,13 +21,23 @@ const BAT3D = (() => {
   const OFFSET_KEY = 'bat3d.offset', LOFT_KEY = 'bat3d.loft';
   const LEAD = 0.08;                 // s from the swipe to the bat meeting the ball
   const SLOW = 0.07;                 // the time scale at contact while the engine's answer is on its way
+  const TRAIL_N = 96, TRAIL_LIFE = 1.2;   // a struck ball's trail: points kept, and s for each to fade
   const LEN_WORD = {yorker: 'Yorker', full: 'Full', good: 'Good length', short: 'Short'};
   const lsGetN = (k, d) => { try { const v = localStorage.getItem(k); return v === null ? d : +v; } catch (e) { return d; } };
   const lsPut = (k, v) => { try { localStorage.setItem(k, String(v)); } catch (e) { /* private window */ } };
 
+  /* asked once, and the test context let go at once: a browser keeps about 16 WebGL contexts and drops the oldest
+     past that, which was the view's own (asked before every ball, it went blank, the wrap's blue showing) */
+  let canGL;
   function supported() {
-    try { const c = document.createElement('canvas'); return !!(c.getContext('webgl2') || c.getContext('webgl')); }
-    catch (e) { return false; }
+    if (canGL === undefined) {
+      try {
+        const c = document.createElement('canvas'), gl = c.getContext('webgl2') || c.getContext('webgl');
+        canGL = !!gl;
+        if (gl) { const x = gl.getExtension('WEBGL_lose_context'); if (x) x.loseContext(); }
+      } catch (e) { canGL = false; }
+    }
+    return canGL;
   }
   function load() {
     // three.js, and the people's body (b3model.bin: research doc 9.13); without the body they are the shaped figures
@@ -647,11 +657,23 @@ const BAT3D = (() => {
     aid.add(new T.Mesh(new T.CircleGeometry(0.2, 28), aidM({opacity: 0.45})), new T.Mesh(new T.RingGeometry(0.2, 0.3, 28), aidM({opacity: 0.95})));
     for (const m of aid.children) m.rotation.x = -Math.PI / 2;
     aid.position.y = 0.01; aid.visible = false; scene.add(aid);
+    // the trail a struck ball leaves on its way out (trailStep): a ribbon turned to the camera, a few pixels wide
+    // however far the ball is, fading behind it
+    const trG = new T.BufferGeometry(), trIdx = [];
+    trG.setAttribute('position', new T.BufferAttribute(new Float32Array(TRAIL_N * 6), 3));
+    trG.setAttribute('color', new T.BufferAttribute(new Float32Array(TRAIL_N * 8), 4));
+    for (let i = 0; i < TRAIL_N - 1; i++) trIdx.push(2 * i, 2 * i + 1, 2 * i + 2, 2 * i + 1, 2 * i + 3, 2 * i + 2);
+    trG.setIndex(trIdx);
+    const trail = new T.Mesh(trG, new T.MeshBasicMaterial({vertexColors: true, transparent: true, depthWrite: false, fog: false, side: T.DoubleSide, toneMapped: false}));
+    trail.frustumCulled = false; trail.visible = false; trail.renderOrder = 2; scene.add(trail);
 
-    S = {wrap, canvas, renderer, scene, camera, sun, near, far, ballM, ballSh, puff, dust, aid, pitchM: pitch, scuffs: [], figs: {}, bat: null, raf: 0, last: 0, st: 'idle',
+    S = {wrap, canvas, renderer, scene, camera, sun, near, far, ballM, ballSh, puff, dust, aid, trail, trailPts: [], pitchM: pitch, scuffs: [], figs: {}, bat: null, raf: 0, last: 0, st: 'idle',
       look: new T.Vector3(0, 0.8, -14), camPos: new T.Vector3(0, 2.3, 5.8), loft: lsGetN(LOFT_KEY, 0) === 1, hi: lsGetN(GFX_KEY, 1) === 1,
       aidOn: lsGetN(AID_KEY, 0) === 1};
     const ro = new ResizeObserver(() => resize()); ro.observe(wrap);
+    // if the GPU drops the context anyway (a driver reset, a sleeping laptop), three.js rebuilds it when the browser
+    // gives it back; draw again then, or between balls the screen stays empty until the next one is bowled
+    canvas.addEventListener('webglcontextrestored', () => { if (S) applyGfx(); render(); });
     wireInput();
     wirePanel();
     applyGfx();
@@ -885,6 +907,11 @@ const BAT3D = (() => {
   async function mount(box) {
     if (!supported()) throw new Error('This browser cannot draw 3D (WebGL is off).');
     await load();
+    // a context the browser dropped and would not give back (the white page with Chrome's sad face): start again on
+    // a fresh canvas (the shapes and materials are kept; the people are cast again for the ball)
+    if (S && S.renderer.getContext().isContextLost()) {
+      cancelAnimationFrame(S.raf); S.wrap.remove(); S.renderer.dispose(); S = null;
+    }
     if (!S) build();
     if (S.wrap.parentNode !== box) { box.innerHTML = ''; box.appendChild(S.wrap); }
     resize();
@@ -964,6 +991,40 @@ const BAT3D = (() => {
     S.ballM.visible = false; S.ballSh.visible = false; S.lastBall = null;
     S.dust.material.opacity = 0; S.dustT = undefined; S.aid.visible = false;
     S.bounced = false; S.stopT = 0; S.shake = null;
+    S.trailPts = []; S.trailOn = 0; S.trailPrev = null; S.trail.visible = false;
+  }
+  /* the trail: points kept from the hit while the ball goes quickly; shown once it is past 5 m from the bat (a block
+     dying at his feet has none), stopped when the ball is stopped or fielded (so not on the throw back), then fading
+     out over TRAIL_LIFE. Drawn after the camera has moved: each point's width is a few pixels at its distance. */
+  function trailStep(dt) {
+    const b = S.ballM.position, pts = S.trailPts, prev = S.trailPrev;
+    const v = prev && dt > 0 ? b.distanceTo(prev) / dt : 0;
+    S.trailPrev = b.clone();
+    for (const q of pts) q.age += dt;
+    while (pts.length && pts[0].age > TRAIL_LIFE) pts.shift();
+    if (S.trailOn === 0 && Math.hypot(b.x, b.z + 1) > 5 && v > 6) S.trailOn = 1;
+    else if (S.trailOn === 1 && v < 3) S.trailOn = 2;
+    if (S.trailOn < 2 && v > 6 && S.ballM.visible) { pts.push({p: b.clone(), age: 0}); if (pts.length > TRAIL_N) pts.shift(); }
+    const n = pts.length, tr = S.trail;
+    tr.visible = S.trailOn > 0 && n >= 2;
+    if (!tr.visible) return;
+    const P = tr.geometry.attributes.position, C = tr.geometry.attributes.color, cam = S.camera.position;
+    const perPx = 2 * Math.tan(S.camera.fov * D2R / 2) / Math.max(1, S.canvas.clientHeight);
+    const tan = new T.Vector3(), view = new T.Vector3(), side = new T.Vector3();
+    for (let i = 0; i < n; i++) {
+      const p = pts[i].p, life = 1 - pts[i].age / TRAIL_LIFE, k = i / (n - 1);
+      tan.subVectors(pts[Math.min(n - 1, i + 1)].p, pts[Math.max(0, i - 1)].p);
+      view.subVectors(cam, p);
+      side.crossVectors(tan, view);
+      if (side.lengthSq() < 1e-12) side.set(1, 0, 0);
+      side.normalize().multiplyScalar(view.length() * perPx * 4 * (0.3 + 0.7 * k) * (0.5 + 0.5 * life));
+      P.setXYZ(2 * i, p.x + side.x, p.y + side.y, p.z + side.z);
+      P.setXYZ(2 * i + 1, p.x - side.x, p.y - side.y, p.z - side.z);
+      const a = 0.95 * Math.pow(k, 0.7) * life;
+      C.setXYZW(2 * i, 1, 0.8, 0.15, a); C.setXYZW(2 * i + 1, 1, 0.8, 0.15, a);    // yellow: seen on the sky, the grass and the stands
+    }
+    P.needsUpdate = C.needsUpdate = true;
+    tr.geometry.setDrawRange(0, (n - 1) * 6);
   }
   /* bowl it: the run-up, release, flight; `onShot(shot)` as soon as the person plays (or leaves it) */
   async function bowl(box, q, onShot) {
@@ -1059,6 +1120,7 @@ const BAT3D = (() => {
       flyBails(dt);
       batPose();
       followCam(dt);
+      trailStep(dt * S.scale);
       if (S.st === 'post' && S.postT >= P.end) { S.st = 'hold'; S.holdT = 0; }
       if (S.st === 'hold') { S.holdT += dt; if (S.holdT > 1.1) finish(); }
     }

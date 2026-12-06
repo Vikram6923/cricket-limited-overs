@@ -1081,6 +1081,28 @@ mapped bones from the rig's own joints, which are still posed by code (9.10):
 - the head frame holds: standing and with the head turned in a drive, the skinned eyes are where it says (7 cm in
   front of its origin, 1.6 below), to 4 mm.
 
+### 9.14 Fixes from play: the blank screen, and a trail on big hits (2026-12-06)
+
+**The blank screen.** Now and then the view went pale blue (the wrap's own background), or white with Chrome's
+sad face, and stayed so.
+- **Cause.** `supported()` made a new canvas and a WebGL context before every ball to see if 3D works, and never
+  let it go. A browser keeps about 16 contexts and drops the oldest past that, which was the view's own. Between
+  balls nothing redrew, so the canvas stayed empty. Reproduced in the page: 24 balls lost the view's context once.
+- **Fix.**
+  - It is asked once, and the test context is let go at once (`WEBGL_lose_context`). Now 40 balls lose nothing.
+  - If the GPU drops the context anyway (a driver reset, a laptop asleep), the view draws again as soon as the
+    browser gives it back.
+  - If the browser will not give it back, the next ball builds the view again on a fresh canvas. Shapes and
+    materials are kept. Checked by forcing a loss.
+
+**A trail on big hits.** A struck ball leaves a yellow trail, so a boundary can be followed into the deep and the
+stands.
+- It is a ribbon turned to the camera, about 8 pixels wide at the ball however far away it is, fading over 1.2 s
+  behind it.
+- It shows once the ball is 5 m from the bat and going quickly, so a block has none.
+- It stops when the ball slows to a stop or is fielded, so the throw back has none.
+- Seen in the page on a six against the sky and a four along the grass.
+
 ### 9.7 Open questions for the user
 
 1. ~~Go towards design C (step 5)?~~ Built (9.9). The engine change keeps its calibration exactly when the
