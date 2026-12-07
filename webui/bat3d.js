@@ -71,7 +71,8 @@ const BAT3D = (() => {
   /* the gear's models (b3gear.bin, written by scripts/build_gear.py): "B3G1", the header's length, the header (JSON:
      each part's vertex and index counts, its scale and where its blocks start), then each part's positions (int16,
      times its scale), normals (int8), the blade's UVs (float32) and its triangles (uint16). A geometry per part;
-     userData.o is the point it is placed at (the middle of the head ellipsoid it is fitted to). */
+     userData.o is the point it is placed at (the middle of the head ellipsoid it is fitted to). The pads, stumps and
+     bails are used only when the file has them (an older one may not). */
   function gearParts(buf) {
     const dv = new DataView(buf);
     if (String.fromCharCode(...new Uint8Array(buf, 0, 4)) !== 'B3G1') return null;
@@ -618,15 +619,18 @@ const BAT3D = (() => {
     const g = new T.Group(), bails = [];
     const body = mat('#26292f', {roughness: 0.35, metalness: 0.1});
     const led = new T.MeshStandardMaterial({color: LED_OFF, roughness: 0.3, metalness: 0, emissive: '#ff1a10', emissiveIntensity: 0});
-    const sg = geo('stump', () => new T.CylinderGeometry(0.019, 0.019, BP.STUMP_H - LED_TOP, 14));
-    const tg = geo('stumpTop', () => new T.CylinderGeometry(0.019, 0.019, LED_TOP, 14));
+    // the modelled ones (b3gear.bin: the tops domed, the bails a barrel between collars and spigots) stand on the
+    // ground (their y is the height); the shapes made here are centred on their middles
+    const M = GEAR && GEAR.stump;
+    const sg = M ? GEAR.stump : geo('stump', () => new T.CylinderGeometry(0.019, 0.019, BP.STUMP_H - LED_TOP, 14));
+    const tg = M ? GEAR.stump_top : geo('stumpTop', () => new T.CylinderGeometry(0.019, 0.019, LED_TOP, 14));
     for (const x of [-0.095, 0, 0.095]) {
       const s = new T.Mesh(sg, body); s.castShadow = true;
-      s.position.set(x, (BP.STUMP_H - LED_TOP) / 2, z); g.add(s);
+      s.position.set(x, M ? 0 : (BP.STUMP_H - LED_TOP) / 2, z); g.add(s);
       const t = new T.Mesh(tg, led); t.castShadow = true;
-      t.position.set(x, BP.STUMP_H - LED_TOP / 2, z); g.add(t);
+      t.position.set(x, M ? 0 : BP.STUMP_H - LED_TOP / 2, z); g.add(t);
     }
-    const bg = geo('bail', () => new T.CylinderGeometry(0.011, 0.011, 0.11, 10));
+    const bg = M ? GEAR.bail : geo('bail', () => new T.CylinderGeometry(0.011, 0.011, 0.11, 10));
     for (const x of [-0.048, 0.048]) {
       const b = new T.Mesh(bg, led); b.castShadow = true;
       b.rotation.z = Math.PI / 2; b.position.set(x, BP.STUMP_H + 0.012, z); g.add(b); bails.push(b);
@@ -814,7 +818,13 @@ const BAT3D = (() => {
       part(f['hip' + k], geo('thigh', () => new T.CapsuleGeometry(0.078, 0.3, 4, 12)), legs, 0, -0.22, 0);
       const knee = f['knee' + k];
       part(knee, geo('shin', () => new T.CapsuleGeometry(0.06, 0.32, 4, 12)), legs, 0, -0.215, 0);
-      if (opt.pads) {
+      if (opt.pads && GEAR && GEAR.pad) {
+        // the modelled pads (b3gear.bin): rounded canes and knee rolls with thickness, lined inside, and straps
+        const kp = opt.keeper ? 'kpad' : 'pad';
+        put(knee, GEAR[kp], mat('#ffffff', {roughness: 0.55, ...relief('pad', 1 / 0.15, 1 / 0.15, 1.3)}), 0, 0, 0.012);
+        put(knee, GEAR[kp + '_in'], mat('#e4e0d6', {roughness: 0.85}), 0, 0, 0.012).castShadow = false;
+        put(knee, GEAR.pad_straps, mat('#d8dade', {roughness: 0.7}), 0, 0, 0.012);
+      } else if (opt.pads) {
         put(knee, geo(opt.keeper ? 'kpad' : 'pad', () => padGeo(!!opt.keeper)), mat('#ffffff', {roughness: 0.55, vertexColors: true, side: T.DoubleSide, ...relief('pad', 1 / 0.15, 1 / 0.15, 1.3)}), 0, 0, 0.012);
         put(knee, geo('straps', strapGeo), mat('#d8dade', {roughness: 0.7}), 0, 0, 0.012);
       }

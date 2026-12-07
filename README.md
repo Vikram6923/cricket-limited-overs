@@ -242,8 +242,9 @@ on a phone too. Modes:
     second colour, darker side panels, names and numbers on the backs, a badge on the chest, a stripe down the
     trousers), batting and keeping gloves with a cuff in the team's colour, padded fingers and a leather palm,
     helmets in the team's colour (modelled in Blender: a shell with ear guards and a peak, padded inside, and a
-    steel grille), caps with six panels and a curved bill, the umpire's wide-brimmed hat with its band, modelled
-    pads, and a bat with a flat face, a spine down its back and a ribbed grip. The fielding side is its real XI: the keeper is its keeper and
+    steel grille), caps with six panels and a curved bill, the umpire's wide-brimmed hat with its band, pads
+    with rounded canes, knee rolls, a lining and straps, LED stumps with domed tops and bails shaped like real ones,
+    and a bat with a flat face, a spine down its back and a ribbed grip. The fielding side is its real XI: the keeper is its keeper and
     the fielders are its players, each with his name and number on his back. Every player looks the same in every
     match (his appearance record, `engine/look.py`: skin and hair, height, build, face, beard, sunglasses, gear
     and bowling action, made from his id and, broadly, his nation; one set in `data/looks.json` wins, ready for a
@@ -723,7 +724,7 @@ python scripts/build_home_grounds.py   # national sides' home grounds -> data/ho
 python scripts/build_domestic_presets.py # Mushtaq Ali Trophy seasons -> data/domestic_seasons.json
 python scripts/build_first_class_presets.py # County Championship, Sheffield and Plunket Shield seasons -> data/first_class_seasons.json
 python scripts/build_surfaces.py       # the 3D view's real sky and the relief on the pitch, grass, pads and bat -> webui/b3tex/ (Poly Haven's CC0 assets; needs Node)
-blender -b --factory-startup --python scripts/build_gear.py  # the 3D view's helmet, cap, umpire's hat and bat -> webui/b3gear.bin (modelled from numbers; Blender 5.x, the portable zip will do)
+blender -b --factory-startup --python scripts/build_gear.py  # the 3D view's helmet, cap, umpire's hat, bat, pads, stumps and bails -> webui/b3gear.bin (modelled from numbers; Blender 5.x, the portable zip will do)
 python scripts/build_body.py           # the 3D view's people -> webui/b3model.bin + webui/b3tex/ (MakeHuman's CC0 assets, downloaded by hand into data/raw/makehuman/)
 python scripts/fetch_mocap.py          # free motion capture for fielding and running (54 CMU clips, ~25 MB) -> data/raw/mocap/cmu/
 blender -b --factory-startup --python scripts/fbx_to_bvh.py  # the bowling pack's FBX -> data/raw/mocap/unity_bowling/bvh/ (only with the pack: see Credits)
@@ -942,7 +943,7 @@ tests/             engine, tournament, mode and server tests; run_all.py runs th
   [Basis Universal](https://github.com/BinomialLLC/basis_universal)'s encoder (Apache-2.0; run at build time
   only, not shipped).
 - **3D gear: [Blender](https://www.blender.org)** (GPL; run at build time only, not shipped): the helmet, cap,
-  umpire's hat and bat in `webui/b3gear.bin` are this project's own, modelled from numbers in
+  umpire's hat, bat, pads, stumps and bails in `webui/b3gear.bin` are this project's own, modelled from numbers in
   `scripts/build_gear.py` (no downloaded model).
 - **3D people: [MakeHuman](http://www.makehumancommunity.org)** (CC0): the base mesh, shape targets and
   game-engine skeleton from [MPFB 2](https://github.com/makehumancommunity/mpfb2), and the skins, eyes, brows,

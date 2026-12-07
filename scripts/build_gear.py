@@ -1,8 +1,9 @@
 """Model the players' gear in Blender and write it for the 3D view: webui/b3gear.bin.
 
 Stage 1 of the graphics plan (reports/Cricket game graphics and engine choice.md): the batting helmet (a shell with
-ear guards, a peak, padding inside and a steel grille), a six-panel cap, the umpire's wide-brimmed hat and the bat
-(a willow blade with a spine, shoulders and toe, a splice and a ribbed rubber grip), in place of the shapes
+ear guards, a peak, padding inside and a steel grille), a six-panel cap, the umpire's wide-brimmed hat, the bat
+(a willow blade with a spine, shoulders and toe, a splice and a ribbed rubber grip), the batting and keeping pads
+(rounded canes, knee rolls, a lining and straps) and the LED stumps and bails, in place of the shapes
 webui/bat3d.js builds from spheres and cylinders. Everything here is modelled from numbers in this file (no
 downloaded model), so the result is the project's own.
 
@@ -17,8 +18,8 @@ its face towards -z). Each piece is built as a surface from formulas, then Blend
 and written as one small binary file:
 
     "B3G1", uint32 header length, header (JSON, padded with spaces to 4 bytes), then for each part:
-    positions int16 x3 (times the part's scale / 32767), normals int8 x3 (/127), uvs float32 x2 (only when
-    the part has them), indices uint16 (each block padded to 4 bytes)
+    positions int16 x3 (times the part's scale / 32767), normals int8 x3 (/127), uvs float32 x2 (only for the
+    blade and the pads, in metres), indices uint16 (each block padded to 4 bytes)
 
     header: {"parts": {name: {"n": vertices, "i": indices, "s": scale, "uv": bool, "o": [x, y, z], "pos": offset,
                                "nrm": offset, "tex": offset or null, "idx": offset}}}
@@ -376,7 +377,123 @@ def bat():
     return {"bat": [(bl, 0, "bat_blade"), (cn, 0, "bat_cane"), (gp, 0, "bat_grip")]}, Vector((0, 0, 0))
 
 
+# ------------------------------------------------------------------ the pads
+# on the knee joint, as webui/bat3d.js padGeo has them (its -y down the shin, +z forward, rounded about a line 3 cm
+# in front of the joint): a shell round the front and sides of the leg from the instep to above the knee, seven
+# rounded canes down the shin, three rolls across the knee, wings at the sides, flared over the foot, lined inside,
+# with three straps round the back. A keeper's is shorter.
+def pad_point(keeper, th, y):
+    y0, y1 = (-0.43, 0.1) if keeper else (-0.47, 0.17)
+    knee = max(0.0, 1 - abs(y - 0.01) / 0.085)
+    r = 0.074 + 0.012 * knee + (0.03 * ((-0.36 - y) / 0.11) ** 1.5 if y < -0.36 else 0) - (0.006 * (y - 0.1) / 0.07 if y > 0.1 else 0)
+    edge = min(1.0, (y - y0) / 0.04, (y1 - y) / 0.05)
+    top = max(0.0, (y - 0.06) / (y1 - 0.06))
+    th *= 1 - 0.4 * top * top                 # the top flap narrower and rounded
+    r -= 0.01 * top * top
+    front = math.cos(th)
+    def tube(f):                              # a rounded cane: highest in its middle, a groove where two meet
+        d = abs(f - math.floor(f) - 0.5)
+        return math.sqrt(max(0.0, 1 - (2 * d) ** 2))
+    w = smoothstep(0.15, 0.35, knee)          # canes down the shin, rolls across the knee
+    bump = (1 - w) * 0.008 * tube(th / 0.38) + w * 0.009 * tube((y + 0.075) / (0.17 / 3))
+    rr = r + bump * max(0.0, front + 0.3) * max(0.0, edge) + 0.012 * max(0.0, -front)   # the wings stand off the leg
+    return Vector((math.sin(th) * rr * 1.06, y, math.cos(th) * rr * 0.86 + 0.03))
+
+
+def pad_rows(keeper):
+    """heights down the pad: close together over the knee rolls, wider apart down the shin"""
+    y0, y1 = (-0.43, 0.1) if keeper else (-0.47, 0.17)
+    ys, y = [y0], y0
+    while y < y1:
+        y = min(y1, y + (0.0075 if -0.085 < y < 0.105 else 0.02))
+        ys.append(y)
+    return ys
+
+
+def pad_uv(v):
+    """round the leg and down it, in metres (the leather's grain: bat3d.js relief('pad'))"""
+    return (math.atan2(v[0] / 1.06, (v[2] - 0.03) / 0.86) * 0.08, v[1])
+
+
+def pad(keeper):
+    name = "kpad" if keeper else "pad"
+    ys, nt = pad_rows(keeper), 64
+    sh = surface(name, lambda i, j: pad_point(keeper, -2.0 + 4.0 * i / nt, ys[j]), nt, len(ys) - 1, wrap=False)
+    outward(sh, (0, -0.15, 0.03))
+    mats(sh, 2)                               # 0 the leather, 1 the lining inside and round the edge
+    solidify(sh, 0.012, offset=0, inner=1, rim=1)
+    groups = [(sh, 0, name), (sh, 1, name + "_in")]
+    if not keeper:
+        straps = []
+        for k, y in enumerate((-0.38, -0.2, 0.05)):
+            e = pad_point(False, 2.0, y)          # from the pad's edge, round behind the calf, to its other edge
+            n = 20
+            def strap(i, j, e=e, y=y):
+                a = 2.0 + (TAU - 4.0) * i / n
+                back = math.sin(math.pi * i / n)
+                rx = abs(e.x) / math.sin(2.0) * (1 - 0.08 * back)
+                rz = 0.068 if y < 0 else 0.078
+                return Vector((math.sin(a) * rx, y - 0.014 + 0.028 * j, 0.03 + math.cos(a) * (rz * back + abs(e.z - 0.03) / abs(math.cos(2.0)) * (1 - back))))
+            st = surface(f"strap{k}", strap, n, 1, wrap=False)
+            outward(st, (0, y, 0.03))
+            mats(st, 1)
+            solidify(st, 0.003, offset=1)
+            straps.append((st, 0, "pad_straps"))
+        groups += straps
+    return groups
+
+
+def pads():
+    return {"pads": pad(False) + pad(True)}, Vector((0, 0, 0))
+
+
+# ------------------------------------------------------------------ the stumps and bails
+# LED stumps (webui/bat3d.js stumpSet): 71.1 cm out of the ground, 3.8 cm across, the top 20 cm a frosted part that
+# holds the lights, domed on top; the bails 10.95 cm long, a barrel between two collars and spigots
+STUMP_H, LED_TOP, SR = 0.711, 0.2, 0.019
+
+
+def lathe(name, prof, nu=24):
+    """a round shape about y from (radius, height) pairs; a radius of 0 at either end closes it"""
+    bm = bmesh.new()
+    rows = []
+    for r, y in prof:
+        if r == 0:
+            rows.append([bm.verts.new((0, y, 0))])
+        else:
+            rows.append([bm.verts.new((math.sin(TAU * i / nu) * r, y, math.cos(TAU * i / nu) * r)) for i in range(nu)])
+    for a, b in zip(rows, rows[1:]):
+        if len(a) == 1:
+            for i in range(nu):
+                bm.faces.new((a[0], b[(i + 1) % nu], b[i]))
+        elif len(b) == 1:
+            for i in range(nu):
+                bm.faces.new((a[i], a[(i + 1) % nu], b[0]))
+        else:
+            for i in range(nu):
+                bm.faces.new((a[i], a[(i + 1) % nu], b[(i + 1) % nu], b[i]))
+    ob = new_obj(name, bm)
+    outward(ob, (0, sum(y for _, y in prof) / len(prof), 0))
+    mats(ob, 1)
+    return ob
+
+
+def stumps():
+    lo = STUMP_H - LED_TOP
+    body = lathe("stump", [(SR, -0.02), (SR, lo - 0.0025), (SR - 0.0012, lo)])
+    top = lathe("stump_top", [(SR - 0.0012, lo), (SR, lo + 0.0025), (SR, STUMP_H - 0.008), (SR * 0.86, STUMP_H - 0.002),
+                              (SR * 0.45, STUMP_H), (0, STUMP_H + 0.0003)])
+    half = [(0, -0.0548), (0.0042, -0.0545), (0.0056, -0.053), (0.0056, -0.043), (0.0082, -0.0415), (0.0086, -0.039),
+            (0.0092, -0.036), (0.0108, -0.029), (0.0116, -0.015), (0.0118, 0)]
+    bail = lathe("bail", half + [(r, -y) for r, y in reversed(half[:-1])], 20)
+    return {"stumps": [(body, 0, "stump"), (top, 0, "stump_top"), (bail, 0, "bail")]}, Vector((0, 0, 0))
+
+
 # ------------------------------------------------------------------ out
+UVS = {"bat_blade": lambda v: (v[0], v[1]),   # the blade's picture: its UVs are the face's x and y in metres
+       "pad": pad_uv, "kpad": pad_uv}
+
+
 def parts_of(groups):
     """each (object, material, part name) with its modifiers applied, as triangles with corner normals; the same
     part from several objects joined"""
@@ -421,7 +538,7 @@ def write(models):
         for name, P in parts.items():
             V = [Vector(v) - origin for v in P["v"]]
             s = max(max(abs(c) for c in v) for v in V) * 1.0001
-            uv = name == "bat_blade"          # the blade's picture: its UVs are the face's x and y in metres
+            uv = name in UVS
             rec = {"n": len(V), "i": len(P["i"]), "s": round(s, 6), "uv": uv, "o": [round(c, 5) for c in origin]}
             assert len(V) < 65536, name
             rec["pos"] = len(data)
@@ -433,7 +550,7 @@ def write(models):
             rec["tex"] = None
             if uv:
                 rec["tex"] = len(data)
-                data += struct.pack(f"<{2 * len(V)}f", *(c for v in P["v"] for c in (v[0], v[1])))
+                data += struct.pack(f"<{2 * len(V)}f", *(c for v in P["v"] for c in UVS[name](v)))
             rec["idx"] = len(data)
             data += struct.pack(f"<{len(P['i'])}H", *P["i"])
             pad4(data)
@@ -450,7 +567,7 @@ def write(models):
 def main():
     bpy.ops.wm.read_factory_settings(use_empty=True)
     models = []
-    for make in (helmet, cap, hat, bat):
+    for make in (helmet, cap, hat, bat, pads, stumps):
         groups, origin = make()
         models.append((parts_of([g for gs in groups.values() for g in gs]), origin))
     write(models)

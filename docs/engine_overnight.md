@@ -19,6 +19,23 @@ bodies (their own clothes, shoes, eyes, brows and hair) and lit them from an env
 - At the end of a run the batter reaches his bat out (round two) and then, still or turning for another run,
   keeps it grounded (main).
 
+## Stage 1: pads, stumps and bails modelled in Blender too (2026-12-08)
+
+`scripts/build_gear.py` now also models the pads and the wicket; `webui/b3gear.bin` is 693 KB (the pads are most
+of the new 320 KB). bat3d.js uses each only when the file has it.
+
+- **Pads** (batting and keeping, on the knee joint as `padGeo` was): the same outline, but the seven canes down the
+  shin and the three rolls across the knee are rounded (highest in the middle, a groove where two meet, blending
+  into each other over the knee instead of switching), and the pad has thickness (Solidify, 1.2 cm, the inside and
+  edge a cream lining). Rows are close over the knee rolls and wider down the shin. Three straps round the back of
+  the calf. UVs round the leg and down it in metres, for the leather's relief as before; the grooves are now shade
+  from the geometry, not vertex colours.
+- **Stumps**: 71.1 cm, 3.8 cm across, the light-up top 20 cm domed over and chamfered where it meets the body.
+- **Bails**: 10.95 cm, a barrel between two collars and spigots, in place of a plain rod; they still fly off along
+  the same paths.
+- Tests: `tests/test_gear.py` also checks the pads' length, their inside clear of the shin and the straps behind,
+  and the stumps and bails to the Laws' sizes.
+
 ## Stage 1: gear modelled in Blender (2026-12-08)
 
 The helmet, cap, umpire's hat and bat were spheres, cylinders and an extruded outline made in bat3d.js. Now

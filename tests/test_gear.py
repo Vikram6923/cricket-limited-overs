@@ -12,7 +12,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 GEAR = ROOT / "webui" / "b3gear.bin"
-PARTS = {"helmet", "helmet_pad", "helmet_grille", "cap", "cap_in", "hat", "hat_band", "bat_blade", "bat_cane", "bat_grip"}
+PARTS = {"helmet", "helmet_pad", "helmet_grille", "cap", "cap_in", "hat", "hat_band", "bat_blade", "bat_cane", "bat_grip",
+         "pad", "pad_in", "pad_straps", "kpad", "kpad_in", "stump", "stump_top", "bail"}
+UV = {"bat_blade", "pad", "kpad"}             # the parts with a picture or relief on them
 
 
 def parts():
@@ -46,7 +48,7 @@ def test_every_part_reads():
         assert p["idx"] and len(p["idx"]) % 3 == 0 and max(p["idx"]) < len(p["pos"]), k
         for i in range(0, len(p["nrm"]), 3):        # unit normals, to int8's step
             assert abs(math.sqrt(sum(c * c for c in p["nrm"][i:i + 3])) / 127 - 1) < 0.03, k
-    assert P["bat_blade"]["uv"] and all(P[k]["uv"] is None for k in PARTS - {"bat_blade"})
+    assert all(P[k]["uv"] for k in UV) and all(P[k]["uv"] is None for k in PARTS - UV)
 
 
 def test_helmet_round_the_head():
@@ -82,6 +84,32 @@ def test_bat_to_the_laws():
     assert min(v[2] for v in face) < -0.015 and max(v[2] for v in face) > 0.03   # flat face forward, spine behind
     glo, ghi = box(P["bat_grip"]["pos"])
     assert ghi[1] > 0.08 and glo[1] < -0.15                           # the grip from the shoulders to the top
+
+
+def test_pads_round_the_shin():
+    """from the instep to above the knee, round the front of the leg (its middle 3 cm in front of the knee joint) and
+    clear of it; the keeper's shorter; the straps behind"""
+    P = parts()
+    for k, (y0, y1) in (("pad", (-0.47, 0.17)), ("kpad", (-0.43, 0.1))):
+        lo, hi = box(P[k]["pos"])
+        assert abs(lo[1] - y0) < 0.01 and abs(hi[1] - y1) < 0.01, k
+        assert hi[2] > 0.11 and 0.18 < hi[0] - lo[0] < 0.25, k          # flared wider over the foot
+        near = min(math.hypot(v[0], v[2] - 0.03) for v in P[k + "_in"]["pos"] if v[1] < 0)
+        assert near > 0.05, (k, near)                                # the shin (about 5 cm round) stays inside
+    lo, hi = box(P["pad_straps"]["pos"])
+    assert lo[2] < -0.02                                             # round the back of the calf
+
+
+def test_stumps_and_bails_to_the_laws():
+    """71.1 cm out of the ground, 3.49 to 3.81 cm across, the light-up part the top 20 cm; bails 10.95 cm long that
+    stand no more than 1.27 cm above the stumps (bat3d.js puts their middles 1.2 cm above)"""
+    P = parts()
+    lo, hi = box(P["stump"]["pos"] + P["stump_top"]["pos"])
+    assert abs(hi[1] - 0.711) < 0.002 and 0.0349 <= hi[0] - lo[0] <= 0.0381
+    tlo, _ = box(P["stump_top"]["pos"])
+    assert abs(tlo[1] - (0.711 - 0.2)) < 0.003
+    lo, hi = box(P["bail"]["pos"])
+    assert abs(hi[1] - lo[1] - 0.1095) < 0.002 and 0.012 + hi[0] <= 0.0127 + 0.012
 
 
 if __name__ == "__main__":
