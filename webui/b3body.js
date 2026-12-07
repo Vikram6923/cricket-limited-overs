@@ -604,7 +604,8 @@ const B3BODY = (() => {
 
   /* a player's look, from a random number source r (0..1, the same each time for him): his skin (a picture of
      the nearest of three and a tint that brings it to the tone asked, a colour such as bat3d.js's), his hair's
-     colour and his shape keys. A player creator would set these itself. */
+     colour and his shape keys. With o.rec, his appearance record (engine/look.py: what a player creator sets), its
+     hair and shape keys are used instead of drawn. */
   const ONSKIN = {polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8};
   const HAIR = ['#141110', '#1c1612', '#241a13', '#2e2117', '#3b2a1c', '#57402b'];
   function look(r, tone, o = {}) {
@@ -613,7 +614,9 @@ const B3BODY = (() => {
     const pic = ['skin_light', 'skin_mid', 'skin_dark'].filter(k => M[k])
       .sort((a, b) => Math.abs(Math.log(lum(M[a]) / want)) - Math.abs(Math.log(lum(M[b]) / want)))[0];
     const tint = pic ? new T.Color(c.r / M[pic][0], c.g / M[pic][1], c.b / M[pic][2]) : c;
-    const h = new T.Color(HAIR[Math.floor(r() * HAIR.length)]), hm = M.hair || [1, 1, 1];
+    const rec = o.rec || null;
+    const h = new T.Color(rec && rec.hair ? rec.hair : HAIR[Math.floor(r() * HAIR.length)]), hm = M.hair || [1, 1, 1];
+    if (rec && rec.keys) return {skin: pic ? MODEL.tex[pic] : null, tint, hair: new T.Color(h.r / hm[0], h.g / hm[1], h.b / hm[2]), keys: {...rec.keys}};
     const u = (a, b) => a + (b - a) * r(), keys = {};
     // build: athletes, some broader, some heavier or slighter; mostly young, the umpires older
     keys.muscle = u(0, 0.8);
@@ -678,6 +681,18 @@ const B3BODY = (() => {
     S.set(id, g);
     if (S.size > 40) { const [old, og] = S.entries().next().value; S.delete(old); og.dispose(); }
     return g;
+  }
+  /* how tall a dressed figure stands at rest (metres, feet at 0), as his shape keys made him: the top of his head */
+  function stature(f) {
+    const g = f.body && f.body.mesh.geometry;
+    if (!g) return 1.75;
+    if (!g.userData.stature) {
+      const P = g.attributes.position.array;
+      let top = 0;
+      for (let o = 1; o < P.length; o += 3) if (P[o] > top) top = P[o];
+      g.userData.stature = top;
+    }
+    return g.userData.stature;
   }
   /* the player creator's: a dressed figure's body to new shape keys, in place (in its own copy, not a kept one) */
   function reshape(f, keys) {
@@ -865,6 +880,6 @@ const B3BODY = (() => {
     }
   }
 
-  return {init, rig, ik2, solve, moves, hasMove, moveTime, moveRoot, bowlMove, play, grab, blend, stand, gait, bowl, bowlerAt, fitBowler, batter, throwArm, L, KIND, model, look, kit, dress, reshape, wear, grip, headGroup, capHair, headFit};
+  return {init, rig, ik2, solve, moves, hasMove, moveTime, moveRoot, bowlMove, play, grab, blend, stand, gait, bowl, bowlerAt, fitBowler, batter, throwArm, L, KIND, model, look, kit, dress, reshape, wear, grip, headGroup, capHair, headFit, stature};
 })();
 if (typeof module !== 'undefined') module.exports = B3BODY;

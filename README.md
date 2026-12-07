@@ -241,7 +241,11 @@ on a phone too. Modes:
     The players wear their team's kit, painted on their bodies' shirts and trousers (the collar and cuffs in its
     second colour, darker side panels, names and numbers on the backs, a badge on the chest, a stripe down the
     trousers), batting and keeping gloves with a cuff in the team's colour, padded fingers and a leather palm,
-    helmets in the team's colour and modelled pads, and fielders vary in height. Caps and helmets are fitted to
+    helmets in the team's colour and modelled pads. The fielding side is its real XI: the keeper is its keeper and
+    the fielders are its players, each with his name and number on his back. Every player looks the same in every
+    match (his appearance record, `engine/look.py`: skin and hair, height, build, face, beard, sunglasses, gear
+    and bowling action, made from his id and, broadly, his nation; one set in `data/looks.json` wins, ready for a
+    player creator), so a tall fast bowler stays tall. Caps and helmets are fitted to
     each player's head (taller bodies carry the head higher, and a bigger skull gets a bigger cap) with the hair
     tucked under them; about half the players have stubble or a beard, and a third of those without a helmet wear
     sunglasses by day. Between balls nobody is a statue: fielders wait hands on hips or behind the back and

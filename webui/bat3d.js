@@ -739,18 +739,24 @@ const BAT3D = (() => {
      The sizes are b3body.js's L. Feet at the origin, facing +z, the left side towards +x. */
   function person(shirt, opt = {}) {
     const f = B3BODY.rig(), {g, pelvis, spine, head} = f;
-    // his skin's tone, and his look on the body (b3body.js: look; the same each time for the same seed): the skin's
-    // picture tinted to the tone, the hair's colour, the shape of his body and face; the umpires older
-    const tone = opt.skin || SKINS[Math.floor(rng(opt.seed || shirt)() * SKINS.length)];
-    const lk = B3BODY.look(rng(String(opt.seed || shirt) + ':look'), tone, {old: opt.hat ? 0.3 : undefined});
+    // his skin's tone, and his look on the body (b3body.js: look): the skin's picture tinted to the tone, the hair's
+    // colour, the shape of his body and face. From his appearance record when the game sends one (opt.look:
+    // engine/look.py, the same every match and what a player creator sets); else drawn from the seed (the same each
+    // time for the same seed), the umpires older
+    const L = opt.look && opt.look.v ? opt.look : null;
+    const tone = (L && L.skin) || opt.skin || SKINS[Math.floor(rng(opt.seed || shirt)() * SKINS.length)];
+    const lk = B3BODY.look(rng(String(opt.seed || shirt) + ':look'), tone, {old: opt.hat ? 0.3 : undefined, rec: L});
     if (opt.helmet || opt.cap || opt.hat) lk.keys['hair-flat'] = 1;   // the hair pressed down under it
     const skin0 = lk.skin ? (MAT['skin' + tone] || (MAT['skin' + tone] = new T.MeshStandardMaterial({map: lk.skin, color: lk.tint, roughness: 0.6})))
       : mat(tone, {roughness: 0.65});
     // about half have stubble or a beard; about a third of those without a helmet wear sunglasses by day
-    const rf = rng(String(opt.seed || shirt) + ':face'), beard = rf() < 0.45 ? Math.round((0.35 + 0.55 * rf()) * 10) / 10 : 0;
-    const shades = !opt.helmet && !(S && S.night) && rf() < 0.35;
-    const skin = beard ? paintMat(skin0, BEARD_FS, {kAccent: {value: new T.Color('#17120e')}, kText: {value: new T.Color(beard, 0, 0)}, kTex: {value: null}},
-      'beard|' + skin0.uuid + beard) : skin0;
+    const rf = rng(String(opt.seed || shirt) + ':face');
+    const beard = L ? Math.round((+L.beard || 0) * 10) / 10 : rf() < 0.45 ? Math.round((0.35 + 0.55 * rf()) * 10) / 10 : 0;
+    const shades = !opt.helmet && !(S && S.night) && (L ? !!L.shades : rf() < 0.35);
+    // the beard in his hair's colour, a shade darker
+    const bc = L && L.hair ? '#' + new T.Color(L.hair).multiplyScalar(0.8).getHexString() : '#17120e';
+    const skin = beard ? paintMat(skin0, BEARD_FS, {kAccent: {value: new T.Color(bc)}, kText: {value: new T.Color(beard, 0, 0)}, kTex: {value: null}},
+      'beard|' + skin0.uuid + beard + bc) : skin0;
     const cloth = mat(shirt), legs = mat(opt.legs || shirt), shoe = mat('#f2f2f2', {roughness: 0.55});
     const put = (parent, gm, m, x, y, z) => { const o = new T.Mesh(gm, m); o.position.set(x, y, z); o.castShadow = true; parent.add(o); return o; };
     // the body (b3body.js: dress), coloured for the kit; the shaped figure's own parts only without it
@@ -767,6 +773,9 @@ const BAT3D = (() => {
     const shirtM = mat(shirt, {roughness: 0.75, ...CLOTH, ...fold, side: T.DoubleSide}), legsM = mat(legC, {roughness: 0.85, ...CLOTH, ...fold, side: T.DoubleSide});
     const body = B3BODY.dress(f, {shirt: opt.kit ? shirtMat(shirtM, K, acc) : shirtM, trousers: opt.kit ? legsMat(legsM, acc) : legsM, skin,
       hand: glove || skin}, lk);
+    // his height from his record: the whole figure scaled to it from what his shape keys made (within 0.9 to 1.12,
+    // so a figure's moves and reach stay in range)
+    if (body && L && L.height) g.scale.setScalar(Math.min(1.12, Math.max(0.9, L.height / B3BODY.stature(f))));
     // gloved hands are the body's own hands in the glove's colour, a little bigger (a keeper's much bigger)
     if (body && glove) for (const b of f.body.bones) if (/^hand_[lr]$/.test(b.name)) b.scale.setScalar(opt.keeper ? 1.35 : 1.15);
     // the fingers: round the bat's handle for the batters, half closed in the keeper's gloves and on the ball in the
@@ -1488,30 +1497,34 @@ const BAT3D = (() => {
       const col = new T.Color(c.c), lum = 0.2126 * col.r + 0.7152 * col.g + 0.0722 * col.b;
       return lum > 0.35 && c.a && c.a[0] === '#' ? c.a : '#' + col.multiplyScalar(0.42).getHexString();
     };
-    add('bat', person(batCol, kit(q.striker.name, {pads: true, gloves: '#f4f4f4', helmet: helmetOf(q.team), legs: batCol})), -0.42 * h, -1.05, h * Math.PI / 2);
+    add('bat', person(batCol, kit(q.striker.name, {look: q.striker.look, pads: true, gloves: '#f4f4f4', helmet: helmetOf(q.team), legs: batCol})), -0.42 * h, -1.05, h * Math.PI / 2);
     S.bat = makeBat('#1d1f24'); S.scene.add(S.bat);
 
     // the non-striker backs up as the bowler runs in (from 0.5 m to 1.6 m out of his ground), bat in hand
-    add('ns', person(batCol, kit(q.non_striker && q.non_striker.name, {pads: true, gloves: '#f4f4f4', helmet: helmetOf(q.team), legs: batCol})), -(Math.sign(d.relX) || 1) * 1.1, -BP.PITCH_LEN + 1.6, 0);   // the far side from the bowler's run-in
+    add('ns', person(batCol, kit(q.non_striker && q.non_striker.name, {look: q.non_striker && q.non_striker.look, pads: true, gloves: '#f4f4f4', helmet: helmetOf(q.team), legs: batCol})), -(Math.sign(d.relX) || 1) * 1.1, -BP.PITCH_LEN + 1.6, 0);   // the far side from the bowler's run-in
     S.nsBat = makeBat('#1d1f24'); S.scene.add(S.nsBat);
     // the umpire stands a little to the other side from where the bowler runs past him
     add('ump', person('#f2f2f2', {seed: 'ump' + q.over, hat: '#f2f2f2', legs: '#23262b'}), -(Math.sign(d.relX) || 1) * 0.32, -BP.PITCH_LEN - 2.3, 0);
     // the bowler: sized and placed so that his hand is at the release point at the release (b3body.js)
-    add('bowl', person(bowlCol, {seed: q.bowler && q.bowler.name, cap: bowlCol, grip: 0.65, kit: sideKit(opp, q.bowler && q.bowler.name, 'bowler')}), d.relX, -BP.PITCH_LEN - 14, 0);
+    add('bowl', person(bowlCol, {seed: q.bowler && q.bowler.name, look: q.bowler && q.bowler.look, cap: bowlCol, grip: 0.65, kit: sideKit(opp, q.bowler && q.bowler.name, 'bowler')}), d.relX, -BP.PITCH_LEN - 14, 0);
     S.bowlD = {rel: new T.Vector3(...d.path[0].p), arm: d.arm, spin: d.spin, wrist: d.wrist, fast: d.fast, crease: -BP.PITCH_LEN + BP.CREASE};
     B3BODY.fitBowler(S.figs.bowl, S.bowlD);
     // the keeper: well back for pace (behind the camera), up at the stumps for spin, crouched and wide of the
     // camera's line so he does not hide the ball
     const kz = d.spin ? 0.9 : 12, kx = d.spin ? 0.75 * h : 0.35 * h;
-    add('keep', person(bowlCol, {seed: 'keeper' + opp, kit: sideKit(opp, '', 'keeper'), pads: true, keeper: true, gloves: '#f0f0f0', helmet: d.spin ? helmetOf(opp) : null, cap: d.spin ? null : bowlCol}), kx, kz, Math.PI);
+    // the fielding side as themselves when the game sends its XI (q.field: names and appearance records), the
+    // keeper its keeper and the others in the fielding positions in turn; else made-up fielders by position
+    const XI = (q.field || []).filter(Boolean), kp = XI.find(p => p.keeper), others = XI.filter(p => !p.keeper);
+    add('keep', person(bowlCol, {seed: kp ? kp.name : 'keeper' + opp, look: kp && kp.look, kit: sideKit(opp, kp ? kp.name : '', 'keeper'), pads: true, keeper: true, gloves: '#f0f0f0', helmet: d.spin ? helmetOf(opp) : null, cap: d.spin ? null : bowlCol}), kx, kz, Math.PI);
     S.keeper = new T.Vector3(kx, 0.6, kz - 0.3);
     const e = {innings: 0, over: q.over, ball: q.ball, n: 0, batter_id: q.striker.id, phase: q.phase,
       plan: (q.bowler && q.bowler.bars) || 5, hand: h < 0 ? 'left' : 'right', bowl_type: d.spin ? 'spin' : 'pace', runs: 0};
     const K = 65 / 150;
     S.field = HL.plan(e).field.map(f => {
       const x = (f.p.x - 160) * K, z = -1.05 + (f.p.y - 192) * K;
-      const fg = add('f_' + f.name, person(bowlCol, {seed: f.name + opp, cap: bowlCol, kit: sideKit(opp, '', f.name)}), x, z, Math.atan2(-x, -1.05 - z));
-      fg.g.scale.setScalar(0.94 + 0.12 * rng('h' + f.name + opp)());   // not all one height: 1.65 to 1.86 m
+      const pl = others.shift();
+      const fg = add('f_' + f.name, person(bowlCol, {seed: pl ? pl.name : f.name + opp, look: pl && pl.look, cap: bowlCol, kit: sideKit(opp, pl ? pl.name : '', f.name)}), x, z, Math.atan2(-x, -1.05 - z));
+      if (!pl) fg.g.scale.setScalar(0.94 + 0.12 * rng('h' + f.name + opp)());   // not all one height: 1.65 to 1.86 m
       // in front of square they walk in with the bowler, 1.5 m (the ring) or 2.5 m (the deep), and are set at the release
       const home = new T.Vector3(x, 0, z), inn = new T.Vector3(-x, 0, -1.05 - z).normalize().multiplyScalar(z < -2 ? (f.deep ? 2.5 : 1.5) : 0);
       return {name: f.name, deep: f.deep, a: f.a, home, walk: home.clone().sub(inn), fig: fg, prof: athlete(f.name + opp, f.deep)};

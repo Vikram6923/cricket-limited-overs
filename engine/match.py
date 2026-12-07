@@ -20,6 +20,7 @@ from .data import FORMATS, Player, baseline, basics, phase_at, player
 from .stand_in import estimate_info
 from .scorebook import BatInns, BowlFig, Scorebook, dismissal_text  # noqa: F401  (re-exported)
 from .situation import NORMAL_BARS, SHOT_BARS, Situation, bat_quality, depth_table, shot_of, shot_q
+from .look import look
 
 KIND_TEXT = {"bowled": "b", "lbw": "lbw", "caught_fielder": "c", "caught_keeper": "c", "caught_bowler": "c & b",
              "stumped": "st", "hit_wicket": "hit wicket", "run_out": "run out"}
@@ -728,7 +729,8 @@ class Match:
                 return {"id": c.p.id, "name": c.p.name, "runs": c.runs, "balls": c.balls, "fours": c.fours,
                         "sixes": c.sixes, "settled": round(sit.settled(c.balls), 2),
                         "bars": mine.get(c.p.id, NORMAL_BARS) if batting else None,
-                        "sr": round(100 * self.base[ph]["runs"] * c.p.bat[ph]["runs"], 1), "hand": c.p.bat_hand or "right"}
+                        "sr": round(100 * self.base[ph]["runs"] * c.p.bat[ph]["runs"], 1), "hand": c.p.bat_hand or "right",
+                        "look": look(c.p)}
             f = inn.fig(bowler)
             proj = None
             if inn.target is None and not inn.super_over:
@@ -747,7 +749,12 @@ class Match:
                                               * (bowler.shown.get("bowl") or {}).get("runs", 1.0)), 2),
                            # the chance of a wide: the 3D view draws its ball wide (or not) at this rate and says
                            # which (shot "wide"), so the call matches where the ball went
-                           "p_wide": round(self.model.p_wide(self.base_of(bowler)[ph], bowler), 4)},
+                           "p_wide": round(self.model.p_wide(self.base_of(bowler)[ph], bowler), 4),
+                           "look": look(bowler)},
+                # the fielding side's other ten, for the 3D batting view (engine/look.py): the keeper and the
+                # fielders as themselves, with their names and looks
+                "field": [{"id": p.id, "name": p.name, "keeper": p is inn.bowl.keeper, "look": look(p)}
+                          for p in inn.bowl.players if p is not bowler] if batting else None,
                 "default": None}, inn))
         for (team, _, _, _), ans in zip(items, self.ask_all(items)):
             mine = self.bars[team.name]

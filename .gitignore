@@ -23,6 +23,8 @@ results/
 
 # User-saved teams from the UI (presets live in data/teams_default.json)
 data/teams.json
+# players' looks set in a player creator (engine/look.py); without it each look is made from the player's id
+data/looks.json
 data/teams_seen.json
 
 # Claude Code files (kept locally, not published)

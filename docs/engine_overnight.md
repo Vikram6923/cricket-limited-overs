@@ -19,6 +19,30 @@ bodies (their own clothes, shoes, eyes, brows and hair) and lit them from an env
 - At the end of a run the batter reaches his bat out (round two) and then, still or turning for another run,
   keeps it grounded (main).
 
+## Stage 1: players' appearance records (2026-12-08)
+
+Stage 1 of the graphics plan asks for a versioned JSON appearance record per player, kept with the Python
+player, that any front end can read. `engine/look.py`:
+
+- **The record** (v1): skin tone, hair colour, height in metres, MakeHuman shape keys by name (build, age,
+  ancestry, the face's 17 two-sided keys, one head shape), beard, sunglasses, gear ids (`std` for now: helmet,
+  bat, gloves, pads) and action ids (batting style, the bowling action by `b3bowl.json`'s names). Names, not
+  engine data, so Unity or Unreal could read the same record.
+- **Made, not stored**: a player without a set record gets one made from his id (sha256-seeded, so it never
+  changes) and his nation: international side from the ratings, else his league's country (a weaker guess,
+  half way to anyone). Skin tones are drawn from broad weights per region (60 West Indies players: 85% in the
+  three darker tones); heights about 1.78 m give or take 6, fast bowlers 5 cm taller, keepers 3 cm shorter. The
+  real heights are not in the data.
+- **Set records** live in `data/looks.json` (git-ignored, like saved teams), keyed by player id, and override
+  only the fields they give; `save()` writes one. That is the player creator's hook.
+- **To the view**: each ball's question carries the striker's, non-striker's and bowler's records, and when
+  batting the fielding side's other ten (`field`: id, name, keeper, record). The 3D view dresses from them: the
+  tone, hair and keys go to `B3BODY.look` in place of the drawn ones, the beard in the hair's colour, and the
+  figure is scaled to the height from what its keys made (`B3BODY.stature`, within 0.9 to 1.12). The keeper and
+  fielders are the real players, names and numbers on their backs; without `field` (the nets, older saves) they
+  are made up by position as before. The bowler's size still comes from fitting his release point.
+- Tests: `tests/test_look.py`.
+
 ## Loose ends after Stage 0 (2026-12-08)
 
 - **Head gear sat low on tall players.** The shape keys that make a body taller carry its head up to 6 cm higher,
