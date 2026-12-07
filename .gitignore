@@ -31,3 +31,7 @@ CLAUDE.md
 
 # Hosting secrets (docker compose reads SITE_PASSWORD from .env)
 .env
+
+# Bowling actions converted from a Unity Asset Store pack: the game may ship them, a public repository may not
+# (scripts/build_moves.py makes it from the owner's own copy of the pack)
+webui/b3bowl.json

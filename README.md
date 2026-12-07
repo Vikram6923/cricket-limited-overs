@@ -208,6 +208,8 @@ on a phone too. Modes:
     batter keeps both hands on the bat, strides forward to a full ball and back to a short one and watches the
     ball; fielders walk in, run, dive, catch and throw, the keeper rises to take it, the non-striker backs up.
     A fielder who dives gets up off his front the way a real player does, from motion capture (CMU; see Credits).
+    Where the game's owner has added a free bowling pack (below), the bowlers bowl with captured actions: a fast
+    bowler's, a medium-pacer's, an off-spinner's and a leg-spinner's, for each arm.
     Lengths, lines and speeds come from Hawk-Eye ball tracking by format, phase and kind of bowler (yorkers and
     slower balls and full tosses at the death, a quick's own pace kept from ball to ball), and the highlights send
     fours, sixes and singles where real ones go (see Credits). A wide is a ball you see go wide: the 3D view draws
@@ -679,7 +681,8 @@ python scripts/build_domestic_presets.py # Mushtaq Ali Trophy seasons -> data/do
 python scripts/build_first_class_presets.py # County Championship, Sheffield and Plunket Shield seasons -> data/first_class_seasons.json
 python scripts/build_body.py           # the 3D view's people -> webui/b3model.bin + webui/b3tex/ (MakeHuman's CC0 assets, downloaded by hand into data/raw/makehuman/)
 python scripts/fetch_mocap.py          # free motion capture for fielding and running (54 CMU clips, ~25 MB) -> data/raw/mocap/cmu/
-python scripts/build_moves.py          # the motion-capture moves the 3D view plays (after the line above) -> webui/b3moves.json
+blender -b --factory-startup --python scripts/fbx_to_bvh.py  # the bowling pack's FBX -> data/raw/mocap/unity_bowling/bvh/ (only with the pack: see Credits)
+python scripts/build_moves.py          # the motion-capture moves the 3D view plays (after the lines above) -> webui/b3moves.json, and webui/b3bowl.json with the pack
 python scripts/build_hawkeye.py        # ball-tracking tables for the 3D view and highlights -> webui/hawkeye_data.js (downloads ~145 MB into data/raw/hawkeye/ first)
 python -m engine.fit.fit_basics        # dismissal mix, run splits, extras, free hit (Tests: add "test")
 python -m engine.fit.probe_test        # Test data probes (cell sizes and raw rates; docs/test_design.md)
@@ -892,6 +895,13 @@ tests/             engine, tournament, mode and server tests; run_all.py runs th
   dives, get-ups, throws and catches. CMU places no restrictions on it. The data used in this project was
   obtained from mocap.cs.cmu.edu. The database was created with funding from NSF EIA-0196217. The clips and what
   each is used for are listed in `scripts/fetch_mocap.py`; the raw files stay in `data/raw/mocap/` (git-ignored).
+- **Bowling actions: "Cricket Bowling Animations"** by Hamza Khan, a free pack on the Unity Asset Store (eight
+  actions: fast, medium, finger and wrist spin, both arms). The Asset Store's licence lets a game ship it but not
+  a public repository, so it is not in this one: add it to your own Unity account, download it in the Unity
+  Editor, copy its folder to `data/raw/mocap/unity_bowling/`, then run the two lines above (Blender, then
+  `build_moves.py`). That makes `webui/b3bowl.json`, which git ignores and a deploy from that copy ships; without
+  it the bowlers use the coded action. The pack's left-arm medium-pacer's arm never goes over the top, so the
+  right-arm one is mirrored for it.
 - **Ball tracking: [HawkeyeStats](https://github.com/alittlefitness/HawkeyeStats)** by alittlefitness: men's
   Tests, ODIs and the IPL, tidied from the ICC match centre's Hawk-Eye feed (release speed, where the ball pitched,
   where it passed the stumps, where the shot went). The repository has no licence and the tracking belongs to

@@ -41,11 +41,13 @@ const BAT3D = (() => {
   }
   function load() {
     // three.js, and the people's body (b3model.bin: research doc 9.13); without the body they are the shaped figures.
-    // The motion-capture moves (b3moves.json) too: without them the moves are the coded ones.
+    // The motion-capture moves (b3moves.json) and bowling actions (b3bowl.json, only where the game's owner has
+    // added the pack: see the README) too: without them the moves are the coded ones.
+    const json = u => fetch(u).then(r => (r.ok ? r.json() : null)).catch(() => null);
     if (!loading) loading = Promise.all([import('/ui/vendor/three/three.module.js'),
       fetch('/ui/b3model.bin').then(r => (r.ok ? r.arrayBuffer() : null)).catch(() => null),
-      fetch('/ui/b3moves.json').then(r => (r.ok ? r.json() : null)).catch(() => null)]).then(([m, body, mv]) => {
-      T = m; B3BODY.init(m); B3BODY.moves(mv);
+      json('/ui/b3moves.json'), json('/ui/b3bowl.json')]).then(([m, body, mv, bw]) => {
+      T = m; B3BODY.init(m); B3BODY.moves(mv, bw);
       if (body) try { return B3BODY.model(body).ready; } catch (e) { /* the shaped figures, then */ }
     });
     return loading;
@@ -122,7 +124,7 @@ const BAT3D = (() => {
     }
     // the ball's age in overs: one ball in a T20; two new balls, one from each end, in an ODI (each does half)
     const age = Math.max(0, ((q.over || 1) - 1 + (q.ball || 0) / 6) / (fmt === 'odi' ? 2 : 1));
-    let turn = 0, cs = 0, sw = null, w = null, ball = null, turnEst = 0;
+    let turn = 0, cs = 0, sw = null, w = null, ball = null, turnEst = 0, wrist = false;
     const arm = leftArm ? -1 : 1;
     if (spin) {
       // spin (ballphys.js): a rate in rev/s and an axis made of topspin, side spin (turns it off the pitch) and a
@@ -131,7 +133,7 @@ const BAT3D = (() => {
       // other balls: the arm ball (backspin, goes on with the arm), the googly (a wrist spinner's ball that turns
       // the finger spinner's way), the top-spinner (dips and bounces) and the flipper (backspin: skids on low).
       // The rates are the measured 25-38 rev/s; the mixes are a guess.
-      const wrist = /leg spin|wrist|googly/.test(kind) || (!/off spin|orthodox|finger/.test(kind) && me() < 0.4);
+      wrist = /leg spin|wrist|googly/.test(kind) || (!/off spin|orthodox|finger/.test(kind) && me() < 0.4);
       const stock = (wrist ? 1 : -1) * arm;               // the direction (x) the stock ball turns
       const v = wrist ? pickW(r, {'Leg-break': 68, 'Googly': 15, 'Top-spinner': 10, 'Flipper': 7})
         : pickW(r, {[arm > 0 ? 'Off-break' : 'Left-arm spin']: 82, 'Arm ball': 18});
@@ -190,7 +192,9 @@ const BAT3D = (() => {
     const pb = BP.pitchBall(G, wear, Math.sqrt(-2 * Math.log(1 - rb())) * Math.cos(2 * Math.PI * rb()));
     turn *= pb.seam;
     const pitchX = relX + (line * hand - relX) * (pitchZ - zr) / -zr - (spin ? turnEst : turn) * after;
-    const d = {seed, len, spin, speed, cs, turn, w, ball, pitchX, pitchZ, relX, relY, round, sw, age, ground: G, pb, wear,
+    // which action he bowls with (b3body.js): a fast bowler's or a medium-pacer's; a wrist or a finger spinner's
+    const fast = !spin && /fast/.test(kind) && !/medium fast/.test(kind);
+    const d = {seed, len, spin, wrist, fast, speed, cs, turn, w, ball, pitchX, pitchZ, relX, relY, round, sw, age, ground: G, pb, wear,
       e: (spin ? 0.52 : 0.56) * pb.e, mu: (spin ? 0.42 : 0.33) * pb.mu, hand, line, arm, slower, ft, wide};
     let f = BP.deliver(d);
     // a swinging or turning ball keeps moving after the bounce: the bowler starts it wider so it arrives on the line
@@ -927,7 +931,7 @@ const BAT3D = (() => {
     add('ump', person('#f2f2f2', {seed: 'ump' + q.over, hat: '#f2f2f2', legs: '#23262b'}), -(Math.sign(d.relX) || 1) * 0.32, -BP.PITCH_LEN - 2.3, 0);
     // the bowler: sized and placed so that his hand is at the release point at the release (b3body.js)
     add('bowl', person(bowlCol, {seed: q.bowler && q.bowler.name, cap: bowlCol, grip: 0.65}), d.relX, -BP.PITCH_LEN - 14, 0);
-    S.bowlD = {rel: new T.Vector3(...d.path[0].p), arm: d.arm, spin: d.spin};
+    S.bowlD = {rel: new T.Vector3(...d.path[0].p), arm: d.arm, spin: d.spin, wrist: d.wrist, fast: d.fast, crease: -BP.PITCH_LEN + BP.CREASE};
     B3BODY.fitBowler(S.figs.bowl, S.bowlD);
     // the keeper: well back for pace (behind the camera), up at the stumps for spin, crouched and wide of the
     // camera's line so he does not hide the ball
