@@ -19,6 +19,7 @@ K_DRAG = 0.5 * RHO * 0.45 * AREA / MASS
 KS = 0.5 * RHO * AREA / MASS
 DT = 0.002
 PITCH_LEN, CREASE, STUMP_W, STUMP_H = 20.12, 1.22, 0.2286, 0.711
+WICKET_H = STUMP_H + 0.0127      # the top of the bails: no more than 12.7 mm above the stumps (Law 8)
 ROPE, CENTRE_Z = 65.0, -20.12 / 2
 ROLL_DECEL = 2.2
 ALPHA = 0.4
@@ -36,17 +37,26 @@ def fly(p0, v0, e=0.55, mu=0.35, cs=0.0, spin=None, turn=0.0, roll=True, drag=Tr
     KD = K_DRAG if drag else 0.0
     DEC = ROLL_DECEL if decel is None else decel
     p, v, t, bounces, rolling = list(p0), list(v0), 0.0, 0, False
+    dt = DT                          # shorter for the one step after a bounce (below)
     w = list(spin) if spin else None
-    out = [{"t": t, "p": list(p), "v": list(v), "ev": None, "w": w and list(w)}]
+
+    def sample(ev):
+        s = {"t": t, "p": list(p), "v": list(v), "ev": ev, "bounces": bounces}
+        if w:
+            s["w"] = list(w)
+        return s
+
+    out = [sample(None)]
     while t < maxT:
         sp = math.hypot(v[0], v[1], v[2])
         if rolling:
             h = math.hypot(v[0], v[2])
             if h < 0.05:
                 v = [0.0, 0.0, 0.0]
-                out.append({"t": t + DT, "p": list(p), "v": list(v), "ev": "stop"})
+                t += dt
+                out.append(sample("stop"))
                 break
-            k = max(0.0, h - (DEC + KD * h * h) * DT) / h
+            k = max(0.0, h - (DEC + KD * h * h) * dt) / h
             v[0] *= k
             v[2] *= k
         else:
@@ -58,21 +68,27 @@ def fly(p0, v0, e=0.55, mu=0.35, cs=0.0, spin=None, turn=0.0, roll=True, drag=Tr
                     mx = k * (w[1] * v[2] - w[2] * v[1])
                     my = k * (w[2] * v[0] - w[0] * v[2])
                     mz = k * (w[0] * v[1] - w[1] * v[0])
-            v[0] += (-KD * sp * v[0] + (0.0 if bounces else KS * cs * sp * sp) + mx) * DT
-            v[1] += (-KD * sp * v[1] - G + my) * DT
-            v[2] += (-KD * sp * v[2] + mz) * DT
-        p = [p[0] + v[0] * DT, p[1] + v[1] * DT, p[2] + v[2] * DT]
-        t += DT
+            v[0] += (-KD * sp * v[0] + (0.0 if bounces else KS * cs * sp * sp) + mx) * dt
+            v[1] += (-KD * sp * v[1] - G + my) * dt
+            v[2] += (-KD * sp * v[2] + mz) * dt
         ev = None
-        if not rolling and p[1] < RADIUS and v[1] < 0:
-            p[1] = RADIUS
+        if not rolling and p[1] + v[1] * dt < RADIUS and v[1] < 0:
+            # it reaches the ground part way through the step: bounce at that moment and place, then the next
+            # step makes up the rest of this one, so the 2 ms grid is kept
+            f = min(1.0, max(0.0, (p[1] - RADIUS) / -(v[1] * dt)))
+            p = [p[0] + v[0] * dt * f, RADIUS, p[2] + v[2] * dt * f]
+            t += dt * f
+            dt *= 1 - f
+            if dt < 1e-9:
+                dt = DT
             vn = -v[1]
-            v[1] = (min(e, 0.45) if bounces else e) * vn
+            en = min(e, 0.45) if bounces else e
+            v[1] = en * vn
             ux = v[0] + (RADIUS * w[2] if w else 0.0)
             uz = v[2] - (RADIUS * w[0] if w else 0.0)
             u = math.hypot(ux, uz)
             if u > 1e-9:
-                J = min(mu * (1 + e) * vn, u * ALPHA / (1 + ALPHA))
+                J = min(mu * (1 + en) * vn, u * ALPHA / (1 + ALPHA))
                 jx, jz = J * ux / u, J * uz / u
                 v[0] -= jx
                 v[2] -= jz
@@ -86,9 +102,11 @@ def fly(p0, v0, e=0.55, mu=0.35, cs=0.0, spin=None, turn=0.0, roll=True, drag=Tr
             if roll and v[1] < 0.8:
                 rolling = True
                 v[1] = 0.0
-        s = {"t": t, "p": list(p), "v": list(v), "ev": ev, "bounces": bounces}
-        if w:
-            s["w"] = list(w)
+        else:
+            p = [p[0] + v[0] * dt, p[1] + v[1] * dt, p[2] + v[2] * dt]
+            t += dt
+            dt = DT
+        s = sample(ev)
         out.append(s)
         if stop and stop(s):
             break
@@ -99,12 +117,26 @@ def first(path, f):
     return next((s for s in path if f(s)), None)
 
 
+def crossing(path, z):
+    """Where the path first gets to z (linear between the samples either side), or None if it never does."""
+    i = next((i for i, s in enumerate(path) if s["p"][2] >= z), None)
+    if i is None:
+        return None
+    if i == 0:
+        return path[0]
+    a, b = path[i - 1], path[i]
+    k = (z - a["p"][2]) / ((b["p"][2] - a["p"][2]) or 1)
+    s = {**b, "t": a["t"] + (b["t"] - a["t"]) * k, "p": [x + (y - x) * k for x, y in zip(a["p"], b["p"])], "ev": None}
+    s["p"][2] = z
+    return s
+
+
 def deliver(d: dict) -> dict:
     """A delivery aimed at d["pitchX"], d["pitchZ"] (see the JS copy). d: speed, relX, relY, pitchX, pitchZ and
     optionally cs, w (spin), turn (seam), e, mu, el, az (a guess)."""
     p0 = [d["relX"], d["relY"], -PITCH_LEN + CREASE + 0.5]
-    kw = dict(cs=d.get("cs", 0.0), spin=d.get("w"), turn=d.get("turn", 0.0), e=d.get("e", 0.55),
-              mu=d.get("mu", 0.35), roll=False)
+    kw = dict(cs=d.get("cs") or 0.0, spin=d.get("w"), turn=d.get("turn") or 0.0,
+              e=0.55 if d.get("e") is None else d["e"], mu=0.35 if d.get("mu") is None else d["mu"], roll=False)
 
     def vel(el, az):
         s = d["speed"]
@@ -142,8 +174,8 @@ def deliver(d: dict) -> dict:
         az += (d["pitchX"] - b["p"][0]) / (abs(b["p"][2] - p0[2]) or 1)
     path = fly(p0, vel(el, az), stop=lambda s: s["p"][2] > 3 or s["bounces"] >= 2, **kw)
     bounce = first(path, lambda s: s["ev"] == "bounce")
-    stumps = first(path, lambda s: s["p"][2] >= 0)
-    hits = bool(stumps and abs(stumps["p"][0]) < STUMP_W / 2 + RADIUS and stumps["p"][1] < STUMP_H + RADIUS)
+    stumps = crossing(path, 0)
+    hits = bool(stumps and abs(stumps["p"][0]) < STUMP_W / 2 + RADIUS and stumps["p"][1] < WICKET_H + RADIUS)
     return {"path": path, "p0": p0, "bounce": bounce, "stumps": stumps, "hits": hits, "el": el, "az": az}
 
 
@@ -178,7 +210,8 @@ def ground(c: dict | None, u1: float, u2: float) -> dict:
     kind = "good"
     if c and c.get("pitch_runs") is not None:
         cr = (c.get("venue_runs") if c.get("venue_runs") is not None else 1) * c["pitch_runs"]
-        cw = (c.get("venue_wkt") if c.get("venue_wkt") is not None else 1) *             (c.get("pitch_wkt") if c.get("pitch_wkt") is not None else 1)
+        cw = ((c.get("venue_wkt") if c.get("venue_wkt") is not None else 1)
+              * (c.get("pitch_wkt") if c.get("pitch_wkt") is not None else 1))
         s = c.get("spin_edge") or {"runs": 0, "wkt": 0}
         if s["wkt"] > 0.2 or s["wkt"] - s["runs"] > 0.25:
             kind = "dry"

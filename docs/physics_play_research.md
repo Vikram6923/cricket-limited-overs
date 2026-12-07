@@ -195,6 +195,10 @@ bounce for spin or seam; rolling on the outfield at 2.2 m/s²; a 65 m rope round
 `deliver` aims a delivery at a pitching point by shooting (bisection on elevation, then three sideways
 corrections). `groundShot` / `airShot` find the launch speed that stops, or first lands, at a given distance.
 Checked: a 137 km/h ball reaches the stumps in 0.55 s, an 83 km/h spinner in 0.89 s.
+Later: a bounce is put at the moment the ball reaches the ground inside its step, and where it passes the
+stumps is found between two steps, so neither hangs on the step (they moved by up to 8 cm before; a step ten
+times finer now agrees to 3 mm). An outfield bounce's friction goes with its softer restitution (at most 0.45).
+The wicket is the stumps to the top of the bails (12.7 mm above them, `WICKET_H`) for both bowled and tracking.
 
 **The view** (`webui/bat3d.js`, three.js r187 vendored in `webui/vendor/three/`, loaded only when the mode is
 on). A ground, pitch, stumps, sight screen and stand; the batter, non-striker, umpire, bowler, keeper and the
