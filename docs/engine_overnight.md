@@ -19,6 +19,36 @@ bodies (their own clothes, shoes, eyes, brows and hair) and lit them from an env
 - At the end of a run the batter reaches his bat out (round two) and then, still or turning for another run,
   keeps it grounded (main).
 
+## Stage 0 finished: post-processing and shader warm-up (2026-12-07)
+
+Stage 0 of the plan in `reports/Cricket game graphics and engine choice.md` (fix the web view) had the shadows,
+the environment light and the surface grain; this adds the rest that runs in WebGL (bat3d.js: fxBuild, warmUp).
+
+- **Pipeline** (Sharp graphics only): the scene into a 4x multisampled half-float buffer, GTAO ambient
+  occlusion at half resolution, Unreal bloom, then three.js's OutputPass (ACES tone mapping, sRGB) with a colour
+  grade added to the end of its shader in place of a LUT (a gentle S-curve, a little more saturation, warm light
+  and cool shade by day, cooler at night). The add-ons are three.js r187's own, in `webui/vendor/three/addons/`.
+- **AO kept cheap**: its normals pass draws the scene again, and the 14 MakeHuman bodies are about 440k of the
+  scene's 485k triangles, so it leaves out players more than 25 m from the camera (at that distance the shade
+  under a fielder's arms is a pixel), anything see-through, and the sun's shadow map (already drawn that frame).
+- **Bloom** only above a high threshold (1.4 by day, 1.3 at night, in linear light), so the floodlights, the lit
+  stumps and the sun on white kit glow but the white boards at night do not flare.
+- **No temporal AA**: three.js's WebGL TAA only averages a picture that stays still (its TRAA is WebGPU only),
+  and this view is always moving; the 4x MSAA smooths the edges instead.
+- **Quality steps down by itself** (fxWatch): 3, everything at full pixel density; 2, everything at one pixel
+  per CSS pixel; 1, without the AO; 0, the plain picture as before. While a ball is in play, if the median frame
+  over 60 frames is over 22 ms it drops a step and remembers it (localStorage `bat3d.fxq`). Measured in the app's
+  preview pane on this laptop (2.25x screen, built-in graphics): plain 60 frames a second; level 3, 20 to 30;
+  level 2, 30 to 60; so it settles at 2 or 1 here. The pane's timings are noisy; a normal browser window should do
+  better.
+- **Warm-up**: before the first ball every material's shader is compiled (`compileAsync`, the hidden parts
+  shown for it, into the post-processing's buffer), behind a *Getting the ground ready…* line. From a fresh
+  load the first ball's first frame took 2.5 s without it and 0.23 s with it; getting the ball ready took about
+  the same time either way (about 5 s, mostly loading the bodies).
+
+Not done from Stage 0: KTX2 PBR textures (no CC0 sources picked yet), a real HDR sky in place of the generated
+one, and WebGPURenderer (it would bring TRAA and cascaded shadows, but means porting the custom shaders).
+
 ## Morning report
 
 **Round two, in short** (1 am to 10 am; items 1 to 38 under *Round two* below, each checked in the browser):

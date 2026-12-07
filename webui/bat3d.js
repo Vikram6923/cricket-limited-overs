@@ -17,7 +17,7 @@
 'use strict';
 
 const BAT3D = (() => {
-  let T = null, loading = null, S = null;
+  let T = null, FX = null, loading = null, S = null;
   const OFFSET_KEY = 'bat3d.offset', LOFT_KEY = 'bat3d.loft', LEVEL_KEY = 'bat3d.level';
   /* how hard: the timing window times this (Cricket Red, BLIC and Real Cricket all have levels; docs/engine_overnight.md) */
   const LEVELS = {easy: {w: 1.5, word: 'Easy'}, normal: {w: 1, word: 'Normal'}, hard: {w: 0.7, word: 'Hard'}};
@@ -48,10 +48,16 @@ const BAT3D = (() => {
     // The motion-capture moves (b3moves.json) and bowling actions (b3bowl.json, only where the game's owner has
     // added the pack: see the README) too: without them the moves are the coded ones.
     const json = u => fetch(u).then(r => (r.ok ? r.json() : null)).catch(() => null);
+    // and three.js's post-processing passes (vendor/three/addons, for Sharp graphics: fxBuild); without them the
+    // picture is drawn straight to the screen, as with Fast
+    const add = f => import('/ui/vendor/three/addons/' + f);
+    const fx = Promise.all(['postprocessing/EffectComposer.js', 'postprocessing/RenderPass.js', 'postprocessing/GTAOPass.js',
+      'postprocessing/UnrealBloomPass.js', 'postprocessing/OutputPass.js'].map(add))
+      .then(ms => Object.assign({}, ...ms)).catch(() => null);
     if (!loading) loading = Promise.all([import('/ui/vendor/three/three.module.js'),
       fetch('/ui/b3model.bin').then(r => (r.ok ? r.arrayBuffer() : null)).catch(() => null),
-      json('/ui/b3moves.json'), json('/ui/b3bowl.json')]).then(([m, body, mv, bw]) => {
-      T = m; B3BODY.init(m); B3BODY.moves(mv, bw);
+      json('/ui/b3moves.json'), json('/ui/b3bowl.json'), fx]).then(([m, body, mv, bw, f]) => {
+      T = m; FX = f; B3BODY.init(m); B3BODY.moves(mv, bw);
       if (body) try { return B3BODY.model(body).ready; } catch (e) { /* the shaped figures, then */ }
     });
     return loading;
@@ -915,7 +921,7 @@ const BAT3D = (() => {
     return g;
   }
 
-  const GFX_KEY = 'bat3d.gfx', AID_KEY = 'bat3d.aid', NIGHT_KEY = 'bat3d.night', REPLAY_KEY = 'bat3d.replay', CAM_KEY = 'bat3d.cam';
+  const GFX_KEY = 'bat3d.gfx', FXQ_KEY = 'bat3d.fxq', AID_KEY = 'bat3d.aid', NIGHT_KEY = 'bat3d.night', REPLAY_KEY = 'bat3d.replay', CAM_KEY = 'bat3d.cam';
   // the TV camera: high behind the bowler's arm, zoomed in (the broadcast view; Cricket 07's batting camera)
   const TV_POS = [0.7, 11, -BP.PITCH_LEN - 68], TV_LOOK = [0, 0.55, -2.6];
   const HORIZON = '#d3e6f4', NIGHT_BG = '#060912', NIGHT_FOG = '#141c2e';
@@ -967,7 +973,7 @@ const BAT3D = (() => {
         <label class="b3-opt b3-sndc"><input type="checkbox"> Sound and vibration</label>
         <label class="b3-opt b3-nightc"><input type="checkbox"> Night match under the floodlights</label>
         <label class="b3-opt b3-rpc"><input type="checkbox"> Replays of sixes, fours and wickets</label>
-        <label class="b3-gfx"><input type="checkbox"> Sharp graphics (shadows, full resolution)</label>
+        <label class="b3-gfx"><input type="checkbox"> Sharp graphics (shadows, soft shading, glow, smooth edges, full resolution)</label>
         <p class="muted small">Turn it off if the ball stutters on a slow phone or laptop.</p>
         <button class="btn sec sm b3-close" type="button">Close</button></div>`;
     const canvas = wrap.querySelector('canvas');
@@ -1120,7 +1126,7 @@ const BAT3D = (() => {
     const lit = {env, hemi, sky, skyD, stars, boardM, lamp, stands: [[people, '#ffffff', '#5d6578'], [concrete, '#8d939c', '#3e434d'], [tierM, '#5c636e', '#2b2f37'], [roofM, '#e9ecef', '#4a505c']], glows, fills, sunDay: sun.position.clone(), flood: towers[3], towerXZ: towers.map(t => [t.x, t.z])};
     S = {wrap, canvas, renderer, scene, camera, sun, lit, hkObj, night: lsGetN(NIGHT_KEY, 1) === 1, near, far, ballM, ballSh, puff, dust, aid, trail, trailPts: [], pitchM: pitch, scuffs: [], figs: {}, bat: null, raf: 0, last: 0, st: 'idle',
       look: new T.Vector3(0, 0.8, -14), camPos: new T.Vector3(0, 2.3, 5.8), loft: lsGetN(LOFT_KEY, 0) === 1, hi: lsGetN(GFX_KEY, 1) === 1,
-      aidOn: lsGetN(AID_KEY, 0) === 1, replayOn: lsGetN(REPLAY_KEY, 1) === 1, tv: lsGetN(CAM_KEY, 0) === 1};
+      aidOn: lsGetN(AID_KEY, 0) === 1, fxQ: lsGetN(FXQ_KEY, 3), replayOn: lsGetN(REPLAY_KEY, 1) === 1, tv: lsGetN(CAM_KEY, 0) === 1};
     const ro = new ResizeObserver(() => resize()); ro.observe(wrap);
     // if the GPU drops the context anyway (a driver reset, a sleeping laptop), three.js rebuilds it when the browser
     // gives it back; draw again then, or between balls the screen stays empty until the next one is bowled
@@ -1130,13 +1136,126 @@ const BAT3D = (() => {
     applyGfx();
     applyNight();
   }
-  /* Sharp: shadows from the sun and the screen's full pixel density (up to 2x); Fast: blob shadows, 1x */
+  /* Sharp: shadows from the sun, the post-processing (fxBuild) and the screen's full pixel density (up to 2x; 1x at
+     the post-processing's levels 1 and 2: fxWatch); Fast: blob shadows, 1x, drawn straight to the screen */
   function applyGfx() {
-    S.renderer.setPixelRatio(S.hi ? Math.min(devicePixelRatio || 1, 2) : 1);
+    if (S.hi && !S.fx && FX) S.fx = fxBuild();
+    S.renderer.setPixelRatio(S.hi && !(S.fx && (S.fxQ === 1 || S.fxQ === 2)) ? Math.min(devicePixelRatio || 1, 2) : 1);
     S.renderer.shadowMap.enabled = S.hi; S.sun.castShadow = S.hi;
+    if (S.fx) { S.fx.composer.setPixelRatio(S.renderer.getPixelRatio()); S.fx.ao.enabled = S.fxQ >= 2; }
     S.scene.traverse(o => { if (o.material) o.material.needsUpdate = true; });
     blobs();
     resize();
+  }
+  /* ------------------------------------------------------------------ post-processing (Sharp graphics)
+     The picture is drawn into a multisampled floating-point buffer (4x MSAA: smooth edges; the light kept above 1
+     for the glow), then: ambient occlusion (GTAO, worked out at half resolution: the soft shade where things meet,
+     under a player's feet and arms, in the folds of his kit, along the stands), bloom (light above the threshold
+     spreads: the floodlights, the lit stumps, the low sun on white kit), the tone mapping and sRGB of the renderer's
+     own settings (OutputPass), and a colour grade in place of a LUT (a gentle S-curve, a little more colour, warm
+     light and cool shade by day, cooler at night). A temporal AA would blur and smear here: three.js's WebGL one
+     only averages a picture that stays still, and this view is always moving. */
+  /* the grade, added to the end of OutputPass's shader (one full-screen pass the fewer), in display colours */
+  const GRADE_FS = `
+    {
+      vec3 c = clamp(gl_FragColor.rgb, 0.0, 1.0);
+      float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+      c = mix(vec3(l), c, gSat);
+      c = mix(c, c * c * (3.0 - 2.0 * c), gCurve);
+      c += gWarm * (vec3(0.025, 0.008, -0.02) * smoothstep(0.45, 1.0, l) + vec3(-0.012, 0.0, 0.02) * (1.0 - smoothstep(0.0, 0.4, l)));
+      gl_FragColor.rgb = clamp(c, 0.0, 1.0);
+    }`;
+  const AO_NEAR = 25;                                  // metres: the players further off are left out of the shade
+  function fxBuild() {
+    const r = S.renderer, w = S.wrap.clientWidth || 300, h = S.wrap.clientHeight || 300;
+    const rt = new T.WebGLRenderTarget(w, h, {type: T.HalfFloatType, samples: 4});
+    const composer = new FX.EffectComposer(r, rt);
+    composer.addPass(new FX.RenderPass(S.scene, S.camera));
+    const ao = new FX.GTAOPass(S.scene, S.camera, w, h);
+    ao.updateGtaoMaterial({radius: 0.45, distanceExponent: 1.2, thickness: 1.5, scale: 1, samples: 12});
+    ao.updatePdMaterial({lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 12});
+    ao.blendIntensity = 0.8;
+    // its normals and depth (the scene drawn a second time) only for what is solid (not the see-through shadows,
+    // trail, lanes and glows), and of the players only those near the camera (their bodies are most of the
+    // drawing; at 25 m the shade under a fielder's arms is a pixel); and not the sun's shadows again (the
+    // scene's own pass has just drawn them)
+    const hide = ao._overrideVisibility.bind(ao), show = ao._restoreVisibility.bind(ao), wp = new T.Vector3();
+    ao._overrideVisibility = function () {
+      hide();
+      const cam = this.camera.position;
+      this.scene.traverse(o => {
+        if (!o.visible || !o.material) return;
+        if (o.material.transparent || o.material.depthWrite === false || (o.isSkinnedMesh && o.getWorldPosition(wp).distanceTo(cam) > AO_NEAR)) {
+          o.visible = false; this._visibilityCache.push(o);
+        }
+      });
+    };
+    ao._restoreVisibility = function () { show(); };
+    const aoRender = ao.render.bind(ao);
+    ao.render = (rr, wb, rb) => { const au = rr.shadowMap.autoUpdate; rr.shadowMap.autoUpdate = false; aoRender(rr, wb, rb); rr.shadowMap.autoUpdate = au; };
+    composer.addPass(ao);
+    const bloom = new FX.UnrealBloomPass(new T.Vector2(w, h), 0.2, 0.4, 1.4);
+    composer.addPass(bloom);
+    const out = new FX.OutputPass();
+    Object.assign(out.uniforms, {gCurve: {value: 0.22}, gSat: {value: 1.08}, gWarm: {value: 1}});
+    out.material.fragmentShader = out.material.fragmentShader
+      .replace('varying vec2 vUv;', 'uniform float gCurve, gSat, gWarm;\nvarying vec2 vUv;')
+      .replace(/}\s*$/, GRADE_FS + '\n}');
+    composer.addPass(out);
+    const fx = {composer, ao, bloom, grade: out};
+    S.fx = fx;
+    fxSize(w, h);
+    fxNight(S.night);
+    return fx;
+  }
+  /* how much of it this computer can draw at its screen's refresh: 3 all of it, at the screen's full pixel density
+     (up to 2x); 2 all of it at one pixel per CSS pixel (the edges still smooth: the 4x MSAA); 1 that without the
+     ambient occlusion; 0 none (drawn straight to the screen at full density, as before). On a laptop with built-in
+     graphics (measured: 2.25x screen) 3 runs at 30 frames a second and 2 at 60. It starts at 3 (or where
+     it was left), and while a ball is in play, if half the frames take longer than 22 ms (slower than about 45 a
+     second) over a second or so, it steps down one and remembers it for next time. Turning Sharp graphics off and
+     on again starts it at 3. */
+  function fxLevel(q) { S.fxQ = q; lsPut(FXQ_KEY, q); S.fxT = []; }
+  function fxWatch(ms) {
+    if (!S.hi || !S.fx || !S.fxQ || (S.st !== 'runup' && S.st !== 'flight' && S.st !== 'post')) return;
+    if (ms > 250) return;                                // a stall (a tab switch, a page script), not the drawing
+    const T_ = S.fxT || (S.fxT = []);
+    T_.push(ms);
+    if (T_.length < 60) return;
+    const med = [...T_].sort((a, b) => a - b)[30];
+    S.fxT = [];
+    if (med > 22) { fxLevel(S.fxQ - 1); applyGfx(); }
+  }
+  function fxSize(w, h) {
+    const fx = S.fx, pr = S.renderer.getPixelRatio();
+    fx.composer.setPixelRatio(pr);
+    fx.composer.setSize(w, h);
+    fx.ao.setSize(Math.max(1, Math.round(w * pr / 2)), Math.max(1, Math.round(h * pr / 2)));   // half resolution
+  }
+  function fxNight(n) {
+    const {bloom, grade} = S.fx;
+    bloom.strength = n ? 0.32 : 0.2; bloom.radius = n ? 0.5 : 0.4; bloom.threshold = n ? 1.3 : 1.4;
+    grade.uniforms.gCurve.value = n ? 0.18 : 0.22; grade.uniforms.gSat.value = n ? 1.02 : 1.08; grade.uniforms.gWarm.value = n ? -0.6 : 1;
+  }
+  /* before the first ball: every material's shader compiled (in parallel where the browser can) for everything in
+     the ground, the hidden parts too (the night's glows and stars, the ball, the replay's marks), as drawn into the
+     post-processing's buffer, so the first delivery does not stutter while the GPU builds them */
+  async function warmUp() {
+    const hint = S.wrap.querySelector('.b3-hint'), was = hint.textContent;
+    hint.textContent = 'Getting the ground ready…';
+    const hidden = [];
+    S.scene.traverse(o => { if (!o.visible) { hidden.push(o); o.visible = true; } });
+    const r = S.renderer, rt = r.getRenderTarget();
+    try {
+      if (S.hi && S.fx && S.fxQ > 0) r.setRenderTarget(S.fx.composer.renderTarget1);
+      if (r.compileAsync) await r.compileAsync(S.scene, S.camera);
+      else r.compile(S.scene, S.camera);
+    } catch (e) { /* drawn as it comes, then */ }
+    r.setRenderTarget(rt);
+    for (const o of hidden) o.visible = false;
+    if (S.hi && S.fx && S.fxQ > 0) S.fx.composer.render();    // and the passes' own shaders
+    S.warm = true;
+    hint.textContent = was;
   }
   /* day, or a night match under the floodlights: a dark sky with stars, the four towers lit (a glow each) and
      lighting the ground from all round, the boards brighter; the trail adds light at night (it glows), by day it
@@ -1157,6 +1276,7 @@ const BAT3D = (() => {
     for (const [m, day, nt] of L.stands) m.color.set(n ? nt : day);
     S.trail.material.blending = n ? T.AdditiveBlending : T.NormalBlending; S.trail.material.needsUpdate = true;
     S.renderer.toneMappingExposure = n ? 1.1 : 1.05;
+    if (S.fx) fxNight(n);
     const b = S.wrap.querySelector('.b3-night');
     b.textContent = n ? '\u{1F319}' : '\u{2600}\u{FE0F}'; b.classList.toggle('on', n); b.setAttribute('aria-pressed', n ? 'true' : 'false');
     S.wrap.querySelector('.b3-nightc input').checked = n;
@@ -1171,6 +1291,7 @@ const BAT3D = (() => {
     if (!S) return;
     const w = S.wrap.clientWidth || 300, h = S.wrap.clientHeight || 300;
     S.renderer.setSize(w, h, false);
+    if (S.fx) fxSize(w, h);
     S.camera.aspect = w / h; S.camera.fov = camFov();
     S.camera.updateProjectionMatrix();
     if (S.st === 'idle' || S.st === 'ready') render();
@@ -1212,7 +1333,8 @@ const BAT3D = (() => {
     crowdStep();
     floodShadows();
     for (const k in S.figs) B3BODY.wear(S.figs[k]);          // the bodies onto the posed joints
-    S.renderer.render(S.scene, S.camera);
+    if (S.hi && S.fx && S.fxQ > 0) S.fx.composer.render();
+    else S.renderer.render(S.scene, S.camera);
   };
 
   /* the people for this ball: batter (from the question), bowler, non-striker, keeper, fielders from the field the
@@ -1402,7 +1524,7 @@ const BAT3D = (() => {
     pn.querySelector('.b3-close').onclick = () => { pn.hidden = true; };
     const gx = pn.querySelector('.b3-gfx input');
     gx.checked = S.hi;
-    gx.onchange = () => { S.hi = gx.checked; lsPut(GFX_KEY, S.hi ? 1 : 0); applyGfx(); };
+    gx.onchange = () => { S.hi = gx.checked; lsPut(GFX_KEY, S.hi ? 1 : 0); if (S.hi) fxLevel(3); applyGfx(); };
     const ai = pn.querySelector('.b3-aid input');
     ai.checked = S.aidOn;
     ai.onchange = () => { S.aidOn = ai.checked; lsPut(AID_KEY, S.aidOn ? 1 : 0); };
@@ -1642,6 +1764,7 @@ const BAT3D = (() => {
     if (S.scuffOver !== over) { clearScuffs(); S.scuffOver = over; }
     dressPitch(d);
     cast(q, d);
+    if (!S.warm) await warmUp();
     resetScene();
     hud(q, d, false);
     flash('');
@@ -1766,6 +1889,7 @@ const BAT3D = (() => {
     cancelAnimationFrame(S.raf);
     const frame = now => {
       if (S.paused) { render(); S.raf = requestAnimationFrame(frame); return; }      // debug: driven by bat3dStep
+      fxWatch(now - S.last);
       const dt = Math.min(0.05, (now - S.last) / 1000); S.last = now;
       tick(dt, now);
       render();
