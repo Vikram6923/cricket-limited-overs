@@ -19,6 +19,42 @@ bodies (their own clothes, shoes, eyes, brows and hair) and lit them from an env
 - At the end of a run the batter reaches his bat out (round two) and then, still or turning for another run,
   keeps it grounded (main).
 
+## Stage 1: gear modelled in Blender (2026-12-08)
+
+The helmet, cap, umpire's hat and bat were spheres, cylinders and an extruded outline made in bat3d.js. Now
+they are modelled in Blender 5.2 (the portable zip, no install) by a script, `scripts/build_gear.py`, from numbers
+only, so they are the project's own: `blender -b --factory-startup --python scripts/build_gear.py`.
+
+- **How**: each piece is a surface from formulas (bmesh), then Blender's modifiers: Solidify for thickness (its
+  inside and edge on a second material: the helmet's padding, the cap's lining) and Subdivision Surface for
+  smooth curves; the grille's bars are curves with a round bevel. The script applies the modifiers, splits
+  the result by material, keeps Blender's corner normals (sharp over 50 degrees) and writes `webui/b3gear.bin`
+  (374 KB): positions as int16, normals as int8, the blade's UVs as float32, uint16 triangles, after a JSON
+  header. bat3d.js reads it beside the bodies (`gearParts`); without the file the old shapes are used.
+- **Helmet**: the shell's inside is the head ellipsoid the view fits it to (B3BODY.headFit; 1.5% bigger since
+  Subdivision pulls a surface in), following it over the crown and hanging straight down at the sides and
+  back: just above the eyes in front, down to the jaw over the ears (the ear guards standing out a little), to
+  the nape behind, with a ridge over the top. A peak at the front edge's height sloping and curving down, and a
+  grille of three bars round the face, three down them and one down each side into the ear guards.
+- **Cap**: six panels (the cloth dips along each seam), a button, the crown down to the forehead in front and
+  lower behind, a curved bill; the lining a shade darker than the cap. Without Subdivision (a finer grid):
+  round the crown's top point it gave slightly different triangles from one build to the next.
+- **Umpire's hat**: a crown narrowing upwards and rounding over with a crease, a brim 38 cm across drooping at
+  its edge, and a dark band.
+- **Bat**: the blade 10.8 cm wide (the Laws' limit) and 55 cm long, a cage of seven cross-sections smoothed by
+  Subdivision: the face almost flat (towards -z, which faces the bowler at the stance: `placeBat` turns the
+  blade the least way from straight down), the spine deepest a third of the way up (6.4 cm), shallow at the
+  shoulders and toe; the shoulders slope into an oval cane, and a ribbed rubber grip rounded over at the top.
+  Its UVs are the face's x and y in metres, so the willow picture and stickers map as before (on both sides).
+- **Fitted as before**: the helmet and cap scale about the middle of their ellipsoid by headFit (and the hair
+  under them is cut as before); the hat is not fitted.
+- **Same every build**: Blender's own UV sphere and its default triangulation gave a different triangle order
+  from run to run; with fixed quad splits and every piece from the script's surfaces, three builds give the
+  same bytes.
+- Tests: `tests/test_gear.py` (reads the file as the view does; the helmet's inside clears the head ellipsoid,
+  over the crown and down to the jaw; the cap and hat sit on the head; the blade within the Laws' width and depth,
+  its face forward and spine behind).
+
 ## Stage 1: players' appearance records (2026-12-08)
 
 Stage 1 of the graphics plan asks for a versioned JSON appearance record per player, kept with the Python

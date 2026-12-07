@@ -1,0 +1,461 @@
+"""Model the players' gear in Blender and write it for the 3D view: webui/b3gear.bin.
+
+Stage 1 of the graphics plan (reports/Cricket game graphics and engine choice.md): the batting helmet (a shell with
+ear guards, a peak, padding inside and a steel grille), a six-panel cap, the umpire's wide-brimmed hat and the bat
+(a willow blade with a spine, shoulders and toe, a splice and a ribbed rubber grip), in place of the shapes
+webui/bat3d.js builds from spheres and cylinders. Everything here is modelled from numbers in this file (no
+downloaded model), so the result is the project's own.
+
+Run it with Blender (5.x; the portable zip needs no install):
+
+    blender --background --factory-startup --python scripts/build_gear.py
+
+The models are in three.js's axes and metres (y up; on the head +z is the way the face looks, the origin at the
+middle of the skull as webui/b3body.js headGroup gives it; the bat's origin at the hands with the blade down -y and
+its face towards -z). Each piece is built as a surface from formulas, then Blender's modifiers give it thickness
+(Solidify, which also lines the inside) and smooth curves (Subdivision Surface); the result is split by material
+and written as one small binary file:
+
+    "B3G1", uint32 header length, header (JSON, padded with spaces to 4 bytes), then for each part:
+    positions int16 x3 (times the part's scale / 32767), normals int8 x3 (/127), uvs float32 x2 (only when
+    the part has them), indices uint16 (each block padded to 4 bytes)
+
+    header: {"parts": {name: {"n": vertices, "i": indices, "s": scale, "uv": bool, "o": [x, y, z], "pos": offset,
+                               "nrm": offset, "tex": offset or null, "idx": offset}}}
+
+"o" is where the part's origin sits in its frame (the helmet's and cap's are the middle of the head ellipsoid the
+view fits them to, B3BODY.headFit, so it can scale them about that point).
+"""
+from __future__ import annotations
+
+import json
+import math
+import struct
+import sys
+from pathlib import Path
+
+import bmesh
+import bpy
+from mathutils import Matrix, Vector
+
+ROOT = Path(__file__).resolve().parent.parent
+OUT = ROOT / "webui" / "b3gear.bin"
+
+TAU = math.tau
+
+
+def smoothstep(a, b, x):
+    t = min(1.0, max(0.0, (x - a) / (b - a)))
+    return t * t * (3 - 2 * t)
+
+
+def interp(pts, x):
+    """a smooth (cosine) curve through (x, y) points; flat beyond the ends"""
+    if x <= pts[0][0]:
+        return pts[0][1]
+    for (x0, y0), (x1, y1) in zip(pts, pts[1:]):
+        if x <= x1:
+            t = (1 - math.cos(math.pi * (x - x0) / (x1 - x0))) / 2
+            return y0 + (y1 - y0) * t
+    return pts[-1][1]
+
+
+def new_obj(name, bm):
+    me = bpy.data.meshes.new(name)
+    bm.to_mesh(me)
+    bm.free()
+    ob = bpy.data.objects.new(name, me)
+    bpy.context.collection.objects.link(ob)
+    return ob
+
+
+def surface(name, P, nu, nv, wrap=True, pole=None):
+    """a surface from P(i, j) over columns i (round, when wrap) and rows j = 0..nv; pole: a point joined to row 0"""
+    bm = bmesh.new()
+    cols = nu if wrap else nu + 1
+    V = [[bm.verts.new(P(i, j)) for j in range(nv + 1)] for i in range(cols)]
+    for i in range(nu):
+        a, b = V[i], V[(i + 1) % cols]
+        for j in range(nv):
+            bm.faces.new((a[j], a[j + 1], b[j + 1], b[j]))
+    if pole is not None:
+        p = bm.verts.new(pole)
+        for i in range(nu):
+            bm.faces.new((p, V[i][0], V[(i + 1) % cols][0]))
+    return new_obj(name, bm)
+
+
+def outward(ob, centre):
+    """turn the faces to face away from centre (Solidify thickens along the normals)"""
+    bm = bmesh.new()
+    bm.from_mesh(ob.data)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    c = Vector(centre)
+    if sum((f.calc_center_median() - c).dot(f.normal) for f in bm.faces) < 0:
+        bmesh.ops.reverse_faces(bm, faces=bm.faces)
+    bm.to_mesh(ob.data)
+    bm.free()
+
+
+def solidify(ob, t, offset=1.0, inner=0, rim=0):
+    m = ob.modifiers.new("solid", "SOLIDIFY")
+    m.thickness, m.offset, m.use_rim, m.use_even_offset = t, offset, True, True
+    m.material_offset, m.material_offset_rim = inner, rim
+    return m
+
+
+def subsurf(ob, levels=1):
+    m = ob.modifiers.new("sub", "SUBSURF")
+    m.levels = m.render_levels = levels
+    return m
+
+
+def mats(ob, n):
+    for k in range(n):
+        ob.data.materials.append(bpy.data.materials.get(f"m{k}") or bpy.data.materials.new(f"m{k}"))
+
+
+def tube(name, pts, r, closed=False):
+    """a round bar along points (a steel grille's bars)"""
+    cu = bpy.data.curves.new(name, "CURVE")
+    cu.dimensions, cu.bevel_depth, cu.bevel_resolution, cu.use_fill_caps = "3D", r, 2, True
+    sp = cu.splines.new("POLY")
+    sp.points.add(len(pts) - 1)
+    for p, q in zip(sp.points, pts):
+        p.co = (*q, 1)
+    sp.use_cyclic_u = closed
+    ob = bpy.data.objects.new(name, cu)
+    bpy.context.collection.objects.link(ob)
+    return ob
+
+
+# ------------------------------------------------------------------ the helmet
+# the shell's inside is the head ellipsoid the view fits it to (bat3d.js: 0.118 x (0.93, 0.92, 1) about
+# (0, 0.005, -0.008)); above its middle the shell follows it, below it hangs straight down at the sides and back
+# (the ear guards and the back of the neck), tapering in a little
+HC = Vector((0, 0.005, -0.008))
+# (1.5% bigger: Subdivision Surface pulls a surface in a little, and the inside must clear the head)
+HR = Vector((0.118 * 0.93, 0.118 * 0.92, 0.118)) * 1.015
+# how far down the shell comes all round, by the angle from the front (0) round to the back (pi): just above the
+# eyes at the front, down to the jaw over the ears, to the nape behind
+EDGE = [(0.0, 0.034), (0.45, 0.03), (0.78, -0.01), (1.12, -0.098), (1.9, -0.1), (2.2, -0.05), (2.6, -0.062), (math.pi, -0.066)]
+
+
+def shell_point(phi, u):
+    a = abs(math.atan2(math.sin(phi), math.cos(phi)))
+    yb = interp(EDGE, a)
+    if yb >= HC.y:
+        end = math.acos(max(-1.0, min(1.0, (yb - HC.y) / HR.y)))
+    else:
+        end = math.pi / 2 + (HC.y - yb) / HR.y
+    return shell_at(phi, u * end)
+
+
+def shell_at(phi, th):
+    """the shell's inside at an angle round (0 the front) and down from the top (past pi/2, the skirt)"""
+    a = abs(math.atan2(math.sin(phi), math.cos(phi)))
+    if th <= math.pi / 2:
+        y = HC.y + HR.y * math.cos(th)
+        s = math.sin(th)
+    else:                                    # the skirt: straight down, tapering in
+        d = (th - math.pi / 2) * HR.y
+        y = HC.y - d
+        s = 1 - 0.1 * (d / 0.1) ** 2
+        # the ear guards stand out from the ears
+        s += 0.06 * smoothstep(1.15, 1.45, a) * (1 - smoothstep(1.95, 2.25, a)) * smoothstep(0.0, 0.05, d)
+    x, z = HR.x * s * math.sin(phi), HR.z * s * math.cos(phi)
+    # a raised ridge from front to back over the crown, as moulded shells have
+    if th < math.pi / 2:
+        ridge = 1 + 0.03 * math.exp(-(x / 0.02) ** 2) * math.sin(th * 2) ** 0.5
+        x, y, z = x, HC.y + (y - HC.y) * ridge, z * (1 + 0.012 * math.exp(-(x / 0.02) ** 2))
+    return Vector((x, y, z + HC.z))
+
+
+def helmet():
+    nu, nv = 40, 12
+    sh = surface("shell", lambda i, j: shell_point(TAU * i / nu, (j + 1) / (nv + 1)), nu, nv,
+                 pole=HC + Vector((0, HR.y * 1.03, 0)))
+    outward(sh, HC)
+    mats(sh, 2)                              # 0 the shell, 1 the padding inside and round the edge
+    solidify(sh, 0.008, inner=1, rim=1)
+    subsurf(sh, 1)
+    # the peak over the eyes: out from the shell at the height of its front edge, sloping down and curving down at
+    # its sides
+    n, w0 = 28, 1.0
+    th0 = math.acos((EDGE[0][1] - HC.y) / HR.y)
+    def peak(i, j):
+        phi = -w0 + 2 * w0 * i / n
+        base = shell_at(phi, th0)
+        base += Vector((math.sin(phi), 0, math.cos(phi))) * 0.006
+        f = max(0.0, 1 - (phi / w0) ** 2)
+        w = 0.058 * f ** 0.6 + 0.004
+        s = j / 3
+        return base + Vector((math.sin(phi) * w * s, -s * (0.3 * w) - 0.012 * (phi / w0) ** 2 * s, math.cos(phi) * w * s))
+    pk = surface("peak", peak, n, 3, wrap=False)
+    outward(pk, HC + Vector((0, 0.2, 0)))
+    mats(pk, 2)
+    solidify(pk, 0.0045, offset=0, rim=0)
+    subsurf(pk, 1)
+    # the grille: three bars round in front of the face (eyes, mouth, chin), three bars down them, and one down
+    # each side into the ear guards
+    bars = []
+    def arc(y, r, a0, a1, n=24):
+        return [(0.75 * r * math.sin(a), y, -0.02 + r * math.cos(a)) for a in (a0 + (a1 - a0) * k / n for k in range(n + 1))]
+    rows = [(-0.045, 0.15), (-0.085, 0.145), (-0.12, 0.13)]
+    for y, r in rows:
+        bars.append(arc(y, r, -1.45, 1.45))
+    for a in (-0.45, 0.0, 0.45):
+        bars.append([(0.75 * r * math.sin(a), y, -0.02 + r * math.cos(a)) for y, r in rows])
+    for s in (1, -1):
+        top = arc(*rows[0], s * 1.45, s * 1.45, 1)[0]
+        bot = arc(*rows[2], s * 1.45, s * 1.45, 1)[0]
+        bars.append([bot, top])
+    gr = [tube(f"bar{k}", b, 0.0042) for k, b in enumerate(bars)]
+    return {"helmet": [(sh, 0, "helmet"), (sh, 1, "helmet_pad"), (pk, 0, "helmet"), (pk, 1, "helmet")]
+            + [(g, 0, "helmet_grille") for g in gr]}, HC
+
+
+# ------------------------------------------------------------------ the cap
+CC = Vector((0, -0.003, -0.01))
+CR = Vector((0.106 * 0.94, 0.106 * 0.94, 0.106 * 1.07))
+CTILT = Matrix.Rotation(-0.1, 4, "X")
+
+
+def crown_point(phi, th):
+    # six panels: the cloth dips a little along each seam
+    seam = min(abs(math.atan2(math.sin(phi - k * TAU / 6), math.cos(phi - k * TAU / 6))) for k in range(6))
+    dip = 1 - 0.012 * math.exp(-(seam * math.sin(th) / 0.025) ** 2) * smoothstep(0.1, 0.4, th)
+    p = Vector((CR.x * math.sin(th) * math.sin(phi), CR.y * math.cos(th), CR.z * math.sin(th) * math.cos(phi))) * dip
+    return CTILT @ p
+
+
+def crown_end(phi):
+    """how far down the crown comes: to the forehead at the front, lower round the back of the head"""
+    return math.pi / 2 + 0.05 - 0.17 * math.cos(phi / 2) ** 2
+
+
+def cap():
+    nu, nv = 60, 16                          # fine enough without Subdivision Surface (which, round the crown's
+    cr = surface("crown", lambda i, j: crown_point(TAU * i / nu, crown_end(TAU * i / nu) * (j + 1) / (nv + 1)), nu, nv,
+                 pole=CTILT @ Vector((0, CR.y, 0)))
+    outward(cr, (0, 0, 0))
+    mats(cr, 2)
+    solidify(cr, 0.003, inner=1, rim=1)      # top point, gave slightly different triangles from build to build)
+    # the button on top
+    def button(i, j):
+        a, t = TAU * i / 12, (j + 1) / 4 * math.pi / 2
+        return CTILT @ Vector((0.008 * math.sin(t) * math.sin(a), CR.y + 0.0025 + 0.0036 * math.cos(t), 0.008 * math.sin(t) * math.cos(a)))
+    bt = surface("button", button, 12, 3, pole=CTILT @ Vector((0, CR.y + 0.0061, 0)))
+    outward(bt, CTILT @ Vector((0, CR.y, 0)))
+    # the bill: out from the crown's front edge, sloping down, its sides curving down
+    n, w0 = 28, 1.2
+    def bill(i, j):
+        phi = -w0 + 2 * w0 * i / n
+        base = crown_point(phi, crown_end(phi))
+        f = max(0.0, 1 - (phi / w0) ** 2)
+        w = 0.066 * f ** 0.55 + 0.003
+        s = j / 3
+        return base + Vector((math.sin(phi) * w * s, -s * (0.15 * w + 0.02 * (phi / w0) ** 2), math.cos(phi) * w * s))
+    bl = surface("bill", bill, n, 3, wrap=False)
+    outward(bl, (0, 0.2, 0))
+    mats(bl, 2)
+    solidify(bl, 0.005, offset=0, inner=1, rim=0)
+    subsurf(bl, 1)
+    return {"cap": [(cr, 0, "cap"), (cr, 1, "cap_in"), (bt, 0, "cap"), (bl, 0, "cap"), (bl, 1, "cap_in")]}, CC
+
+
+# ------------------------------------------------------------------ the umpire's hat
+def hat():
+    y0, y1 = 0.02, 0.1                     # the crown from the brim up
+    rx, rz = 0.104, 0.104 * 1.06
+    tilt = Matrix.Translation((0, 0, -0.005)) @ Matrix.Rotation(0.05, 4, "X")
+    nu = 40
+    def crown(i, j):
+        phi = TAU * i / nu
+        if j <= 4:                            # the sides, narrowing upwards
+            t = j / 4
+            y, k = y0 + (y1 - y0) * t, 1 - 0.1 * t ** 1.5
+        else:                                 # the top: rounding over, with a crease along the middle
+            t = (j - 4) / 5
+            y = y1 + 0.018 * math.sin(t * math.pi / 2) - 0.012 * t ** 2 * math.exp(-(math.sin(phi) / 0.35) ** 2)
+            k = 0.9 * math.cos(t * math.pi / 2 * 0.98)
+        return tilt @ Vector((rx * k * math.sin(phi), y, rz * k * math.cos(phi)))
+    cw = surface("hcrown", crown, nu, 9, pole=tilt @ Vector((0, y1 + 0.007, 0)))
+    outward(cw, tilt @ Vector((0, 0.06, 0)))
+    mats(cw, 1)
+    solidify(cw, 0.003)
+    subsurf(cw, 1)
+    def brim(i, j):
+        phi = TAU * i / (2 * nu)
+        s = j / 6
+        r = 1 + s * (0.19 / 0.104 - 1)
+        y = y0 - 0.022 * s ** 2 - 0.004 * math.sin(s * math.pi) * (1 + math.cos(2 * phi))
+        return tilt @ Vector((rx * r * math.sin(phi), y, rz * r * math.cos(phi) * (1 - 0.04 * s)))
+    bm_ = surface("brim", brim, nu * 2, 6)
+    outward(bm_, tilt @ Vector((0, 0.3, 0)))
+    mats(bm_, 1)
+    solidify(bm_, 0.004, offset=0)
+    def band(i, j):
+        phi = TAU * i / nu
+        y = y0 + 0.004 + 0.02 * j
+        k = (1 - 0.1 * ((y - y0) / (y1 - y0)) ** 1.5) * 1.035   # just outside the crown's cloth
+        return tilt @ Vector((rx * k * math.sin(phi), y, rz * k * math.cos(phi)))
+    bd = surface("band", band, nu, 1)
+    outward(bd, tilt @ Vector((0, 0.03, 0)))
+    mats(bd, 1)
+    solidify(bd, 0.0015, offset=1)
+    return {"hat": [(cw, 0, "hat"), (bm_, 0, "hat"), (bd, 0, "hat_band")]}, Vector((0, 0, 0))
+
+
+# ------------------------------------------------------------------ the bat
+# the blade 10.8 cm wide (the Laws' limit), 55 cm from the shoulders to the toe; its face (towards -z) almost flat,
+# its back a spine, deepest a third of the way up from the toe (the middle), shallow at the shoulders and toe
+W = 0.054
+FACE = -0.02
+# along the blade, from the toe up: (y, edge thickness, spine thickness)
+PROFILE = [(-0.75, 0.03, 0.036), (-0.7, 0.036, 0.054), (-0.62, 0.039, 0.064), (-0.52, 0.037, 0.06),
+           (-0.4, 0.033, 0.05), (-0.3, 0.029, 0.042), (-0.235, 0.025, 0.035)]
+
+
+def bat():
+    # the cage: one ring per row of PROFILE (face, edge, back), smoothed by Subdivision Surface
+    ring = []
+    xs_face = [-W, -0.8 * W, -0.35 * W, 0.35 * W, 0.8 * W, W]
+    for y, e, t in PROFILE:
+        r = [Vector((x, y, FACE + 0.002 * (1 - (x / W) ** 2))) for x in xs_face]
+        r.append(Vector((W * 1.01, y, FACE + e * 0.55)))
+        for x in [W, 0.75 * W, 0.35 * W, 0.0, -0.35 * W, -0.75 * W, -W]:
+            z = FACE + e + (t - e) * max(0.0, math.cos(math.pi / 2 * x / W)) ** 1.3
+            r.append(Vector((x, y, z)))
+        r.append(Vector((-W * 1.01, y, FACE + e * 0.55)))
+        ring.append(r)
+    bm = bmesh.new()
+    rows = [[bm.verts.new(p) for p in r] for r in ring]
+    n = len(rows[0])
+    for a, b in zip(rows, rows[1:]):
+        for k in range(n):
+            bm.faces.new((a[k], a[(k + 1) % n], b[(k + 1) % n], b[k]))
+    # the toe: rounded under; the shoulders: sloping in to the splice
+    toe = [bm.verts.new(Vector((p.x * 0.97, -0.756, FACE + (p.z - FACE) * 0.8))) for p in ring[0]]
+    top = [bm.verts.new(Vector((p.x * 0.5, -0.205 + 0.012 * (1 - abs(p.x) / W), FACE + 0.006 + (p.z - FACE) * 0.6))) for p in ring[-1]]
+    for k in range(n):
+        bm.faces.new((toe[k], toe[(k + 1) % n], rows[0][(k + 1) % n], rows[0][k]))
+        bm.faces.new((rows[-1][k], rows[-1][(k + 1) % n], top[(k + 1) % n], top[k]))
+    bm.faces.new(list(reversed(toe)))
+    bm.faces.new(top)
+    bl = new_obj("blade", bm)
+    outward(bl, (0, -0.48, FACE + 0.02))
+    mats(bl, 1)
+    subsurf(bl, 2)
+    # the handle: cane, oval (a little wider across the face), into the blade's shoulders; the grip's rubber over
+    # most of it in fine rings, and rounded over at the top
+    nu = 16
+    def cane(i, j):
+        a = TAU * i / nu
+        y = -0.215 + 0.06 * j / 4
+        f = smoothstep(-0.16, -0.215, y)
+        return Vector((math.sin(a) * (0.0165 + 0.008 * f), y, FACE + 0.021 + math.cos(a) * (0.0145 + 0.003 * f)))
+    cn = surface("cane", cane, nu, 4)
+    outward(cn, (0, -0.18, FACE + 0.021))
+    mats(cn, 1)
+    rows_g = 72
+    def grip(i, j):
+        a = TAU * i / nu
+        if j < rows_g:
+            y = -0.17 + 0.255 * j / rows_g
+            rib = 0.0007 * (0.5 + 0.5 * math.cos(TAU * j / 3))
+            r = 0.0185 + rib
+        else:                                 # the top: rounded over
+            t = (j - rows_g + 1) / 4
+            y = 0.085 + 0.008 * math.sin(t * math.pi / 2)
+            r = 0.0185 * math.cos(t * math.pi / 2 * 0.95)
+        return Vector((math.sin(a) * r, y, FACE + 0.021 + math.cos(a) * r * 0.9))
+    gp = surface("grip", grip, nu, rows_g + 3, pole=Vector((0, 0.094, FACE + 0.021)))
+    outward(gp, (0, -0.04, FACE + 0.021))
+    mats(gp, 1)
+    return {"bat": [(bl, 0, "bat_blade"), (cn, 0, "bat_cane"), (gp, 0, "bat_grip")]}, Vector((0, 0, 0))
+
+
+# ------------------------------------------------------------------ out
+def parts_of(groups):
+    """each (object, material, part name) with its modifiers applied, as triangles with corner normals; the same
+    part from several objects joined"""
+    dg = bpy.context.evaluated_depsgraph_get()
+    out: dict[str, dict] = {}
+    for ob, mi, name in groups:
+        ev = ob.evaluated_get(dg)
+        me = bpy.data.meshes.new_from_object(ev)
+        bm = bmesh.new()
+        bm.from_mesh(me)
+        bmesh.ops.triangulate(bm, faces=bm.faces, quad_method='FIXED', ngon_method='EAR_CLIP')   # the same every build
+        bm.to_mesh(me)
+        bm.free()
+        for p in me.polygons:
+            p.use_smooth = True
+        me.set_sharp_from_angle(angle=math.radians(50))
+        P = out.setdefault(name, {"v": [], "n": [], "uv": [], "i": [], "map": {}})
+        for tri in me.loop_triangles:
+            if tri.material_index != mi:
+                continue
+            for li, vi in zip(tri.loops, tri.vertices):
+                co, nr = me.vertices[vi].co, me.corner_normals[li].vector
+                key = (round(co.x, 5), round(co.y, 5), round(co.z, 5), round(nr.x, 2), round(nr.y, 2), round(nr.z, 2))
+                k = P["map"].get(key)
+                if k is None:
+                    k = P["map"][key] = len(P["v"])
+                    P["v"].append(tuple(co))
+                    P["n"].append(tuple(nr))
+                P["i"].append(k)
+        bpy.data.meshes.remove(me)
+    return out
+
+
+def pad4(b: bytearray):
+    while len(b) % 4:
+        b.append(0)
+
+
+def write(models):
+    head, data = {"parts": {}}, bytearray()
+    for parts, origin in models:
+        for name, P in parts.items():
+            V = [Vector(v) - origin for v in P["v"]]
+            s = max(max(abs(c) for c in v) for v in V) * 1.0001
+            uv = name == "bat_blade"          # the blade's picture: its UVs are the face's x and y in metres
+            rec = {"n": len(V), "i": len(P["i"]), "s": round(s, 6), "uv": uv, "o": [round(c, 5) for c in origin]}
+            assert len(V) < 65536, name
+            rec["pos"] = len(data)
+            data += struct.pack(f"<{3 * len(V)}h", *(round(c / s * 32767) for v in V for c in v))
+            pad4(data)
+            rec["nrm"] = len(data)
+            data += struct.pack(f"<{3 * len(V)}b", *(max(-127, min(127, round(c * 127))) for n in P["n"] for c in n))
+            pad4(data)
+            rec["tex"] = None
+            if uv:
+                rec["tex"] = len(data)
+                data += struct.pack(f"<{2 * len(V)}f", *(c for v in P["v"] for c in (v[0], v[1])))
+            rec["idx"] = len(data)
+            data += struct.pack(f"<{len(P['i'])}H", *P["i"])
+            pad4(data)
+            head["parts"][name] = rec
+    hj = bytearray(json.dumps(head, separators=(",", ":")).encode())
+    while len(hj) % 4:                        # spaces, so the header still reads as JSON
+        hj += b" "
+    OUT.write_bytes(b"B3G1" + struct.pack("<I", len(hj)) + bytes(hj) + bytes(data))
+    for name, r in head["parts"].items():
+        print(f"  {name:14s} {r['n']:6d} vertices {r['i'] // 3:6d} triangles")
+    print(f"wrote {OUT} ({OUT.stat().st_size // 1024} KB)")
+
+
+def main():
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    models = []
+    for make in (helmet, cap, hat, bat):
+        groups, origin = make()
+        models.append((parts_of([g for gs in groups.values() for g in gs]), origin))
+    write(models)
+    if "--blend" in sys.argv:                 # keep the scene to look at in Blender
+        bpy.ops.wm.save_as_mainfile(filepath=str(ROOT / "data" / "raw" / "gear.blend"))
+
+
+main()

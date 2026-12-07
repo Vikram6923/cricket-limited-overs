@@ -1,0 +1,91 @@
+"""Tests for the gear modelled in Blender (webui/b3gear.bin, written by scripts/build_gear.py): the file reads as the
+3D view reads it (bat3d.js: gearParts), every part is there, and each is the right size and in the right place.
+
+    python tests/test_gear.py          (no pytest needed; also works under pytest)
+"""
+from __future__ import annotations
+
+import json
+import math
+import struct
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+GEAR = ROOT / "webui" / "b3gear.bin"
+PARTS = {"helmet", "helmet_pad", "helmet_grille", "cap", "cap_in", "hat", "hat_band", "bat_blade", "bat_cane", "bat_grip"}
+
+
+def parts():
+    buf = GEAR.read_bytes()
+    assert buf[:4] == b"B3G1"
+    n = struct.unpack_from("<I", buf, 4)[0]
+    assert n % 4 == 0
+    head = json.loads(buf[8:8 + n])               # the padding is spaces, so JSON.parse reads it whole
+    at, out = 8 + n, {}
+    for k, p in head["parts"].items():
+        for o in ("pos", "nrm", "idx"):
+            assert (at + p[o]) % 4 == 0, (k, o)  # typed arrays over the buffer need aligned starts
+        q = struct.unpack_from(f"<{3 * p['n']}h", buf, at + p["pos"])
+        s = p["s"] / 32767
+        pos = [(q[i] * s + p["o"][0], q[i + 1] * s + p["o"][1], q[i + 2] * s + p["o"][2]) for i in range(0, len(q), 3)]
+        nq = struct.unpack_from(f"<{3 * p['n']}b", buf, at + p["nrm"])
+        idx = struct.unpack_from(f"<{p['i']}H", buf, at + p["idx"])
+        uv = struct.unpack_from(f"<{2 * p['n']}f", buf, at + p["tex"]) if p["uv"] else None
+        out[k] = {"pos": pos, "nrm": nq, "idx": idx, "uv": uv, "o": p["o"]}
+    return out
+
+
+def box(pos):
+    return [min(v[i] for v in pos) for i in range(3)], [max(v[i] for v in pos) for i in range(3)]
+
+
+def test_every_part_reads():
+    P = parts()
+    assert set(P) == PARTS
+    for k, p in P.items():
+        assert p["idx"] and len(p["idx"]) % 3 == 0 and max(p["idx"]) < len(p["pos"]), k
+        for i in range(0, len(p["nrm"]), 3):        # unit normals, to int8's step
+            assert abs(math.sqrt(sum(c * c for c in p["nrm"][i:i + 3])) / 127 - 1) < 0.03, k
+    assert P["bat_blade"]["uv"] and all(P[k]["uv"] is None for k in PARTS - {"bat_blade"})
+
+
+def test_helmet_round_the_head():
+    """the shell's inside clears the head ellipsoid the view fits it to, covers the crown and comes down over the
+    ears; the grille is in front of the face"""
+    P = parts()
+    c = P["helmet"]["o"]
+    r = (0.118 * 0.93, 0.118 * 0.92, 0.118)
+    inside = min(sum(((v[i] - c[i]) / r[i]) ** 2 for i in range(3)) for v in P["helmet_pad"]["pos"])
+    assert inside > 0.97, inside                    # nothing far inside the ellipsoid (the view adds 2% on top)
+    lo, hi = box(P["helmet"]["pos"])
+    assert hi[1] > 0.11 and lo[1] < -0.09           # over the crown, down to the jaw
+    assert hi[2] > 0.15                             # the peak out over the eyes
+    glo, ghi = box(P["helmet_grille"]["pos"])
+    assert ghi[2] > 0.12 and glo[1] < -0.1 and ghi[1] < 0
+
+
+def test_cap_and_hat_sit_on_the_head():
+    P = parts()
+    lo, hi = box(P["cap"]["pos"])
+    assert 0.09 < hi[1] < 0.12 and hi[2] > 0.15 and lo[1] > -0.05     # crown, bill out in front, not over the face
+    lo, hi = box(P["hat"]["pos"])
+    assert 0.36 < hi[0] - lo[0] < 0.4 and hi[1] < 0.15               # a brim about 38 cm across
+
+
+def test_bat_to_the_laws():
+    P = parts()
+    lo, hi = box(P["bat_blade"]["pos"])
+    assert hi[0] - lo[0] <= 0.108 + 1e-3                              # Law 5: at most 10.8 cm wide
+    assert 0.5 < hi[1] - lo[1] < 0.6 and lo[1] > -0.77               # about 55 cm of blade below the hands
+    assert hi[2] - lo[2] <= 0.067                                     # at most 6.7 cm deep
+    face = [v for v in P["bat_blade"]["pos"] if abs(v[0]) < 0.03 and -0.6 < v[1] < -0.4]
+    assert min(v[2] for v in face) < -0.015 and max(v[2] for v in face) > 0.03   # flat face forward, spine behind
+    glo, ghi = box(P["bat_grip"]["pos"])
+    assert ghi[1] > 0.08 and glo[1] < -0.15                           # the grip from the shoulders to the top
+
+
+if __name__ == "__main__":
+    for name, fn in list(globals().items()):
+        if name.startswith("test_"):
+            fn()
+            print(f"ok  {name}")

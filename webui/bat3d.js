@@ -17,7 +17,7 @@
 'use strict';
 
 const BAT3D = (() => {
-  let T = null, FX = null, LDR = null, loading = null, S = null;
+  let T = null, FX = null, LDR = null, GEAR = null, loading = null, S = null;
   const OFFSET_KEY = 'bat3d.offset', LOFT_KEY = 'bat3d.loft', LEVEL_KEY = 'bat3d.level';
   /* how hard: the timing window times this (Cricket Red, BLIC and Real Cricket all have levels; docs/engine_overnight.md) */
   const LEVELS = {easy: {w: 1.5, word: 'Easy'}, normal: {w: 1, word: 'Normal'}, hard: {w: 0.7, word: 'Hard'}};
@@ -56,13 +56,40 @@ const BAT3D = (() => {
       .then(ms => Object.assign({}, ...ms)).catch(() => null);
     // and its loaders for the real sky and the surfaces' relief (loadSurfaces)
     const ldr = Promise.all(['loaders/KTX2Loader.js', 'loaders/HDRLoader.js'].map(add)).then(ms => Object.assign({}, ...ms)).catch(() => null);
-    if (!loading) loading = Promise.all([import('/ui/vendor/three/three.module.js'),
-      fetch('/ui/b3model.bin').then(r => (r.ok ? r.arrayBuffer() : null)).catch(() => null),
-      json('/ui/b3moves.json'), json('/ui/b3bowl.json'), fx, ldr]).then(([m, body, mv, bw, f, l]) => {
+    // and the gear modelled in Blender (b3gear.bin, scripts/build_gear.py: gearParts); without it the gear is the
+    // shapes made here from spheres and cylinders
+    const bin = u => fetch(u).then(r => (r.ok ? r.arrayBuffer() : null)).catch(() => null);
+    if (!loading) loading = Promise.all([import('/ui/vendor/three/three.module.js'), bin('/ui/b3model.bin'),
+      json('/ui/b3moves.json'), json('/ui/b3bowl.json'), fx, ldr, bin('/ui/b3gear.bin')]).then(([m, body, mv, bw, f, l, gear]) => {
       T = m; FX = f; LDR = l; B3BODY.init(m); B3BODY.moves(mv, bw);
+      try { GEAR = gear && gearParts(gear); } catch (e) { GEAR = null; }
       if (body) try { return B3BODY.model(body).ready; } catch (e) { /* the shaped figures, then */ }
     });
     return loading;
+  }
+
+  /* the gear's models (b3gear.bin, written by scripts/build_gear.py): "B3G1", the header's length, the header (JSON:
+     each part's vertex and index counts, its scale and where its blocks start), then each part's positions (int16,
+     times its scale), normals (int8), the blade's UVs (float32) and its triangles (uint16). A geometry per part;
+     userData.o is the point it is placed at (the middle of the head ellipsoid it is fitted to). */
+  function gearParts(buf) {
+    const dv = new DataView(buf);
+    if (String.fromCharCode(...new Uint8Array(buf, 0, 4)) !== 'B3G1') return null;
+    const n = dv.getUint32(4, true), head = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 8, n))), at = 8 + n, out = {};
+    for (const [k, p] of Object.entries(head.parts)) {
+      const q = new Int16Array(buf, at + p.pos, p.n * 3), nq = new Int8Array(buf, at + p.nrm, p.n * 3);
+      const pos = new Float32Array(p.n * 3), nrm = new Float32Array(p.n * 3), s = p.s / 32767;
+      for (let i = 0; i < pos.length; i++) { pos[i] = q[i] * s; nrm[i] = nq[i] / 127; }
+      const g = new T.BufferGeometry();
+      g.setAttribute('position', new T.BufferAttribute(pos, 3));
+      g.setAttribute('normal', new T.BufferAttribute(nrm, 3));
+      if (p.tex != null) g.setAttribute('uv', new T.BufferAttribute(new Float32Array(buf.slice(at + p.tex, at + p.tex + p.n * 8)), 2));
+      g.setIndex(new T.BufferAttribute(new Uint16Array(buf.slice(at + p.idx, at + p.idx + p.i * 2)), 1));
+      g.computeBoundingSphere();
+      g.userData.o = p.o;
+      out[k] = g;
+    }
+    return out.helmet && out.cap && out.hat && out.bat_blade ? out : null;
   }
 
   function rng(seed) {                       // mulberry32, as highlight.js
@@ -809,6 +836,14 @@ const BAT3D = (() => {
       const hm = mat(opt.helmet, {roughness: 0.4, clearcoat: 0.8, clearcoatRoughness: 0.12, side: T.DoubleSide}), metal = mat('#9aa3ad', {roughness: 0.3, metalness: 0.7});
       // the shell and ear guards a little bigger on a bigger head (B3BODY.headFit), so the scalp stays inside
       const k = body ? Math.max(1, B3BODY.headFit(f, [0, 0.005, -0.008], [0.118 * 0.93, 0.118 * 0.92, 0.118]) * 1.02) : 1;
+      if (GEAR) {
+        // the modelled helmet (b3gear.bin): the shell with its ear guards and peak, the padding inside and round its
+        // edge, and the steel grille, all scaled together about the middle of the head ellipsoid it is shaped to
+        const o = GEAR.helmet.userData.o;
+        rim(GEAR.helmet, hm, ...o, 0, k, k, k);
+        rim(GEAR.helmet_pad, mat('#1d1f24', {roughness: 0.95}), ...o, 0, k, k, k).castShadow = false;
+        rim(GEAR.helmet_grille, metal, ...o, 0, k, k, k);
+      } else {
       rim(geo('shell', () => new T.SphereGeometry(0.118, 28, 16, 0, Math.PI * 2, 0, Math.PI * 0.57)), hm, 0, 0.005, -0.008, -0.4, 0.93 * k, 0.92 * k, k);
       for (const s of [1, -1]) {
         const ear = geo('ear' + s, () => new T.SphereGeometry(0.118, 10, 6, s > 0 ? Math.PI - 0.6 : -0.3, 0.9, Math.PI * 0.42, Math.PI * 0.3));
@@ -819,19 +854,33 @@ const BAT3D = (() => {
       for (const [y, r] of [[-0.045, 0.15], [-0.085, 0.145], [-0.12, 0.13]])
         rim(geo('grille' + r, () => new T.TorusGeometry(r, 0.005, 5, 20, Math.PI)), metal, 0, y, -0.02, Math.PI / 2, 0.75, 1, 1);
       rim(geo('bar', () => new T.CylinderGeometry(0.005, 0.005, 0.08, 6)), metal, 0, -0.083, 0.118, 0.26);
+      }
     } else if (opt.hat) {
-      // the umpire's wide-brimmed hat, the brim at the forehead
+      // the umpire's wide-brimmed hat, the brim at the forehead (the modelled one has a band round the crown)
       const hm = mat(opt.hat);
-      rim(geo('brim', () => new T.CylinderGeometry(0.19, 0.19, 0.01, 28)), hm, 0, 0.025, -0.005, 0.05);
-      rim(geo('crown', () => new T.CylinderGeometry(0.1, 0.108, 0.1, 22)), hm, 0, 0.075, -0.005, 0.05, 1, 1, 1.05);
+      if (GEAR) {
+        rim(GEAR.hat, mat(opt.hat, {side: T.DoubleSide}), ...GEAR.hat.userData.o);
+        rim(GEAR.hat_band, mat('#23262c', {roughness: 0.7}), ...GEAR.hat.userData.o);
+      } else {
+        rim(geo('brim', () => new T.CylinderGeometry(0.19, 0.19, 0.01, 28)), hm, 0, 0.025, -0.005, 0.05);
+        rim(geo('crown', () => new T.CylinderGeometry(0.1, 0.108, 0.1, 22)), hm, 0, 0.075, -0.005, 0.05, 1, 1, 1.05);
+      }
       if (body) B3BODY.capHair(f, 0.03, -0.05);
     } else if (opt.cap) {
       // a cap: the crown over the top of the head, its front edge on the forehead, and the bill over the eyes
       const hm = mat(opt.cap, {side: T.DoubleSide});
       // fitted to his head (B3BODY.headFit: a bigger skull, a bigger cap)
       const k = body ? Math.max(1, B3BODY.headFit(f, [0, -0.003, -0.01], [0.106 * 0.94, 0.106 * 0.94, 0.106 * 1.07]) * 1.03) : 1;
+      if (GEAR) {
+        // the modelled cap (b3gear.bin): six panels with their seams, the button on top and a curved bill, its
+        // inside a shade darker
+        const o = GEAR.cap.userData.o;
+        rim(GEAR.cap, hm, ...o, 0, k, k, k);
+        rim(GEAR.cap_in, mat(dark(opt.cap)), ...o, 0, k, k, k).castShadow = false;
+      } else {
       rim(geo('cap', () => new T.SphereGeometry(0.106, 22, 12, 0, Math.PI * 2, 0, Math.PI / 2)), hm, 0, -0.003, -0.01, -0.1, 0.94 * k, 0.94 * k, 1.07 * k);
       rim(geo('visor', () => new T.CylinderGeometry(0.165, 0.165, 0.008, 20, 1, false, -Math.PI / 2, Math.PI)), hm, 0, 0.02, 0, 0.15, 0.6 * k, 1, k);
+      }
       // the hair only below the cap's edge (it tilts back 0.1 rad about its middle 1 cm back of the skull's)
       if (body) B3BODY.capHair(f, 0.002, 0.1);
     }
@@ -955,8 +1004,9 @@ const BAT3D = (() => {
     out.setAttribute('position', new T.Float32BufferAttribute(P, 3)); out.setAttribute('normal', new T.Float32BufferAttribute(N, 3)); out.setIndex(I);
     return out;
   }
-  /* the bat: a willow blade with rounded edges, shoulders and toe (extruded), a splice and a rubber grip; the group's
-     origin is at the hands, the blade along -y */
+  /* the bat: a willow blade with rounded edges, shoulders and toe, a splice and a rubber grip; the group's origin is
+     at the hands, the blade along -y. The modelled one (b3gear.bin) has its face towards -z (the bowler, at the
+     stance) and the spine down its back; without it, an extruded blade the same both sides */
   /* the blade's face: willow with its grain running down the bat, a darker edge, and a maker's stickers (no real
      maker's: a band of colour at the shoulder and a panel down the middle). The blade's shape gives its UVs in
      metres (x -0.054 to 0.054, y -0.75 at the toe to -0.18), mapped onto the picture by repeat and offset. */
@@ -982,6 +1032,16 @@ const BAT3D = (() => {
     return t;
   }
   function makeBat(grip) {
+    if (GEAR) {
+      // the modelled bat (b3gear.bin): the blade with its spine down the back and its shoulders and toe, the cane
+      // into the shoulders and the ribbed rubber grip; the blade's UVs are its x and y in metres, as below
+      const g = new T.Group();
+      const b = new T.Mesh(GEAR.bat_blade, mat('#ffffff', {map: MAT.batTex || (MAT.batTex = batTex()), roughness: 0.5, ...relief('willow', 1 / 0.25, 1 / 0.25, 1)}));
+      const c = new T.Mesh(GEAR.bat_cane, mat('#d9bd86', {roughness: 0.55})), hd = new T.Mesh(GEAR.bat_grip, mat(grip, {roughness: 0.9}));
+      b.castShadow = hd.castShadow = true;
+      g.add(b, c, hd);
+      return g;
+    }
     const blade = geo('blade', () => {
       const s = new T.Shape(), w = 0.054, top = -0.2, toe = -0.75, rr = 0.016;
       s.moveTo(-0.016, top + 0.02); s.quadraticCurveTo(-w, top + 0.01, -w, top - 0.04);
