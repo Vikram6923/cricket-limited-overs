@@ -40,10 +40,12 @@ const BAT3D = (() => {
     return canGL;
   }
   function load() {
-    // three.js, and the people's body (b3model.bin: research doc 9.13); without the body they are the shaped figures
+    // three.js, and the people's body (b3model.bin: research doc 9.13); without the body they are the shaped figures.
+    // The motion-capture moves (b3moves.json) too: without them the moves are the coded ones.
     if (!loading) loading = Promise.all([import('/ui/vendor/three/three.module.js'),
-      fetch('/ui/b3model.bin').then(r => (r.ok ? r.arrayBuffer() : null)).catch(() => null)]).then(([m, body]) => {
-      T = m; B3BODY.init(m);
+      fetch('/ui/b3model.bin').then(r => (r.ok ? r.arrayBuffer() : null)).catch(() => null),
+      fetch('/ui/b3moves.json').then(r => (r.ok ? r.json() : null)).catch(() => null)]).then(([m, body, mv]) => {
+      T = m; B3BODY.init(m); B3BODY.moves(mv);
       if (body) try { return B3BODY.model(body).ready; } catch (e) { /* the shaped figures, then */ }
     });
     return loading;
@@ -1470,9 +1472,20 @@ const BAT3D = (() => {
     }
     if (m.throwT !== undefined && t > m.throwT - 0.3 && t < m.throwT + 0.45) B3BODY.throwArm(f, t - m.throwT, 'R');
     if (m.dive && t >= m.dive.t) {
+      // laid out towards the ball in 0.22 s; then, with the motion capture, he gets up off his front as a real
+      // player does (CMU's face-down get-up, sped up to the time he has: from landing to dive.up + 0.35 s), his
+      // pelvis where the dive put it; without it the figure is tipped back up
+      const tl = m.dive.t + 0.22, te = m.dive.up + 0.35, mocap = B3BODY.hasMove('getup') && te - tl > 0.3;
       const down = clamp((t - m.dive.t) / 0.22, 0, 1), up = clamp((t - m.dive.up) / 0.35, 0, 1), k3 = down * (1 - up);
-      if (k3 > 0.05) B3BODY.stand(f, {hands: 'up', look, lean: 0.1, spread: 0.1});
-      g.rotation.order = 'YXZ'; g.rotation.x = 1.35 * k3; g.position.y = 0.1 * Math.sin(Math.PI * down) * (1 - up);
+      g.rotation.order = 'YXZ';
+      if (mocap && t >= tl && t < te) {
+        if (!m.landed) { m.landYaw = g.rotation.y; m.landed = g.position.clone().add(new T.Vector3(Math.sin(g.rotation.y), 0, Math.cos(g.rotation.y)).multiplyScalar(0.93)); }
+        g.position.copy(m.landed); g.rotation.x = 0; g.rotation.y = m.landYaw;
+        B3BODY.play(f, 'getup', (t - tl) / (te - tl) * B3BODY.moveTime('getup'));
+      } else if (!mocap || t < tl) {
+        if (k3 > 0.05) B3BODY.stand(f, {hands: 'up', look, lean: 0.1, spread: 0.1});
+        g.rotation.x = (mocap ? Math.PI / 2 : 1.35) * k3; g.position.y = 0.1 * Math.sin(Math.PI * down) * (1 - up);
+      } else { g.rotation.x = 0; g.position.y = 0; }
     }
   }
   function placeBall(p) {

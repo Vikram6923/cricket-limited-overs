@@ -112,6 +112,58 @@ const B3BODY = (() => {
     g.updateMatrixWorld(true);
   }
 
+  /* motion capture (webui/b3moves.json, made by scripts/build_moves.py from CMU clips): each frame is a pose of
+     these joints, in the move's own frame (the pelvis at its first frame over the figure's origin, heading +z): the
+     pelvis's place and turn, the spine's turn on it and the head's on the spine; each ankle's place and the foot's
+     turn, and the knee's place; each hand and elbow in the spine's frame. play() poses a figure at time t (s) of a
+     move, putting the limbs there by the same IK as solve(), so the skinned body follows as it always does. */
+  let MOVES = {};
+  function moves(doc) {
+    MOVES = {};
+    if (!doc || !doc.moves) return;
+    const off = {};
+    let k = 0;
+    for (const s of doc.layout) { const [name, n] = s.split(':'); off[name] = k; k += +n; }
+    for (const [name, m] of Object.entries(doc.moves)) MOVES[name] = {n: m.n, fps: doc.fps, w: k, off, f: Float32Array.from(m.f)};
+  }
+  const hasMove = name => !!MOVES[name];
+  const moveTime = name => (MOVES[name] ? (MOVES[name].n - 1) / MOVES[name].fps : 0);
+  const PV = {}, PQ = {};
+  function play(f, name, t) {
+    const M = MOVES[name], g = f.g;
+    const x = clamp(t * M.fps, 0, M.n - 1), i = Math.floor(x), a = x - i, j = Math.min(i + 1, M.n - 1);
+    const vec = key => {
+      const o = M.off[key], A = M.f, p = i * M.w + o, q = j * M.w + o, v = PV[key] || (PV[key] = V());
+      return v.set(lerp(A[p], A[q], a), lerp(A[p + 1], A[q + 1], a), lerp(A[p + 2], A[q + 2], a));
+    };
+    const rot = key => {
+      const o = M.off[key], A = M.f, p = i * M.w + o, q = j * M.w + o, r = PQ[key] || (PQ[key] = new T.Quaternion());
+      const b = PQ._b || (PQ._b = new T.Quaternion());
+      r.set(A[p], A[p + 1], A[p + 2], A[p + 3]);
+      return r.slerp(b.set(A[q], A[q + 1], A[q + 2], A[q + 3]), a);
+    };
+    f.pelvis.position.copy(vec('hip'));
+    f.pelvis.quaternion.copy(rot('pq'));
+    f.spine.quaternion.copy(rot('sq'));
+    f.head.quaternion.copy(rot('hq'));
+    g.updateMatrixWorld(true);
+    const gq = g.getWorldQuaternion(new T.Quaternion()), mid = V(), pole = V();
+    for (const [s] of SIDES) {
+      const ankle = g.localToWorld(vec('a' + s).clone()), knee = g.localToWorld(vec('k' + s).clone());
+      mid.copy(f['hip' + s].getWorldPosition(V())).add(ankle).multiplyScalar(0.5);
+      ik2(f['hip' + s], f['knee' + s], ankle, pole.copy(knee).sub(mid), L.thigh, L.shin);
+      const an = f['ankle' + s];
+      an.parent.updateWorldMatrix(true, false);
+      an.quaternion.copy(an.parent.getWorldQuaternion(new T.Quaternion()).invert().multiply(gq.clone().multiply(rot('f' + s))));
+    }
+    for (const [s] of SIDES) {
+      const hand = f.spine.localToWorld(vec('h' + s).clone()), elbow = f.spine.localToWorld(vec('e' + s).clone());
+      mid.copy(f['sh' + s].getWorldPosition(V())).add(hand).multiplyScalar(0.5);
+      ik2(f['sh' + s], f['el' + s], hand, pole.copy(elbow).sub(mid), L.upper, L.fore);
+    }
+    g.updateMatrixWorld(true);
+  }
+
   /* standing: crouch 0 (upright) to 1 (the keeper's squat), feet spread, hands: side, ready, up, front, keeper,
      or world points (handL, handR) */
   const HANDS = {
@@ -629,6 +681,6 @@ const B3BODY = (() => {
     }
   }
 
-  return {init, rig, ik2, solve, stand, gait, bowl, bowlerAt, fitBowler, batter, throwArm, L, KIND, model, look, kit, dress, reshape, wear, grip, headGroup};
+  return {init, rig, ik2, solve, moves, hasMove, moveTime, play, stand, gait, bowl, bowlerAt, fitBowler, batter, throwArm, L, KIND, model, look, kit, dress, reshape, wear, grip, headGroup};
 })();
 if (typeof module !== 'undefined') module.exports = B3BODY;
