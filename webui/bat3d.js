@@ -1459,6 +1459,7 @@ const BAT3D = (() => {
     g.position.set(lerp(m.from.x, m.to.x, k), 0, lerp(m.from.z, m.to.z, k));
     g.rotation.set(0, g.rotation.y, 0);
     f.moving = k < 1 && v > 0.3;
+    if (m.turn && t >= m.turn.t - REACH && t < m.turn.t + m.turn.d) { turnAt(m, f, t, dt, v, look); return; }
     if (f.moving) {
       g.rotation.y = Math.atan2(m.to.x - m.from.x, m.to.z - m.from.z);
       B3BODY.gait(f, dt, v, {look, carry: bat ? (S.d.hand > 0 ? 'R' : 'L') : undefined});
@@ -1492,6 +1493,36 @@ const BAT3D = (() => {
         if (mocap) m.lay = B3BODY.grab(f, m.lay);
       } else { g.rotation.x = 0; g.position.y = 0; }
     }
+  }
+  /* a batter turning for another run: over the last REACH s he gets low and reaches the bat out for the crease,
+     still running (the run's own timing, so when the run is made does not change); then in the turn's time he
+     grounds the bat over the line and pivots round, crouched, to face the side the ball went (to see it), and is
+     facing back down the pitch as the next run starts. The bat stays on the ground while he is not running
+     (batPose, placeNsBat). */
+  const REACH = 0.15;
+  function turnAt(m, f, t, dt, v, look) {
+    const g = f.g, hk = S.d.hand > 0 ? 'R' : 'L', side = hk === 'L' ? 1 : -1, L = B3BODY.L;
+    const head = Math.atan2(m.to.x - m.from.x, m.to.z - m.from.z);
+    if (m.turn.sign === undefined) {                    // towards the ball: its side of him as he arrives
+      const lat = (look.x - g.position.x) * Math.cos(head) - (look.z - g.position.z) * Math.sin(head);
+      m.turn.sign = lat >= 0 ? 1 : -1;
+    }
+    f.moving = false;
+    if (t < m.turn.t) {
+      const w = (t - (m.turn.t - REACH)) / REACH;
+      g.rotation.y = head;
+      B3BODY.gait(f, dt, Math.max(v, 3), {look, carry: hk, lean: 0.45 * w});
+      const hand = g.localToWorld(new T.Vector3(side * 0.26, lerp(0.8, 0.5, w), lerp(0.2, 0.62, w)));
+      B3BODY.ik2(f['sh' + hk], f['el' + hk], hand, new T.Vector3(side * 0.5, -0.2, -1).applyQuaternion(g.quaternion), L.upper, L.fore);
+      g.updateMatrixWorld(true);
+      return;
+    }
+    const u = clamp((t - m.turn.t) / m.turn.d, 0, 1), s = u * u * (3 - 2 * u);
+    g.rotation.y = head + m.turn.sign * Math.PI * s;
+    g.updateMatrixWorld(true);
+    // the bat hand stays down on the crease he reached for while he turns about it
+    if (!m.turn.at) m.turn.at = g.localToWorld(new T.Vector3(side * 0.26, 0.5, 0.62));
+    B3BODY.stand(f, {crouch: lerp(0.5, 0.2, s), lean: lerp(0.6, 0.15, s), spread: 0.24, look, ['hand' + hk]: m.turn.at.clone().lerp(g.localToWorld(new T.Vector3(side * 0.2, 0.75, 0.25)), s)});
   }
   function placeBall(p) {
     S.ballM.position.set(p[0], p[1], p[2]);
@@ -1556,7 +1587,8 @@ const BAT3D = (() => {
     const d = S.d, sh = S.shot;
     if (S.batRun) {                                              // running: the bat carried in the bottom hand
       const f = S.figs.bat, hand = f[d.hand > 0 ? 'hR' : 'hL'].getWorldPosition(new T.Vector3());
-      placeBat(S.bat, hand, new T.Vector3(Math.sin(f.g.rotation.y) * 0.5, -0.86, Math.cos(f.g.rotation.y) * 0.5));
+      const dy = f.moving ? -0.86 : clamp(-(hand.y - 0.03) / 0.76, -1, -0.45), fw = Math.sqrt(1 - dy * dy);
+      placeBat(S.bat, hand, new T.Vector3(Math.sin(f.g.rotation.y) * fw, dy, Math.cos(f.g.rotation.y) * fw));
       return;
     }
     if (!sh) { pose(S.st === 'flight' ? Math.min(1, 0.4 + S.simT * 2) : 0.4); return; }
@@ -1964,8 +1996,9 @@ const BAT3D = (() => {
       const z0 = bt.position.z, z1 = ns.position.z;
       for (let i = 0; i < n; i++) {
         const a = i % 2 ? z1 : z0, b = i % 2 ? z0 : z1, t0 = ts + i * (leg + TURN);
-        P.moves.push({f: S.figs.bat, from: new T.Vector3(bt.position.x, 0, a), to: new T.Vector3(bt.position.x, 0, b), t0, prof: BP.BATTER});
-        P.moves.push({f: S.figs.ns, from: new T.Vector3(ns.position.x, 0, b), to: new T.Vector3(ns.position.x, 0, a), t0, prof: BP.BATTER});
+        const turn = i < n - 1 ? {t: t0 + leg, d: TURN} : undefined;            // another run after this one
+        P.moves.push({f: S.figs.bat, from: new T.Vector3(bt.position.x, 0, a), to: new T.Vector3(bt.position.x, 0, b), t0, prof: BP.BATTER, turn});
+        P.moves.push({f: S.figs.ns, from: new T.Vector3(ns.position.x, 0, b), to: new T.Vector3(ns.position.x, 0, a), t0, prof: BP.BATTER, turn: turn && {...turn}});
       }
       return n ? madeBy(n, ts) : 0;
     };
