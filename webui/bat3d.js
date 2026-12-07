@@ -1474,17 +1474,22 @@ const BAT3D = (() => {
     if (m.dive && t >= m.dive.t) {
       // laid out towards the ball in 0.22 s; then, with the motion capture, he gets up off his front as a real
       // player does (CMU's face-down get-up, sped up to the time he has: from landing to dive.up + 0.35 s), his
-      // pelvis where the dive put it; without it the figure is tipped back up
-      const tl = m.dive.t + 0.22, te = m.dive.up + 0.35, mocap = B3BODY.hasMove('getup') && te - tl > 0.3;
+      // pelvis where the dive put it; without it the figure is tipped back up. He lands from the dive into the
+      // get-up's first pose over LAND s (the pose he landed in, kept at the last frame of the dive, blended into
+      // it: b3body.js blend), lying there for HOLD s before he pushes up, so the switch is not a jump
+      const LAND = 0.2, HOLD = 0.15;
+      const tl = m.dive.t + 0.22, te = m.dive.up + 0.35, mocap = B3BODY.hasMove('getup') && te - tl > 0.3 + HOLD;
       const down = clamp((t - m.dive.t) / 0.22, 0, 1), up = clamp((t - m.dive.up) / 0.35, 0, 1), k3 = down * (1 - up);
       g.rotation.order = 'YXZ';
       if (mocap && t >= tl && t < te) {
         if (!m.landed) { m.landYaw = g.rotation.y; m.landed = g.position.clone().add(new T.Vector3(Math.sin(g.rotation.y), 0, Math.cos(g.rotation.y)).multiplyScalar(0.93)); }
         g.position.copy(m.landed); g.rotation.x = 0; g.rotation.y = m.landYaw;
-        B3BODY.play(f, 'getup', (t - tl) / (te - tl) * B3BODY.moveTime('getup'));
+        B3BODY.play(f, 'getup', Math.max(0, t - tl - HOLD) / (te - tl - HOLD) * B3BODY.moveTime('getup'));
+        if (m.lay) { const k = clamp((t - tl) / LAND, 0, 1); B3BODY.blend(f, m.lay, k * k * (3 - 2 * k)); }
       } else if (!mocap || t < tl) {
         if (k3 > 0.05) B3BODY.stand(f, {hands: 'up', look, lean: 0.1, spread: 0.1});
         g.rotation.x = (mocap ? Math.PI / 2 : 1.35) * k3; g.position.y = 0.1 * Math.sin(Math.PI * down) * (1 - up);
+        if (mocap) m.lay = B3BODY.grab(f, m.lay);
       } else { g.rotation.x = 0; g.position.y = 0; }
     }
   }
