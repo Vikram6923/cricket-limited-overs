@@ -203,10 +203,11 @@ on a phone too. Modes:
     match goes on) and the ground's outfield is fast or slow; both are shown under the score. Fielders chase,
     dive, catch and throw at their own speed, and the batters run, so a two is a ball the deep fielder reaches
     late and a run-out is a throw that beats the batter. The people wear a skinned body in their team's colours
-    (Quaternius, CC0; see Credits) over joints moved by code: the bowler runs in, bounds,
+    (MakeHuman, CC0; see Credits) over joints moved by code: the bowler runs in, bounds,
     lands side-on and bowls with his hand at the ball's release point, then follows through off the pitch; the
     batter keeps both hands on the bat, strides forward to a full ball and back to a short one and watches the
     ball; fielders walk in, run, dive, catch and throw, the keeper rises to take it, the non-striker backs up.
+    A fielder who dives gets up off his front the way a real player does, from motion capture (CMU; see Credits).
     Lengths, lines and speeds come from Hawk-Eye ball tracking by format, phase and kind of bowler (yorkers and
     slower balls and full tosses at the death, a quick's own pace kept from ball to ball), and the highlights send
     fours, sixes and singles where real ones go (see Credits). A wide is a ball you see go wide: the 3D view draws
@@ -676,7 +677,9 @@ python scripts/build_league_presets.py # every season of 11 leagues (+ home grou
 python scripts/build_home_grounds.py   # national sides' home grounds -> data/home_grounds.json
 python scripts/build_domestic_presets.py # Mushtaq Ali Trophy seasons -> data/domestic_seasons.json
 python scripts/build_first_class_presets.py # County Championship, Sheffield and Plunket Shield seasons -> data/first_class_seasons.json
-python scripts/build_body.py           # the 3D view's people -> webui/b3model.bin (from Quaternius's CC0 pack, downloaded by hand into data/raw/quaternius/)
+python scripts/build_body.py           # the 3D view's people -> webui/b3model.bin + webui/b3tex/ (MakeHuman's CC0 assets, downloaded by hand into data/raw/makehuman/)
+python scripts/fetch_mocap.py          # free motion capture for fielding and running (54 CMU clips, ~25 MB) -> data/raw/mocap/cmu/
+python scripts/build_moves.py          # the motion-capture moves the 3D view plays (after the line above) -> webui/b3moves.json
 python scripts/build_hawkeye.py        # ball-tracking tables for the 3D view and highlights -> webui/hawkeye_data.js (downloads ~145 MB into data/raw/hawkeye/ first)
 python -m engine.fit.fit_basics        # dismissal mix, run splits, extras, free hit (Tests: add "test")
 python -m engine.fit.probe_test        # Test data probes (cell sizes and raw rates; docs/test_design.md)
@@ -880,9 +883,15 @@ tests/             engine, tournament, mode and server tests; run_all.py runs th
 - **3D view: [three.js](https://threejs.org)** (r187, MIT licence, © three.js authors), kept unchanged in
   `webui/vendor/three/` with its licence file. The ball physics (`webui/ballphys.js`) is this project's own, with
   numbers from published research on ball flight, swing and bounce (see the research doc).
-- **3D people: [Quaternius](https://quaternius.com)**, *Universal Base Characters* (CC0). The male base body and
-  its skeleton are packed into `webui/b3model.bin` by `scripts/build_body.py`; textures and hair are left out.
-  Thanks to Quaternius for releasing it free.
+- **3D people: [MakeHuman](http://www.makehumancommunity.org)** (CC0): the base mesh, shape targets and
+  game-engine skeleton from [MPFB 2](https://github.com/makehumancommunity/mpfb2), and the skins, eyes, brows,
+  lashes, hair, kit and shoes from MakeHuman's CC0 system assets, packed into `webui/b3model.bin` and
+  `webui/b3tex/` by `scripts/build_body.py`. Thanks to the MakeHuman community for releasing them free.
+- **Motion capture: [CMU Graphics Lab Motion Capture Database](http://mocap.cs.cmu.edu)**, in Bruce Hahne's BVH
+  conversion ([mirror](https://github.com/meshula/cmu-mocap)), for fielding and running: runs, stops, turns,
+  dives, get-ups, throws and catches. CMU places no restrictions on it. The data used in this project was
+  obtained from mocap.cs.cmu.edu. The database was created with funding from NSF EIA-0196217. The clips and what
+  each is used for are listed in `scripts/fetch_mocap.py`; the raw files stay in `data/raw/mocap/` (git-ignored).
 - **Ball tracking: [HawkeyeStats](https://github.com/alittlefitness/HawkeyeStats)** by alittlefitness: men's
   Tests, ODIs and the IPL, tidied from the ICC match centre's Hawk-Eye feed (release speed, where the ball pitched,
   where it passed the stumps, where the shot went). The repository has no licence and the tracking belongs to
