@@ -52,6 +52,8 @@ function capRender(st) {
     return;
   }
   if (q.id === CAP.qid) return;
+  if (q.id === CAP.answered && Date.now() - CAP.answeredAt < 10000) return;   // a poll that left before our answer got there
+                                              // (ids start again in a new match, hence the time limit)
   if (b3Intercept(st, q)) return;
   const prev = CAP.q;
   CAP.qid = q.id; CAP.q = q; CAP.manual = cap.manual; CAP.auto = {};
@@ -233,7 +235,8 @@ async function capSend(choice, extra = {}) {
   CAP.keys = null; CAP.qid = 'sent'; CAP.sentAt = Date.now();
   coachHide(true); $('cap-gap').hidden = true;
   btns(true); closeSheet();
-  try { await api(mp ? '/api/mp/decide' : '/api/decide', {id: CAP.q.id, choice, auto: CAP.auto, ...extra, ...(mp ? {token: MP.token} : {})}); }
+  const id = CAP.q.id;
+  try { await api(mp ? '/api/mp/decide' : '/api/decide', {id, choice, auto: CAP.auto, ...extra, ...(mp ? {token: MP.token} : {})}); CAP.answered = id; CAP.answeredAt = Date.now(); }
   catch (e) { toast(e.message, true); }
   if (!$('v-captain').classList.contains('live')) $('cap-q').innerHTML = '<div class="muted">Playing on…</div>';
   clearTimeout(POLL_T); POLL_T = setTimeout(mp ? mpPoll : poll, 120);

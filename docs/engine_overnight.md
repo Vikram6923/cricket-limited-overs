@@ -1,10 +1,27 @@
 # The 3D batting view: how other cricket games do it, and an overnight round of improvements (2026-12-06/07)
 
-Status: **done** for this round (one commit; not pushed).
+Status: **done** (round one and round two are one commit each, on this branch; neither is pushed).
 
 ## Morning report
 
-Everything from the plan below is in, checked in the browser (desktop and a phone-sized screen), and the two test
+**Round two, in short** (1 am to 10 am; items 1 to 38 under *Round two* below, each checked in the browser):
+the players got kit that looks like kit (painted collars, sleeves, names, numbers and badges; cloth that hangs
+loose; studded boots; modelled pads, gloves and helmets), faces, and varied heights. They now behave like
+cricketers between and after the balls: fielders wait hands on hips, pick a ground ball up and keep it in hand
+until they throw; the keeper or bowler takes the throw; the keeper moves across to the line, stays down for a
+low one and gathers it; at a wicket the bowler, keeper, catcher and close fielders celebrate, the umpire gives it
+(and signals fours, sixes, wides and no balls), and the batter drops his head and walks off; an lbw shout is on
+screen; batters slide their bats in; the sweep goes down on one knee; the backlift is one movement; the
+non-striker stands clear of the bowler; the bowler follows through; the batter relaxes after the ball instead of
+freezing in his finish, and the non-striker gets back in; a bowler beaten by a whisker has his hands on his head;
+the slips crouch low; the keeper tosses the ball on to a slip;
+everyone blinks. Around them: a camera that keeps a square cut in the picture, floodlight shadows at night, a camera over the keeper for
+spin, a panelled sightscreen, and a crowd drawn person by person. One bug was found and fixed: a ball
+could be offered (and bowled) twice when a status poll crossed the answer (item 36). A T20 innings was batted
+through the match flow in the 3D view with no errors, and the test files pass. Nothing is pushed; round one and round two are one
+commit each.
+
+Round one: everything from the plan below is in, checked in the browser (desktop and a phone-sized screen), and the two test
 files pass. What is new in the 3D batting view:
 
 1. **Real strokes** (webui/b3shots.js). The swipe still says only where, how and when; the view now picks the
@@ -38,13 +55,170 @@ How to see it: run the web UI, start a T20 or ODI and bat with *Play shots* on; 
 level, replays, nets and the rest.
 
 Not done, or worth knowing:
-- No full innings was played through the match flow: the bug hunt was 60+ practice balls in the nets (no errors,
-  no stuck states) plus single match balls, so the server side of a match was barely exercised.
+- Round one played no full innings through the match flow (60+ practice balls in the nets, single match balls).
+  Round two did: a T20 innings batted ball by ball in the 3D view, 52 balls faced by our batter (the engine plays
+  the others) to 126/9 in 19.2 overs, then the page moved on to the second innings' bowler; no errors, no stuck
+  states; plus about 120 more match balls in shorter runs.
 - The nets' outcomes are made in the page from the contact and the shot (a rough guide), not by the engine.
-- Stroke poses are a first pass: the sweep's back knee does not quite touch the ground, and an early shot meets
-  the ball well out in front (true to the timing, but it looks stretched).
+- Stroke poses are a first pass: an early shot meets the ball well out in front (true to the timing, but it looks
+  stretched). (The sweep's knee now touches the ground: round two, item 21.)
 - Not checked on a real phone (only a phone-sized browser window), so full screen and landscape lock on iOS and
   Android are untested.
+
+## Round two (asked at 1 am: keep going all night; the players still looked mid)
+
+What changed in the 3D batting view:
+
+1. **The players' kit is painted on, per pixel** (bat3d.js: kitMat). The free body model's shirt, trousers and
+   skin met in ragged zig-zags at the collar, the sleeves and the waist. One material now covers all three and
+   draws clean lines from where each pixel sits on the body at rest: a collar with a V at the front (just under the
+   shirt's own top edge, so its ragged edge is painted as skin), sleeves cut at the upper arm, the shirt tucked in.
+   On that: the team's accent on the collar, the cuffs and along the shoulders, darker side panels and a faint
+   sublimated pattern, the **name and number on the back**, a **badge** with the team's short name on the chest, a
+   stripe down the trousers, soft shade in the creases, and a rim of light round the edge, as a TV backlight gives.
+2. **Faces**: eyes with whites, an iris and a pupil (they were dark hollows), arched eyebrows, lips, hair; a beard
+   or stubble on about half the players and sunglasses on about a third of the fielders; skin tones and hair
+   colours vary by player.
+3. **Batting pads** are modelled (they were two white capsules): vertical canes down the shin, a knee roll of
+   three bolsters, wings at the sides, a flare over the foot, darker grooves, straps round the back; the keeper's
+   are shorter. **Gloves** have a cuff in the team's colour with a white band, padded finger rolls and a leather
+   palm. **Helmets** are in the team's colour (a dark shade of a dark kit, the accent of a light one).
+4. **The sweep** goes lower: the hips drop and the back foot comes in, up on its toes (where the stride left it
+   the leg could only stretch out straight). Measured later, the knee still stayed about 30 cm up; item 21 puts it
+   on the turf.
+5. **An early shot** is met with the front foot: the stride now goes to where the bat actually meets the ball
+   (further down the pitch when early) and lands just before it, so the batter no longer stretches his arms out to
+   it (a miss keeps its stride, as lbw reads the legs). Skin has a warm scatter term (wrap lighting) so it reads
+   less like plastic.
+6. **Night** is floodlit properly: the field brighter, the stands still dark.
+7. **The camera after the hit** turns to the ball slowly while it is near the middle of the picture and faster as
+   it nears the edge (players of Big Ant's games complain of a camera that snaps to the ball; one that lags lets a
+   fast ball out of the frame). Measured over big hits: the ball stays in the TV camera's frame throughout and
+   leaves the batter's camera only briefly for shots behind the wicket.
+8. **Between balls** the batter is no longer a statue: the bat rests by his back foot, he taps it twice every
+   few seconds and breathes (a light loop, about 24 frames a second while the view is on screen, stopped after
+   25 s to spare a phone's battery).
+9. **A full innings** was played through the match flow by a script (random swipes and timing, about 25 balls to
+   all out for 89): no page errors, no stuck states, the second innings started as it should. (A script that
+   bowled without waiting for the engine's answer got 409s from the server: the driver's fault, not the game's;
+   a person's taps are guarded.)
+10. **Floodlight shadows**: at night each player casts the four-way star of shadows a floodlit ground gives, one
+    real shadow from the brightest tower and three long faint ones, one away from each of the others.
+11. **The fielders, keeper and umpire are not statues either** between balls: hands on the hips, behind the back
+    or clasped in front, each swaying his weight at his own pace; the keeper stands up between balls and sinks into
+    his crouch as the bowler runs in.
+12. **The kit reads as cloth**: the free body has moulded muscles (a six-pack showed through every shirt, worst on
+    the umpire's white one). Where the shirt and trousers are, the surface now stands a centimetre or two off the
+    body and is shaded as a smooth tube round the torso, each leg and each arm, so the muscles only show softly.
+13. **Shoes**: the body's feet have bare toes, which read as white socks. Each ankle now wears a modelled cricket
+    shoe (a flat grey sole, dark studs under the front, an upper rising to the ankle, a flash down the side in the
+    team's colour) and the body's own feet are hidden.
+14. **Wickets are celebrated**: the bowler, the keeper and the catcher throw both arms up and bounce on their
+    knees from the moment the word comes up; the catcher keeps the ball in his hand instead of leaving it in the
+    air where he caught it; the batter who is out drops his head to the turf in front of him.
+15. **Against spin the keeper no longer hides the batter**: standing up to the stumps he was five metres in front
+    of the batter's camera on the same side (worse once he stood up between balls). The camera now sits a little
+    higher to a spinner and he stays half-crouched between balls.
+16. **The sight screen** was a flat black slab that read as a hole in the stand: now ten dark grey panels with
+    seams in a steel frame (still dark, as for a white ball).
+17. **The fielders are not all one height** (about 1.65 to 1.86 m, fixed per player); the batter, bowler and
+    keeper keep the measured size, which the bat and the ball are fitted to.
+18. **The lbw appeal is on screen**: from the pad until the decision (through the ball-tracking replay) the
+    bowler turns round to the umpire with both arms up and the keeper goes up with him; they had stood still.
+19. **The umpire signals**: the finger for an out he gives (not for bowled or hit wicket), both arms up for a six,
+    an arm waved across for a four, both arms out for a wide, one for a no ball.
+20. **Fielders pick the ball up**: a ground ball fielded without a dive has the fielder bend down to it (even off
+    the run), his throwing hand to the ball, and the ball stays in that hand until he lets it go; before, it sat on
+    the grass beside him until the throw.
+21. **The sweep goes down on one knee for real**: the back foot now comes in behind its own hip, the way the knee
+    bends, so the back knee rests on the turf (6 cm, the joint's centre) with the shin along the ground, in the
+    sweep and the slog sweep; before, the foot went out to the side, the leg splayed and the knee stayed 30 cm up.
+22. **The keeper takes the ball**: in the last half second he moves across to its line (up to 1.4 m), stays down
+    for one that comes through low (his gloves could not get below the knee once he had risen), and once it
+    reaches him it is in his gloves, gathered up to his waist; before, he stood where he was and the ball stopped
+    on the grass in front of him, or passed a metre wide.
+23. **The batters slide their bats in**: over the last 1.8 m of each run the carrying arm reaches forward and
+    down, he leans in, and the bat's toe slides along the turf over the crease; before, it stayed carried at his
+    side all the way.
+24. **The throw is taken**: the keeper or bowler who comes to the stumps puts his hands up to the throw as it
+    comes and then has the ball in his hand; before, the ball stopped in the air by him.
+25. **The out batter walks off**: once his head has dropped he turns and walks towards the leg side, bat in his
+    bottom hand, until the next ball (not on a run out, nor if he had set off for a run, nor under the ball
+    tracking). With replays on it is a few steps, before the replay and after it.
+26. **The backlift is one movement**: as the bowler runs in the batter goes on tapping, then picks the bat up
+    smoothly over the last 0.9 s; before, it sat half up through the run-up, rose further and then dropped back a
+    little at the release.
+27. **The close fielders celebrate a wicket too**: every free fielder within 30 m of the bowler throws his arms
+    up, a beat later the further away he is; the deep ones carry on.
+28. **The crowd is people up close**: the stands' picture is redrawn at twice the resolution and true to size (28
+    rows of 0.85 m, people about 45 cm across; before, 14 rows of 1.7 m and figures 17 cm wide, coloured blocks
+    in the replays and the TV camera): rounded shoulders lit from above, faces with hair, caps and sun hats,
+    children, an arm or both raised here and there, empty seats. Still one texture, no extra draw calls.
+29. **The non-striker stands on the far side**: away from where the bowler runs in, past the umpire, as at a
+    real crease; he was placed by the batter's hand, on the bowler's side half the time, so the bowler ran in
+    right by him (plain in the TV camera).
+30. **The bowler follows through**: he runs on about 3.4 m after the release (it was 2.2 m), bent forward over
+    the front leg and straightening up over a second and a half, with the bowling arm held across the body to
+    0.75 s and then eased back into the running swing (it used to snap there). Half a second after a quick
+    ball he was already upright and walking.
+31. **The batter relaxes after the ball**: once the stroke's finish is over (or half a second after a leave) and
+    he is not running, the bat comes down in front of him, toe to the turf, and he stands up out of his stride
+    over 0.7 s: the back foot steps up, the front one comes back a little, a sweeper gets up off his knee. He
+    used to stay frozen in the finish of a play-and-miss for the whole of the hold. The replays keep the stroke
+    as it was.
+32. **Everyone blinks**: every 2 to 6 s, the upper lid (the skin a shade darker) down over the eye and up again in
+    0.16 s, and at rest it now just covers the top of the iris instead of leaving a white rim above it. Each
+    figure has its own eye material for this (one shader program for all; the old ones are let go each ball).
+33. **The camera keeps the ball in the picture**: a square cut or a flick crosses 30 degrees of the view in the
+    first 0.15 s, quicker than the camera's easing turns, and was out of the picture for a quarter to a third of
+    a second (measured: 9 to 24 frames of each such hit). Now, once the ball is 80% of the way to an edge, the
+    camera is pulled round towards it just enough to hold it there; a ball going behind the camera (past the
+    batter to the keeper) is left. Measured again: no frames out of the picture; the fastest turn is about
+    320 degrees a second, for the square cut.
+34. **The non-striker gets back in**: when there is no run he backpedals the 1.1 m he backed up, from 0.9 s
+    after the ball reaches the bat, so the hold ends with him behind his crease instead of out of his ground.
+35. **Beaten by a whisker, the bowler's hands go to his head**: a miss by under 15 cm has him put both hands on
+    his head from a quarter of a second after the ball passes the bat, for about a second and a half.
+36. **Bug: a ball could be bowled twice** (found in a full-innings run: the server answered 409, "That decision
+    has already been made", and the same ball id was played again). A status poll that left before our answer
+    reached the server could bring the question just answered back, and the page offered it again. The page
+    now remembers the last question the server accepted and passes over it for 10 s (ids start again in a new
+    match, hence the limit). Checked by feeding the page a stale status: passed over, then shown once the limit
+    is up.
+37. **The slips and close catchers go down**: slip, gully, short leg and silly point crouch low with their hands
+    cupped in front of the knees as the bowler reaches the crease (the rest of the field keeps its light ready
+    crouch); they all had the same half-crouch before.
+38. **The keeper tosses it on**: a second after he gathers a ball that came through (no wicket, no appeal) he
+    lobs it to the nearest slip, gully, point or short leg within 20 m, who keeps it in hand; his gloves follow
+    it for a moment as it leaves them. With no close fielder he keeps it.
+
+Tried and dropped: one level of subdivision of the close players' bodies (each triangle into four, the new points
+lifted onto the curved surface) rounds the shoulders a little but adds about 270,000 triangles a frame with the
+shadows; not worth it on a phone.
+
+Research for round two (a Haiku agent, public pages): little hard data. Cricket League shows a five-zone timing
+bar (too early, ok, good, perfect, too late), WCC3 a meter with good / perfect; our view already has a timing
+word with a meter. Real Cricket advertises 650 to 700 shots and motion-captured fielding; no studio describes how
+it picks the foot or blends strokes. The Big Ant forum's complaint about the camera snapping is item 6.
+
+A second, longer search (about 50 searches, for free models, animations, motion capture, code and techniques)
+found that **no free, openly licensed cricket player, kit, bat or stadium model, and no cricket motion capture,
+exists**: the kit and the motion have to be made in code, as here, or bought. Leads worth keeping:
+- Freesound 141250, an 8.5-minute crowd recording from a T20 match, CC0 (https://freesound.org/s/141250): a real
+  crowd bed under our synthesised sounds (not downloaded; needs your OK to add a sound file).
+- Quaternius's Universal Animation Library (CC0, https://quaternius.itch.io/universal-animation-library-2): run,
+  idle and fielding clips for the body we already use, if the fielders are ever animated from clips.
+- Mixamo clips may ship inside a game but not as raw files in a public repository; LAFAN1, AMASS, CMU and the
+  Bandai Namco set are research or non-commercial only.
+- A sketchfab cricket stadium (CC BY 4.0, about 400k triangles: too heavy for a phone as it is).
+- Techniques: one instanced draw call for a crowd of individual figures (three.js forum), N8AO for ambient
+  occlusion with a phone preset, and the wrap-lighting trick for skin (done).
+
+Not done in round two: the bodies are still the low-poly model (only the paint is new); the faces do not change
+expression and the eyes do not move (they only blink); not checked on a real phone. Ideas left for you to
+decide: a short streak behind a fast delivery (easier to see on a phone, less like television); the CC0 crowd
+recording (Freesound 141250) needs your OK to add a sound file; the batters meeting mid-pitch after a boundary
+would need a longer hold than a boundary has now.
 
 ## 1. What other cricket games do (research)
 
@@ -197,3 +371,6 @@ asks.
 - Graphics, as asked during the night: outfield, image-based light, shadows, vignette, bat, crowd.
 - Bug hunt: 60 random nets balls over the four kinds of bowler, no errors or stuck states; found and fixed keys
   being ignored in the full-window mode, and the phone layout.
+- Round two (from 1 am): a full innings through the match flow by script (clean); the players: kit shader
+  (clean collar and cuffs, trims, names and numbers, badges, stripes, rim light), pads, team helmets, faces
+  (eyes, brows, lips, beards, sunglasses); the sweep's knee down; brighter floodlit night; the camera's look rate.
