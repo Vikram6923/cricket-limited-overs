@@ -288,7 +288,20 @@ const BAT3D = (() => {
   const geo = (k, f) => GEO[k] || (GEO[k] = f());
   function mat(c, o = {}) {
     const k = c + JSON.stringify(o, (key, v) => (v && v.isTexture ? v.uuid : v));
-    return MAT[k] || (MAT[k] = new T.MeshStandardMaterial({color: c, roughness: 0.8, metalness: 0, ...o}));
+    // cloth's sheen (the soft rim light on fabric), a helmet's clear coat and a weaker shine (GROUND) need the
+    // physical material
+    const M = o.sheen || o.clearcoat || o.specularIntensity !== undefined ? T.MeshPhysicalMaterial : T.MeshStandardMaterial;
+    return MAT[k] || (MAT[k] = new M({color: c, roughness: 0.8, metalness: 0, ...o}));
+  }
+  const CLOTH = {sheen: 0.4, sheenRoughness: 0.7, sheenColor: '#ffffff'};
+  /* fine grain for the grass close to the camera (a bump map, repeated every 1.5 m): blades catch the light */
+  function grassBump() {
+    const t = canvasTex(256, 256, (g, w, h) => {
+      const r = rng('blades'); g.fillStyle = '#808080'; g.fillRect(0, 0, w, h);
+      for (let i = 0; i < 2600; i++) { const v = 90 + Math.floor(r() * 120); g.fillStyle = `rgb(${v},${v},${v})`; g.fillRect(r() * w, r() * h, 1, 2 + r() * 4); }
+    }, {repeat: [1, 1]});
+    t.colorSpace = T.NoColorSpace;
+    return t;
   }
   let ANISO = 4;
   function canvasTex(w, h, draw, o = {}) {
@@ -387,6 +400,33 @@ const BAT3D = (() => {
         }
       }
     });
+  }
+  /* the light all round (image-based lighting): a small HDR picture of everything a point on the field sees, the sky
+     overhead, the stands round the horizon and the grass below, by day or under the floodlights (four bright lamps
+     about 23 degrees up, so a helmet or the ball shows them). three.js blurs it (PMREM) into the soft light from every
+     direction and the reflections in glossy things; the hemisphere light was a crude stand-in for this. The sun is
+     not in it (the sun's own light does that, with its shadows). Laid out as three.js reads an equirectangular map:
+     row 0 is straight down, u = 0.5 looks along +x. */
+  function envMap(night) {
+    const W = 256, H = 128, px = new Float32Array(W * H * 4);
+    const floods = [0, 1, 2, 3].map(k => { const a = (45 + 90 * k) * D2R, rr = BP.ROPE + 70; return new T.Vector3(Math.sin(a) * rr, 60, -Math.cos(a) * rr).normalize(); });
+    const d = new T.Vector3(), mix = (a, b, k) => a.map((x, i) => x + (b[i] - x) * k);
+    for (let j = 0; j < H; j++) {
+      const el = ((j + 0.5) / H - 0.5) * Math.PI, y = Math.sin(el), c = Math.cos(el);
+      for (let i = 0; i < W; i++) {
+        const az = ((i + 0.5) / W - 0.5) * 2 * Math.PI; d.set(Math.cos(az) * c, y, Math.sin(az) * c);
+        let col;
+        if (y < 0) col = night ? [0.02, 0.05, 0.018] : [0.06, 0.13, 0.04];                       // the lit grass
+        else if (el < 15 * D2R) col = night ? [0.012, 0.013, 0.018] : mix([0.10, 0.10, 0.11], [0.22, 0.24, 0.27], el / (15 * D2R));   // the stands
+        else { const k = (el - 15 * D2R) / (75 * D2R);                                            // the sky
+          col = night ? mix([0.03, 0.04, 0.07], [0.002, 0.003, 0.008], Math.sqrt(k)) : mix([0.80, 0.85, 0.90], [0.45, 0.58, 0.82], Math.sqrt(k)); }
+        if (night) for (const f of floods) { const a = d.angleTo(f); if (a < 0.09) col = col.map(x => x + 40 * (1 - a / 0.09) ** 2); }
+        px.set([col[0], col[1], col[2], 1], 4 * (j * W + i));
+      }
+    }
+    const t = new T.DataTexture(px, W, H, T.RGBAFormat, T.FloatType);
+    t.mapping = T.EquirectangularReflectionMapping; t.colorSpace = T.LinearSRGBColorSpace; t.needsUpdate = true;
+    return t;
   }
   /* the night sky: near black overhead, a glow low down where the city and the floodlights light the haze (the
      stars are points, nightStars: on the sky's texture they would be blurred blobs) */
@@ -527,7 +567,7 @@ const BAT3D = (() => {
     // trousers in the team's colour a shade darker than the shirt, so the kit does not read as one piece
     const dark = c => '#' + new T.Color(c).multiplyScalar(0.78).getHexString();
     const glove = opt.gloves ? mat(opt.gloves, {roughness: 0.7}) : null;
-    const body = B3BODY.dress(f, {shirt: mat(shirt, {roughness: 0.75}), trousers: mat(opt.legs && opt.legs !== shirt ? opt.legs : dark(shirt), {roughness: 0.85}), skin, shoe,
+    const body = B3BODY.dress(f, {shirt: mat(shirt, {roughness: 0.75, ...CLOTH}), trousers: mat(opt.legs && opt.legs !== shirt ? opt.legs : dark(shirt), {roughness: 0.85, ...CLOTH}), skin, shoe,
       eye: mat('#16181c', {roughness: 0.3}), hand: glove || skin});
     // gloved hands are the body's own hands in the glove's colour, a little bigger (a keeper's much bigger)
     if (body && glove) for (const b of f.body.bones) if (/^hand_[lr]$/.test(b.name)) b.scale.setScalar(opt.keeper ? 1.35 : 1.15);
@@ -560,7 +600,7 @@ const BAT3D = (() => {
       // a batting helmet: the shell over the crown and down the back of the head, tilted so its front edge is above
       // the eyes; ear guards down to the jaw; the peak over the eyes; a grille of three bars in front of the face
       // (eyes, mouth, chin) with a bar down the middle and one each side into the ear guards
-      const hm = mat(opt.helmet, {roughness: 0.35, side: T.DoubleSide}), metal = mat('#9aa3ad', {roughness: 0.3, metalness: 0.7});
+      const hm = mat(opt.helmet, {roughness: 0.4, clearcoat: 0.8, clearcoatRoughness: 0.12, side: T.DoubleSide}), metal = mat('#9aa3ad', {roughness: 0.3, metalness: 0.7});
       rim(geo('shell', () => new T.SphereGeometry(0.118, 28, 16, 0, Math.PI * 2, 0, Math.PI * 0.57)), hm, 0, 0.005, -0.008, -0.4, 0.93, 0.92, 1);
       for (const s of [1, -1]) {
         const ear = geo('ear' + s, () => new T.SphereGeometry(0.118, 10, 6, s > 0 ? Math.PI - 0.6 : -0.3, 0.9, Math.PI * 0.42, Math.PI * 0.3));
@@ -615,6 +655,10 @@ const BAT3D = (() => {
 
   const GFX_KEY = 'bat3d.gfx', AID_KEY = 'bat3d.aid', NIGHT_KEY = 'bat3d.night';
   const HORIZON = '#d3e6f4', NIGHT_BG = '#060912', NIGHT_FOG = '#141c2e';
+  const ENV_DAY = 0.5, ENV_NIGHT = 0.5, HEMI_DAY = 0.3, HEMI_NIGHT = 0.1;   // the light all round (envMap) and its top-up
+  // grass and the pitch shine less than the default (4%): seen low down, at a grazing angle, a rough surface would
+  // reflect the bright sky as a pale haze over the whole field
+  const GROUND = {specularIntensity: 0.25};
   const SHADOW_BOX = 22;                          // metres each side of the middle of the pitch the sun's shadows cover
   const inShadow = (x, z) => Math.abs(x) < SHADOW_BOX - 3 && Math.abs(z - BP.CENTRE_Z) < SHADOW_BOX - 3;
 
@@ -654,9 +698,14 @@ const BAT3D = (() => {
     const renderer = new T.WebGLRenderer({canvas, antialias: true, powerPreference: 'high-performance'});
     renderer.outputColorSpace = T.SRGBColorSpace;
     renderer.toneMapping = T.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
-    renderer.shadowMap.type = T.PCFSoftShadowMap;
+    // PCF filtered over a disc (sun.shadow.radius): three.js r186 took PCFSoftShadowMap out, and asking for it now
+    // gives a warning and the plain, hard-edged PCF
+    renderer.shadowMap.type = T.PCFShadowMap;
     ANISO = Math.min(8, renderer.capabilities.getMaxAnisotropy());
     const scene = new T.Scene();
+    const pmrem = new T.PMREMGenerator(renderer);
+    const env = {day: pmrem.fromEquirectangular(envMap(false)).texture, night: pmrem.fromEquirectangular(envMap(true)).texture};
+    pmrem.dispose();
     scene.background = new T.Color(HORIZON);
     scene.fog = new T.Fog(HORIZON, 60, 430);              // a little haze: the stands sit back
     const camera = new T.PerspectiveCamera(40, 1, 0.1, 1000);
@@ -667,15 +716,17 @@ const BAT3D = (() => {
     sun.position.set(-38, 62, BP.CENTRE_Z - 34); sun.target.position.set(0, 0, BP.CENTRE_Z); scene.add(sun, sun.target);
     Object.assign(sun.shadow.camera, {left: -SHADOW_BOX, right: SHADOW_BOX, top: SHADOW_BOX, bottom: -SHADOW_BOX, near: 20, far: 160});
     sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.025;
+    sun.shadow.radius = 2.5;                              // texels (about 2 cm each): a soft edge, as under a real sun
 
     const skyD = skyTex(), sky = new T.Mesh(new T.SphereGeometry(600, 48, 24), new T.MeshBasicMaterial({map: skyD, side: T.BackSide, fog: false, depthWrite: false}));
     sky.position.z = BP.CENTRE_Z; scene.add(sky);
     const stars = nightStars(); scene.add(stars);
 
     const R = BP.ROPE + 14;
-    const ground = new T.Mesh(new T.CircleGeometry(R, 96), mat('#ffffff', {map: grassTex(R), roughness: 0.95}));
+    const gb = grassBump(); gb.repeat.set(2 * R / 1.5, 2 * R / 1.5);
+    const ground = new T.Mesh(new T.CircleGeometry(R, 96), mat('#ffffff', {map: grassTex(R), roughness: 0.95, bumpMap: gb, bumpScale: 0.6, ...GROUND}));
     ground.rotation.x = -Math.PI / 2; ground.position.z = BP.CENTRE_Z; ground.receiveShadow = true; scene.add(ground);
-    const pitch = new T.Mesh(new T.PlaneGeometry(3.05, 24), new T.MeshStandardMaterial({color: '#ffffff', map: pitchTex(), roughness: 0.9, metalness: 0, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1}));
+    const pitch = new T.Mesh(new T.PlaneGeometry(3.05, 24), new T.MeshPhysicalMaterial({color: '#ffffff', map: pitchTex(), roughness: 0.9, metalness: 0, bumpScale: 1.2, ...GROUND, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1}));
     pitch.rotation.x = -Math.PI / 2; pitch.position.set(0, 0.003, BP.CENTRE_Z); pitch.receiveShadow = true; scene.add(pitch);
     const white = mat('#f4f4f0', {roughness: 0.9, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2});
     const line = (w, d, x, z) => { const l = new T.Mesh(new T.PlaneGeometry(w, d), white); l.rotation.x = -Math.PI / 2; l.position.set(x, 0.006, z); l.receiveShadow = true; scene.add(l); };
@@ -779,7 +830,7 @@ const BAT3D = (() => {
     hkG.add(lane, zone, zoneEdge, pitchMk, impMk, hkBall);
     const hkObj = {g: hkG, lane, zone, zoneEdge, pitchMk, impMk, ball: hkBall, pathM, predM, path: null, pred: null};
 
-    const lit = {hemi, sky, skyD, stars, boardM, lamp, stands: [[people, '#ffffff', '#5d6578'], [concrete, '#8d939c', '#3e434d'], [tierM, '#5c636e', '#2b2f37'], [roofM, '#e9ecef', '#4a505c']], glows, fills, sunDay: sun.position.clone(), flood: towers[3]};
+    const lit = {env, hemi, sky, skyD, stars, boardM, lamp, stands: [[people, '#ffffff', '#5d6578'], [concrete, '#8d939c', '#3e434d'], [tierM, '#5c636e', '#2b2f37'], [roofM, '#e9ecef', '#4a505c']], glows, fills, sunDay: sun.position.clone(), flood: towers[3]};
     S = {wrap, canvas, renderer, scene, camera, sun, lit, hkObj, night: lsGetN(NIGHT_KEY, 1) === 1, near, far, ballM, ballSh, puff, dust, aid, trail, trailPts: [], pitchM: pitch, scuffs: [], figs: {}, bat: null, raf: 0, last: 0, st: 'idle',
       look: new T.Vector3(0, 0.8, -14), camPos: new T.Vector3(0, 2.3, 5.8), loft: lsGetN(LOFT_KEY, 0) === 1, hi: lsGetN(GFX_KEY, 1) === 1,
       aidOn: lsGetN(AID_KEY, 0) === 1};
@@ -808,7 +859,9 @@ const BAT3D = (() => {
     sc.background.set(n ? NIGHT_BG : HORIZON);
     sc.fog.color.set(n ? NIGHT_FOG : HORIZON); sc.fog.near = n ? 90 : 60; sc.fog.far = n ? 700 : 430;
     L.sky.material.map = n ? (L.skyN || (L.skyN = skyNightTex())) : L.skyD; L.sky.material.needsUpdate = true;
-    L.hemi.color.set(n ? '#7f8fb3' : '#dceeff'); L.hemi.groundColor.set(n ? '#1f3320' : '#47703a'); L.hemi.intensity = n ? 0.45 : 1.15;
+    // the light all round now comes from the environment map; the hemisphere light only tops it up a little
+    sc.environment = n ? L.env.night : L.env.day; sc.environmentIntensity = n ? ENV_NIGHT : ENV_DAY;
+    L.hemi.color.set(n ? '#7f8fb3' : '#dceeff'); L.hemi.groundColor.set(n ? '#1f3320' : '#47703a'); L.hemi.intensity = n ? HEMI_NIGHT : HEMI_DAY;
     S.sun.color.set(n ? '#f1f5ff' : '#fff1d4'); S.sun.intensity = n ? 1.9 : 2.7; S.sun.position.copy(n ? L.flood : L.sunDay);
     for (const f of L.fills) f.intensity = n ? 0.85 : 0;
     L.lamp.emissiveIntensity = n ? 4 : 1.3; L.boardM.emissiveIntensity = n ? 0.85 : 0.25;
@@ -1129,7 +1182,8 @@ const BAT3D = (() => {
     if (S.pitchKey === key) return;
     S.pitchKey = key;
     const m = S.pitchM.material, old = m.map;
-    m.map = pitchTex(d.ground.kind, Math.round(d.wear * 4) / 4); m.needsUpdate = true;
+    // the same picture is the bump map: cracks and scuffs (darker) sit a little lower than the surface round them
+    m.map = m.bumpMap = pitchTex(d.ground.kind, Math.round(d.wear * 4) / 4); m.needsUpdate = true;
     if (old) old.dispose();
   }
   /* the marks balls leave on the pitch, kept for the over */
