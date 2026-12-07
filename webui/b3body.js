@@ -331,8 +331,9 @@ const B3BODY = (() => {
   }
 
   /* ------------------------------------------------------------------ the body (research doc, 9.13)
-     A skinned human body (Quaternius's Universal Base Characters, CC0: webui/b3model.bin, made by
-     scripts/build_body.py) worn over the joints above. The joints still do all the moving (the IK, the run cycle,
+     A skinned human body (MakeHuman's, CC0: webui/b3model.bin and its pictures in webui/b3tex/, made by
+     scripts/build_body.py) worn over the joints above. Its shape keys (build, age, ancestry, the face) give each
+     player his own body and face (look), so a player creator can set them. The joints still do all the moving (the IK, the run cycle,
      the bowling and batting actions); after each frame's pose, wear() turns each of the body's bones the way the
      joint it stands for faces, and puts the limbs' bones at the joints, so the body's hands are on the bat where the
      joints' are and its feet where they are planted (its arms stretch about 15% to the figure's reach).
@@ -353,17 +354,17 @@ const B3BODY = (() => {
     upperarm_l: 'shL', lowerarm_l: 'elL', upperarm_r: 'shR', lowerarm_r: 'elR'};     // bones put at their joints
   const JOINTS = ['pelvis', 'spine', 'head', 'hipL', 'kneeL', 'ankleL', 'hipR', 'kneeR', 'ankleR', 'shL', 'elL', 'hL', 'shR', 'elR', 'hR'];
   const WRIST = 0.07;                                   // the hand joint is the grip, 7 cm past the wrist bone
-  const HEEL = 0.016;                                   // the body's ankle bone stands this much higher than the joints' ankle
+  let HEEL = 0;                                         // how much higher the body's ankle bone stands than the joints' (the file)
 
-  /* the body file (an ArrayBuffer) into a geometry, the skeleton's bind pose and each bone's frame offset */
+  /* the body file (an ArrayBuffer) into a geometry with its shape keys, the skeleton's bind pose, each bone's
+     frame offset and the pictures (loaded in a page, not under node) */
   function model(buf) {
     const dv = new DataView(buf);
-    if (String.fromCharCode(...new Uint8Array(buf, 0, 4)) !== 'B3M1') throw new Error('not a body file');
+    if (String.fromCharCode(...new Uint8Array(buf, 0, 4)) !== 'B3M2') throw new Error('not a body file');
     const jl = dv.getUint32(4, true), H = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 8, jl)));
-    let off = 8 + jl;
-    const take = (Ctor, n) => { const a = new Ctor(buf.slice(off, off + n)); off += n + (-n % 4 + 4) % 4; return a; };
-    const [sp, sn, sj, sw, si] = H.sizes;
-    const qp = take(Int16Array, sp), qn = take(Int8Array, sn), jn = take(Uint8Array, sj), wt = take(Uint8Array, sw), ix = take(Uint16Array, si);
+    let off = 8 + jl, s = 0;
+    const take = Ctor => { const n = H.sizes[s++], a = new Ctor(buf.slice(off, off + n)); off += n + (-n % 4 + 4) % 4; return a; };
+    const qp = take(Int16Array), qn = take(Int8Array), qu = take(Uint16Array), jn = take(Uint8Array), wt = take(Uint8Array), ix = take(Uint16Array);
     const n = H.count, pos = new Float32Array(3 * n), nor = new Float32Array(3 * n), [lo, sc] = H.box;
     for (let i = 0; i < n; i++) for (let k = 0; k < 3; k++) {
       pos[3 * i + k] = lo[k] + (qp[3 * i + k] + 32767) * sc[k];
@@ -372,11 +373,32 @@ const B3BODY = (() => {
     const geo = new T.BufferGeometry();
     geo.setAttribute('position', new T.BufferAttribute(pos, 3));
     geo.setAttribute('normal', new T.BufferAttribute(nor, 3));
+    geo.setAttribute('uv', new T.BufferAttribute(Float32Array.from(qu, u => u / 65535), 2));
     geo.setAttribute('skinIndex', new T.Uint16BufferAttribute(Uint16Array.from(jn), 4));
     geo.setAttribute('skinWeight', new T.BufferAttribute(Float32Array.from(wt, w => w / 255), 4));
     geo.setIndex(new T.BufferAttribute(ix, 1));
     for (const [start, count, r] of H.groups) geo.addGroup(start, count, r);
+    // the shape keys: each moves some vertices (and turns their normals) from the base body; kept as they are in
+    // the file, the vertices each moves, and mixed into a player's own copy of the body when he is dressed (shape)
+    const keys = {}, morph = {};
+    for (const m of H.morphs) {
+      const vi = take(Uint16Array), d = take(Int16Array), dn = take(Int8Array);
+      morph[m.name] = {vi, d, dn, step: m.step}; keys[m.name] = m.min;
+    }
     geo.computeBoundingSphere();
+    SKULL = H.skull; HEEL = H.heel - L.ankle;
+    // the pictures: ready when all have loaded or failed (a missing one is drawn without), so the first frame has them
+    const tex = {}, wait = [];
+    if (typeof document !== 'undefined') {
+      const ld = new T.TextureLoader();
+      for (const [k, file] of Object.entries(H.tex)) {
+        let done;
+        wait.push(new Promise(r => { done = r; }));
+        const t = ld.load('/ui/b3tex/' + file, done, undefined, done);
+        t.colorSpace = k.startsWith('kit_') ? T.NoColorSpace : T.SRGBColorSpace;   // the kit's folds are data, not colour
+        t.anisotropy = 4; tex[k] = t;
+      }
+    }
     // the bind pose in the body's space, bone by bone (parents come first), and each mapped bone's frame offset
     const B = H.bones, wq = [], wp = [], idx = {};
     B.forEach((b, i) => {
@@ -405,18 +427,124 @@ const B3BODY = (() => {
     // the bones wear() moves: those with a joint, and their parents (the fingers and toes keep their bind pose)
     const need = new Set();
     for (const name of Object.keys(MAP)) for (let i = idx[name]; i !== undefined && i >= 0; i = B[i].parent) need.add(i);
-    MODEL = {geo, bones: B, ibm, OFF, idx, regions: H.regions, need: [...need].sort((a, b) => a - b),
+    MODEL = {geo, bones: B, ibm, OFF, idx, regions: H.regions, need: [...need].sort((a, b) => a - b), keys, morph, tex, mean: H.mean, ready: Promise.all(wait), shapes: new Map(),
       bq: B.map(b => new T.Quaternion(...b.r)), bt: B.map(b => V(...b.t))};
     return MODEL;
   }
 
+  /* a player's look, from a random number source r (0..1, the same each time for him): his skin (a picture of
+     the nearest of three and a tint that brings it to the tone asked, a colour such as bat3d.js's), his hair's
+     colour and his shape keys. A player creator would set these itself. */
+  const ONSKIN = {polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8};
+  const HAIR = ['#141110', '#1c1612', '#241a13', '#2e2117', '#3b2a1c', '#57402b'];
+  function look(r, tone, o = {}) {
+    const c = new T.Color(tone), lum = x => 0.2126 * x[0] + 0.7152 * x[1] + 0.0722 * x[2];
+    const want = lum([c.r, c.g, c.b]), M = MODEL ? MODEL.mean : {};
+    const pic = ['skin_light', 'skin_mid', 'skin_dark'].filter(k => M[k])
+      .sort((a, b) => Math.abs(Math.log(lum(M[a]) / want)) - Math.abs(Math.log(lum(M[b]) / want)))[0];
+    const tint = pic ? new T.Color(c.r / M[pic][0], c.g / M[pic][1], c.b / M[pic][2]) : c;
+    const h = new T.Color(HAIR[Math.floor(r() * HAIR.length)]), hm = M.hair || [1, 1, 1];
+    const u = (a, b) => a + (b - a) * r(), keys = {};
+    // build: athletes, some broader, some heavier or slighter; mostly young, the umpires older
+    keys.muscle = u(0, 0.8);
+    const w = r();
+    if (w < 0.3) keys.heavy = u(0, 0.7); else if (w > 0.6) keys.slim = u(0, 0.6);
+    keys.old = o.old ?? u(0, 0.15);
+    // ancestry, leaning with the skin's tone (the base is an even mix of the three)
+    const dark = clamp((0.45 - want) / 0.4, 0, 1), anc = {african: dark * u(0.2, 0.8), asian: u(0, 0.5) * (1 - dark), caucasian: u(0, 0.6) * (1 - dark)};
+    Object.assign(keys, anc);
+    // the face: each feature somewhere either side of the base's, one head shape a little stronger
+    for (const [k, mn] of Object.entries(MODEL ? MODEL.keys : {})) if (keys[k] === undefined && mn < 0) keys[k] = u(-0.7, 0.7);
+    keys[['head-oval', 'head-round', 'head-square'][Math.floor(r() * 3)]] = u(0, 0.6);
+    return {skin: pic ? MODEL.tex[pic] : null, tint, hair: new T.Color(h.r / hm[0], h.g / hm[1], h.b / hm[2]), keys};
+  }
+
+  /* the kit's folds and seams for the shirt's and trousers' materials (their colour is the team's): a normal map
+     and an ambient occlusion map; none without the body's pictures */
+  function kit() {
+    const tx = MODEL ? MODEL.tex : {};
+    return tx.kit_normal ? {normalMap: tx.kit_normal, normalScale: new T.Vector2(1, 1), aoMap: tx.kit_ao, aoMapIntensity: 0.8} : {};
+  }
+
+  /* a body shaped by shape keys (name: weight; build, age, ancestry, the face, the hair under a cap): its own
+     positions and normals, the rest shared with the body. The players' bodies are kept by their keys (the same
+     player gets the same body back each ball); the oldest go past 40. A player creator would move a key and call
+     reshape: mixing in every key is a sum over about 150,000 moved vertices. */
+  function mix(keys, pos, nor) {
+    const P0 = MODEL.geo.attributes.position.array, N0 = MODEL.geo.attributes.normal.array;
+    pos.set(P0); nor.set(N0);
+    for (const [k, w] of Object.entries(keys)) {
+      const m = MODEL.morph[k];
+      if (!m || !w) continue;
+      const {vi, d, dn} = m, s = w * m.step, sn = w / 127;
+      for (let i = 0; i < vi.length; i++) {
+        const o = 3 * vi[i];
+        pos[o] += d[3 * i] * s; pos[o + 1] += d[3 * i + 1] * s; pos[o + 2] += d[3 * i + 2] * s;
+        nor[o] += dn[4 * i] * sn; nor[o + 1] += dn[4 * i + 1] * sn; nor[o + 2] += dn[4 * i + 2] * sn;
+      }
+    }
+    for (let o = 0; o < nor.length; o += 3) {
+      const l = Math.hypot(nor[o], nor[o + 1], nor[o + 2]) || 1;
+      nor[o] /= l; nor[o + 1] /= l; nor[o + 2] /= l;
+    }
+  }
+  function copy(keys) {
+    const base = MODEL.geo, n = base.attributes.position.count, g = new T.BufferGeometry();
+    const pos = new Float32Array(3 * n), nor = new Float32Array(3 * n);
+    mix(keys, pos, nor);
+    g.setAttribute('position', new T.BufferAttribute(pos, 3));
+    g.setAttribute('normal', new T.BufferAttribute(nor, 3));
+    for (const a of ['uv', 'skinIndex', 'skinWeight']) g.setAttribute(a, base.attributes[a]);
+    g.setIndex(base.index);
+    for (const gr of base.groups) g.addGroup(gr.start, gr.count, gr.materialIndex);
+    g.boundingSphere = base.boundingSphere.clone();
+    return g;
+  }
+  function shape(keys) {
+    if (!keys || !Object.values(keys).some(Boolean)) return MODEL.geo;
+    const id = Object.entries(keys).filter(([, w]) => w).map(([k, w]) => k + w.toFixed(3)).sort().join(), S = MODEL.shapes;
+    if (S.has(id)) { const g = S.get(id); S.delete(id); S.set(id, g); return g; }
+    const g = copy(keys);
+    S.set(id, g);
+    if (S.size > 40) { const [old, og] = S.entries().next().value; S.delete(old); og.dispose(); }
+    return g;
+  }
+  /* the player creator's: a dressed figure's body to new shape keys, in place (in its own copy, not a kept one) */
+  function reshape(f, keys) {
+    const m = f.body && f.body.mesh;
+    if (!m) return;
+    if (!m.geometry.userData.own) { m.geometry = copy(keys); m.geometry.userData.own = true; return; }
+    const g = m.geometry;
+    mix(keys, g.attributes.position.array, g.attributes.normal.array);
+    g.attributes.position.needsUpdate = g.attributes.normal.needsUpdate = true;
+  }
+
+  /* the materials of the parts with their own pictures (eyes, brows, lashes, shoes; the hair, one per colour) */
+  const OWN = {}, HAIRS = new Map();
+  function ownMats(hair) {
+    const tx = MODEL.tex;
+    if (!OWN.eye) Object.assign(OWN, {
+      eye: new T.MeshStandardMaterial({map: tx.eye || null, color: tx.eye ? 0xffffff : 0x16181c, roughness: 0.25}),
+      // the brows and lashes lie on the skin: drawn a little towards the eye so the skin does not cover them
+      brow: new T.MeshStandardMaterial({map: tx.brow || null, roughness: 0.9, transparent: true, depthWrite: false, side: T.DoubleSide, visible: !!tx.brow, ...ONSKIN}),
+      lash: new T.MeshStandardMaterial({map: tx.lash || null, roughness: 0.9, transparent: true, depthWrite: false, side: T.DoubleSide, visible: !!tx.lash, ...ONSKIN}),
+    }, tx.shoe ? {shoe: new T.MeshStandardMaterial({map: tx.shoe, roughness: 0.6})} : {});
+    const h = hair.getHexString();
+    // the hair's edge is smoothed by the antialiasing's samples (alpha to coverage), not cut off hard
+    if (!HAIRS.has(h)) HAIRS.set(h, new T.MeshStandardMaterial({map: tx.hair || null, color: hair, roughness: 0.7, alphaTest: 0.2, alphaToCoverage: true, side: T.DoubleSide}));
+    return {...OWN, hair: HAIRS.get(h)};
+  }
+
   /* dress a figure (from rig) in the body: mats, one material per region of the body file (shirt, trousers, skin,
-     shoe, eye). Returns the mesh, or null without a body file. */
-  function dress(f, mats) {
+     shoe, eye, hand, brow, lash, hair: the shoes, eyes, brows, lashes and hair have their own, with their
+     pictures, unless given); lk, the player's look (look), shapes the body. Returns the mesh, or null without a
+     body file. */
+  function dress(f, mats, lk) {
     if (!MODEL) return null;
     const bones = MODEL.bones.map(b => { const o = new T.Bone(); o.name = b.name; o.position.set(...b.t); o.quaternion.set(...b.r); return o; });
     MODEL.bones.forEach((b, i) => { if (b.parent >= 0) bones[b.parent].add(bones[i]); });
-    const mesh = new T.SkinnedMesh(MODEL.geo, MODEL.regions.map(r => mats[r] || mats.skin));
+    const own = ownMats(lk ? lk.hair : new T.Color(0.2, 0.2, 0.2));
+    const mesh = new T.SkinnedMesh(shape(lk && lk.keys), MODEL.regions.map(r => mats[r] || own[r] || mats.skin));
     bones.forEach((b, i) => { if (MODEL.bones[i].parent < 0) mesh.add(b); });
     mesh.bind(new T.Skeleton(bones, MODEL.ibm.map(m => m.clone())), new T.Matrix4());
     mesh.castShadow = true; mesh.frustumCulled = false;
@@ -430,12 +558,12 @@ const B3BODY = (() => {
   }
 
   /* a group that stays on the body's head, for a helmet, cap or hat (bat3d.js): on the Head bone, in the model's
-     own frame (metres, +y up, +z the way the face looks) with its origin at the middle of the skull. The skull,
-     measured in b3model.bin: 9 cm either side, 10.5 cm back and 11.5 cm forward (the nose) of here; the crown
-     9.5 cm above, the eyes 1.5 cm below and 6.5 cm forward, the chin 13 cm below. A vertex all on the Head bone is
+     own frame (metres, +y up, +z the way the face looks) with its origin at the middle of the skull (from the
+     file): the eyes 7.1 cm forward and 1.6 cm below it; the skull 8.6 cm either side, 11.3 cm back and 10.5 cm
+     forward (the nose); the crown 9.3 cm above, the chin 15 cm below. A vertex all on the Head bone is
      drawn at bone x inverse bind x its bind position, so a child of the bone with the inverse bind as its own
      transform stays on the skin whatever the head does. */
-  const SKULL = [0, 1.715, -0.005];
+  let SKULL = [0, 1.7, 0];
   function headGroup(f) {
     const bd = f.body;
     if (!bd) return null;
@@ -501,6 +629,6 @@ const B3BODY = (() => {
     }
   }
 
-  return {init, rig, ik2, solve, stand, gait, bowl, bowlerAt, fitBowler, batter, throwArm, L, KIND, model, dress, wear, grip, headGroup};
+  return {init, rig, ik2, solve, stand, gait, bowl, bowlerAt, fitBowler, batter, throwArm, L, KIND, model, look, kit, dress, reshape, wear, grip, headGroup};
 })();
 if (typeof module !== 'undefined') module.exports = B3BODY;
