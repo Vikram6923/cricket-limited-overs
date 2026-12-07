@@ -2,6 +2,23 @@
 
 Status: **done** (round one and round two are one commit each, on this branch; neither is pushed).
 
+**On main** (2026-12-07): both rounds were brought onto main, which by then dressed the players in MakeHuman
+bodies (their own clothes, shoes, eyes, brows and hair) and lit them from an environment map. So on main:
+
+- The painted kit (item 1) is redone for the MakeHuman shirt and trousers (bat3d.js: shirtMat, legsMat), measured
+  on that body at rest: the team's accent in a ring round the collar and on the cuffs (the sleeve ends square to
+  the arm), darker side panels, the name over the number on the back, the badge on the left of the chest, and a
+  stripe down the outside of each trouser leg, on top of the kit's own folds and seams. The body's own seams
+  stay, so there is no sublimated pattern, rim light or crease shade of the old shader.
+- The painted faces, blinking, studded boots and painted gloves (items 2, 3 in part, 32) are left out: the
+  MakeHuman body has real eyes, brows, lashes, hair and shoes, and its eyes have no lid to close. Gloves are the
+  body's hands in white, a little bigger.
+- main's lighting (the environment map, the hemisphere and night levels) is kept over round one's.
+- The bowler runs in and bowls with the captured actions from main; the wicket celebration and the lbw appeal now
+  come in over 0.3 s from his captured follow-through instead of jumping to it.
+- At the end of a run the batter reaches his bat out (round two) and then, still or turning for another run,
+  keeps it grounded (main).
+
 ## Morning report
 
 **Round two, in short** (1 am to 10 am; items 1 to 38 under *Round two* below, each checked in the browser):
