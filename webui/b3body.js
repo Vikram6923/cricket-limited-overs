@@ -7,7 +7,7 @@
      second with each foot down 60% of the time, sprinting about 4.4 steps a second and 25%), so a foot on the
      ground does not slide;
    - the bowler's run-up, bound, delivery stride, release and follow-through, timed so that the hand is where the
-     ball leaves it at the moment of release;
+     ball leaves it at the moment of release: captured actions when the page has them (b3bowl.json), else coded;
    - stances: a fielder walking in and set, the keeper's crouch, the umpire, the batter's stance and stride.
    The figures wear a skinned body (model, dress, wear, at the end: research doc 9.13); without its file they are
    the shaped figures. Three.js is passed in (init). */
@@ -112,29 +112,43 @@ const B3BODY = (() => {
     g.updateMatrixWorld(true);
   }
 
-  /* motion capture (webui/b3moves.json, made by scripts/build_moves.py from CMU clips): each frame is a pose of
+  /* motion capture (webui/b3moves.json, made by scripts/build_moves.py from CMU clips; the bowling actions in
+     b3bowl.json, from a pack each copy of the game adds itself: see the README): each frame is a pose of
      these joints, in the move's own frame (the pelvis at its first frame over the figure's origin, heading +z): the
      pelvis's place and turn, the spine's turn on it and the head's on the spine; each ankle's place and the foot's
      turn, and the knee's place; each hand and elbow in the spine's frame. play() poses a figure at time t (s) of a
-     move, putting the limbs there by the same IK as solve(), so the skinned body follows as it always does. */
+     move, putting the limbs there by the same IK as solve(), so the skinned body follows as it always does.
+     moves() takes the files (any of them may be missing) and replaces what it had. */
   let MOVES = {};
-  function moves(doc) {
+  function moves(...docs) {
     MOVES = {};
-    if (!doc || !doc.moves) return;
-    const off = {};
-    let k = 0;
-    for (const s of doc.layout) { const [name, n] = s.split(':'); off[name] = k; k += +n; }
-    for (const [name, m] of Object.entries(doc.moves)) MOVES[name] = {n: m.n, fps: doc.fps, w: k, off, f: Float32Array.from(m.f)};
+    for (const doc of docs) {
+      if (!doc || !doc.moves) continue;
+      const off = {};
+      let k = 0;
+      for (const s of doc.layout) { const [name, n] = s.split(':'); off[name] = k; k += +n; }
+      for (const [name, m] of Object.entries(doc.moves)) MOVES[name] = {n: m.n, fps: m.fps || doc.fps, w: k, off, rel: m.rel, f: Float32Array.from(m.f)};
+    }
   }
   const hasMove = name => !!MOVES[name];
   const moveTime = name => (MOVES[name] ? (MOVES[name].n - 1) / MOVES[name].fps : 0);
+  /* where the move's pelvis is at time t (its own frame, x and z) */
+  function moveRoot(name, t, out = V()) {
+    const M = MOVES[name], x = clamp(t * M.fps, 0, M.n - 1), i = Math.floor(x), a = x - i, j = Math.min(i + 1, M.n - 1), o = M.off.hip;
+    return out.set(lerp(M.f[i * M.w + o], M.f[j * M.w + o], a), 0, lerp(M.f[i * M.w + o + 2], M.f[j * M.w + o + 2], a));
+  }
   const PV = {}, PQ = {};
-  function play(f, name, t) {
+  /* reach: {k: 'L' or 'R', to: a world point, w}: that hand is moved w of the way there (the bowler's, to the ball).
+     shift: a point of the move's frame (x, z) put at the figure's origin, so that a move that travels (a run-up)
+     keeps the figure's place (g) under him */
+  function play(f, name, t, reach, shift) {
     const M = MOVES[name], g = f.g;
     const x = clamp(t * M.fps, 0, M.n - 1), i = Math.floor(x), a = x - i, j = Math.min(i + 1, M.n - 1);
-    const vec = key => {
+    const vec = (key, moved) => {
       const o = M.off[key], A = M.f, p = i * M.w + o, q = j * M.w + o, v = PV[key] || (PV[key] = V());
-      return v.set(lerp(A[p], A[q], a), lerp(A[p + 1], A[q + 1], a), lerp(A[p + 2], A[q + 2], a));
+      v.set(lerp(A[p], A[q], a), lerp(A[p + 1], A[q + 1], a), lerp(A[p + 2], A[q + 2], a));
+      if (moved && shift) { v.x -= shift.x; v.z -= shift.z; }
+      return v;
     };
     const rot = key => {
       const o = M.off[key], A = M.f, p = i * M.w + o, q = j * M.w + o, r = PQ[key] || (PQ[key] = new T.Quaternion());
@@ -142,14 +156,14 @@ const B3BODY = (() => {
       r.set(A[p], A[p + 1], A[p + 2], A[p + 3]);
       return r.slerp(b.set(A[q], A[q + 1], A[q + 2], A[q + 3]), a);
     };
-    f.pelvis.position.copy(vec('hip'));
+    f.pelvis.position.copy(vec('hip', true));
     f.pelvis.quaternion.copy(rot('pq'));
     f.spine.quaternion.copy(rot('sq'));
     f.head.quaternion.copy(rot('hq'));
     g.updateMatrixWorld(true);
     const gq = g.getWorldQuaternion(new T.Quaternion()), mid = V(), pole = V();
     for (const [s] of SIDES) {
-      const ankle = g.localToWorld(vec('a' + s).clone()), knee = g.localToWorld(vec('k' + s).clone());
+      const ankle = g.localToWorld(vec('a' + s, true).clone()), knee = g.localToWorld(vec('k' + s, true).clone());
       mid.copy(f['hip' + s].getWorldPosition(V())).add(ankle).multiplyScalar(0.5);
       ik2(f['hip' + s], f['knee' + s], ankle, pole.copy(knee).sub(mid), L.thigh, L.shin);
       const an = f['ankle' + s];
@@ -158,6 +172,7 @@ const B3BODY = (() => {
     }
     for (const [s] of SIDES) {
       const hand = f.spine.localToWorld(vec('h' + s).clone()), elbow = f.spine.localToWorld(vec('e' + s).clone());
+      if (reach && reach.k === s && reach.w > 0) hand.lerp(reach.to, reach.w);
       mid.copy(f['sh' + s].getWorldPosition(V())).add(hand).multiplyScalar(0.5);
       ik2(f['sh' + s], f['el' + s], hand, pole.copy(elbow).sub(mid), L.upper, L.fore);
     }
@@ -268,7 +283,7 @@ const B3BODY = (() => {
     return {x, z, v};
   }
   /* D: {rel (the release point, world), arm (+1 right, -1 left), spin, s (scale), x0, z0 (body at the release),
-     veer}. fitBowler sets s, x0 and z0 so that the hand is at rel at the release. */
+     veer, crease (the popping crease's z), and for a captured action wrist and fast (which one)}. fitBowler sets s, x0 and z0 so that the hand is at rel at the release. */
   function fitBowler(f, D) {
     D.fit = true; D.s = 1; D.veer = Math.sign(D.rel.x) || D.arm;
     D.x0 = D.rel.x + D.arm * 0.2; D.z0 = D.rel.z - 0.35;
@@ -278,9 +293,63 @@ const B3BODY = (() => {
     bowl(f, 0, D, 0);
     const p = hand();
     D.x0 += D.rel.x - p.x; D.z0 += D.rel.z - p.z;
+    D.hand = D.rel.clone();
+    if (D.move && MOVES[D.move] && D.crease !== undefined) {
+      // a captured bowler lets go almost over his front foot, the ball physics half a metre in front of the popping
+      // crease: he is drawn back until his front heel lands behind the line, the hand meeting the ball's line and
+      // height there (the ball, at 20-40 m/s, is that far ahead of it in less than a frame or two)
+      bowl(f, 0, D, 0);
+      const fz = f[D.arm > 0 ? 'ankleL' : 'ankleR'].getWorldPosition(V()).z, back = Math.max(0, fz - (D.crease + 0.02));
+      D.z0 -= back; D.hand.z -= back;
+    }
     D.fit = false; f.ftStart = false;
   }
+  /* the captured action for this bowler (b3bowl.json): by arm, pace or spin, and the kind of each */
+  function bowlMove(D) {
+    const name = `bowl_${D.arm > 0 ? 'R' : 'L'}_${D.spin ? (D.wrist ? (D.arm > 0 ? 'leg' : 'wrist') : (D.arm > 0 ? 'off' : 'orthodox')) : (D.fast ? 'fast' : 'medium')}`;
+    return MOVES[name] && MOVES[name].rel !== undefined ? name : null;
+  }
+  /* the captured action at tau from the release: the move's own run-up, played so that its pelvis is at (x0, z0) at
+     the release. After it the bowler turns off the pitch, his heading easing round by `veer` (the way his hips
+     go comes from the move, turned as he turns, so his feet stay where they are put down); at the move's end he
+     settles into a stand. */
+  const TURN_OFF = {pace: 0.5, spin: 0.35};          // radians the follow-through turns away from the pitch
+  function bowlCaptured(f, tau, D, name) {
+    const M = MOVES[name], g = f.g, s = D.s, end = (M.n - 1) / M.fps - M.rel;
+    const tc = clamp(tau, -M.rel, end), A = TURN_OFF[D.spin ? 'spin' : 'pace'] * D.veer;
+    const head = u => A * smooth((u - 0.1) / 0.7);
+    const r0 = moveRoot(name, M.rel), p = V(), q = V();
+    let wx = D.x0, wz = D.z0;
+    if (tc <= 0) { moveRoot(name, M.rel + tc, p); wx += s * (p.x - r0.x); wz += s * (p.z - r0.z); }
+    else {                                             // step along the move, each step turned as he is then
+      const st = 1 / M.fps;
+      q.copy(r0);
+      for (let u = 0; u < tc - 1e-9; u += st) {
+        const u1 = Math.min(u + st, tc), a = head((u + u1) / 2);
+        moveRoot(name, M.rel + u1, p);
+        const dx = p.x - q.x, dz = p.z - q.z;
+        wx += s * (Math.cos(a) * dx + Math.sin(a) * dz); wz += s * (-Math.sin(a) * dx + Math.cos(a) * dz);
+        q.copy(p);
+      }
+    }
+    const a = tc > 0 ? head(tc) : 0;
+    moveRoot(name, M.rel + tc, p);
+    g.scale.setScalar(s);
+    g.rotation.set(0, a, 0);
+    g.position.set(wx, 0, wz);                        // the figure's place: under his hips
+    const bk = D.arm > 0 ? 'R' : 'L';
+    // the hand meets the ball's first point at the release (the move's hand is the actor's, on our arm)
+    const w = D.fit ? 0 : clamp(1 - Math.abs(tau) / 0.05, 0, 1);
+    play(f, name, M.rel + tc, {k: bk, to: D.hand || D.rel, w}, p);
+    if (tau > end) {                                  // standing, once the move is over
+      const from = grab(f, f.settle || (f.settle = {q: {}, p: V()}));
+      stand(f, {look: V(0, 0.8, 0)});
+      blend(f, from, smooth((tau - end) / 0.5));
+    }
+  }
   function bowl(f, tau, D, dt) {
+    const name = D.move === undefined ? (D.move = bowlMove(D)) : D.move;
+    if (name && MOVES[name]) return bowlCaptured(f, tau, D, name);
     const K = KIND[D.spin ? 'spin' : 'pace'], g = f.g, s = D.s, arm = D.arm;
     const bk = arm > 0 ? 'R' : 'L', fk = arm > 0 ? 'L' : 'R', sb = -arm, sf = arm;   // bowling side, front side (local x)
     const at = bowlerAt(D, tau);
@@ -703,6 +772,6 @@ const B3BODY = (() => {
     }
   }
 
-  return {init, rig, ik2, solve, moves, hasMove, moveTime, play, grab, blend, stand, gait, bowl, bowlerAt, fitBowler, batter, throwArm, L, KIND, model, look, kit, dress, reshape, wear, grip, headGroup};
+  return {init, rig, ik2, solve, moves, hasMove, moveTime, moveRoot, bowlMove, play, grab, blend, stand, gait, bowl, bowlerAt, fitBowler, batter, throwArm, L, KIND, model, look, kit, dress, reshape, wear, grip, headGroup};
 })();
 if (typeof module !== 'undefined') module.exports = B3BODY;

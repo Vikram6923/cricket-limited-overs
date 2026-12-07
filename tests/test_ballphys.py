@@ -19,6 +19,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+BOWL = ROOT / "webui" / "b3bowl.json"         # the captured bowling actions, where the pack has been added (README)
 sys.path.insert(0, str(ROOT))
 
 from engine import ballphys as bp  # noqa: E402
@@ -363,6 +364,37 @@ eval(fs.readFileSync(process.argv[1], 'utf8') + ';globalThis.B3BODY = B3BODY;');
     }
     out.bowl = {err, foot, heel, bad, scale};
   }
+  // the captured bowling actions (webui/b3bowl.json, only where the pack has been added): each of the eight, over and
+  // round the wicket, short and tall: the hand on the ball's line and height at the release and at most 0.6 m behind
+  // where the ball is let go (the ball covers that in a frame or two); the front foot down, its heel behind the
+  // popping crease; a planted foot does not skate in the run-up and the delivery stride; no NaN anywhere
+  if (process.argv[4]) {
+    B3BODY.moves(null, JSON.parse(fs.readFileSync(process.argv[4], 'utf8')));
+    let err = 0, gap = [9, -9], foot = 0, heel = -9, bad = 0, slip = 0, names = new Set();
+    for (const arm of [1, -1]) for (const [spin, wrist, fast] of [[false, false, true], [false, false, false], [true, false, false], [true, true, false]])
+      for (const side of [0.3, -0.75]) for (const y of spin ? [1.8, 1.95] : [1.9, 2.12]) {
+        const f = mk(), D = {rel: V(arm * side, y, -20.12 + 1.22 + 0.5), arm, spin, wrist, fast, crease: -20.12 + 1.22};
+        B3BODY.fitBowler(f, D);
+        names.add(D.move);
+        const prev = {};
+        for (let t = -1.6; t < 2.4; t += 1 / 120) {
+          B3BODY.bowl(f, t, D, 1 / 120);
+          if (![f.g.position.x, f.g.position.z, f.pelvis.position.y, f.shR.quaternion.x, f.kneeL.rotation.x].every(Number.isFinite)) bad++;
+          for (const k of ['L', 'R']) {
+            const a = W(f['ankle' + k]), down = a.y < 0.075 * D.s;
+            if (down && prev[k] && t < 0.1) slip = Math.max(slip, Math.hypot(a.x - prev[k].x, a.z - prev[k].z) * 120);
+            prev[k] = down ? a : null;
+          }
+        }
+        B3BODY.bowl(f, 0, D, 0);
+        const h = W(f[arm > 0 ? 'hR' : 'hL']), ff = W(f[arm > 0 ? 'ankleL' : 'ankleR']);
+        err = Math.max(err, Math.hypot(h.x - D.rel.x, h.y - D.rel.y));
+        gap = [Math.min(gap[0], D.rel.z - h.z), Math.max(gap[1], D.rel.z - h.z)];
+        foot = Math.max(foot, Math.abs(ff.y - 0.07 * D.s)); heel = Math.max(heel, ff.z - 0.085 * D.s - (-20.12 + 1.22));
+      }
+    out.captured = {err, gap, foot, heel, bad, slip, moves: names.size};
+    B3BODY.moves();
+  }
   // the batter: both hands on the handle in the stance, the backlift, a drive, a cut and a pull (left- and right-handed)
   { let err = 0, worst = '';
     for (const h of [1, -1]) {
@@ -460,7 +492,7 @@ def page_body():
         print("node not found: the page's bodies were not checked")
         return
     p = subprocess.run([node, "-e", BODY_JS, str(ROOT / "webui" / "b3body.js"), str(ROOT / "webui" / "vendor" / "three" / "three.module.js"),
-                        str(ROOT / "webui" / "b3model.bin")],
+                        str(ROOT / "webui" / "b3model.bin"), str(BOWL) if BOWL.exists() else ""],
                        capture_output=True, text=True, timeout=300)
     assert p.returncode == 0, p.stderr
     r = json.loads(p.stdout)
@@ -476,6 +508,15 @@ def page_body():
     # popping crease (no drawn no-balls); the whole action is finite
     b = r["bowl"]
     assert b["err"] < 0.01 and b["foot"] < 0.01 and b["heel"] < 0 and b["bad"] == 0, b
+    c = r.get("captured")
+    if c:
+        assert c["moves"] == 8 and c["err"] < 0.01 and 0 <= c["gap"][0] and c["gap"][1] < 0.6, c
+        assert c["foot"] < 0.02 and c["heel"] < 0 and c["bad"] == 0 and c["slip"] < 0.5, c
+        print("captured bowling (page):", f"hand on the ball's line to {c['err'] * 1000:.1f} mm,",
+              f"{c['gap'][0] * 100:.0f}-{c['gap'][1] * 100:.0f} cm behind its release point, heel",
+              f"{-c['heel'] * 100:.0f} cm behind the crease, worst skate {c['slip']:.2f} m/s")
+    else:
+        print("no webui/b3bowl.json: the captured bowling actions were not checked")
     # both hands on the handle (within 2 cm) in the stance, the backlift, a drive, a cut and a pull, both hands of batter
     assert r["bat"]["err"] < 0.02, r["bat"]
     assert all(v < 0.01 for k, v in r.items() if k.startswith("foot_")), r

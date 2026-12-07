@@ -15,6 +15,18 @@ ground so that his lowest ankle in the clip stands where a standing figure's doe
 its own frame: the pelvis at its first frame over the origin, facing +z (lying face down, the way his head
 points). Resampled to 30 frames a second.
 
+The bowling actions come from a Unity Asset Store pack ("Cricket Bowling Animations": eight actions, pace, medium
+and spin, both arms), which has to be added with the owner's own Unity account and copied into
+data/raw/mocap/unity_bowling/ (see the README). The Asset Store's licence lets a game ship them but not a public
+source repository, so they are written to their own file, webui/b3bowl.json, which git ignores; without the pack
+it is not made and the game bowls with its coded action. Its FBX is turned into BVH files by Blender
+(scripts/fbx_to_bvh.py), in Blender's axes (z up, facing -y): they are turned into ours here. Each action is kept
+at 60 frames a second (the arm is over in a tenth of a second) from a little before the run-up the game shows to
+the end of the follow-through, with the moment of release: the arm passing 10 degrees past straight up with the
+front foot down (the fast bowler's arm also goes over in his bound, feet off the ground). The pack is keyframed,
+not captured, and its quicker run-ups slide the feet along the ground (2 m/s and more): each foot is held where it
+comes down for as long as it is down (lock), and the legs' IK reaches for it.
+
     python scripts/build_moves.py
 """
 from __future__ import annotations
@@ -31,6 +43,9 @@ from mocap import quat, read_bvh, world  # noqa: E402
 ROOT = Path(__file__).resolve().parent.parent
 RAW = ROOT / "data" / "raw" / "mocap" / "cmu"
 OUT = ROOT / "webui" / "b3moves.json"
+BOWL_RAW = ROOT / "data" / "raw" / "mocap" / "unity_bowling" / "bvh"
+BOWL_OUT = ROOT / "webui" / "b3bowl.json"
+BLENDER = np.array([[1, 0, 0], [0, 0, 1], [0, -1, 0]])     # Blender's axes (z up, facing -y) to ours (y up, facing +z)
 FPS = 30
 LEG, ARM, ANKLE, HIP_J = 0.87, 0.56, 0.07, 0.02          # b3body.js: L.thigh + L.shin, L.upper + L.fore, L.ankle, L.hipJ
 SH = {"L": np.array([0.2, 0.48, 0.0]), "R": np.array([-0.2, 0.48, 0.0])}   # the shoulders on the spine (b3body.js)
@@ -43,6 +58,19 @@ MOVES = {
 }
 # a frame: pelvis 3 + 4, spine 4, head 4, then per side (L, R): ankle 3, foot 4, knee 3; then per side: hand 3,
 # elbow 3 (both in the chest's frame)
+# the bowling actions: name -> (the pack's clip, seconds kept before the release, mirrored). The game's run-up shows
+# the last 1.5 s (pace) or 1.05 s (spin) before the release. The pack's left-arm medium-pacer's arm never goes over
+# the top (it rises in front and comes down again), so the right-arm one is mirrored for it
+BOWL = {
+    "bowl_R_fast": ("RightArmFastBowler", 2.0, False),
+    "bowl_R_medium": ("RightArmMediumFastBowler", 2.0, False),
+    "bowl_R_off": ("RightArmOffSpinner", 1.5, False),
+    "bowl_R_leg": ("RightArmLegSpinner", 1.5, False),
+    "bowl_L_fast": ("LeftArmFastBowler", 2.0, False),
+    "bowl_L_medium": ("RightArmMediumFastBowler", 2.0, True),
+    "bowl_L_orthodox": ("LeftArmOrthodox", 1.5, False),
+    "bowl_L_wrist": ("LeftArmWristSpinner", 1.5, False),
+}
 LAYOUT = ["hip:3", "pq:4", "sq:4", "hq:4", "aL:3", "fL:4", "kL:3", "aR:3", "fR:4", "kR:3", "hL:3", "eL:3", "hR:3", "eR:3"]
 
 
@@ -50,16 +78,40 @@ def resample(x: np.ndarray, t_src: np.ndarray, t: np.ndarray) -> np.ndarray:
     return np.stack([np.interp(t, t_src, c) for c in x.reshape(len(x), -1).T], 1).reshape(len(t), *x.shape[1:])
 
 
-def frames(clip_id: str, t0: float, t1: float, heading: str, floor: str) -> tuple[np.ndarray, dict]:
-    clip = read_bvh(RAW / f"{clip_id}.bvh")
+def lock(a: np.ndarray, fps: float, up: float = 0.025, ease: float = 0.05) -> np.ndarray:
+    """an ankle's path (n, 3) with the foot held still while it is down (within `up` m of its lowest): each time
+    it is down it stays where it came down, eased in and out over `ease` s so that it does not jump"""
+    a = a.copy()
+    down = a[:, 1] < a[:, 1].min() + up
+    k, m, n = 0, max(1, int(round(ease * fps))), len(a)
+    while k < n:
+        if not down[k]:
+            k += 1
+            continue
+        e = k
+        while e < n and down[e]:
+            e += 1
+        at = a[k, [0, 2]].copy()                           # where it came down
+        for i in range(max(0, k - m), min(n, e + m)):
+            w = 1.0 if k <= i < e else (1 - (k - i) / (m + 1) if i < k else 1 - (i - e + 1) / (m + 1))
+            a[i, [0, 2]] += w * (at - a[i, [0, 2]])
+        k = e
+    return a
+
+
+def frames(clip_id: str, t0: float, t1: float, heading: str, floor: str, path: Path | None = None,
+           axes: np.ndarray | None = None, chest: str = "Spine1", fps: float = FPS, hold: bool = False) -> tuple[np.ndarray, dict]:
+    clip = read_bvh(path or RAW / f"{clip_id}.bvh")
     P, R, _ = world(clip)
+    C = np.eye(3) if axes is None else axes
+    P, R = P @ C.T, C @ R @ C.T
     ix = clip.index
     J = clip.joints
     s = LEG / (np.linalg.norm(J[ix("LeftLeg")].offset) + np.linalg.norm(J[ix("LeftFoot")].offset))
-    k0, k1 = int(round(t0 * clip.fps)), int(round(t1 * clip.fps)) + 1
+    k0, k1 = int(round(t0 * clip.fps)), min(len(P), int(round(t1 * clip.fps)) + 1)
     P, R = P[k0:k1] * s, R[k0:k1]
     t_src = np.arange(len(P)) / clip.fps
-    t = np.arange(0, t_src[-1] + 1e-9, 1 / FPS)
+    t = np.arange(0, t_src[-1] + 1e-9, 1 / fps)
     # rotations are resampled as matrices and made orthonormal again (fine at 120 -> 30 frames a second)
     P, R = resample(P, t_src, t), resample(R, t_src, t)
     u, _, vt = np.linalg.svd(R)
@@ -71,14 +123,14 @@ def frames(clip_id: str, t0: float, t1: float, heading: str, floor: str) -> tupl
     arm = {k: s * sum(np.linalg.norm(J[ix(side(n, k))].offset) for n in ("ForeArm", "Hand")) + s * np.linalg.norm(
         J[ix(("LeftHandIndex1" if k == "L" else "RightHandIndex1"))].offset) for k in "LR"}
     pelvis_R = R[:, ix("Hips")]
-    chest_R = R[:, ix("Spine1")]
+    chest_R = R[:, ix(chest)]
     hipj = (P[:, ix("LeftUpLeg")] + P[:, ix("RightUpLeg")]) / 2
     pelvis = hipj + np.einsum("nij,j->ni", pelvis_R, [0, HIP_J, 0])
     ankles = np.minimum(P[:, ix("LeftFoot"), 1], P[:, ix("RightFoot"), 1])
     ground = (ankles[-1] if floor == "last" else np.percentile(ankles, 10)) - ANKLE
     # the clip's own frame: the pelvis at the first frame over the origin, heading +z
     ax = pelvis_R[0][:, 2] if heading == "face" else pelvis_R[0][:, 1]
-    yaw = np.arctan2(ax[0], ax[2])
+    yaw = 0.0 if heading == "keep" else np.arctan2(ax[0], ax[2])
     c, sn = np.cos(-yaw), np.sin(-yaw)
     Y = np.array([[c, 0, sn], [0, 1, 0], [-sn, 0, c]])            # turns the heading to +z
     o = np.array([pelvis[0, 0], ground, pelvis[0, 2]])
@@ -89,9 +141,12 @@ def frames(clip_id: str, t0: float, t1: float, heading: str, floor: str) -> tupl
            "hq": quat(np.swapaxes(chest_R, 1, 2) @ R[:, ix("Head")])}
     for k in "LR":
         out["a" + k] = place(P[:, ix(side("Foot", k))])
+        if hold:
+            out["a" + k] = lock(out["a" + k], fps)
         # the actor's foot at rest points its toes a little down; ours is flat at rest, so the foot's turn is
         # taken from the flat foot that points where his does
-        d0 = J[ix(side("ToeBase", k))].offset / np.linalg.norm(J[ix(side("ToeBase", k))].offset)
+        d0 = C @ J[ix(side("ToeBase", k))].offset
+        d0 = d0 / np.linalg.norm(d0)
         ax0 = np.cross([0, 0, 1], d0)
         ang = np.arccos(np.clip(d0[2], -1, 1))
         ax0 = ax0 / np.linalg.norm(ax0)
@@ -108,16 +163,66 @@ def frames(clip_id: str, t0: float, t1: float, heading: str, floor: str) -> tupl
     return F, {"src": clip_id, "scale": round(float(s), 4), "from": t0, "to": t1}
 
 
+def release(clip_id: str) -> float:
+    """the moment the ball is let go (s into the clip): the bowling arm passing 10 degrees past straight up, the
+    front foot on the ground"""
+    clip = read_bvh(BOWL_RAW / f"{clip_id}.bvh")
+    P, _, _ = world(clip)
+    P = P @ BLENDER.T
+    b, fr = ("Right", "Left") if clip_id.startswith("Right") else ("Left", "Right")
+    up = P[:, clip.index(b + "Hand")] - P[:, clip.index(b + "Arm")]
+    ang = np.degrees(np.arctan2(up[:, 2], up[:, 1]))          # 0 straight up, + forward of it
+    foot = P[:, clip.index(fr + "Foot"), 1]
+    for k in range(len(ang) - 1):
+        if ang[k] < 10 <= ang[k + 1] and abs(ang[k]) < 90 and foot[k] < foot.min() + 0.05:
+            return (k + (10 - ang[k]) / (ang[k + 1] - ang[k])) / clip.fps
+    raise SystemExit(f"{clip_id}: no release found")
+
+
+def mirror(F: np.ndarray) -> np.ndarray:
+    """the frames of the same move, left for right: across the figure's x = 0 (a turn's quaternion (x, y, z, w)
+    becomes (x, -y, -z, w)), each side's joints swapped"""
+    off, k = {}, 0
+    for f in LAYOUT:
+        name, n = f.split(":")
+        off[name] = (k, int(n))
+        k += int(n)
+    G = F.copy()
+    for name, (o, n) in off.items():
+        other = name[:-1] + {"L": "R", "R": "L"}[name[-1]] if name[-1] in "LR" else name
+        src = F[:, off[other][0]:off[other][0] + n]
+        G[:, o:o + n] = src * ([1, -1, -1, 1] if n == 4 else [-1, 1, 1])
+    return G
+
+
+def write(path: Path, moves: dict, note: str, fps: int) -> None:
+    doc = {"note": note, "fps": fps, "layout": LAYOUT, "moves": moves}
+    path.write_text(json.dumps(doc, separators=(",", ":")))
+    print(f"{path} {path.stat().st_size // 1024} KB")
+
+
 def main() -> None:
     moves = {}
     for name, (cid, t0, t1, heading, floor) in MOVES.items():
         F, meta = frames(cid, t0, t1, heading, floor)
         moves[name] = {**meta, "n": len(F), "f": [round(float(x), 3) for x in F.reshape(-1)]}
         print(f"{name}: {cid} {t0}-{t1} s, {len(F)} frames")
-    doc = {"note": "made by scripts/build_moves.py from CMU motion capture (mocap.cs.cmu.edu); see the README's Credits",
-           "fps": FPS, "layout": LAYOUT, "moves": moves}
-    OUT.write_text(json.dumps(doc, separators=(",", ":")))
-    print(f"{OUT} {OUT.stat().st_size // 1024} KB")
+    write(OUT, moves, "made by scripts/build_moves.py from CMU motion capture (mocap.cs.cmu.edu); see the README's Credits", FPS)
+    if not BOWL_RAW.is_dir():
+        print(f"no bowling actions: {BOWL_RAW} is missing (see the README); the game uses its coded bowler")
+        return
+    bowl = {}
+    for name, (cid, before, flip) in BOWL.items():
+        rel = release(cid)
+        t0 = round(max(0.0, rel - before) * 60) / 60          # on a frame of the clip
+        F, meta = frames(cid, t0, 1e3, "keep", "low", path=BOWL_RAW / f"{cid}.bvh", axes=BLENDER, chest="Spine2", fps=60, hold=True)
+        if flip:
+            F, meta["mirrored"] = mirror(F), True
+        bowl[name] = {**meta, "rel": round(rel - t0, 4), "fps": 60, "n": len(F),
+                      "f": [round(float(x), 3) for x in F.reshape(-1)]}
+        print(f"{name}: {cid}{' mirrored' if flip else ''} from {t0:.2f} s, release {rel:.3f} s, {len(F)} frames")
+    write(BOWL_OUT, bowl, "made by scripts/build_moves.py from the Unity Asset Store pack 'Cricket Bowling Animations'; "
+          "not for redistribution outside the game (see the README)", 60)
 
 
 if __name__ == "__main__":
