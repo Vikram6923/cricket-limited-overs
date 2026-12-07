@@ -231,10 +231,9 @@ on a phone too. Modes:
     off-spin or leg-spin as you pick, with a chart of every ball's timing, the runs and the average, then takes you
     back to the match ball. The ground is drawn as on television: bold mowing stripes, the fielding circle, grain
     in the turf, the sky's light on the players, a crowd (drawn person by person: faces, caps, arms in the air) that jumps up for a boundary or a wicket, and a willow bat.
-    The players wear their team's kit (trims in its second colour, names and numbers on the backs, a badge on the
-    chest, helmets and glove cuffs in the team's colour) and modelled pads, and have faces: eyes, brows, some beards and sunglasses.
-    Their shirts and trousers hang as loose cloth, they wear studded boots with a stripe in the team's colour, and
-    fielders vary in height. Between balls nobody is a statue: fielders wait hands on hips or behind the back and
+    The players wear their team's kit, painted on their bodies' shirts and trousers (the collar and cuffs in its
+    second colour, darker side panels, names and numbers on the backs, a badge on the chest, a stripe down the
+    trousers), helmets in the team's colour and modelled pads, and fielders vary in height. Between balls nobody is a statue: fielders wait hands on hips or behind the back and
     shift their weight. A fielder bends down to a ground ball and has it in his hand until he throws; the keeper
     or bowler at the stumps takes the throw; the keeper moves across to a ball's line, stays down for a low one and
     gathers it. At a wicket the bowler, keeper, catcher (with the ball) and close fielders celebrate, the umpire gives the finger
@@ -242,7 +241,7 @@ on a phone too. Modes:
     bowler turned to the umpire, arms up. Batters slide their bats in at the end of a run, and a sweep goes down on
     one knee. The bowler runs on bent over after the release; the batter relaxes once his stroke is over, the bat
     down and out of his stride, and the non-striker gets back in his ground; a bowler who beats the bat by a whisker
-    puts his hands on his head; the slips crouch low as the bowler arrives; the keeper lobs a ball he has gathered on to a slip; everyone blinks. The camera keeps a square cut in the picture. At night each player throws four faint shadows from the floodlight towers. Against spin the camera
+    puts his hands on his head; the slips crouch low as the bowler arrives; the keeper lobs a ball he has gathered on to a slip. The camera keeps a square cut in the picture. At night each player throws four faint shadows from the floodlight towers. Against spin the camera
     rises to see over the keeper, who stands up to the stumps; the sightscreen is panelled.
     Not yet in a Test or with two players. See
     [docs/physics_play_research.md](docs/physics_play_research.md) and

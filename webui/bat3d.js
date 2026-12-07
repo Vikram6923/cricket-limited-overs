@@ -632,6 +632,62 @@ const BAT3D = (() => {
     });
     return (KIT_TEX[k] = t);
   }
+  /* the kit's paint on the body's shirt and trousers (b3body.js: dress), drawn per pixel from where the pixel is
+     on the body at rest (MakeHuman's pose: metres, facing +z, his left +x, the arms hanging out and down; measured
+     on b3model.bin's shirt): the team's accent round the collar and the cuffs (the sleeve ends
+     square to the arm, at 0.68|x| - 0.73y = -0.739), darker side panels, the name over the number on the back
+     and a badge on the left of the chest (kitTex), and on the trousers a stripe down the outside of each leg. On
+     top of the kit's own folds and seams. One material per player (his name and number), one program for all. */
+  const PAINT_VS = ['varying vec3 vRest;\nvarying vec3 vRestN;\nvoid main() {', 'vRest = position; vRestN = normal;\n#include <begin_vertex>'];
+  const SHIRT_FS = `
+    vec3 kp = vRest, kn = normalize(vRestN), kc = diffuseColor.rgb;
+    float kax = abs(kp.x);
+    bool karm = kax > 0.2 && kp.y > 1.2 && kp.y < 1.44 && 0.68 * kax - 0.73 * kp.y > -0.80;
+    if (karm) {
+      if (0.68 * kax - 0.73 * kp.y > -0.739 - 0.02) kc = kAccent;
+    } else {
+      // the neckline is near an ellipse round the neck (8.5 cm either side, 7.5 cm front and back of z 1.5 cm)
+      float kcol = length(vec2(kp.x / 0.085, (kp.z - 0.015) / 0.075));
+      if (kp.y > 1.38 && kcol < 1.22) kc = kAccent;
+      else {
+        if (kax > 0.11 && kp.y < 1.36) kc *= mix(1.0, 0.76, smoothstep(0.68, 0.88, abs(kn.x)));
+        if (kn.z < -0.3 && kp.z < -0.02 && kax < 0.16 && kp.y > 1.1 && kp.y < 1.42) {
+          vec4 kt = texture2D(kTex, vec2((0.5 - kp.x / 0.32) * 0.5, (kp.y - 1.1) / 0.32));
+          kc = mix(kc, kText, kt.a);
+        }
+        vec2 kb = vec2((kp.x - 0.08) / 0.07 + 0.5, (kp.y - 1.345) / 0.07 + 0.5);
+        if (kn.z > 0.3 && kp.z > 0.03 && kb.x > 0.0 && kb.x < 1.0 && kb.y > 0.0 && kb.y < 1.0) {
+          vec4 kt = texture2D(kTex, vec2(0.5 + kb.x * 0.5, kb.y));
+          kc = mix(kc, kt.rgb, kt.a);
+        }
+      }
+    }
+    diffuseColor.rgb = kc;`;
+  const LEGS_FS = `
+    vec3 kn = normalize(vRestN);
+    if (abs(vRest.x) > 0.06 && vRest.y > 0.12)
+      diffuseColor.rgb = mix(diffuseColor.rgb, kAccent, smoothstep(0.93, 0.97, kn.x * sign(vRest.x)) * (1.0 - smoothstep(0.12, 0.2, abs(kn.z))));`;
+  function paintMat(base, fs, U, key) {
+    if (MAT[key]) return MAT[key];
+    const m = base.clone();
+    m.onBeforeCompile = sh => {
+      Object.assign(sh.uniforms, U);
+      sh.vertexShader = sh.vertexShader.replace('void main() {', PAINT_VS[0]).replace('#include <begin_vertex>', PAINT_VS[1]);
+      sh.fragmentShader = sh.fragmentShader
+        .replace('void main() {', 'uniform vec3 kAccent, kText;\nuniform sampler2D kTex;\nvarying vec3 vRest;\nvarying vec3 vRestN;\nvoid main() {')
+        .replace('#include <color_fragment>', '#include <color_fragment>\n' + fs);
+    };
+    m.customProgramCacheKey = () => 'b3paint' + (fs === SHIRT_FS ? 's' : 'l');
+    return (MAT[key] = m);
+  }
+  function shirtMat(base, K, accent) {
+    const U = {kAccent: {value: new T.Color(accent)}, kText: {value: new T.Color(K.text || '#ffffff')},
+      kTex: {value: kitTex(K.name || '', K.num || '', K.short || '', K.text || '#ffffff', K.badge || '#' + base.color.getHexString())}};
+    return paintMat(base, SHIRT_FS, U, 'shirt|' + base.uuid + [accent, K.text, K.name, K.num, K.short, K.badge].join('|'));
+  }
+  function legsMat(base, accent) {
+    return paintMat(base, LEGS_FS, {kAccent: {value: new T.Color(accent)}, kText: {value: new T.Color()}, kTex: {value: null}}, 'legs|' + base.uuid + accent);
+  }
   /* a figure with joints (b3body.js poses it): a pelvis (it turns) with the legs on hip joints (thigh; knee: shin,
      pad; ankle: shoe), a spine (it leans, twists and bends) with the shaped torso, the neck, a head (it turns to the
      ball) with a helmet, cap or hat, and the arms on shoulder joints (sleeve; elbow: forearm; hand: glove or hand).
@@ -654,7 +710,10 @@ const BAT3D = (() => {
     // the shirt and trousers have the kit's folds and seams (b3body.js: kit); the shoes are the body's own
     const K = opt.kit || {};
     const fold = B3BODY.kit();
-    const body = B3BODY.dress(f, {shirt: mat(shirt, {roughness: 0.75, ...CLOTH, ...fold}), trousers: mat(opt.legs && opt.legs !== shirt ? opt.legs : dark(shirt), {roughness: 0.85, ...CLOTH, ...fold}), skin,
+    // painted with the side's accent, and with his name and number when he has a kit (shirtMat, legsMat)
+    const legC = opt.legs && opt.legs !== shirt ? opt.legs : dark(shirt), acc = K.accent || dark(legC);
+    const shirtM = mat(shirt, {roughness: 0.75, ...CLOTH, ...fold}), legsM = mat(legC, {roughness: 0.85, ...CLOTH, ...fold});
+    const body = B3BODY.dress(f, {shirt: opt.kit ? shirtMat(shirtM, K, acc) : shirtM, trousers: opt.kit ? legsMat(legsM, acc) : legsM, skin,
       hand: glove || skin}, lk);
     // gloved hands are the body's own hands in the glove's colour, a little bigger (a keeper's much bigger)
     if (body && glove) for (const b of f.body.bones) if (/^hand_[lr]$/.test(b.name)) b.scale.setScalar(opt.keeper ? 1.35 : 1.15);
@@ -2013,8 +2072,16 @@ const BAT3D = (() => {
         let dy = want - P.appealY; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
         f.g.rotation.y = P.appealY + dy * k * k * (3 - 2 * k);
       }
-      B3BODY.stand(f, {hands: 'up', crouch: f === F.keep ? 0.15 : 0.02, lean: -0.08, spread: 0.2, look: u});
+      easeIn(f, k, () => B3BODY.stand(f, {hands: 'up', crouch: f === F.keep ? 0.15 : 0.02, lean: -0.08, spread: 0.2, look: u}));
     }
+  }
+  /* a reaction coming in over its first moments from whatever he was doing (the bowler's captured follow-through,
+     the keeper's take) instead of jumping to it: k 0 to 1 */
+  function easeIn(f, k, pose) {
+    if (k >= 1) { pose(); return; }
+    const from = B3BODY.grab(f, f.easeFrom || (f.easeFrom = {q: {}, p: new T.Vector3()}));
+    pose();
+    B3BODY.blend(f, from, k * k * (3 - 2 * k));
   }
   /* a wicket: the bowler and the keeper (and the catcher once he has it and stopped) throw both arms up and bounce
      on their knees, turned to each other's end; from the moment the umpire's word is on screen to the end of the
@@ -2031,7 +2098,7 @@ const BAT3D = (() => {
     for (const f of new Set(who)) {
       if (!f || f.moving) continue;
       const k = Math.min(1, t / 0.25);
-      B3BODY.stand(f, {hands: k > 0.5 ? 'cheer' : 'up', crouch: 0.04 + bounce, lean: -0.06, spread: 0.16, look: F.bat.g.position.clone().setY(1.4)});
+      easeIn(f, Math.min(1, t / 0.3), () => B3BODY.stand(f, {hands: k > 0.5 ? 'cheer' : 'up', crouch: 0.04 + bounce, lean: -0.06, spread: 0.16, look: F.bat.g.position.clone().setY(1.4)}));
     }
     // the close fielders who are free go up too, a beat later the further away they are (the deep ones carry on)
     const bz = F.bowl.g.position, busy = new Set(P.moves.map(m => m.f));
