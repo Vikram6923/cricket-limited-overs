@@ -235,11 +235,16 @@ on a phone too. Modes:
     the swipe turned to match. Sixes, fours and wickets are replayed side-on in slow motion (a tap skips; it can be
     turned off). *Practise in the nets* (under *?*) bowls balls that do not count, from pace, left-arm swing,
     off-spin or leg-spin as you pick, with a chart of every ball's timing, the runs and the average, then takes you
-    back to the match ball. The ground is drawn as on television: bold mowing stripes, the fielding circle, grain
-    in the turf, the sky's light on the players, a crowd (drawn person by person: faces, caps, arms in the air) that jumps up for a boundary or a wicket, and a willow bat.
+    back to the match ball. The ground is drawn as on television: bold mowing stripes, the fielding circle, real
+    turf, cracks in the pitch and grain in the pads' leather and the bat's willow (photographed surfaces,
+    compressed for the graphics card), a real afternoon sky with clouds whose light falls on the players, a crowd (drawn person by person: faces, caps, arms in the air) that jumps up for a boundary or a wicket, and a willow bat.
     The players wear their team's kit, painted on their bodies' shirts and trousers (the collar and cuffs in its
     second colour, darker side panels, names and numbers on the backs, a badge on the chest, a stripe down the
-    trousers), helmets in the team's colour and modelled pads, and fielders vary in height. Between balls nobody is a statue: fielders wait hands on hips or behind the back and
+    trousers), batting and keeping gloves with a cuff in the team's colour, padded fingers and a leather palm,
+    helmets in the team's colour and modelled pads, and fielders vary in height. Caps and helmets are fitted to
+    each player's head (taller bodies carry the head higher, and a bigger skull gets a bigger cap) with the hair
+    tucked under them; about half the players have stubble or a beard, and a third of those without a helmet wear
+    sunglasses by day. Between balls nobody is a statue: fielders wait hands on hips or behind the back and
     shift their weight. A fielder bends down to a ground ball and has it in his hand until he throws; the keeper
     or bowler at the stumps takes the throw; the keeper moves across to a ball's line, stays down for a low one and
     gathers it. At a wicket the bowler, keeper, catcher (with the ball) and close fielders celebrate, the umpire gives the finger
@@ -711,6 +716,7 @@ python scripts/build_league_presets.py # every season of 11 leagues (+ home grou
 python scripts/build_home_grounds.py   # national sides' home grounds -> data/home_grounds.json
 python scripts/build_domestic_presets.py # Mushtaq Ali Trophy seasons -> data/domestic_seasons.json
 python scripts/build_first_class_presets.py # County Championship, Sheffield and Plunket Shield seasons -> data/first_class_seasons.json
+python scripts/build_surfaces.py       # the 3D view's real sky and the relief on the pitch, grass, pads and bat -> webui/b3tex/ (Poly Haven's CC0 assets; needs Node)
 python scripts/build_body.py           # the 3D view's people -> webui/b3model.bin + webui/b3tex/ (MakeHuman's CC0 assets, downloaded by hand into data/raw/makehuman/)
 python scripts/fetch_mocap.py          # free motion capture for fielding and running (54 CMU clips, ~25 MB) -> data/raw/mocap/cmu/
 blender -b --factory-startup --python scripts/fbx_to_bvh.py  # the bowling pack's FBX -> data/raw/mocap/unity_bowling/bvh/ (only with the pack: see Credits)
@@ -919,8 +925,15 @@ tests/             engine, tournament, mode and server tests; run_all.py runs th
 
 - **3D view: [three.js](https://threejs.org)** (r187, MIT licence, © three.js authors), kept unchanged in
   `webui/vendor/three/` with its licence file, and its post-processing add-ons (EffectComposer, GTAO, bloom,
-  output) from the same release in `webui/vendor/three/addons/`, changed only to import three.js from there. The ball physics (`webui/ballphys.js`) is this project's own, with
+  output) and loaders (KTX2, with its Basis Universal transcoder, Apache-2.0, and HDR) from the same release in
+  `webui/vendor/three/addons/`, changed only to import three.js from there. The ball physics (`webui/ballphys.js`) is this project's own, with
   numbers from published research on ball flight, swing and bounce (see the research doc).
+- **3D sky and surfaces: [Poly Haven](https://polyhaven.com)** (CC0): the day sky is *Kloofendal 48d Partly
+  Cloudy (Pure Sky)* by Greg Zaal and Jarod Guest; the relief on the pitch, pads and bat is from *Dry Ground 01*,
+  *Leather White* and *Fine Grained Wood* by Rob Tuytel, and on the grass from *Leafy Grass* by Charlotte
+  Baglioni. `scripts/build_surfaces.py` downloads them and encodes them to KTX2 in `webui/b3tex/` with
+  [Basis Universal](https://github.com/BinomialLLC/basis_universal)'s encoder (Apache-2.0; run at build time
+  only, not shipped).
 - **3D people: [MakeHuman](http://www.makehumancommunity.org)** (CC0): the base mesh, shape targets and
   game-engine skeleton from [MPFB 2](https://github.com/makehumancommunity/mpfb2), and the skins, eyes, brows,
   lashes, hair, kit and shoes from MakeHuman's CC0 system assets, packed into `webui/b3model.bin` and

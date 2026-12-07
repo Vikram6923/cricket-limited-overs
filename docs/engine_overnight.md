@@ -19,6 +19,48 @@ bodies (their own clothes, shoes, eyes, brows and hair) and lit them from an env
 - At the end of a run the batter reaches his bat out (round two) and then, still or turning for another run,
   keeps it grounded (main).
 
+## Loose ends after Stage 0 (2026-12-08)
+
+- **Head gear sat low on tall players.** The shape keys that make a body taller carry its head up to 6 cm higher,
+  but the skeleton is the same for everyone, so a cap, helmet or hat hung on the head bone at the file's skull
+  sat over the eyes. b3body.js's `skull(f)` now moves the anchor by as much as the player's eyes moved, and
+  `headFit` grows a cap or helmet for a bigger skull (most fit at 1.0, the largest seen at 1.024).
+- **Hair through caps**: the hair is drawn only below the cap's or hat's lower edge (`capHair`, a plane in the
+  skull's frame), so a fuller hairstyle no longer pokes through the crown.
+- **Faces**: stubble or a beard on about half the players (painted on the skin from its rest position: chin,
+  jaw, a cheek line from the mouth's corner to the sideburn, a moustache, soft at every edge), and sunglasses
+  on a third of those without a helmet, by day.
+- **Gloves**: the MakeHuman hands in the glove's colour carry a cuff in the team's colour with a white band at
+  the wrist, padded rolls across the fingers and a leather palm.
+- **Clothes two-sided**: with the arms up (the bowler's hands on his head after a near miss) the shirt opened at
+  the armpit and showed the ground through it.
+- **Phone size** (375 x 812): the 3D view, its controls and the replay fit; nothing to change.
+
+## Stage 0's last two: a real sky and KTX2 surfaces (2026-12-08)
+
+`scripts/build_surfaces.py` downloads CC0 Poly Haven assets and writes `webui/b3tex/` (about 1.4 MB in all):
+
+- **The sky**: *Kloofendal 48d Partly Cloudy (Pure Sky)*, 2k HDR. Its sun is 48 degrees up, ours 51, so the
+  picture is only turned (a whole number of columns) to put its sun at our sun's bearing. Two outputs: the
+  picture behind the stands (`sky_day.ktx2`, 189 KB, exposed to a clear afternoon blue) and a 256 x 128 linear
+  HDR (`sky_env.hdr`) with the sun's disc clipped out and scaled to the strength the drawn sky had, which
+  `envMap` uses for everything 15 degrees and more above the horizon (the stands and grass below stay drawn).
+  So the light all round changes colour and shape, not strength. Night keeps its drawn sky and stars.
+- **The surfaces' relief**: tiling normal maps (UASTC with RDO, mipmapped) and roughness maps (ETC1S) for the
+  grass (*Leafy Grass*, every 1.5 m, in place of the canvas bump), the pitch (*Dry Ground 01*, every metre), the
+  pads (*Leather White*; the pads gained UVs in metres) and the bat (*Fine Grained Wood*). The colours stay ours
+  (stripes, wear, cracks, stickers). The grass gains the most: crisp blades at the batter's feet where the
+  canvas bump was a blur; the pitch a finer grain; the pads and bat a little, close up.
+- **Encoder**: KTX-Software's installer needs administrator rights, so the build runs Basis Universal's own
+  encoder (`basisu_st.wasm`, v2.50, WASI) under Node (`scripts/wasi_run.mjs`); toktx is used instead if it is on
+  the PATH. Only ETC1S and UASTC LDR 4x4 are used: three.js r187's transcoder reads both.
+- **Loading**: three.js r187's KTX2Loader (with its Basis transcoder, 585 KB, and zstd) and HDRLoader, vendored.
+  The textures load beside the bodies; the first ball waits for them (5 s at most) before dressing the players
+  and the warm-up, so the shaders are compiled with them. On this laptop the GPU takes them as BC7, and the
+  first ball was ready in 3.7 to 6.6 s (it was about 5 s before: the bodies dominate).
+
+Not done: WebGPURenderer (it would bring TRAA and cascaded shadows, but means porting the custom shaders).
+
 ## Stage 0 finished: post-processing and shader warm-up (2026-12-07)
 
 Stage 0 of the plan in `reports/Cricket game graphics and engine choice.md` (fix the web view) had the shadows,
@@ -46,8 +88,8 @@ the environment light and the surface grain; this adds the rest that runs in Web
   load the first ball's first frame took 2.5 s without it and 0.23 s with it; getting the ball ready took about
   the same time either way (about 5 s, mostly loading the bodies).
 
-Not done from Stage 0: KTX2 PBR textures (no CC0 sources picked yet), a real HDR sky in place of the generated
-one, and WebGPURenderer (it would bring TRAA and cascaded shadows, but means porting the custom shaders).
+Not done from Stage 0 then: KTX2 PBR textures, a real HDR sky (both done the next day, above), and WebGPURenderer
+(it would bring TRAA and cascaded shadows, but means porting the custom shaders).
 
 ## Morning report
 

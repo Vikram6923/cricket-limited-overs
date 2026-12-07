@@ -17,7 +17,7 @@
 'use strict';
 
 const BAT3D = (() => {
-  let T = null, FX = null, loading = null, S = null;
+  let T = null, FX = null, LDR = null, loading = null, S = null;
   const OFFSET_KEY = 'bat3d.offset', LOFT_KEY = 'bat3d.loft', LEVEL_KEY = 'bat3d.level';
   /* how hard: the timing window times this (Cricket Red, BLIC and Real Cricket all have levels; docs/engine_overnight.md) */
   const LEVELS = {easy: {w: 1.5, word: 'Easy'}, normal: {w: 1, word: 'Normal'}, hard: {w: 0.7, word: 'Hard'}};
@@ -54,10 +54,12 @@ const BAT3D = (() => {
     const fx = Promise.all(['postprocessing/EffectComposer.js', 'postprocessing/RenderPass.js', 'postprocessing/GTAOPass.js',
       'postprocessing/UnrealBloomPass.js', 'postprocessing/OutputPass.js'].map(add))
       .then(ms => Object.assign({}, ...ms)).catch(() => null);
+    // and its loaders for the real sky and the surfaces' relief (loadSurfaces)
+    const ldr = Promise.all(['loaders/KTX2Loader.js', 'loaders/HDRLoader.js'].map(add)).then(ms => Object.assign({}, ...ms)).catch(() => null);
     if (!loading) loading = Promise.all([import('/ui/vendor/three/three.module.js'),
       fetch('/ui/b3model.bin').then(r => (r.ok ? r.arrayBuffer() : null)).catch(() => null),
-      json('/ui/b3moves.json'), json('/ui/b3bowl.json'), fx]).then(([m, body, mv, bw, f]) => {
-      T = m; FX = f; B3BODY.init(m); B3BODY.moves(mv, bw);
+      json('/ui/b3moves.json'), json('/ui/b3bowl.json'), fx, ldr]).then(([m, body, mv, bw, f, l]) => {
+      T = m; FX = f; LDR = l; B3BODY.init(m); B3BODY.moves(mv, bw);
       if (body) try { return B3BODY.model(body).ready; } catch (e) { /* the shaped figures, then */ }
     });
     return loading;
@@ -433,8 +435,10 @@ const BAT3D = (() => {
      about 23 degrees up, so a helmet or the ball shows them). three.js blurs it (PMREM) into the soft light from every
      direction and the reflections in glossy things; the hemisphere light was a crude stand-in for this. The sun is
      not in it (the sun's own light does that, with its shadows). Laid out as three.js reads an equirectangular map:
-     row 0 is straight down, u = 0.5 looks along +x. */
-  function envMap(night) {
+     row 0 is straight down, u = 0.5 looks along +x. By day the sky part is the real sky's (sky: sky_env.hdr, its
+     sun taken out and its strength matched to the drawn one's: scripts/build_surfaces.py) when it has loaded. */
+  function envMap(night, sky) {
+    const sd = sky && sky.image && sky.image.data, sw = sd ? sky.image.width : 0, sh = sd ? sky.image.height : 0;
     const W = 256, H = 128, px = new Float32Array(W * H * 4);
     const floods = [0, 1, 2, 3].map(k => { const a = (45 + 90 * k) * D2R, rr = BP.ROPE + 70; return new T.Vector3(Math.sin(a) * rr, 60, -Math.cos(a) * rr).normalize(); });
     const d = new T.Vector3(), mix = (a, b, k) => a.map((x, i) => x + (b[i] - x) * k);
@@ -446,7 +450,11 @@ const BAT3D = (() => {
         if (y < 0) col = night ? [0.02, 0.05, 0.018] : [0.06, 0.13, 0.04];                       // the lit grass
         else if (el < 15 * D2R) col = night ? [0.012, 0.013, 0.018] : mix([0.10, 0.10, 0.11], [0.22, 0.24, 0.27], el / (15 * D2R));   // the stands
         else { const k = (el - 15 * D2R) / (75 * D2R);                                            // the sky
-          col = night ? mix([0.03, 0.04, 0.07], [0.002, 0.003, 0.008], Math.sqrt(k)) : mix([0.80, 0.85, 0.90], [0.45, 0.58, 0.82], Math.sqrt(k)); }
+          if (night) col = mix([0.03, 0.04, 0.07], [0.002, 0.003, 0.008], Math.sqrt(k));
+          else if (sd) {                                      // the real sky's pixel there (its rows run top down)
+            const o = 4 * (Math.min(sh - 1, Math.floor((0.5 - el / Math.PI) * sh)) * sw + Math.min(sw - 1, Math.floor((i + 0.5) / W * sw)));
+            col = [sd[o], sd[o + 1], sd[o + 2]];
+          } else col = mix([0.80, 0.85, 0.90], [0.45, 0.58, 0.82], Math.sqrt(k)); }
         if (night) for (const f of floods) { const a = d.angleTo(f); if (a < 0.09) col = col.map(x => x + 40 * (1 - a / 0.09) ** 2); }
         px.set([col[0], col[1], col[2], 1], 4 * (j * W + i));
       }
@@ -673,6 +681,34 @@ const BAT3D = (() => {
     vec3 kn = normalize(vRestN);
     if (abs(vRest.x) > 0.06 && vRest.y > 0.12)
       diffuseColor.rgb = mix(diffuseColor.rgb, kAccent, smoothstep(0.93, 0.97, kn.x * sign(vRest.x)) * (1.0 - smoothstep(0.12, 0.2, abs(kn.z))));`;
+  /* batting and keeping gloves on the body's hands (measured at rest on the left hand, the right mirrored: the wrist
+     at (0.503, 1.062, 0.208), the hand running along d to the fingertips 0.2 m on, the back of the hand facing nb):
+     a cuff in the team's colour with a white band over the wrist, padded rolls across the fingers, a leather palm */
+  const GLOVE_FS = `
+    vec3 kp = vec3(abs(vRest.x), vRest.y, vRest.z), kn = normalize(vRestN);
+    kn.x *= sign(vRest.x);
+    float ks = dot(kp - vec3(0.503, 1.062, 0.208), vec3(0.429, -0.474, 0.769));
+    vec3 kc = diffuseColor.rgb;
+    if (ks < 0.035) kc = (ks > 0.012 && ks < 0.02) ? vec3(0.95) : kAccent;
+    else if (dot(kn, vec3(0.747, 0.665, -0.007)) < -0.35) kc = vec3(0.62, 0.58, 0.52);
+    else if (ks > 0.1) kc *= 0.8 + 0.2 * sqrt(abs(sin((ks - 0.1) / 0.019 * 3.14159)));
+    diffuseColor.rgb = kc;`;
+  /* a beard or stubble on the skin (measured at rest down the middle of the face: under the chin at y 1.49, the
+     mouth 1.545, the nose's tip 1.57, the eyes 1.62; the face's front at z 0.15): over the chin and along the jaw,
+     up the cheeks to the sideburns, and a moustache, not on the lips; kAccent is the hair's colour, kText.r how
+     thick (stubble about 0.4, a full beard 0.9) */
+  const BEARD_FS = `
+    vec3 kp = vRest;
+    float kax = abs(kp.x);
+    if (kp.y > 1.465 && kp.y < 1.62 && kp.z > 0.0 && kax < 0.085) {
+      // the cheek line runs from the corner of the mouth up to the sideburn, soft at every edge
+      float ktop = mix(1.54, 1.6, smoothstep(0.02, 0.07, kax));
+      float kw = (1.0 - smoothstep(ktop - 0.014, ktop, kp.y)) * smoothstep(0.0, 0.035, kp.z) * (1.0 - smoothstep(0.068, 0.082, kax));
+      float kmo = (1.0 - smoothstep(0.022, 0.028, kax)) * smoothstep(1.548, 1.551, kp.y) * (1.0 - smoothstep(1.56, 1.564, kp.y)) * step(0.13, kp.z);
+      float klip = (1.0 - smoothstep(0.018, 0.024, kax)) * smoothstep(1.535, 1.538, kp.y) * (1.0 - smoothstep(1.546, 1.549, kp.y)) * step(0.14, kp.z);
+      float kg = 0.75 + 0.25 * fract(sin(dot(floor(kp * 900.0), vec3(12.9898, 78.233, 37.719))) * 43758.5453);
+      diffuseColor.rgb = mix(diffuseColor.rgb, kAccent, clamp(max(kw, kmo) * (1.0 - klip), 0.0, 1.0) * kText.r * kg * smoothstep(1.465, 1.48, kp.y));
+    }`;
   function paintMat(base, fs, U, key) {
     if (MAT[key]) return MAT[key];
     const m = base.clone();
@@ -683,13 +719,16 @@ const BAT3D = (() => {
         .replace('void main() {', 'uniform vec3 kAccent, kText;\nuniform sampler2D kTex;\nvarying vec3 vRest;\nvarying vec3 vRestN;\nvoid main() {')
         .replace('#include <color_fragment>', '#include <color_fragment>\n' + fs);
     };
-    m.customProgramCacheKey = () => 'b3paint' + (fs === SHIRT_FS ? 's' : 'l');
+    m.customProgramCacheKey = () => 'b3paint' + (fs === SHIRT_FS ? 's' : fs === GLOVE_FS ? 'g' : fs === BEARD_FS ? 'b' : 'l');
     return (MAT[key] = m);
   }
   function shirtMat(base, K, accent) {
     const U = {kAccent: {value: new T.Color(accent)}, kText: {value: new T.Color(K.text || '#ffffff')},
       kTex: {value: kitTex(K.name || '', K.num || '', K.short || '', K.text || '#ffffff', K.badge || '#' + base.color.getHexString())}};
     return paintMat(base, SHIRT_FS, U, 'shirt|' + base.uuid + [accent, K.text, K.name, K.num, K.short, K.badge].join('|'));
+  }
+  function gloveMat(base, accent) {
+    return paintMat(base, GLOVE_FS, {kAccent: {value: new T.Color(accent)}, kText: {value: new T.Color()}, kTex: {value: null}}, 'glove|' + base.uuid + accent);
   }
   function legsMat(base, accent) {
     return paintMat(base, LEGS_FS, {kAccent: {value: new T.Color(accent)}, kText: {value: new T.Color()}, kTex: {value: null}}, 'legs|' + base.uuid + accent);
@@ -705,20 +744,27 @@ const BAT3D = (() => {
     const tone = opt.skin || SKINS[Math.floor(rng(opt.seed || shirt)() * SKINS.length)];
     const lk = B3BODY.look(rng(String(opt.seed || shirt) + ':look'), tone, {old: opt.hat ? 0.3 : undefined});
     if (opt.helmet || opt.cap || opt.hat) lk.keys['hair-flat'] = 1;   // the hair pressed down under it
-    const skin = lk.skin ? (MAT['skin' + tone] || (MAT['skin' + tone] = new T.MeshStandardMaterial({map: lk.skin, color: lk.tint, roughness: 0.6})))
+    const skin0 = lk.skin ? (MAT['skin' + tone] || (MAT['skin' + tone] = new T.MeshStandardMaterial({map: lk.skin, color: lk.tint, roughness: 0.6})))
       : mat(tone, {roughness: 0.65});
+    // about half have stubble or a beard; about a third of those without a helmet wear sunglasses by day
+    const rf = rng(String(opt.seed || shirt) + ':face'), beard = rf() < 0.45 ? Math.round((0.35 + 0.55 * rf()) * 10) / 10 : 0;
+    const shades = !opt.helmet && !(S && S.night) && rf() < 0.35;
+    const skin = beard ? paintMat(skin0, BEARD_FS, {kAccent: {value: new T.Color('#17120e')}, kText: {value: new T.Color(beard, 0, 0)}, kTex: {value: null}},
+      'beard|' + skin0.uuid + beard) : skin0;
     const cloth = mat(shirt), legs = mat(opt.legs || shirt), shoe = mat('#f2f2f2', {roughness: 0.55});
     const put = (parent, gm, m, x, y, z) => { const o = new T.Mesh(gm, m); o.position.set(x, y, z); o.castShadow = true; parent.add(o); return o; };
     // the body (b3body.js: dress), coloured for the kit; the shaped figure's own parts only without it
     // trousers in the team's colour a shade darker than the shirt, so the kit does not read as one piece
     const dark = c => '#' + new T.Color(c).multiplyScalar(0.78).getHexString();
-    const glove = opt.gloves ? mat(opt.gloves, {roughness: 0.7}) : null;
+    const glove = opt.gloves ? gloveMat(mat(opt.gloves, {roughness: 0.7}), (opt.kit && opt.kit.badge) || opt.legs || shirt) : null;
     // the shirt and trousers have the kit's folds and seams (b3body.js: kit); the shoes are the body's own
     const K = opt.kit || {};
     const fold = B3BODY.kit();
     // painted with the side's accent, and with his name and number when he has a kit (shirtMat, legsMat)
     const legC = opt.legs && opt.legs !== shirt ? opt.legs : dark(shirt), acc = K.accent || dark(legC);
-    const shirtM = mat(shirt, {roughness: 0.75, ...CLOTH, ...fold}), legsM = mat(legC, {roughness: 0.85, ...CLOTH, ...fold});
+    // two-sided: there is no body under the clothes, so where the cloth stretches open (an armpit with the arms up)
+    // the inside of the far side shows, not the ground through it
+    const shirtM = mat(shirt, {roughness: 0.75, ...CLOTH, ...fold, side: T.DoubleSide}), legsM = mat(legC, {roughness: 0.85, ...CLOTH, ...fold, side: T.DoubleSide});
     const body = B3BODY.dress(f, {shirt: opt.kit ? shirtMat(shirtM, K, acc) : shirtM, trousers: opt.kit ? legsMat(legsM, acc) : legsM, skin,
       hand: glove || skin}, lk);
     // gloved hands are the body's own hands in the glove's colour, a little bigger (a keeper's much bigger)
@@ -733,7 +779,7 @@ const BAT3D = (() => {
       const knee = f['knee' + k];
       part(knee, geo('shin', () => new T.CapsuleGeometry(0.06, 0.32, 4, 12)), legs, 0, -0.215, 0);
       if (opt.pads) {
-        put(knee, geo(opt.keeper ? 'kpad' : 'pad', () => padGeo(!!opt.keeper)), mat('#ffffff', {roughness: 0.55, vertexColors: true, side: T.DoubleSide}), 0, 0, 0.012);
+        put(knee, geo(opt.keeper ? 'kpad' : 'pad', () => padGeo(!!opt.keeper)), mat('#ffffff', {roughness: 0.55, vertexColors: true, side: T.DoubleSide, ...relief('pad', 1 / 0.15, 1 / 0.15, 1.3)}), 0, 0, 0.012);
         put(knee, geo('straps', strapGeo), mat('#d8dade', {roughness: 0.7}), 0, 0, 0.012);
       }
       part(f['ankle' + k], geo('shoe', () => new T.BoxGeometry(0.11, 0.07, 0.26)), shoe, 0, -0.035, 0.045);
@@ -752,13 +798,15 @@ const BAT3D = (() => {
       // the eyes; ear guards down to the jaw; the peak over the eyes; a grille of three bars in front of the face
       // (eyes, mouth, chin) with a bar down the middle and one each side into the ear guards
       const hm = mat(opt.helmet, {roughness: 0.4, clearcoat: 0.8, clearcoatRoughness: 0.12, side: T.DoubleSide}), metal = mat('#9aa3ad', {roughness: 0.3, metalness: 0.7});
-      rim(geo('shell', () => new T.SphereGeometry(0.118, 28, 16, 0, Math.PI * 2, 0, Math.PI * 0.57)), hm, 0, 0.005, -0.008, -0.4, 0.93, 0.92, 1);
+      // the shell and ear guards a little bigger on a bigger head (B3BODY.headFit), so the scalp stays inside
+      const k = body ? Math.max(1, B3BODY.headFit(f, [0, 0.005, -0.008], [0.118 * 0.93, 0.118 * 0.92, 0.118]) * 1.02) : 1;
+      rim(geo('shell', () => new T.SphereGeometry(0.118, 28, 16, 0, Math.PI * 2, 0, Math.PI * 0.57)), hm, 0, 0.005, -0.008, -0.4, 0.93 * k, 0.92 * k, k);
       for (const s of [1, -1]) {
         const ear = geo('ear' + s, () => new T.SphereGeometry(0.118, 10, 6, s > 0 ? Math.PI - 0.6 : -0.3, 0.9, Math.PI * 0.42, Math.PI * 0.3));
-        rim(ear, hm, 0, 0.005, -0.008, 0, 0.93, 0.92, 1);
+        rim(ear, hm, 0, 0.005, -0.008, 0, 0.93 * k, 0.92 * k, k);
         rim(geo('strut', () => new T.CylinderGeometry(0.005, 0.005, 0.1, 6)), metal, s * 0.105, -0.07, -0.02);
       }
-      rim(geo('peak', () => new T.CylinderGeometry(0.17, 0.17, 0.007, 24, 1, false, -Math.PI / 2, Math.PI)), hm, 0, 0.026, 0, 0.14, 0.66, 1, 1);
+      rim(geo('peak', () => new T.CylinderGeometry(0.17, 0.17, 0.007, 24, 1, false, -Math.PI / 2, Math.PI)), hm, 0, 0.036, 0, 0.14, 0.66, 1, 1);
       for (const [y, r] of [[-0.045, 0.15], [-0.085, 0.145], [-0.12, 0.13]])
         rim(geo('grille' + r, () => new T.TorusGeometry(r, 0.005, 5, 20, Math.PI)), metal, 0, y, -0.02, Math.PI / 2, 0.75, 1, 1);
       rim(geo('bar', () => new T.CylinderGeometry(0.005, 0.005, 0.08, 6)), metal, 0, -0.083, 0.118, 0.26);
@@ -767,11 +815,29 @@ const BAT3D = (() => {
       const hm = mat(opt.hat);
       rim(geo('brim', () => new T.CylinderGeometry(0.19, 0.19, 0.01, 28)), hm, 0, 0.025, -0.005, 0.05);
       rim(geo('crown', () => new T.CylinderGeometry(0.1, 0.108, 0.1, 22)), hm, 0, 0.075, -0.005, 0.05, 1, 1, 1.05);
+      if (body) B3BODY.capHair(f, 0.03, -0.05);
     } else if (opt.cap) {
       // a cap: the crown over the top of the head, its front edge on the forehead, and the bill over the eyes
       const hm = mat(opt.cap, {side: T.DoubleSide});
-      rim(geo('cap', () => new T.SphereGeometry(0.106, 22, 12, 0, Math.PI * 2, 0, Math.PI / 2)), hm, 0, 0.004, -0.008, -0.2, 0.9, 0.9, 1.04);
-      rim(geo('visor', () => new T.CylinderGeometry(0.165, 0.165, 0.008, 20, 1, false, -Math.PI / 2, Math.PI)), hm, 0, 0.02, 0, 0.15, 0.6, 1, 1);
+      // fitted to his head (B3BODY.headFit: a bigger skull, a bigger cap)
+      const k = body ? Math.max(1, B3BODY.headFit(f, [0, -0.003, -0.01], [0.106 * 0.94, 0.106 * 0.94, 0.106 * 1.07]) * 1.03) : 1;
+      rim(geo('cap', () => new T.SphereGeometry(0.106, 22, 12, 0, Math.PI * 2, 0, Math.PI / 2)), hm, 0, -0.003, -0.01, -0.1, 0.94 * k, 0.94 * k, 1.07 * k);
+      rim(geo('visor', () => new T.CylinderGeometry(0.165, 0.165, 0.008, 20, 1, false, -Math.PI / 2, Math.PI)), hm, 0, 0.02, 0, 0.15, 0.6 * k, 1, k);
+      // the hair only below the cap's edge (it tilts back 0.1 rad about its middle 1 cm back of the skull's)
+      if (body) B3BODY.capHair(f, 0.002, 0.1);
+    }
+    if (shades && body) {
+      // sunglasses: two dark lenses, a little wrapped, just in front of the eyes (7.1 cm forward of the skull's middle
+      // and 1.6 cm below it; the eyes' fronts about 9 cm forward), a bar over them and arms back over the ears
+      const lens = mat('#07090c', {roughness: 0.08, metalness: 0.4}), frame = mat('#15171a', {roughness: 0.35});
+      for (const sx of [1, -1]) {
+        const l = rim(geo('lens', () => new T.SphereGeometry(0.03, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2)), lens, sx * 0.032, -0.016, 0.097, Math.PI / 2, 0.92, 0.22, 0.66);
+        l.rotation.z = sx * -0.15; l.castShadow = false;
+        // the arm from the lens's outer edge back along the temple to the ear, against the side of the head
+        const a = rim(geo('arm', () => new T.BoxGeometry(0.004, 0.005, 0.1)), frame, sx * 0.071, -0.009, 0.045);
+        a.rotation.y = sx * -0.16; a.castShadow = false;
+      }
+      rim(geo('bridge', () => new T.BoxGeometry(0.126, 0.006, 0.006)), frame, 0, -0.001, 0.099).castShadow = false;
     }
     for (const k of ['L', 'R']) {
       part(f['sh' + k], geo('upper', () => new T.CapsuleGeometry(0.046, 0.16, 4, 10)), skin, 0, -0.17, 0);
@@ -830,7 +896,7 @@ const BAT3D = (() => {
      keeper's is shorter and lighter. */
   function padGeo(keeper) {
     const NT = 30, NY = 44, th0 = -2.0, th1 = 2.0, y0 = keeper ? -0.43 : -0.47, y1 = keeper ? 0.1 : 0.17;
-    const pos = [], col = [], idx = [];
+    const pos = [], col = [], uv = [], idx = [];
     for (let j = 0; j <= NY; j++) {
       const y = y0 + (y1 - y0) * j / NY;
       const kneeK = Math.max(0, 1 - Math.abs(y - 0.01) / 0.085);                    // the knee roll
@@ -847,6 +913,7 @@ const BAT3D = (() => {
         const bump = (kneeK > 0.25 ? 0.009 * roll : 0.008 * Math.sqrt(cane)) * Math.max(0, front + 0.3) * Math.max(0, edge);
         const rr = r + bump + 0.012 * Math.max(0, -front);                          // the wings stand off the leg
         pos.push(Math.sin(th) * rr * 1.06, y, Math.cos(th) * rr * 0.86 + 0.03);
+        uv.push(th * 0.08, y);                                                       // in metres, for the leather's grain
         const shade = 0.8 + 0.2 * (kneeK > 0.25 ? roll : Math.sqrt(cane));
         col.push(shade, shade, shade * 0.985);
       }
@@ -858,6 +925,7 @@ const BAT3D = (() => {
     const g = new T.BufferGeometry();
     g.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
     g.setAttribute('color', new T.Float32BufferAttribute(col, 3));
+    g.setAttribute('uv', new T.Float32BufferAttribute(uv, 2));
     g.setIndex(idx); g.computeVertexNormals();
     return g;
   }
@@ -914,7 +982,7 @@ const BAT3D = (() => {
       gm.translate(0, 0, -0.013); return gm;
     });
     const g = new T.Group();
-    const b = new T.Mesh(blade, mat('#ffffff', {map: MAT.batTex || (MAT.batTex = batTex()), roughness: 0.5})); b.castShadow = true;
+    const b = new T.Mesh(blade, mat('#ffffff', {map: MAT.batTex || (MAT.batTex = batTex()), roughness: 0.5, ...relief('willow', 1 / 0.25, 1 / 0.25, 1)})); b.castShadow = true;
     const sp = new T.Mesh(geo('splice', () => new T.CylinderGeometry(0.019, 0.022, 0.06, 10)), mat('#d9bd86', {roughness: 0.55})); sp.position.y = -0.2;
     const hd = new T.Mesh(geo('grip', () => new T.CylinderGeometry(0.018, 0.018, 0.27, 12)), mat(grip, {roughness: 0.9})); hd.position.y = -0.05; hd.castShadow = true;
     g.add(b, sp, hd);
@@ -1123,7 +1191,7 @@ const BAT3D = (() => {
     hkG.add(lane, zone, zoneEdge, pitchMk, impMk, hkBall);
     const hkObj = {g: hkG, lane, zone, zoneEdge, pitchMk, impMk, ball: hkBall, pathM, predM, path: null, pred: null};
 
-    const lit = {env, hemi, sky, skyD, stars, boardM, lamp, stands: [[people, '#ffffff', '#5d6578'], [concrete, '#8d939c', '#3e434d'], [tierM, '#5c636e', '#2b2f37'], [roofM, '#e9ecef', '#4a505c']], glows, fills, sunDay: sun.position.clone(), flood: towers[3], towerXZ: towers.map(t => [t.x, t.z])};
+    const lit = {env, hemi, sky, skyD, stars, ground, boardM, lamp, stands: [[people, '#ffffff', '#5d6578'], [concrete, '#8d939c', '#3e434d'], [tierM, '#5c636e', '#2b2f37'], [roofM, '#e9ecef', '#4a505c']], glows, fills, sunDay: sun.position.clone(), flood: towers[3], towerXZ: towers.map(t => [t.x, t.z])};
     S = {wrap, canvas, renderer, scene, camera, sun, lit, hkObj, night: lsGetN(NIGHT_KEY, 1) === 1, near, far, ballM, ballSh, puff, dust, aid, trail, trailPts: [], pitchM: pitch, scuffs: [], figs: {}, bat: null, raf: 0, last: 0, st: 'idle',
       look: new T.Vector3(0, 0.8, -14), camPos: new T.Vector3(0, 2.3, 5.8), loft: lsGetN(LOFT_KEY, 0) === 1, hi: lsGetN(GFX_KEY, 1) === 1,
       aidOn: lsGetN(AID_KEY, 0) === 1, fxQ: lsGetN(FXQ_KEY, 3), replayOn: lsGetN(REPLAY_KEY, 1) === 1, tv: lsGetN(CAM_KEY, 0) === 1};
@@ -1135,6 +1203,7 @@ const BAT3D = (() => {
     wirePanel();
     applyGfx();
     applyNight();
+    S.surf = loadSurfaces(renderer).then(applySurfaces);
   }
   /* Sharp: shadows from the sun, the post-processing (fxBuild) and the screen's full pixel density (up to 2x; 1x at
      the post-processing's levels 1 and 2: fxWatch); Fast: blob shadows, 1x, drawn straight to the screen */
@@ -1240,6 +1309,58 @@ const BAT3D = (() => {
   /* before the first ball: every material's shader compiled (in parallel where the browser can) for everything in
      the ground, the hidden parts too (the night's glows and stars, the ball, the replay's marks), as drawn into the
      post-processing's buffer, so the first delivery does not stutter while the GPU builds them */
+  /* the real sky and the surfaces' fine relief (scripts/build_surfaces.py: webui/b3tex/): KTX2 pictures, which stay
+     compressed on the graphics card (the decoder picks the card's own format), and a small HDR sky for the light
+     all round. Loaded once, after the first renderer exists; anything missing leaves the drawn sky and the canvas
+     grain as before. */
+  let SURF = null;
+  const SURF_NAMES = ['sky_day', 'grass_n', 'grass_r', 'pitch_n', 'pitch_r', 'pad_n', 'pad_r', 'willow_n', 'willow_r'];
+  function loadSurfaces(renderer) {
+    if (SURF) return SURF;
+    if (!LDR) return (SURF = Promise.resolve(null));
+    const k2 = new LDR.KTX2Loader().setTranscoderPath('/ui/vendor/three/addons/libs/basis/').detectSupport(renderer);
+    const tex = n => k2.loadAsync('/ui/b3tex/' + n + '.ktx2').then(t => { t.wrapS = t.wrapT = T.RepeatWrapping; t.anisotropy = ANISO; return t; }).catch(() => null);
+    const env = new LDR.HDRLoader().setDataType(T.FloatType).loadAsync('/ui/b3tex/sky_env.hdr').catch(() => null);
+    return (SURF = Promise.all([...SURF_NAMES.map(tex), env]).then(r => {
+      const o = {env: r[SURF_NAMES.length]};
+      SURF_NAMES.forEach((n, i) => { o[n] = r[i]; });
+      return o;
+    }));
+  }
+  /* a surface's relief, tiled every `size` metres along u and v (sizes in the mesh's own UV units): its normal
+     and roughness maps as material options; none before they have loaded */
+  function relief(name, ru, rv, scale = 1) {
+    const o = S && S.tex, n = o && o[name + '_n'], r = o && o[name + '_r'];
+    if (!n) return {};
+    const k = name + ru + '|' + rv, U = S.texUse || (S.texUse = {});
+    if (!U[k]) {
+      const tile = t => { if (!t) return null; const c = t.clone(); c.repeat.set(ru, rv); c.needsUpdate = true; return c; };
+      U[k] = {normalMap: tile(n), roughnessMap: tile(r)};
+    }
+    return {normalMap: U[k].normalMap, normalScale: new T.Vector2(scale, scale), ...(U[k].roughnessMap ? {roughnessMap: U[k].roughnessMap} : {})};
+  }
+  function applySurfaces(o) {
+    if (!S || !o) return;
+    S.tex = o;
+    const L = S.lit;
+    // the outfield: the grass's blades every 1.5 m in place of the canvas bump; the pitch's fine cracks every metre
+    const R = BP.ROPE + 14, gm = L.ground.material;
+    Object.assign(gm, relief('grass', 2 * R / 1.5, 2 * R / 1.5, 0.8), {bumpMap: null, roughness: 1});
+    gm.needsUpdate = true;
+    const pm = S.pitchM.material;
+    Object.assign(pm, relief('pitch', 3.05, 24, 1.4), {bumpMap: null, roughness: 1});
+    pm.needsUpdate = true;
+    // the day sky: the real one behind the stands (turned to the view's sun by the build; a sphere seen from inside
+    // reads its picture mirrored and, the picture being compressed, upside down: both undone here), and in the
+    // light all round
+    if (o.sky_day) { const t = o.sky_day; t.repeat.set(-1, -1); t.anisotropy = 1; L.skyD = t; }
+    if (o.env) {
+      const pmrem = new T.PMREMGenerator(S.renderer);
+      L.env.day.dispose(); L.env.day = pmrem.fromEquirectangular(envMap(false, o.env)).texture;
+      pmrem.dispose();
+    }
+    applyNight();
+  }
   async function warmUp() {
     const hint = S.wrap.querySelector('.b3-hint'), was = hint.textContent;
     hint.textContent = 'Getting the ground ready…';
@@ -1719,7 +1840,7 @@ const BAT3D = (() => {
     S.pitchKey = key;
     const m = S.pitchM.material, old = m.map;
     // the same picture is the bump map: cracks and scuffs (darker) sit a little lower than the surface round them
-    m.map = m.bumpMap = pitchTex(d.ground.kind, Math.round(d.wear * 4) / 4); m.needsUpdate = true;
+    m.map = pitchTex(d.ground.kind, Math.round(d.wear * 4) / 4); m.bumpMap = m.normalMap ? null : m.map; m.needsUpdate = true;
     if (old) old.dispose();
   }
   /* the marks balls leave on the pitch, kept for the over */
@@ -1762,6 +1883,9 @@ const BAT3D = (() => {
     cancelAnimationFrame(S.raf);
     const over = `${q.match_key}|${q.state && q.state.innings}|${q.over}`;
     if (S.scuffOver !== over) { clearScuffs(); S.scuffOver = over; }
+    // the sky and the surfaces before the players are dressed and the warm-up, so the pads and bat have their
+    // relief and every shader is compiled with it (a slow network waits 5 s at most; they go on when they come)
+    if (!S.tex) await Promise.race([S.surf, new Promise(r => setTimeout(r, 5000))]);
     dressPitch(d);
     cast(q, d);
     if (!S.warm) await warmUp();

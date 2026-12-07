@@ -727,6 +727,72 @@ const B3BODY = (() => {
     return mesh;
   }
 
+  /* the hair under a cap or hat (bat3d.js): the figure's hair drawn only below the cap's lower edge, a plane in the
+     skull's frame (headGroup's) at height y0 over its middle rising by slope per metre forward; the hair above it,
+     which would poke through the cap wherever it is fuller than the cap, is not drawn. One material per edge and
+     colour, its picture's edge still smoothed (alpha to coverage). */
+  /* which of the body's vertices are in a region (hair, eye, ...): a mask, worked out once */
+  function regionV(name) {
+    const M = MODEL.masks || (MODEL.masks = {});
+    if (!M[name]) {
+      const ri = MODEL.regions.indexOf(name), ix = MODEL.geo.index.array, m = new Uint8Array(MODEL.geo.attributes.position.count);
+      for (const gr of MODEL.geo.groups) if (gr.materialIndex === ri) for (let k = gr.start; k < gr.start + gr.count; k++) m[ix[k]] = 1;
+      M[name] = m;
+    }
+    return M[name];
+  }
+  /* the middle of this figure's skull at rest: the file's, moved as far as his shape keys moved his eyes (a taller
+     body carries the head up to 6 cm higher on the same skeleton, and the head bone does not follow) */
+  function skull(f) {
+    const g = f.body && f.body.mesh.geometry;
+    if (!g || g === MODEL.geo) return SKULL;
+    if (!g.userData.skull) {
+      const E = regionV('eye'), P = g.attributes.position.array, P0 = MODEL.geo.attributes.position.array, d = [0, 0, 0];
+      let n = 0;
+      for (let v = 0, o = 0; v < E.length; v++, o += 3) if (E[v]) { n++; for (let a = 0; a < 3; a++) d[a] += P[o + a] - P0[o + a]; }
+      g.userData.skull = SKULL.map((x, a) => x + (n ? d[a] / n : 0));
+    }
+    return g.userData.skull;
+  }
+  /* how much bigger a cap or helmet (an ellipsoid in the skull's frame: middle c, half-widths r) must be to hold
+     this figure's head as its shape keys made it: the largest of each scalp vertex's distance from c over the
+     ellipsoid's, the hair left out (capHair hides it); at least 1. Kept on the shaped body. */
+  function headFit(f, c, r) {
+    const g = f.body && f.body.mesh.geometry;
+    if (!g) return 1;
+    const key = c.join() + '|' + r.join(), F = g.userData.fit || (g.userData.fit = {});
+    if (F[key]) return F[key];
+    const P = g.attributes.position.array, H = regionV('hair'), sk = skull(f);
+    let best = 1;
+    for (let v = 0, o = 0; v < H.length; v++, o += 3) {
+      if (H[v]) continue;
+      const y = P[o + 1] - sk[1] - c[1];
+      if (y < 0.02 || y > 0.2) continue;
+      const x = P[o] - sk[0] - c[0], z = P[o + 2] - sk[2] - c[2];
+      if (Math.abs(x) > 0.15 || Math.abs(z) > 0.18) continue;
+      best = Math.max(best, Math.hypot(x / r[0], y / r[1], z / r[2]));
+    }
+    return (F[key] = best);
+  }
+  const CAPHAIR = new Map();
+  function capHair(f, y0, slope) {
+    const m = f.body && f.body.mesh, i = MODEL ? MODEL.regions.indexOf('hair') : -1;
+    if (!m || i < 0) return;
+    const sk = skull(f), base = m.material[i], key = base.uuid + '|' + y0 + '|' + slope + '|' + sk.map(x => x.toFixed(3));
+    if (!CAPHAIR.has(key)) {
+      const c = base.clone();
+      c.onBeforeCompile = sh => {
+        sh.uniforms.kCut = {value: new T.Vector4(sk[1] + y0, sk[2], slope, 0)};
+        sh.vertexShader = sh.vertexShader.replace('void main() {', 'varying vec3 vRest;\nvoid main() {\nvRest = position;');
+        sh.fragmentShader = sh.fragmentShader.replace('void main() {', 'uniform vec4 kCut;\nvarying vec3 vRest;\nvoid main() {\nif (vRest.y > kCut.x + kCut.z * (vRest.z - kCut.y)) discard;');
+      };
+      c.customProgramCacheKey = () => 'b3caphair';
+      CAPHAIR.set(key, c);
+    }
+    m.material = m.material.slice();
+    m.material[i] = CAPHAIR.get(key);
+  }
+
   /* a group that stays on the body's head, for a helmet, cap or hat (bat3d.js): on the Head bone, in the model's
      own frame (metres, +y up, +z the way the face looks) with its origin at the middle of the skull (from the
      file): the eyes 7.1 cm forward and 1.6 cm below it; the skull 8.6 cm either side, 11.3 cm back and 10.5 cm
@@ -739,7 +805,7 @@ const B3BODY = (() => {
     if (!bd) return null;
     const i = MODEL.bones.findIndex(b => b.name === 'Head'), bind = new T.Group(), g = new T.Group();
     MODEL.ibm[i].decompose(bind.position, bind.quaternion, bind.scale);
-    g.position.set(...SKULL);
+    g.position.set(...skull(f));
     bind.add(g);
     bd.bones[i].add(bind);
     return g;
@@ -799,6 +865,6 @@ const B3BODY = (() => {
     }
   }
 
-  return {init, rig, ik2, solve, moves, hasMove, moveTime, moveRoot, bowlMove, play, grab, blend, stand, gait, bowl, bowlerAt, fitBowler, batter, throwArm, L, KIND, model, look, kit, dress, reshape, wear, grip, headGroup};
+  return {init, rig, ik2, solve, moves, hasMove, moveTime, moveRoot, bowlMove, play, grab, blend, stand, gait, bowl, bowlerAt, fitBowler, batter, throwArm, L, KIND, model, look, kit, dress, reshape, wear, grip, headGroup, capHair, headFit};
 })();
 if (typeof module !== 'undefined') module.exports = B3BODY;
