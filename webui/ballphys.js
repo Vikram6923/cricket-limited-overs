@@ -7,7 +7,8 @@
    angle is in degrees from straight back past the bowler, positive towards the batter's off side.
 
    Flight: gravity, drag ½ρC_D A v², a sideways swing force ½ρC_S A v² (C_S signed: + moves the ball to +x) and,
-   for a spinning ball, the Magnus force ½ρC_L A v² along ω × v, fixed 2 ms steps. Bounce (Cross's grip-or-slide
+   for a spinning ball, the Magnus force ½ρC_L A v² along ω × v, fixed 2 ms steps (a bounce is put at the
+   moment the ball reaches the ground, inside its step, so where it pitches does not hang on the step). Bounce (Cross's grip-or-slide
    model): restitution e for the vertical speed; the bottom of the ball slides on the pitch at the ball's speed
    plus its spin (v + ω × r), and friction either stops that slide (the ball grips and rolls off: it keeps 5/7 of
    its speed if it had no spin) or, when the friction μ(1 + e)v_n is not enough, slows it by that much. The same
@@ -28,6 +29,7 @@ const BP = (() => {
   const KS = 0.5 * RHO * AREA / MASS;             // swing: acceleration = KS C_S v²
   const DT = 0.002;
   const PITCH_LEN = 20.12, CREASE = 1.22, STUMP_W = 0.2286, STUMP_H = 0.711;
+  const WICKET_H = STUMP_H + 0.0127;                // the top of the bails: no more than 12.7 mm above the stumps (Law 8)
   const ROPE = 65, CENTRE_Z = -PITCH_LEN / 2;     // boundary radius around the middle of the pitch
   const ROLL_DECEL = 2.2;                         // m/s² on the outfield
   const D2R = Math.PI / 180;
@@ -46,14 +48,16 @@ const BP = (() => {
     const e = opt.e ?? 0.55, mu = opt.mu ?? 0.35, cs = opt.cs || 0, maxT = opt.maxT ?? 8;
     const KD = opt.drag === false ? 0 : K_DRAG, DEC = opt.decel ?? ROLL_DECEL;
     let p = [...p0], v = [...v0], t = 0, bounces = 0, rolling = false;
+    let dt = DT;                                          // shorter for the one step after a bounce (below)
     const w = opt.spin ? [...opt.spin] : null;
-    const out = [{t, p: [...p], v: [...v], ev: null, w: w && [...w]}];
+    const sample = ev => { const s = {t, p: [...p], v: [...v], ev, bounces}; if (w) s.w = [...w]; return s; };
+    const out = [sample(null)];
     while (t < maxT) {
       const sp = Math.hypot(v[0], v[1], v[2]);
       if (rolling) {
         const h = Math.hypot(v[0], v[2]);
-        if (h < 0.05) { v = [0, 0, 0]; out.push({t: t + DT, p: [...p], v: [...v], ev: 'stop'}); break; }
-        const k = Math.max(0, h - (DEC + KD * h * h) * DT) / h;
+        if (h < 0.05) { v = [0, 0, 0]; t += dt; out.push(sample('stop')); break; }
+        const k = Math.max(0, h - (DEC + KD * h * h) * dt) / h;
         v[0] *= k; v[2] *= k;
       } else {
         let mx = 0, my = 0, mz = 0;                       // Magnus: KS C_L v² (ω × v) / (|ω| |v|)
@@ -64,21 +68,25 @@ const BP = (() => {
             mx = k * (w[1] * v[2] - w[2] * v[1]); my = k * (w[2] * v[0] - w[0] * v[2]); mz = k * (w[0] * v[1] - w[1] * v[0]);
           }
         }
-        v[0] += (-KD * sp * v[0] + (bounces ? 0 : KS * cs * sp * sp) + mx) * DT;
-        v[1] += (-KD * sp * v[1] - G + my) * DT;
-        v[2] += (-KD * sp * v[2] + mz) * DT;
+        v[0] += (-KD * sp * v[0] + (bounces ? 0 : KS * cs * sp * sp) + mx) * dt;
+        v[1] += (-KD * sp * v[1] - G + my) * dt;
+        v[2] += (-KD * sp * v[2] + mz) * dt;
       }
-      p = [p[0] + v[0] * DT, p[1] + v[1] * DT, p[2] + v[2] * DT];
-      t += DT;
       let ev = null;
-      if (!rolling && p[1] < RADIUS && v[1] < 0) {
-        p[1] = RADIUS;
-        const vn = -v[1];
-        v[1] = (bounces ? Math.min(e, 0.45) : e) * vn;          // the outfield is softer than the pitch
+      if (!rolling && p[1] + v[1] * dt < RADIUS && v[1] < 0) {
+        // it reaches the ground part way through the step: bounce at that moment and place (the sample is taken
+        // there, off the 2 ms grid), then the next step makes up the rest of this one, so the grid is kept
+        const f = Math.min(1, Math.max(0, (p[1] - RADIUS) / -(v[1] * dt)));
+        p = [p[0] + v[0] * dt * f, RADIUS, p[2] + v[2] * dt * f];
+        t += dt * f;
+        dt *= 1 - f;
+        if (dt < 1e-9) dt = DT;                                // it landed at the end of the step: nothing to make up
+        const vn = -v[1], en = bounces ? Math.min(e, 0.45) : e;  // the outfield is softer than the pitch
+        v[1] = en * vn;
         // the bottom of the ball slides at v + ω × (0, -R, 0); friction grips it (stops the slide) or slows it
         const ux = v[0] + (w ? RADIUS * w[2] : 0), uz = v[2] - (w ? RADIUS * w[0] : 0), u = Math.hypot(ux, uz);
         if (u > 1e-9) {
-          const J = Math.min(mu * (1 + e) * vn, u * ALPHA / (1 + ALPHA));
+          const J = Math.min(mu * (1 + en) * vn, u * ALPHA / (1 + ALPHA));
           const jx = J * ux / u, jz = J * uz / u;
           v[0] -= jx; v[2] -= jz;
           if (w) { w[0] += jz / (ALPHA * RADIUS); w[2] -= jx / (ALPHA * RADIUS); }
@@ -87,9 +95,12 @@ const BP = (() => {
         bounces++;
         ev = bounces === 1 ? 'bounce' : 'bounce2';
         if (opt.roll !== false && v[1] < 0.8) { rolling = true; v[1] = 0; }
+      } else {
+        p = [p[0] + v[0] * dt, p[1] + v[1] * dt, p[2] + v[2] * dt];
+        t += dt;
+        dt = DT;
       }
-      const s = {t, p: [...p], v: [...v], ev, bounces};
-      if (w) s.w = [...w];
+      const s = sample(ev);
       out.push(s);
       if (opt.stop && opt.stop(s)) break;
     }
@@ -109,6 +120,16 @@ const BP = (() => {
   }
   /* the first sample where f(s) holds */
   const first = (path, f) => path.find(f) || null;
+  /* where the path first gets to z (linear between the samples either side), or null if it never does */
+  function crossing(path, z) {
+    const i = path.findIndex(s => s.p[2] >= z);
+    if (i < 0) return null;
+    if (i === 0) return path[0];
+    const a = path[i - 1], b = path[i], k = (z - a.p[2]) / ((b.p[2] - a.p[2]) || 1);
+    const s = {...b, t: a.t + (b.t - a.t) * k, p: a.p.map((x, j) => x + (b.p[j] - x) * k), ev: null};
+    s.p[2] = z;
+    return s;
+  }
 
   /* a field angle (degrees, + = off side) as a unit vector on the ground, for a right (1) or left (-1) hander */
   const dir = (a, hand) => [Math.sin(a * D2R) * hand, 0, -Math.cos(a * D2R)];
@@ -153,8 +174,8 @@ const BP = (() => {
     }
     const path = run(el, az);
     const bounce = first(path, s => s.ev === 'bounce');
-    const stumps = first(path, s => s.p[2] >= 0);
-    const hits = !!(stumps && Math.abs(stumps.p[0]) < STUMP_W / 2 + RADIUS && stumps.p[1] < STUMP_H + RADIUS);
+    const stumps = crossing(path, 0);
+    const hits = !!(stumps && Math.abs(stumps.p[0]) < STUMP_W / 2 + RADIUS && stumps.p[1] < WICKET_H + RADIUS);
     return {path, p0, bounce, stumps, hits, el, az};
   }
 
@@ -300,5 +321,5 @@ const BP = (() => {
 
   return {fly, at, first, dir, toRope, deliver, groundShot, airShot, flat, swing, ground, pitchBall, PITCHES,
     runDist, runTime, intercept, inField, FIELDER, BATTER,
-    PITCH_LEN, CREASE, STUMP_W, STUMP_H, ROPE, CENTRE_Z, RADIUS, DT, ROLL_DECEL};
+    crossing, PITCH_LEN, CREASE, STUMP_W, STUMP_H, WICKET_H, ROPE, CENTRE_Z, RADIUS, DT, ROLL_DECEL};
 })();

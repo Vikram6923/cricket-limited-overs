@@ -1025,7 +1025,7 @@ const BAT3D = (() => {
      The legs are the batter's own (shin and lower thigh on each side, a pad's width round them), so a ball that
      passes outside them, or between, is no lbw at all. out: whether the umpire could give it (umpire's call goes
      with his decision). */
-  const ZONE_X = BP.STUMP_W / 2, ZONE_TOP = BP.STUMP_H + 0.022, PAD = 0.075;
+  const ZONE_X = BP.STUMP_W / 2, ZONE_TOP = BP.WICKET_H, PAD = 0.075;
   function track(d, offered) {
     const f = S.figs.bat, R = BP.RADIUS;
     // the legs as they are when the ball gets to him: posed at that moment (the stride made), then put back

@@ -64,8 +64,28 @@ def flight():
     # (English turf, 2005); the same with the seam bowler's backspin
     f = bp.deliver(ball())
     assert 0.5 < f["stumps"]["t"] < 0.57, f["stumps"]["t"]
-    assert abs(f["bounce"]["p"][2] + 6) < 0.1 and abs(f["bounce"]["p"][0]) < 0.01, f["bounce"]["p"]   # a 2 ms step is 8 cm
+    assert abs(f["bounce"]["p"][2] + 6) < 0.005 and abs(f["bounce"]["p"][0]) < 0.005, f["bounce"]["p"]
     assert 0.85 < keep(f) < 0.925, keep(f)
+    # where it pitches and where it passes the stumps hang on the physics, not on the 2 ms step (a step is 8 cm):
+    # the bounce is found inside its step and the stumps between two steps, so a step ten times finer agrees
+    # to 3 mm
+    try:
+        bp.DT = 0.0002
+        fine = bp.deliver(ball(w=[-11 * REV, 0, 0]))
+    finally:
+        bp.DT = 0.002
+    coarse = bp.deliver(ball(w=[-11 * REV, 0, 0]))
+    assert coarse["stumps"]["p"][2] == 0 and coarse["bounce"]["p"][1] == bp.RADIUS
+    for k in ("bounce", "stumps"):
+        assert math.dist(coarse[k]["p"], fine[k]["p"]) < 0.003, (k, coarse[k]["p"], fine[k]["p"])
+    # times stay on the 2 ms grid past a bounce (the bounce's own sample is the one between)
+    assert all(abs(s["t"] / bp.DT - round(s["t"] / bp.DT)) < 1e-6 for s in coarse["path"] if s["ev"] is None)
+    # an outfield bounce: the friction goes with the softer bounce it makes (e at most 0.45), not the pitch's e
+    hop = bp.fly([0, 0.04, 0], [0, -3.0, 20.0], e=0.9, mu=0.6, roll=False, stop=lambda s: s["bounces"] >= 2)
+    a, b = hop[-2], hop[-1]
+    assert b["ev"] == "bounce2" and math.isclose(a["v"][2] - b["v"][2], 0.6 * 1.45 * -a["v"][1], rel_tol=0.03)
+    # the stumps reach the top of the bails: a ball that clips them hits
+    assert bp.WICKET_H > bp.STUMP_H
     fb = bp.deliver(ball(w=[-11 * REV, 0, 0]))
     assert 0.85 < keep(fb) < 0.925, keep(fb)
     # backspin holds it up in the air, so it comes in flatter and skids through lower
