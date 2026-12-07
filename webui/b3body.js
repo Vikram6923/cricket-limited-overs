@@ -95,7 +95,10 @@ const B3BODY = (() => {
       const an = f['ankle' + s];
       an.parent.updateWorldMatrix(true, false);
       const pq = an.parent.getWorldQuaternion(new T.Quaternion()).invert();
-      an.quaternion.copy(pq.multiply(gq.clone().multiply(new T.Quaternion().setFromAxisAngle(Y, fy))));   // flat on the ground
+      // flat on the ground; fpitch tips the toe down (up on the toes, as the back foot of a sweep)
+      const fq = new T.Quaternion().setFromAxisAngle(Y, fy), fp = P['fpitch' + s] || 0;
+      if (fp) fq.multiply(new T.Quaternion().setFromAxisAngle(V(1, 0, 0), fp));
+      an.quaternion.copy(pq.multiply(gq.clone().multiply(fq)));
     }
     for (const [s, side] of SIDES) {
       let hand = P['hand' + s];
@@ -208,6 +211,9 @@ const B3BODY = (() => {
     up: [0.12, 1.0, 0.18, 1],
     front: [0.05, 0.1, 0.22, 0.6],
     keeper: [0.07, 0.02, 0.42, 0.9],
+    hips: [0.19, 0.04, 0.0, 1.6],                    // between balls: hands on the hips, elbows out
+    behind: [0.05, 0.02, -0.15, 0.7],
+    cheer: [0.3, 0.95, 0.14, 1.2],                   // a wicket: both arms up and apart                // or clasped behind the back
   };
   function stand(f, o = {}) {
     const c = o.crouch || 0, w = o.spread ?? (0.12 + 0.22 * c), fz = o.fz || 0, st = o.stagger || 0;
@@ -250,11 +256,12 @@ const B3BODY = (() => {
     hip.y = (run ? 0.9 : 0.94) - bob * Math.cos(4 * Math.PI * (f.ph - beta / 2));
     hip.y = Math.min(hip.y, maxHip(hip, 0, {L: pL < beta ? feet.L : null, R: pR < beta ? feet.R : null}));
     const yaw = 0.1 * Math.sin(2 * Math.PI * f.ph) * Math.min(1, v / 3);
-    const P = {hip, yaw, lean: (run ? 0.08 + 0.022 * v : 0.04) + (o.lean || 0), twist: -1.6 * yaw, footL: feet.L, footR: feet.R,
+    const rc = o.reach || 0;   // a batter reaching his bat out over the crease: the carrying arm forward and down, leaning in
+    const P = {hip, yaw, lean: (run ? 0.08 + 0.022 * v : 0.04) + (o.lean || 0) + 0.3 * rc, twist: -1.6 * yaw, footL: feet.L, footR: feet.R,
       fyawL: 0, fyawR: 0, look: o.look};
     for (const [s, side] of SIDES) {
       const other = s === 'L' ? feet.R : feet.L, sw = clamp(other.z / Math.max(0.05, reach), -1, 1);
-      if (o.carry === s) { P['hand' + s + 's'] = V(side * 0.2, -0.02, 0.16); continue; }
+      if (o.carry === s) { P['hand' + s + 's'] = V(side * 0.2, -0.02, 0.16).lerp(V(side * 0.1, -0.2, 0.55), rc); continue; }
       P['hand' + s + 's'] = run ? V(side * 0.17, 0.16 + 0.1 * Math.max(0, sw), 0.06 + 0.24 * sw) : V(side * 0.21, -0.04 + 0.03 * Math.abs(sw), 0.03 + 0.17 * sw);
       P['pole' + s + 's'] = V(side * 0.3, -0.2, -1);
     }
@@ -271,14 +278,14 @@ const B3BODY = (() => {
   /* where the bowler's body (pelvis, on the ground) is at time tau from the release: the run-up at vA, slowing
      through the bound and the delivery stride to half that at the release, then the follow-through peeling away
      off the pitch */
-  const FT = 1.4;                                    // s the follow-through takes to stop
+  const FT = 2.2;                                    // s the follow-through takes to stop (about 3.4 m for pace)
   function bowlerAt(D, tau) {
     const K = KIND[D.spin ? 'spin' : 'pace'], vA = K.vA, A = -K.tB, z0 = D.z0;
     let z;
     if (tau >= 0) { const t = Math.min(tau, FT); z = z0 + 0.5 * vA * (t - t * t / (2 * FT)); }
     else if (tau >= K.tB) { const a = -tau; z = z0 - vA * (0.5 * a + 0.25 * a * a / A); }
     else z = z0 - 0.75 * vA * A - vA * (K.tB - tau);
-    const x = D.x0 + (tau > 0 ? D.veer * 1.4 * smooth(tau / 1.1) : 0);
+    const x = D.x0 + (tau > 0 ? D.veer * 1.4 * smooth(tau / 1.3) : 0);
     const v = tau >= FT ? 0 : tau >= 0 ? 0.5 * vA * (1 - tau / FT) : tau >= K.tB ? vA * (0.5 + 0.5 * (-tau) / A) : vA;
     return {x, z, v};
   }
@@ -399,14 +406,17 @@ const B3BODY = (() => {
       front = tau < 0 ? V(sf * 0.45, 0.85, 0.05).lerp(V(sf * 0.28, 0.0, -0.12), smooth(k * 1.1)) : V(sf * 0.28, 0.0, -0.12);
     } else {                                             // running on, slowing, peeling away
       if (!f.ftStart) { f.ftStart = true; f.ph = arm > 0 ? 0.5 : 0; }
-      g.rotation.y = Math.atan2(D.veer * 0.45, 1) * (1 - smooth((tau - 1.1) / 0.5));
-      const lean2 = lerp(0.45, 0, smooth((tau - 0.2) / 1.0));
+      g.rotation.y = Math.atan2(D.veer * 0.45, 1) * (1 - smooth((tau - 1.3) / 0.6));
+      // the momentum carries him on bent forward over the front leg, straightening up as he slows
+      const lean2 = lerp(0.75, 0, smooth((tau - 0.2) / 1.4));
       if (at.v > 0.35) gait(f, dt, at.v, {lean: lean2, look});
       else stand(f, {look, lean: 0.08});
-      if (tau < 0.6) {                                   // the arm finishes across the body
-        const thE = K.thR + 2.2, hand = (fig) => fig['sh' + bk].getWorldPosition(V()).addScaledVector(
-          armDir(thE + 0.4 * smooth((tau - 0.2) / 0.4), arm * 0.6).applyQuaternion(g.quaternion), ARM * s * 0.97);
-        ik2(f['sh' + bk], f['el' + bk], hand(f), V(sb, 0, 0).applyQuaternion(g.quaternion), L.upper, L.fore);
+      const wA = 1 - smooth((tau - 0.75) / 0.35);       // the arm finishes across the body, then swings again
+      if (wA > 0) {
+        const thE = K.thR + 2.2, sh = f['sh' + bk].getWorldPosition(V());
+        let h = sh.clone().addScaledVector(armDir(thE + 0.4 * smooth((tau - 0.2) / 0.4), arm * 0.6).applyQuaternion(g.quaternion), ARM * s * 0.97);
+        if (wA < 1) h = f['h' + bk].getWorldPosition(V()).lerp(h, wA);
+        ik2(f['sh' + bk], f['el' + bk], h, V(sb, 0, 0).applyQuaternion(g.quaternion), L.upper, L.fore);
         g.updateMatrixWorld(true);
       }
       return;
@@ -456,14 +466,24 @@ const B3BODY = (() => {
     const stride = Math.hypot(feet.L.x - feet.R.x, feet.L.z - feet.R.z);
     // down on one knee (a sweep): the hips drop and the back knee goes towards the ground
     const kn = o.kneel || 0;
-    hip.y = Math.max(0.74 - 0.3 * kn, Math.min(y0 - 0.36 * kn, maxHip(hip, yaw, stride > 0.7 ? {[fk]: feet[fk]} : feet)));
+    hip.y = Math.max(0.74 - 0.25 * kn, Math.min(y0 - 0.31 * kn, maxHip(hip, yaw, stride > 0.7 ? {[fk]: feet[fk]} : feet)));
     if (o.lean) lean = Math.min(0.95, lean + o.lean);   // asked for by the stroke (head over the ball)
+    let backPitch = 0;
     if (kn) {
       lean = Math.min(0.95, lean + 0.25 * kn);
-      feet[bk].y += 0.09 * kn;                          // up on the back toe, the knee bent down to the turf
+      // the back knee down on the turf: the knee bends the way the foot points (solve: its pole), so the back foot
+      // comes in behind its own hip along that line, up on its toes, as far as puts the knee on the ground with the
+      // hips this low (the thigh down and a little forward, the shin back along the turf); where the stride left
+      // it, out to the side, the leg could only splay and the knee stayed up
+      const side = bk === 'L' ? 1 : -1, fy = o.yawBack ?? 0;
+      const hj = V(hip.x + side * L.hipW * Math.cos(yaw), 0, hip.z - side * L.hipW * Math.sin(yaw));
+      const dk = Math.sqrt(Math.max(0, L.thigh ** 2 - (hip.y - L.hipJ - 0.05) ** 2));
+      const behind = Math.max(0.1, Math.sqrt(L.shin ** 2 - 0.07 ** 2) - dk);
+      feet[bk].lerp(V(hj.x - Math.sin(fy) * behind, 0.12, hj.z - Math.cos(fy) * behind), kn);
+      backPitch = 0.6 * kn;
     }
     const P = {hip, yaw, twist, lean, roll, footL: feet.L, footR: feet.R, look: o.look,
-      ['fyaw' + fk]: o.yawFront ?? 0.5, ['fyaw' + bk]: o.yawBack ?? 0, ['hand' + fk]: o.top, ['hand' + bk]: o.bot};
+      ['fyaw' + fk]: o.yawFront ?? 0.5, ['fyaw' + bk]: o.yawBack ?? 0, ['fpitch' + bk]: backPitch, ['hand' + fk]: o.top, ['hand' + bk]: o.bot};
     const st = fk === 'L' ? 1 : -1;
     P['pole' + fk + 's'] = V(st * 1, -0.7, 0.1);
     P['pole' + bk + 's'] = V(-st * 0.6, -0.8, -0.4).lerp(V(-st * 0.2, -1, 0.5), kn);
