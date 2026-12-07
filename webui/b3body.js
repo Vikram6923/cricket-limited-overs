@@ -164,6 +164,28 @@ const B3BODY = (() => {
     g.updateMatrixWorld(true);
   }
 
+  /* from one pose into another without a jump: grab() keeps where each joint is turned (and the pelvis is) in the
+     world, the figure as a whole included, so a pose held with the figure tipped over can be blended into one
+     with it upright; blend() then turns each joint, parents first, part of the way (w: 0 the grabbed pose, 1 the
+     pose the figure has now). Only the turns are mixed (and the pelvis's place), so no limb changes its length. */
+  function grab(f, o = {q: {}, p: V()}) {
+    f.g.updateMatrixWorld(true);
+    for (const j of JOINTS) o.q[j] = f[j].getWorldQuaternion(o.q[j] || new T.Quaternion());
+    f.pelvis.getWorldPosition(o.p);
+    return o;
+  }
+  function blend(f, from, w) {
+    if (w >= 1) return;
+    const now = grab(f, {q: {}, p: V()}), pq = new T.Quaternion();
+    for (const j of JOINTS) {
+      const o = f[j], par = o.parent;
+      par.updateWorldMatrix(true, false);
+      o.quaternion.copy(par.getWorldQuaternion(pq).invert().multiply(from.q[j].clone().slerp(now.q[j], w)));
+      if (j === 'pelvis') o.position.copy(par.worldToLocal(from.p.clone().lerp(now.p, w)));
+      o.updateMatrixWorld(true);
+    }
+  }
+
   /* standing: crouch 0 (upright) to 1 (the keeper's squat), feet spread, hands: side, ready, up, front, keeper,
      or world points (handL, handR) */
   const HANDS = {
@@ -681,6 +703,6 @@ const B3BODY = (() => {
     }
   }
 
-  return {init, rig, ik2, solve, moves, hasMove, moveTime, play, stand, gait, bowl, bowlerAt, fitBowler, batter, throwArm, L, KIND, model, look, kit, dress, reshape, wear, grip, headGroup};
+  return {init, rig, ik2, solve, moves, hasMove, moveTime, play, grab, blend, stand, gait, bowl, bowlerAt, fitBowler, batter, throwArm, L, KIND, model, look, kit, dress, reshape, wear, grip, headGroup};
 })();
 if (typeof module !== 'undefined') module.exports = B3BODY;
