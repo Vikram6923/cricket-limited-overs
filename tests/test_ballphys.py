@@ -429,9 +429,9 @@ eval(fs.readFileSync(process.argv[1], 'utf8') + ';globalThis.B3BODY = B3BODY;');
     for (let t = -1.2; t < 1.2; t += 0.05) { B3BODY.bowl(bw, t, D, 0.05); check(bw); }
     const rn = mk(); B3BODY.dress(rn, mats);
     for (let i = 0; i < 60; i++) { rn.g.position.z += 7 / 60; B3BODY.gait(rn, 1 / 60, 7); check(rn); }
-    // the fingers curl towards the palm: the middle fingertip's reach from the hand bone open, at rest and in a fist
+    // the fingers curl towards the palm: the middle finger's last joint's reach from the hand bone open, at rest and in a fist
     out.body.tip = [0, 0.5, 1].map(c => { B3BODY.grip(st, c); st.body.mesh.updateMatrixWorld(true);
-      return +bone(st, 'middle_04_leaf_r').distanceTo(bone(st, 'hand_r')).toFixed(3); });
+      return +bone(st, 'middle_03_r').distanceTo(bone(st, 'hand_r')).toFixed(3); });
     out.body.groups = st.body.mesh.geometry.groups.length;
     // what is worn on the head (bat3d.js) hangs on headGroup: standing, and in the drive with the head turned to
     // the ball, the skinned eyes are where that frame says, in front of the middle of the skull and a little below
@@ -485,17 +485,18 @@ def page_body():
     assert bd["joint"] < 1e-4 and bd["wrist"] < 1e-4 and bd["bad"] == 0, bd
     assert 1.7 <= bd["height"] <= 1.9 and abs(bd["sole"]) < 0.03, bd
     assert min(bd["knees"]) > 0.02, bd
-    # the hands have their own group (skin, or gloves); the fingers close: the middle fingertip reaches about 21 cm
-    # from the hand bone open, less at rest, and in a fist comes back to within 12 cm
-    assert bd["groups"] == 6, bd
+    # nine groups: the kit's (shirt, trousers, shoes), the skin, the hands (skin, or gloves), the eyes, brows, lashes
+    # and hair; the fingers close: the middle finger's last joint is about 17.5 cm from the hand bone open, less at
+    # rest, and in a fist comes back to within 12 cm
+    assert bd["groups"] == 9, bd
     t0, t5, t1 = bd["tip"]
-    assert t0 > 0.18 and t0 > t5 > t1 and t1 < 0.12, bd
+    assert t0 > 0.16 and t0 > t5 > t1 and t1 < 0.12, bd
     # the helmet, cap or hat stays on the head: the eyes 7 cm in front of the head frame's origin and 1.6 cm below,
     # centred, standing and with the head turned in a drive (they were 10 cm off when hung on the rig's head joint)
     for x, y, z in bd["eyes"]:
         assert abs(x) < 0.01 and abs(y + 0.016) < 0.01 and abs(z - 0.071) < 0.01, bd["eyes"]
     print("bodies (page): worn body", f"{bd['height']:.2f} m, knees forward {min(bd['knees']) * 100:.0f} cm in a drive,",
-          f"fingertip {t0 * 100:.0f}/{t5 * 100:.0f}/{t1 * 100:.0f} cm from the hand open/at rest/in a fist;",
+          f"last finger joint {t0 * 100:.0f}/{t5 * 100:.0f}/{t1 * 100:.0f} cm from the hand open/at rest/in a fist;",
           "eyes under the helmet's frame to", f"{max(abs(z - 0.071) for _, _, z in bd['eyes']) * 1000:.0f} mm;",
           "bowler's hand at the release to", f"{b['err'] * 1000:.1f} mm, heel {-b['heel'] * 100:.0f} cm behind the crease;",
           "worst skate", max(g["slip"] for g in r["gait"].values()), "m/s")

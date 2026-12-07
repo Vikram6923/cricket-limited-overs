@@ -44,7 +44,7 @@ const BAT3D = (() => {
     if (!loading) loading = Promise.all([import('/ui/vendor/three/three.module.js'),
       fetch('/ui/b3model.bin').then(r => (r.ok ? r.arrayBuffer() : null)).catch(() => null)]).then(([m, body]) => {
       T = m; B3BODY.init(m);
-      if (body) try { B3BODY.model(body); } catch (e) { /* the shaped figures, then */ }
+      if (body) try { return B3BODY.model(body).ready; } catch (e) { /* the shaped figures, then */ }
     });
     return loading;
   }
@@ -560,15 +560,23 @@ const BAT3D = (() => {
      The sizes are b3body.js's L. Feet at the origin, facing +z, the left side towards +x. */
   function person(shirt, opt = {}) {
     const f = B3BODY.rig(), {g, pelvis, spine, head} = f;
-    const skin = mat(opt.skin || SKINS[Math.floor(rng(opt.seed || shirt)() * SKINS.length)], {roughness: 0.65});
+    // his skin's tone, and his look on the body (b3body.js: look; the same each time for the same seed): the skin's
+    // picture tinted to the tone, the hair's colour, the shape of his body and face; the umpires older
+    const tone = opt.skin || SKINS[Math.floor(rng(opt.seed || shirt)() * SKINS.length)];
+    const lk = B3BODY.look(rng(String(opt.seed || shirt) + ':look'), tone, {old: opt.hat ? 0.3 : undefined});
+    if (opt.helmet || opt.cap || opt.hat) lk.keys['hair-flat'] = 1;   // the hair pressed down under it
+    const skin = lk.skin ? (MAT['skin' + tone] || (MAT['skin' + tone] = new T.MeshStandardMaterial({map: lk.skin, color: lk.tint, roughness: 0.6})))
+      : mat(tone, {roughness: 0.65});
     const cloth = mat(shirt), legs = mat(opt.legs || shirt), shoe = mat('#f2f2f2', {roughness: 0.55});
     const put = (parent, gm, m, x, y, z) => { const o = new T.Mesh(gm, m); o.position.set(x, y, z); o.castShadow = true; parent.add(o); return o; };
     // the body (b3body.js: dress), coloured for the kit; the shaped figure's own parts only without it
     // trousers in the team's colour a shade darker than the shirt, so the kit does not read as one piece
     const dark = c => '#' + new T.Color(c).multiplyScalar(0.78).getHexString();
     const glove = opt.gloves ? mat(opt.gloves, {roughness: 0.7}) : null;
-    const body = B3BODY.dress(f, {shirt: mat(shirt, {roughness: 0.75, ...CLOTH}), trousers: mat(opt.legs && opt.legs !== shirt ? opt.legs : dark(shirt), {roughness: 0.85, ...CLOTH}), skin, shoe,
-      eye: mat('#16181c', {roughness: 0.3}), hand: glove || skin});
+    // the shirt and trousers have the kit's folds and seams (b3body.js: kit); the shoes are the body's own
+    const fold = B3BODY.kit();
+    const body = B3BODY.dress(f, {shirt: mat(shirt, {roughness: 0.75, ...CLOTH, ...fold}), trousers: mat(opt.legs && opt.legs !== shirt ? opt.legs : dark(shirt), {roughness: 0.85, ...CLOTH, ...fold}), skin,
+      hand: glove || skin}, lk);
     // gloved hands are the body's own hands in the glove's colour, a little bigger (a keeper's much bigger)
     if (body && glove) for (const b of f.body.bones) if (/^hand_[lr]$/.test(b.name)) b.scale.setScalar(opt.keeper ? 1.35 : 1.15);
     // the fingers: round the bat's handle for the batters, half closed in the keeper's gloves and on the ball in the
@@ -897,7 +905,7 @@ const BAT3D = (() => {
      2D view would show (HL.plan: phase and the bowler's plan), converted to metres. The last ball's people and bat
      are taken out first. */
   function cast(q, d) {
-    for (const k in S.figs) S.scene.remove(S.figs[k].g);
+    for (const k in S.figs) { S.scene.remove(S.figs[k].g); if (S.figs[k].body) S.figs[k].body.mesh.skeleton.dispose(); }   // its bone texture
     if (S.bat) S.scene.remove(S.bat);
     if (S.nsBat) S.scene.remove(S.nsBat);
     S.figs = {};
