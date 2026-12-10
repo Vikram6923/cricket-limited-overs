@@ -14,8 +14,9 @@ ROOT = Path(__file__).resolve().parent.parent
 GEAR = ROOT / "webui" / "b3gear.bin"
 PARTS = {"helmet", "helmet_pad", "helmet_grille", "cap", "cap_in", "hat", "hat_band", "bat_blade", "bat_cane", "bat_grip",
          "pad", "pad_in", "pad_straps", "kpad", "kpad_in", "stump", "stump_top", "bail",
-         "glove", "glove_palm", "glove_cuff", "glove_band", "glove_lining"}
-SKINNED = {k for k in PARTS if k.startswith("glove")}     # on the body's bones (b3model.bin), with weights
+         "glove", "glove_palm", "glove_cuff", "glove_band", "glove_lining",
+         "kglove", "kglove_palm", "kglove_cuff", "kglove_band", "kglove_lining"}
+SKINNED = {k for k in PARTS if "glove" in k}     # on the body's bones (b3model.bin), with weights
 UV = {"bat_blade", "pad", "kpad"}             # the parts with a picture or relief on them
 
 
@@ -160,11 +161,18 @@ def test_gloves_on_the_hands():
         g = [math.floor(c / 0.01) for c in p]
         return min((math.dist(p, v) for dx in (-1, 0, 1) for dy in (-1, 0, 1) for dz in (-1, 0, 1)
                     for v in grid.get((g[0] + dx, g[1] + dy, g[2] + dz), [])), default=1.0)
-    for k, least in (("glove", 0.0015), ("glove_palm", 0.0015), ("glove_lining", 0.002)):
-        d = min(nearest(v) for v in P[k]["pos"] if v[0] > 0)
-        assert d >= least, (k, d)
-    lo, hi = box(P["glove_cuff"]["pos"])
-    assert 0.12 < hi[0] - lo[0] < 1.3                   # both cuffs, one either side
+    for g in ("glove", "kglove"):
+        for k, least in ((g, 0.0015), (g + "_palm", 0.0015), (g + "_lining", 0.002)):
+            d = min(nearest(v) for v in P[k]["pos"] if v[0] > 0)
+            assert d >= least, (k, d)
+        lo, hi = box(P[g + "_cuff"]["pos"])
+        assert 0.12 < hi[0] - lo[0] < 1.3               # both cuffs, one either side
+    # the keeper's are bigger all round than the batters'
+    span = lambda k: [b - a for a, b in zip(*box([v for v in P[k]["pos"] if v[0] > 0]))]
+    assert all(a > b for a, b in zip(span("kglove"), span("glove")))
+    # the web: on the keeper's palm part, skinned to a thumb bone and an index-finger bone at once
+    web = [jw for jw in P["kglove_palm"]["jw"] if {names[j].split("_")[0] for j, w in zip(*jw) if w} == {"thumb", "index"}]
+    assert len(web) > 50
 
 
 if __name__ == "__main__":

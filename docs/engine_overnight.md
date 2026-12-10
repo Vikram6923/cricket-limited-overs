@@ -19,6 +19,29 @@ bodies (their own clothes, shoes, eyes, brows and hair) and lit them from an env
 - At the end of a run the batter reaches his bat out (round two) and then, still or turning for another run,
   keeps it grounded (main).
 
+## Stage 1: the keeper's gloves modelled too (2026-12-10)
+
+The keeper's gloves were his hands painted and made 35% bigger. Now `build_gear.py` makes `kglove...` parts the
+same way as the batters' gloves, with its own padding (`PADDING`):
+
+- **Thicker**: 5 mm everywhere, with lower rolls on top (5 to 8 mm over the backs of the fingers, so the padding of
+  neighbouring fingers meets, as on a mitt), an 8 mm pad on the back of the hand and 3 mm more on the palm side.
+  The palm and the web are a darker leather in the view.
+- **The web**: leather between the thumb (its middle and last sections) and the index finger (its first two), on
+  the palm side of the bones and sagging a little towards the palm, 3 mm thick. Each vertex is skinned to the thumb
+  bone at its place and the finger bone at its place, blended across, so the web stretches when the hand opens.
+- **The cuff**: as the batters' cuff, 11 mm out from the skin instead of 8.
+- **Fixes to both gloves, seen in the preview**: the pads now start 1 cm past the wrist and are full 4.5 cm on,
+  so the glove goes inside its cuff instead of pushing through it. The white band is the last centimetre before
+  the wrist, where it shows. The cuff ends 9 mm past the wrist instead of 14. And the hand bones are no longer
+  scaled for modelled gloves (they were 1.05, and 1.1 for the keeper), which swelled the glove's wrist into the cuff;
+  the gloves' own padding gives their size.
+- **Left as it is**: with the keeper's hands clasped at rest, a centimetre of one glove's palm shows through the
+  other where the two press together.
+- The file is 1178 KB (the keeper's gloves add about 250 KB); three builds give the same bytes.
+- Tests: `tests/test_gear.py` checks the keeper's parts as it does the batters' gloves. It also checks they are
+  bigger every way, and that the web is there and skinned to a thumb bone and an index bone at once.
+
 ## Stage 1: batting gloves modelled in Blender (2026-12-10)
 
 The batters' gloves were the body's own hands in white, 15% bigger, with rolls and a cuff painted on
@@ -41,7 +64,7 @@ body's own hand and finger bones rather than hung on one joint.
 - **Format**: a skinned part carries `jw` in the header: per vertex the body's bone indices u8 x4 and weights u8 x4.
   bat3d.js reads them as skinIndex and skinWeight and binds each glove part as a SkinnedMesh to the figure's own
   skeleton. The body's hands are then not drawn (an invisible material for the hand region) and the hand bones are
-  scaled 1.05 instead of 1.15. Without the parts (an older file), the painted gloves are used as before.
+  scaled 1.05 instead of 1.15 (later 1, see above). Without the parts (an older file), the painted gloves are used as before.
 - **Not changed**: the keeper's gloves are still his hands, painted and 35% bigger (a keeper's glove has webbing and
   is a different shape).
 - Seen in the preview pane: the top hand's cuff and rolls round the handle, the bottom hand from in front and below,

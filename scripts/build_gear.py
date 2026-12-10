@@ -499,11 +499,17 @@ def stumps():
 # at each joint (where a glove bends); a thinner pad over the back of the hand. A cuff round the wrist, in the
 # team's colour with a white band, lined inside, skinned like the skin under it. The palm side is its own part
 # (a grey leather), as the painted glove had it (bat3d.js: GLOVE_FS).
+# The keeper's gloves (kglove...) are made the same way, thicker all over (a mitt: the padding of neighbouring
+# fingers meets), with lower rolls, a thick pad on the back of the hand and a padded palm, and a web of leather
+# between the thumb and the index finger, skinned to both.
 BODY = ROOT / "webui" / "b3model.bin"
 BACK = {"l": Vector((0.747, 0.665, -0.007)).normalized(), "r": Vector((-0.747, 0.665, -0.007)).normalized()}
 DIGITS = ("thumb", "index", "middle", "ring", "pinky")
 GLOVE_SUB = 0                                 # Subdivision levels on the hand (1 is four times the triangles)
 TIP = 0.026                                   # the last section's length past its joint (the fingertip)
+# the padding (m): everywhere, at the bottom of a finger roll and its height, the back of the hand, the palm side
+PADDING = {"glove": dict(base=0.0025, roll=0.0035, rise=0.005, back=0.0045, palm=0.0),
+           "kglove": dict(base=0.005, roll=0.005, rise=0.003, back=0.008, palm=0.003)}
 
 
 def body_file():
@@ -561,9 +567,9 @@ def glove_hands(P, J, W, tris, names):
     return out
 
 
-def glove_pad(ob, names, bind):
-    """push the hand out: the leather, the rolls on the backs of the fingers and thumb, the pad on the back of the
-    hand; and each face to the back (m0) or the palm (m1)"""
+def glove_pad(ob, names, bind, k):
+    """push the hand out (k: PADDING's): the leather, the rolls on the backs of the fingers and thumb, the pad on
+    the back of the hand, the palm's; and each face to the back (m0) or the palm (m1)"""
     heads = {nm: bind[i].to_translation() for i, nm in enumerate(names)}
     frame = {}
     for i, nm in enumerate(names):
@@ -587,17 +593,18 @@ def glove_pad(ob, names, bind):
             tot += w
             f = frame.get(j)
             if f is None:                     # the forearm, at the wrist's edge: under the cuff
-                d += w * 0.0025
+                d += w * k["base"]
                 continue
             kind, h, y, back, ln = f
             if kind == "digit":
                 u = min(1.0, max(0.0, (v.co - h).dot(y) / ln))
                 roll = math.sin(math.pi * u) ** 0.6
                 b = smoothstep(-0.15, 0.6, n.dot(back))
-                d += w * (0.0025 + b * (0.0035 + 0.005 * roll))
-            else:
+                d += w * (k["base"] + b * (k["roll"] + k["rise"] * roll) + (1 - b) * k["palm"])
+            else:                             # the pads start past the wrist, so the glove goes inside its cuff there
                 b = smoothstep(-0.2, 0.5, n.dot(back))
-                d += w * (0.0025 + 0.0045 * b)
+                t = smoothstep(0.01, 0.045, (v.co - h).dot(y))
+                d += w * (k["base"] + t * (k["back"] * b + (1 - b) * k["palm"]))
         moves.append(n * (d / max(tot, 1e-6)))
     for v, m in zip(bm.verts, moves):
         v.co += m
@@ -610,7 +617,42 @@ def glove_pad(ob, names, bind):
     mats(ob, 2)
 
 
-def glove_cuff(side, P, J, W, names, bind):
+def glove_web(side, names, bind):
+    """the keeper's web: leather between the thumb (its middle and last sections) and the index finger (its first
+    two), on the palm side of the bones and sagging a little towards the palm; each vertex skinned to the thumb's
+    bone and the finger's at its place, blended across"""
+    at = lambda nm: bind[names.index(f"{nm}_{side}")]
+    pos = lambda nm: at(nm).to_translation()
+    palm = -BACK[side]
+    t_tip = pos("thumb_03") + at("thumb_03").to_3x3().col[1].normalized() * TIP * 0.5
+    thumb = [pos("thumb_02"), pos("thumb_03"), t_tip]          # the thumb's inner edge, root to tip
+    index = [pos("index_01"), pos("index_02"), pos("index_03")]
+    nu, nv = 6, 4
+
+    def along(line, u):                       # a point on the 3-point line at u in 0..1
+        a = min(1.0, u * 2)
+        return line[0].lerp(line[1], a) if u <= 0.5 else line[1].lerp(line[2], (u - 0.5) * 2)
+
+    def pt(i, j):
+        u, v = 0.15 + 0.7 * i / nu, j / nv                     # not to the tips: the web stops short
+        p = along(thumb, u).lerp(along(index, u * 0.8), v)
+        return tuple(p + palm * (0.006 + 0.004 * math.sin(math.pi * v)))
+    ob = surface("kglove_web_" + side, pt, nu, nv, wrap=False)
+    mats(ob, 1)
+    skin_groups(ob, names)
+    for i in range(nu + 1):                                    # surface() makes the vertices column by column
+        u = 0.15 + 0.7 * i / nu
+        tb, ib = ("thumb_02" if u < 0.5 else "thumb_03"), ("index_01" if u * 0.8 < 0.5 else "index_02")
+        for j in range(nv + 1):
+            k, v = i * (nv + 1) + j, j / nv
+            ob.vertex_groups[names.index(f"{tb}_{side}")].add([k], 1 - v + 1e-3, "REPLACE")
+            ob.vertex_groups[names.index(f"{ib}_{side}")].add([k], v + 1e-3, "REPLACE")
+    solidify(ob, 0.003, offset=0)
+    subsurf(ob, 1)
+    return ob
+
+
+def glove_cuff(side, P, J, W, names, bind, out=0.008, tag="glove"):
     """the cuff: a tube round the end of the forearm, on the forearm's axis from 8 cm up it to just past the wrist,
     fitted row by row round the body there (8 mm out, never narrower towards the elbow: a cuff flares), a little
     squarer than an ellipse and rolled in at its ends; skinned like the body's nearest vertex"""
@@ -622,12 +664,12 @@ def glove_cuff(side, P, J, W, names, bind):
     R = (P - np.array(w0)) @ np.array([a1, a2, ax]).T     # each body vertex: (back, across, along the forearm)
     mine = (P[:, 0] > 0) if side == "l" else (P[:, 0] < 0)
     near = mine & (np.hypot(R[:, 0], R[:, 1]) < 0.06) & (R[:, 2] > -0.095) & (R[:, 2] < 0.025)
-    rows = [-0.078, -0.074, -0.065, -0.05, -0.035, -0.02, -0.01, -0.006, 0.0, 0.004, 0.01, 0.014]
+    rows = [-0.078, -0.074, -0.065, -0.05, -0.035, -0.02, -0.01, -0.006, 0.0, 0.003, 0.006, 0.009]
     fit = []
     for s in rows:
         m = near & (np.abs(R[:, 2] - s) < 0.012)
         lo, hi = R[m, :2].min(0), R[m, :2].max(0)
-        fit.append([(lo + hi) / 2, (hi - lo) / 2 + 0.008])
+        fit.append([(lo + hi) / 2, (hi - lo) / 2 + out])
     for j in range(len(rows) - 2, -1, -1):                 # towards the elbow, never narrower
         fit[j][1] = np.maximum(fit[j][1], fit[j + 1][1])
     nu = 20
@@ -638,11 +680,11 @@ def glove_cuff(side, P, J, W, names, bind):
         r = (abs(cs) ** 2.6 + abs(sn) ** 2.6) ** (-1 / 2.6)     # a rounded box, a little squarer than an ellipse
         r *= 0.97 if j in (0, len(rows) - 1) else 1.0           # rolled in at the ends
         return tuple(w0 + a1 * (c[0] + e[0] * r * cs) + a2 * (c[1] + e[1] * r * sn) + ax * rows[j])
-    ob = surface("glove_cuff_" + side, pt, nu, len(rows) - 1)
+    ob = surface(f"{tag}_cuff_{side}", pt, nu, len(rows) - 1)
     outward(ob, w0 - ax * 0.03)
     mats(ob, 5)                               # 0 the cuff, 1 its lining, 3 the band (4 the band's lining)
-    for p in ob.data.polygons:                            # the white band, just short of the wrist
-        p.material_index = 3 if -0.006 < (p.center - w0).dot(ax) < 0.004 else 0
+    for p in ob.data.polygons:                            # the white band, the last centimetre before the wrist
+        p.material_index = 3 if -0.011 < (p.center - w0).dot(ax) < -0.001 else 0
     skin_groups(ob, names)
     sel = np.flatnonzero(near)
     for v in ob.data.vertices:
@@ -657,12 +699,16 @@ def glove_cuff(side, P, J, W, names, bind):
 
 def gloves():
     P, J, W, tris, names, bind = body_file()
-    hands = glove_hands(P, J, W, tris, names)
-    glove_pad(hands, names, bind)
-    groups = [(hands, 0, "glove"), (hands, 1, "glove_palm")]
-    for side in "lr":
-        cf = glove_cuff(side, P, J, W, names, bind)
-        groups += [(cf, 0, "glove_cuff"), (cf, 3, "glove_band"), (cf, 1, "glove_lining"), (cf, 4, "glove_lining")]
+    groups = []
+    for tag, out in (("glove", 0.008), ("kglove", 0.011)):     # the batters', the keeper's
+        hands = glove_hands(P, J, W, tris, names)
+        glove_pad(hands, names, bind, PADDING[tag])
+        groups += [(hands, 0, tag), (hands, 1, tag + "_palm")]
+        for side in "lr":
+            cf = glove_cuff(side, P, J, W, names, bind, out, tag)
+            groups += [(cf, 0, tag + "_cuff"), (cf, 3, tag + "_band"), (cf, 1, tag + "_lining"), (cf, 4, tag + "_lining")]
+            if tag == "kglove":
+                groups.append((glove_web(side, names, bind), 0, "kglove_palm"))
     return {"gloves": groups}, Vector((0, 0, 0))
 
 

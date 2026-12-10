@@ -802,9 +802,10 @@ const BAT3D = (() => {
     const dark = c => '#' + new T.Color(c).multiplyScalar(0.78).getHexString();
     const gAcc = (opt.kit && opt.kit.badge) || opt.legs || shirt;
     const glove = opt.gloves ? gloveMat(mat(opt.gloves, {roughness: 0.7}), gAcc) : null;
-    // the batters' gloves modelled in Blender (b3gear.bin: glove...), skinned to the body's hand bones; the body's
-    // own hands are then not drawn under them. The keeper's are still his hands, painted and made bigger.
-    const gloves3 = !!(glove && !opt.keeper && GEAR && GEAR.glove);
+    // the gloves modelled in Blender (b3gear.bin: glove... for the batters, kglove... for the keeper: thicker, a
+    // padded palm and a web from the thumb), skinned to the body's hand bones; the body's own hands are then not
+    // drawn under them. Without them (an older file) the hands are painted and made bigger.
+    const gk = opt.keeper ? 'kglove' : 'glove', gloves3 = !!(glove && GEAR && GEAR[gk]);
     // the shirt and trousers have the kit's folds and seams (b3body.js: kit); the shoes are the body's own
     const K = opt.kit || {};
     const fold = B3BODY.kit();
@@ -818,17 +819,19 @@ const BAT3D = (() => {
     // his height from his record: the whole figure scaled to it from what his shape keys made (within 0.9 to 1.12,
     // so a figure's moves and reach stay in range)
     if (body && L && L.height) g.scale.setScalar(Math.min(1.12, Math.max(0.9, L.height / B3BODY.stature(f))));
-    // gloved hands are the body's own hands in the glove's colour, a little bigger (a keeper's much bigger)
-    if (body && glove) for (const b of f.body.bones) if (/^hand_[lr]$/.test(b.name)) b.scale.setScalar(opt.keeper ? 1.35 : gloves3 ? 1.05 : 1.15);
+    // painted gloves are the body's own hands in the glove's colour, a little bigger (a keeper's much bigger); the
+    // modelled ones are their own size
+    if (body && glove) for (const b of f.body.bones) if (/^hand_[lr]$/.test(b.name)) b.scale.setScalar(gloves3 ? 1 : opt.keeper ? 1.35 : 1.15);
     if (body && gloves3) {
       // the leather over the backs and the rolls, a grey leather palm, the cuff in the side's colour with a white band
-      const GM = {glove: mat(opt.gloves, {roughness: 0.62}), glove_palm: mat('#a59d90', {roughness: 0.9}),
-        glove_cuff: mat(gAcc, {roughness: 0.75}), glove_band: mat('#f4f4f4', {roughness: 0.7}), glove_lining: mat('#2b2b2b', {roughness: 0.9})};
+      // (the keeper's palm and web a darker, grippy leather)
+      const GM = {'': mat(opt.gloves, {roughness: 0.62}), _palm: mat(opt.keeper ? '#6f6a63' : '#a59d90', {roughness: 0.9}),
+        _cuff: mat(gAcc, {roughness: 0.75}), _band: mat('#f4f4f4', {roughness: 0.7}), _lining: mat('#2b2b2b', {roughness: 0.9})};
       for (const [k, m] of Object.entries(GM)) {
-        if (!GEAR[k]) continue;
-        const sm = new T.SkinnedMesh(GEAR[k], m);
+        if (!GEAR[gk + k]) continue;
+        const sm = new T.SkinnedMesh(GEAR[gk + k], m);
         sm.bind(f.body.mesh.skeleton, new T.Matrix4());
-        sm.castShadow = k !== 'glove_lining'; sm.frustumCulled = false;
+        sm.castShadow = k !== '_lining'; sm.frustumCulled = false;
         f.g.add(sm);
       }
     }
