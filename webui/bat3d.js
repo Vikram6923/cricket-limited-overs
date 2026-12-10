@@ -1970,6 +1970,16 @@ const BAT3D = (() => {
     if (!S) build();
     if (S.wrap.parentNode !== box) { box.innerHTML = ''; box.appendChild(S.wrap); }
     resize();
+    // a phone on its side: the header and the scoreboard push the view's bottom, where its buttons are, below the
+    // fold, so bring all of it into sight (only when it is partly on screen: someone who scrolled right away from
+    // it is left where they are)
+    if (!S.full && innerHeight < 520) {
+      const b = box.getBoundingClientRect(), partly = b.bottom > 62 && b.top < innerHeight;
+      if (b.height && partly && (b.bottom > innerHeight + 1 || b.top < 62)) {
+        box.style.scrollMarginTop = '66px';
+        box.scrollIntoView({block: b.height + 70 < innerHeight ? 'end' : 'start', behavior: 'smooth'});
+      }
+    }
   }
   function hud(q, d, speed) {
     const sur = n => String(n || '').trim().split(/\s+/).pop();
@@ -3632,10 +3642,11 @@ const BAT3D = (() => {
     };
     let drag = null;
     const cv = renderer.domElement;
-    cv.style.touchAction = 'none'; cv.style.cursor = 'grab';
+    // a sideways drag turns him; up and down still scrolls the page (on a phone the picture is a third of it)
+    cv.style.touchAction = 'pan-y'; cv.style.cursor = 'grab';
     cv.addEventListener('pointerdown', e => { drag = e.clientX; cv.setPointerCapture(e.pointerId); });
     cv.addEventListener('pointermove', e => { if (drag == null) return; yaw += (e.clientX - drag) * 0.012; drag = e.clientX; draw(); });
-    cv.addEventListener('pointerup', () => { drag = null; });
+    for (const k of ['pointerup', 'pointercancel']) cv.addEventListener(k, () => { drag = null; });
     const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(() => { size(); draw(); }) : null;
     if (ro) ro.observe(box);
     size();

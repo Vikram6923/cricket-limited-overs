@@ -19,6 +19,45 @@ bodies (their own clothes, shoes, eyes, brows and hair) and lit them from an env
 - At the end of a run the batter reaches his bat out (round two) and then, still or turning for another run,
   keeps it grounded (main).
 
+## Phones, tablets and odd sizes: the creator and the 3D view checked (2026-12-10)
+
+Checked with Playwright (Chromium) on emulated devices: each a fresh context with its size, pixel ratio, touch and
+a phone's or iPad's user agent (Playwright's own device list was not reachable from its scripts). Sizes: 280x653
+(a folded Galaxy Fold), 360x640, 375x667 (iPhone SE), 390x844, 412x915 (Pixel 7), 640x360, 740x360, 844x390 and
+932x430 (phones on their side), 768x1024 and 834x1194 (iPads upright), 1024x768 and 1024x1366, 1280x720, 1366x768,
+1920x1080 and 2560x1080. On each: no page scrolling sideways, nothing off screen or under something else, touch
+swipes (sent through the DevTools protocol), the bowl button tapped, full screen in and out, and the phone turned
+round while full screen. An iPhone and an iPad were also tried with the Fullscreen API taken away, as on iOS.
+**Not a real phone**: no iOS Safari or real Android browser, no real orientation lock, no notch or home bar.
+
+Found and fixed:
+- **The header made tablets zoom out.** From 761 to about 860 px wide (an iPad mini upright is 768) the header's
+  logo, five tabs, the live match's pill and Simple / Full stats did not fit, and a phone or tablet browser then
+  lays the whole page out wider and shrinks it. Now the logo keeps only its icon there, the gaps close up, and if
+  it is still too wide the tabs scroll, never the page. Checked on every main page from 761 to 1100 px.
+- **The player list at 280 px** scrolled the page sideways: the Teams page's columns were `1fr`, which grows to
+  fit the table; now `minmax(0, 1fr)`.
+- **The creator on a phone** had Save between the picture and the form (off screen while editing), the picture
+  scrolled away, 70 px sliders and cut-off gear names. Now on a narrow screen the picture is a strip held under the
+  header and Save / Back held above the tab bar; and wherever the form column is narrow (a container query, so a
+  phone either way up and a tablet's side column too) each slider and list is a full-width row under its name.
+  Bigger sliders, lists and swatches on any touch screen.
+- **A phone on its side** keeps two columns in the creator, the left one (picture, buttons) sized to stay in view,
+  and on the smallest (640x360) the tab bar is hidden on that page; there the left column still overflows by
+  about 58 px and scrolls on its own.
+- **Swiping on the creator's picture** no longer traps the page: up and down scrolls, sideways turns him
+  (`touch-action: pan-y`, was `none`).
+- **The 3D view's hint** ("Swipe at the ball...") ran under the six buttons whenever the view was under about
+  800 px wide (a phone, an iPad's two-column match page): it was placed for two buttons. The view is now a
+  container: narrower than 820 px the hint goes above the buttons and Bowl above the hint; at 360 px the buttons
+  close up so all six fit (at 266 px Loft was cut off).
+- **The 3D view on a phone on its side** opened with its bottom, where Bowl and the buttons are, below the fold
+  (the header and the scoreboard above it). When it opens on a short screen partly cut off, it scrolls into view.
+
+Seen and left: the view's resolution drops to 1x in full screen on some sizes; that is its own quality step for
+slow frames (the headless browser renders in software), not the layout. At 280 px the approach panel's name and
+chips are squeezed to a few letters. The tip bubbles are as they were.
+
 ## Stage 1's gaps: a player creator, bone scales, the kit, arm guards (2026-12-10)
 
 **The player creator.** The Teams page's player list has a **Look** button on each row. It opens a page with a
