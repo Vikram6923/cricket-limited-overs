@@ -91,6 +91,7 @@ const BAT3D = (() => {
         for (let i = 0; i < p.n; i++) for (let k = 0; k < 4; k++) { J[4 * i + k] = jw[8 * i + k]; Wt[4 * i + k] = jw[8 * i + 4 + k] / 255; }
         g.setAttribute('skinIndex', new T.Uint16BufferAttribute(J, 4));
         g.setAttribute('skinWeight', new T.BufferAttribute(Wt, 4));
+        if (p.nb != null) g.userData.nb = new Uint16Array(buf.slice(at + p.nb, at + p.nb + p.n * 2));   // B3BODY.fitGear
       }
       g.setIndex(new T.BufferAttribute(new Uint16Array(buf.slice(at + p.idx, at + p.idx + p.i * 2)), 1));
       g.computeBoundingSphere();
@@ -812,7 +813,9 @@ const BAT3D = (() => {
     // drawn under them. Without them (an older file) the hands are painted and made bigger.
     const gk = opt.keeper ? 'kglove' : 'glove', gloves3 = !!(glove && GEAR && GEAR[gk]);
     // the shirt and trousers have the kit's folds and seams (b3body.js: kit); the shoes are the body's own
-    const K = opt.kit || {};
+    // his shirt number and the name on his back from his record (engine/look.py: kit), else the side's made ones
+    const LK = (L && L.kit) || {};
+    const K = opt.kit ? {...opt.kit, ...(LK.number != null ? {num: LK.number} : {}), ...(LK.name != null ? {name: LK.name} : {})} : {};
     const fold = B3BODY.kit();
     // painted with the side's accent, and with his name and number when he has a kit (shirtMat, legsMat)
     const legC = opt.legs && opt.legs !== shirt ? opt.legs : dark(shirt), acc = K.accent || dark(legC);
@@ -834,12 +837,29 @@ const BAT3D = (() => {
         _cuff: mat(cuffC, {roughness: 0.75}), _band: mat(bandC, {roughness: 0.7}), _lining: mat('#2b2b2b', {roughness: 0.9})};
       for (const [k, m] of Object.entries(GM)) {
         if (!GEAR[gk + k]) continue;
-        const sm = new T.SkinnedMesh(GEAR[gk + k], m);
+        const sm = new T.SkinnedMesh(B3BODY.fitGear(f, GEAR[gk + k]), m);
         sm.bind(f.body.mesh.skeleton, new T.Matrix4());
         sm.castShadow = k !== '_lining'; sm.frustumCulled = false;
         f.g.add(sm);
       }
     }
+    // a batter's forearm guard (the record's gear.arm_guard: b3gear.bin, arm_guard_l/_r), on his front arm: the
+    // left for a right-hander. A white moulded plate with dark straps, skinned to the body's forearm.
+    const side = opt.armSide || ((L && L.bat_style) === 'left' ? 'r' : 'l');
+    if (body && GV.arm_guard === 'std' && opt.pads && !opt.keeper && GEAR && GEAR['arm_guard_' + side]) {
+      for (const [k, m] of [['', mat('#f2f2f0', {roughness: 0.35, clearcoat: 0.5, clearcoatRoughness: 0.3})], ['_strap', mat('#24272d', {roughness: 0.85})]]) {
+        const sm = new T.SkinnedMesh(B3BODY.fitGear(f, GEAR['arm_guard_' + side + k]), m);
+        sm.bind(f.body.mesh.skeleton, new T.Matrix4());
+        sm.castShadow = true; sm.frustumCulled = false;
+        f.g.add(sm);
+      }
+    }
+    // his bone scales (the record's bones: engine/look.py BONES): the shoulders' width moves the shoulder joints
+    // out from the spine (the arms' IK starts there; the body's upper arms follow them), the head's size scales its
+    // bone (with what is on it); the limbs keep the rig's lengths, which every move is fitted to
+    const BN = (L && L.bones) || {};
+    if (BN.clavicle) for (const k of ['L', 'R']) f['sh' + k].position.x = B3BODY.L.shW * (k === 'L' ? 1 : -1) * Math.min(1.08, Math.max(0.92, +BN.clavicle));
+    if (body && BN.Head) { const hb = f.body.bones.find(b => b.name === 'Head'); if (hb) hb.scale.setScalar(Math.min(1.06, Math.max(0.94, +BN.Head))); }
     // the fingers: round the bat's handle for the batters, half closed in the keeper's gloves and on the ball in the
     // bowler's hand, at rest for everyone else
     if (body) B3BODY.grip(f, opt.grip ?? (opt.keeper ? 0.6 : opt.gloves ? 1 : 0.5), opt.grip ?? (opt.gloves && !opt.keeper ? 1.2 : 0.4));
@@ -1586,7 +1606,7 @@ const BAT3D = (() => {
      2D view would show (HL.plan: phase and the bowler's plan), converted to metres. The last ball's people and bat
      are taken out first. */
   function cast(q, d) {
-    for (const k in S.figs) { S.scene.remove(S.figs[k].g); if (S.figs[k].body) S.figs[k].body.mesh.skeleton.dispose(); }   // its bone texture
+    for (const k in S.figs) { S.scene.remove(S.figs[k].g); B3BODY.undress(S.figs[k]); }   // its bone texture, its fitted gear
     if (S.bat) S.scene.remove(S.bat);
     if (S.nsBat) S.scene.remove(S.nsBat);
     S.figs = {};
@@ -3570,5 +3590,86 @@ const BAT3D = (() => {
     window.bat3dTrack = (offered = true) => track(S.d, offered);
   }
 
-  return {supported, ready, bowl, result, unmount, busy, onKey, onAbort, onNext, makeDelivery, judge, meet};
+  /* the player creator's preview (creator.js): one player in a small scene of his own, dressed from an appearance
+     record by the same person() as the match, turned by dragging. show(rec, o) dresses him again: o.team (the
+     side's colours), o.gear ('bat': helmet, pads, gloves, bat and arm guard; 'field': a cap; 'head': bare-headed),
+     o.view ('body' or 'head'). Resolves to null where WebGL or three.js is missing. */
+  async function preview(box) {
+    if (!supported()) return null;
+    await load();
+    if (!T) return null;
+    const renderer = new T.WebGLRenderer({antialias: true});
+    renderer.outputColorSpace = T.SRGBColorSpace;
+    renderer.toneMapping = T.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
+    renderer.shadowMap.enabled = true; renderer.shadowMap.type = T.PCFShadowMap;
+    renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+    box.appendChild(renderer.domElement);
+    const scene = new T.Scene();
+    scene.background = new T.Color('#cfe2f1');
+    scene.add(new T.HemisphereLight('#dcecff', '#5d7a43', 1.3));
+    const sun = new T.DirectionalLight('#fff4e0', 2.6);
+    sun.position.set(-1.6, 3.2, 2.4); sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024);
+    Object.assign(sun.shadow.camera, {left: -1.2, right: 1.2, top: 2.2, bottom: -0.2, near: 0.5, far: 8});
+    const fill = new T.DirectionalLight('#cfe0ff', 0.6); fill.position.set(2, 1.5, -2);
+    scene.add(sun, fill);
+    const ground = new T.Mesh(new T.CircleGeometry(2.2, 48), mat('#6f9a4c', {roughness: 1}));
+    ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
+    const camera = new T.PerspectiveCamera(28, 1, 0.05, 30);
+    const turn = new T.Group(); scene.add(turn);
+    let fig = null, bat = null, yaw = 0.35, view = 'body', H = 1.8;
+    const size = () => {
+      const w = box.clientWidth || 320, h = box.clientHeight || 420;
+      renderer.setSize(w, h); camera.aspect = w / h; camera.updateProjectionMatrix();
+    };
+    const draw = () => {
+      if (!fig) return;
+      turn.rotation.y = yaw;
+      turn.updateMatrixWorld(true);
+      const y = view === 'head' ? H * 0.93 : H * 0.52, d = view === 'head' ? 1.0 : 4.6;
+      camera.position.set(0, y + (view === 'head' ? 0.02 : 0.25), d); camera.lookAt(0, y, 0);
+      B3BODY.wear(fig);
+      renderer.render(scene, camera);
+    };
+    let drag = null;
+    const cv = renderer.domElement;
+    cv.style.touchAction = 'none'; cv.style.cursor = 'grab';
+    cv.addEventListener('pointerdown', e => { drag = e.clientX; cv.setPointerCapture(e.pointerId); });
+    cv.addEventListener('pointermove', e => { if (drag == null) return; yaw += (e.clientX - drag) * 0.012; drag = e.clientX; draw(); });
+    cv.addEventListener('pointerup', () => { drag = null; });
+    const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(() => { size(); draw(); }) : null;
+    if (ro) ro.observe(box);
+    size();
+    function show(rec, o = {}) {
+      if (fig) { turn.remove(fig.g); B3BODY.undress(fig); }
+      if (bat) turn.remove(bat);
+      view = o.view || view;
+      const c = (typeof tcol === 'function' && o.team) ? tcol(o.team) : null;
+      const shirt = (c && c.c) || '#2f6fdf', acc = c && c.a && c.a[0] === '#' ? c.a : undefined;
+      const col = new T.Color(shirt), lum = 0.2126 * col.r + 0.7152 * col.g + 0.0722 * col.b;
+      const helmet = lum > 0.35 && acc ? acc : '#' + col.clone().multiplyScalar(0.42).getHexString();
+      const kit = {accent: acc, text: (c && c.f) || '#ffffff', short: c ? c.short : '', badge: c ? c.c : undefined, name: '', num: ''};
+      const g = o.gear || 'bat', batting = g === 'bat';
+      fig = person(shirt, {seed: o.seed || 'creator', look: rec, kit, legs: shirt, pads: batting, gloves: batting ? '#f4f4f4' : null,
+        helmet: batting ? helmet : null, cap: g === 'field' ? shirt : null});
+      turn.add(fig.g);
+      fig.g.traverse(x => { if (x.isMesh) x.castShadow = true; });
+      H = (rec && rec.height) || 1.8;
+      // resting on the bat: its toe on the turf in front of him, both hands on the top of the handle
+      B3BODY.stand(fig, {crouch: 0.05});
+      if (batting) {
+        bat = makeBat(rec && rec.gear && rec.gear.bat);
+        const hs = fig.g.scale.x, top = new T.Vector3(0.05, 0.8 * hs, 0.34);
+        placeBat(bat, top, new T.Vector3(-0.08, -1, 0.12));
+        turn.add(bat);
+        turn.updateMatrixWorld(true);
+        const along = new T.Vector3(-0.08, -1, 0.12).normalize();
+        B3BODY.stand(fig, {crouch: 0.05, handL: turn.localToWorld(top.clone().addScaledVector(along, 0.02)),
+          handR: turn.localToWorld(top.clone().addScaledVector(along, 0.11))});
+      } else bat = null;
+      draw();
+    }
+    return {show, draw, turnTo(a) { yaw = a; draw(); }, dispose() { if (ro) ro.disconnect(); renderer.dispose(); cv.remove(); }};
+  }
+
+  return {supported, ready, bowl, result, unmount, busy, onKey, onAbort, onNext, makeDelivery, judge, meet, preview};
 })();

@@ -15,8 +15,9 @@ GEAR = ROOT / "webui" / "b3gear.bin"
 PARTS = {"helmet", "helmet_pad", "helmet_grille", "cap", "cap_in", "hat", "hat_band", "bat_blade", "bat_cane", "bat_grip",
          "pad", "pad_in", "pad_straps", "kpad", "kpad_in", "stump", "stump_top", "bail",
          "glove", "glove_palm", "glove_cuff", "glove_band", "glove_lining",
-         "kglove", "kglove_palm", "kglove_cuff", "kglove_band", "kglove_lining"}
-SKINNED = {k for k in PARTS if "glove" in k}     # on the body's bones (b3model.bin), with weights
+         "kglove", "kglove_palm", "kglove_cuff", "kglove_band", "kglove_lining",
+         "arm_guard_l", "arm_guard_l_strap", "arm_guard_r", "arm_guard_r_strap"}
+SKINNED = {k for k in PARTS if "glove" in k or "arm_guard" in k}   # on the body's bones (b3model.bin), with weights
 UV = {"bat_blade", "pad", "kpad"}             # the parts with a picture or relief on them
 
 
@@ -40,7 +41,11 @@ def parts():
         if p.get("jw") is not None:
             b = buf[at + p["jw"]:at + p["jw"] + 8 * p["n"]]
             jw = [(tuple(b[8 * i:8 * i + 4]), tuple(b[8 * i + 4:8 * i + 8])) for i in range(p["n"])]
-        out[k] = {"pos": pos, "nrm": nq, "idx": idx, "uv": uv, "o": p["o"], "jw": jw}
+        nb = None
+        if p.get("nb") is not None:
+            assert (at + p["nb"]) % 4 == 0, (k, "nb")
+            nb = struct.unpack_from(f"<{p['n']}H", buf, at + p["nb"])
+        out[k] = {"pos": pos, "nrm": nq, "idx": idx, "uv": uv, "o": p["o"], "jw": jw, "nb": nb}
     return out
 
 
@@ -57,6 +62,36 @@ def test_every_part_reads():
             assert abs(math.sqrt(sum(c * c for c in p["nrm"][i:i + 3])) / 127 - 1) < 0.03, k
     assert all(P[k]["uv"] for k in UV) and all(P[k]["uv"] is None for k in PARTS - UV)
     assert all(P[k]["jw"] for k in SKINNED) and all(P[k]["jw"] is None for k in PARTS - SKINNED)
+    assert all(P[k]["nb"] for k in SKINNED) and all(P[k]["nb"] is None for k in PARTS - SKINNED)
+
+
+def test_skinned_parts_know_their_nearest_body_vertex():
+    """B3BODY.fitGear moves each skinned vertex with its nearest body vertex: that vertex is in the file, near it
+    (within 3 cm: gear sits on the skin) and on its own side"""
+    P = parts()
+    names, pos, hand = body()
+    for k in SKINNED:
+        for v, i in zip(P[k]["pos"], P[k]["nb"]):
+            assert i < len(pos) and math.dist(v, pos[i]) < 0.03 and (v[0] > 0) == (pos[i][0] > 0), (k, v, i)
+
+
+def test_arm_guards_on_the_forearms():
+    """each guard on its own forearm (skinned to that side's forearm and hand only, weights making 255), from the
+    glove's cuff towards the elbow; its plate at least 1.5 mm clear of the forearm's skin, a strap 1 mm"""
+    P = parts()
+    names, pos, hand = body()
+    for side, sx in (("l", 1), ("r", -1)):
+        for k in ("arm_guard_" + side, f"arm_guard_{side}_strap"):
+            for (x, y, z), (j, w) in zip(P[k]["pos"], P[k]["jw"]):
+                assert sum(w) == 255 and x * sx > 0, k
+                for b, wt in zip(j, w):
+                    assert not wt or names[b].endswith("_" + side) and names[b].split("_")[0] in ("lowerarm", "hand", "upperarm"), (k, names[b])
+        skin = [v for i, v in enumerate(pos) if v[0] * sx > 0.3 and 0.9 < v[1] < 1.3 and i not in hand]
+        for k, least in (("arm_guard_" + side, 0.0015), (f"arm_guard_{side}_strap", 0.001)):
+            d = min(min(math.dist(v, s) for s in skin) for v in P[k]["pos"][::3])
+            assert d >= least, (k, d)
+        lo, hi = box(P["arm_guard_" + side]["pos"])
+        assert 0.1 < math.dist(lo, hi) < 0.3, (lo, hi)
 
 
 def test_helmet_round_the_head():
@@ -143,7 +178,7 @@ def test_gloves_on_the_hands():
     a glove, and between the fingers their padding meets), and the cuff's lining clear of the wrist"""
     P = parts()
     names, pos, hand = body()
-    for k in SKINNED:
+    for k in (k for k in SKINNED if "glove" in k):
         for (x, y, z), (j, w) in zip(P[k]["pos"], P[k]["jw"]):
             assert sum(w) == 255, k
             side = "_l" if x > 0 else "_r"

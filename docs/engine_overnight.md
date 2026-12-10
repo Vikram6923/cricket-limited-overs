@@ -19,6 +19,44 @@ bodies (their own clothes, shoes, eyes, brows and hair) and lit them from an env
 - At the end of a run the batter reaches his bat out (round two) and then, still or turning for another run,
   keeps it grounded (main).
 
+## Stage 1's gaps: a player creator, bone scales, the kit, arm guards (2026-12-10)
+
+**The player creator.** The Teams page's player list has a **Look** button on each row. It opens a page with a
+3D preview of him (his own renderer, lit like the match; drag to turn him; Batting / Fielding / Bare head, Body /
+Face) beside a form of every field of his record: skin, height, build and ancestry keys, the bone scales, the face
+keys and head shape, hair, beard and sunglasses, the name and number on his back, each piece of gear, how he bats
+and his bowling action. The preview follows each change; **Save** keeps only what differs from his made record in
+data/looks.json (every match from then on dresses him so); **Back to his made look** forgets it.
+API: `GET /api/look/<id>` (made, own, together, and the options with their ranges), `POST /api/look/<id>`
+(checked by `look.clean`, which holds numbers to their ranges and refuses a wrong value), `POST
+/api/look/<id>/reset`. A public site refuses the two POSTs: the file is one for everyone.
+
+**Two new record fields** (record version 2, each on its own random stream so nothing made before moves):
+- `bones`: the shoulders' width (`clavicle`, 0.92-1.08, a fast bowler a little broader) and the head's size
+  (`Head`, 0.94-1.06). **Limb lengths are left out on purpose**: the rig's IK (b3body.js, `L`) solves every arm
+  and leg with fixed lengths, so a longer thigh bone would leave the foot off the ground or the hands off the
+  handle. The shoulders move the IK's start (the arm still reaches); the head scales round its own bone, with the
+  helmet or cap on it.
+- `kit`: his shirt number (1-99 from his id) and the name on his back (his surname); the shirt painter reads them.
+
+**Arm guards** (b3gear.bin, Blender): a moulded plate over the front forearm (the left arm of
+a right-hander) with two straps, skinned to the forearm, about a quarter of batters wearing one. The plate is fitted
+row by row to the body's triangles sampled 21 points each, at 72 angles round a straight middle line, then 2 mm
+out: the forearm's section is a turned, flattened shape a box or an ellipse cut into, and its vertices are too
+sparse to fit to alone (skin showed through in patches until this).
+
+**Skinned gear follows his shape.** Each skinned vertex (gloves and guards) now carries its nearest body vertex,
+and `B3BODY.fitGear` moves it by as much as his shape keys moved that vertex, so a muscular forearm or a bigger
+hand does not come through. Each fitted copy is disposed with the figure (`B3BODY.undress`); the geometry count
+held steady over balls in a match.
+
+**Skipped, as not worth it at this camera:** a thigh guard (worn under the trousers), boots' studs (never seen from
+the batting camera) and glove stitching (under a pixel there; the leather-grain trial showed the same).
+
+Checked in the browser: Shakib Al Hasan's look edited (a plain bat, his name and 75 on the back, broader shoulders,
+an arm guard on his right forearm as a left-hander), saved, read back, reset; the face view in a cap and sunglasses;
+then a match batting with every player's gear fitted and no console errors. The gear build repeats byte for byte.
+
 ## Stage 1: gear variants in the appearance record (2026-12-10)
 
 The record's gear ids were all `std`. `engine/look.py` now has `GEAR`: each part's variants by name, with a

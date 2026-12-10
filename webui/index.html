@@ -728,6 +728,25 @@
     </div>
   </section>
 
+  <!-- the player creator (creator.js): how a player looks in the 3D view -->
+  <section class="view" id="v-look">
+    <div class="lk">
+      <div class="lk-left">
+        <div class="lk-head"><button class="btn sec sm" id="lk-back">‹ Players</button>
+          <div><h3 id="lk-name"></h3><div class="muted small"><span id="lk-team"></span> · <span id="lk-state"></span></div></div></div>
+        <div class="lk-3d" id="lk-3d"></div>
+        <div class="lk-tools">
+          <div class="seg" id="lk-gear"><button data-g="bat" class="on">Batting</button><button data-g="field">Fielding</button><button data-g="head">Bare head</button></div>
+          <div class="seg" id="lk-view"><button data-v="body" class="on">Body</button><button data-v="head">Face</button></div>
+        </div>
+        <p class="muted small">Drag the picture to turn him.</p>
+        <div class="lk-act"><button class="btn go" id="lk-save">Save his look</button><button class="btn sec" id="lk-reset">Back to his made look</button></div>
+        <div class="muted small" id="lk-msg"></div>
+      </div>
+      <div class="lk-form" id="lk-form"></div>
+    </div>
+  </section>
+
   <!-- error -->
   <section class="view" id="v-error"><div class="wrap err-wrap">
     <h2>This could not be played</h2>
@@ -774,6 +793,7 @@
 <script src="/ui/testmatch.js"></script>
 <script src="/ui/stats.js"></script>
 <script src="/ui/builder.js"></script>
+<script src="/ui/creator.js"></script>
 <script src="/ui/app.js"></script>
 </body>
 </html>

@@ -354,6 +354,48 @@ def api_players():
     return jsonify(players(fmt))
 
 
+# ------------------------------------------------------------------ the player creator (engine/look.py)
+@app.get("/api/look/<pid>")
+def api_look(pid):
+    """a player's appearance record: as made from his id, what has been set for him, the two together, and what a
+    player creator may set (with ranges)"""
+    from engine import look as L
+    from engine.data import player
+    fmt = request.args.get("fmt", "t20")
+    if fmt not in FMTS:
+        abort(400)
+    p = player(fmt, pid)
+    return jsonify(id=pid, name=p.name, team=p.team, made=L.made(p), own=L.own(pid), look=L.look(p),
+                   options=L.options(), editable=not app.config.get("MULTI"))
+
+
+@app.post("/api/look/<pid>")
+def api_look_save(pid):
+    """set a player's look (only what differs from his made one need be sent). Not on a public site: the records
+    are one file for everyone (data/looks.json) and every match reads them"""
+    from engine import look as L
+    if app.config.get("MULTI"):
+        return jsonify(error="Player looks can only be changed when the simulator runs on your own computer."), 403
+    try:
+        rec = L.clean((request.get_json(silent=True) or {}).get("look"))
+    except ValueError as e:
+        return jsonify(error=str(e)), 400
+    if rec:
+        L.save(pid, rec)
+    else:
+        L.forget(pid)
+    return jsonify(ok=True, own=L.own(pid))
+
+
+@app.post("/api/look/<pid>/reset")
+def api_look_reset(pid):
+    from engine import look as L
+    if app.config.get("MULTI"):
+        return jsonify(error="Player looks can only be changed when the simulator runs on your own computer."), 403
+    L.forget(pid)
+    return jsonify(ok=True)
+
+
 @app.get("/api/nations")
 def api_nations():
     """Nations with enough players in a format and year range (for the Classic modes)."""

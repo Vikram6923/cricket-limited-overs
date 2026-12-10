@@ -4,16 +4,22 @@ Stage 1 of the graphics plan (reports/Cricket game graphics and engine choice.md
 front end can read - three.js today, Unity or Unreal later - because it names the body's shape keys (MakeHuman's,
 scripts/build_body.py) and gear and action ids, not anything of one engine's.
 
-    {"v": 1,
+    {"v": 2,
      "skin": "#c68c63",              # the skin's tone (sRGB); the view picks the nearest skin picture and tints it
      "hair": "#241a13",              # the hair's colour
      "height": 1.81,                 # metres, standing
      "keys": {"muscle": 0.4, ...},   # MakeHuman shape keys by name: build, age, ancestry, face, head shape
      "beard": 0.6,                   # 0 none, about 0.4 stubble, 0.9 a full beard
      "shades": false,                # sunglasses by day, when not in a helmet
-     "gear": {"helmet": "std", "bat": "navy", "gloves": "black", "pads": "std"},   # GEAR's ids
+     "bones": {"clavicle": 1.03, "Head": 0.98},   # bone scales by the standard skeleton's names (both sides)
+     "kit": {"number": 45, "name": "Sharma"},     # his shirt number and the name on his back (the side's colours)
+     "gear": {"helmet": "std", "bat": "navy", "gloves": "black", "pads": "std", "arm_guard": "none"},  # GEAR's ids
      "bat_style": "right",           # the batting action set (stance and strokes): his hand for now
      "bowl_action": "bowl_R_fast"}   # the bowling action (webui/b3bowl.json's names), or null
+
+Version 2 added bones, kit and the arm guard; a version 1 record still reads (the made one fills them in).
+Limb lengths are not among the bones: every engine's IK and the captured actions are fitted to one set of limb
+lengths, and his height scales the whole figure. The shoulders' width and the head's size are free of that.
 
 A player who has no record of his own gets one made from his id (so it never changes) and, where it is known,
 his nation (skin and hair tones are drawn from broad weights per region; any player can look any way, and a record
@@ -29,7 +35,7 @@ from functools import lru_cache
 
 from .data import DATA, Player, ratings
 
-VERSION = 1
+VERSION = 2
 STORE = DATA / "looks.json"
 
 # the view's six skin tones, light to dark (webui/bat3d.js: SKINS), and hair colours from black to light brown
@@ -47,7 +53,13 @@ GEAR = {
     "gloves": {"std": ("the cuff in the side's colour, a white band", 0.6), "black": ("a black cuff", 0.25),
                "white": ("a white cuff, the band in the side's colour", 0.15)},
     "pads": {"std": ("grey straps", 0.6), "black": ("black straps", 0.25), "team": ("straps in the side's colour", 0.15)},
+    "arm_guard": {"none": ("none", 0.75), "std": ("a guard on the front forearm", 0.25)},
 }
+# bone scales (the standard skeleton's names, engine/skeleton.py, without the side): (lowest, highest, what it is)
+BONES = {"clavicle": (0.92, 1.08, "the shoulders' width"), "Head": (0.94, 1.06, "the head's size")}
+# the body's shape keys a record may set (scripts/build_body.py): (lowest, highest)
+BUILD = ["muscle", "heavy", "slim", "old"]
+ANCESTRY = ["african", "asian", "caucasian"]
 
 # broad weights over SKINS by where a player comes from; a weight, not a rule
 SOUTH_ASIA = [0.02, 0.18, 0.40, 0.30, 0.10, 0.0]
@@ -167,7 +179,7 @@ def made(p: Player) -> dict:
     beard = round(r.uniform(0.35, 0.9), 1) if r.random() < 0.45 else 0.0
     return {"v": VERSION, "skin": SKINS[tone], "hair": hair, "height": round(min(1.98, max(1.62, h)), 2),
             "keys": keys, "beard": beard, "shades": r.random() < 0.35,
-            "gear": gear(p.id),
+            "bones": bones(p), "kit": kit(p), "gear": gear(p.id),
             "bat_style": p.bat_hand or "right", "bowl_action": bowl_action(p)}
 
 
@@ -175,6 +187,99 @@ def gear(pid: str) -> dict:
     """his gear's variants (GEAR), drawn from his id on their own stream: the rest of the record does not change"""
     r = _rng("gear", pid)
     return {k: r.choices(list(v), weights=[w for _, w in v.values()])[0] for k, v in GEAR.items()}
+
+
+def bones(p: Player) -> dict:
+    """his bone scales, on their own stream: shoulders a little broader for a fast bowler"""
+    r = _rng("bones", p.id)
+    sh = r.uniform(0.95, 1.05) + (0.02 if p.bowl_type == "pace" else 0)
+    return {"clavicle": round(sh, 3), "Head": round(r.uniform(0.97, 1.03), 3)}
+
+
+def kit(p: Player) -> dict:
+    """his shirt number (from his id, 1 to 99) and the name on his back (his surname)"""
+    words = (p.name or "").split()
+    return {"number": _rng("kit", p.id).randint(1, 99), "name": words[-1] if words else ""}
+
+
+def key_range(k: str) -> tuple[float, float]:
+    """a shape key's range: the face's two-sided keys -1..1, the rest 0..1"""
+    return (-1.0, 1.0) if k in FACE else (0.0, 1.0)
+
+
+KEYS = BUILD + ANCESTRY + FACE + HEADS
+ACTIONS = [f"bowl_{a}_{w}" for a, ws in (("R", ("fast", "medium", "off", "leg")), ("L", ("fast", "medium", "orthodox", "wrist")))
+           for w in ws]
+
+
+def options() -> dict:
+    """everything a player creator offers, with its range (the record's fields, by name)"""
+    return {"v": VERSION, "skins": SKINS, "hair": HAIR_DARK + HAIR_LIGHT, "height": [1.55, 2.05],
+            "keys": {k: key_range(k) for k in KEYS}, "build": BUILD, "ancestry": ANCESTRY, "face": FACE, "heads": HEADS,
+            "bones": {k: [lo, hi, what] for k, (lo, hi, what) in BONES.items()},
+            "gear": {part: {i: what for i, (what, _) in ids.items()} for part, ids in GEAR.items()},
+            "bat_style": ["right", "left"], "bowl_action": ACTIONS}
+
+
+def clean(rec: dict) -> dict:
+    """a record from a player creator, checked field by field: what is unknown is dropped, numbers are held to
+    their ranges; ValueError for a field that is there but wrong"""
+    if not isinstance(rec, dict):
+        raise ValueError("a record is an object")
+    out: dict = {}
+
+    def colour(k):
+        v = rec[k]
+        if not (isinstance(v, str) and len(v) == 7 and v[0] == "#" and all(c in "0123456789abcdefABCDEF" for c in v[1:])):
+            raise ValueError(f"{k} is a colour like #a1b2c3")
+        out[k] = v.lower()
+
+    def num(v, lo, hi, what):
+        if isinstance(v, bool) or not isinstance(v, (int, float)):
+            raise ValueError(f"{what} is a number")
+        return round(min(hi, max(lo, float(v))), 3)
+
+    for k in ("skin", "hair"):
+        if k in rec:
+            colour(k)
+    if "height" in rec:
+        out["height"] = num(rec["height"], 1.55, 2.05, "height")
+    if "beard" in rec:
+        out["beard"] = num(rec["beard"], 0, 1, "beard")
+    if "shades" in rec:
+        out["shades"] = bool(rec["shades"])
+    if isinstance(rec.get("keys"), dict):
+        out["keys"] = {k: num(v, *key_range(k), k) for k, v in rec["keys"].items() if k in KEYS}
+    if isinstance(rec.get("bones"), dict):
+        out["bones"] = {k: num(v, BONES[k][0], BONES[k][1], k) for k, v in rec["bones"].items() if k in BONES}
+    if isinstance(rec.get("gear"), dict):
+        g = {k: v for k, v in rec["gear"].items() if k in GEAR}
+        for k, v in g.items():
+            if v not in GEAR[k]:
+                raise ValueError(f"no {k} called {v!r}")
+        out["gear"] = g
+    if isinstance(rec.get("kit"), dict):
+        k = {}
+        if "number" in rec["kit"]:
+            n = rec["kit"]["number"]
+            if isinstance(n, bool) or not isinstance(n, int) or not 0 <= n <= 999:
+                raise ValueError("the shirt number is a whole number from 0 to 999")
+            k["number"] = n
+        if "name" in rec["kit"]:
+            nm = str(rec["kit"]["name"]).strip()
+            if len(nm) > 14:
+                raise ValueError("the name on the back is at most 14 letters")
+            k["name"] = nm
+        out["kit"] = k
+    if "bat_style" in rec:
+        if rec["bat_style"] not in ("right", "left"):
+            raise ValueError("bat_style is right or left")
+        out["bat_style"] = rec["bat_style"]
+    if "bowl_action" in rec:
+        if rec["bowl_action"] is not None and rec["bowl_action"] not in ACTIONS:
+            raise ValueError("no such bowling action")
+        out["bowl_action"] = rec["bowl_action"]
+    return out
 
 
 @lru_cache(maxsize=1)
@@ -191,10 +296,14 @@ def look(p: Player) -> dict:
     rec = made(p)
     own = _stored().get(p.id)
     if isinstance(own, dict):
-        keys = {**rec["keys"], **(own.get("keys") or {})}
-        gear = {**rec["gear"], **(own.get("gear") or {})}
-        rec = {**rec, **own, "keys": keys, "gear": gear, "v": VERSION}
+        merged = {k: {**rec[k], **(own.get(k) or {})} for k in ("keys", "gear", "bones", "kit")}
+        rec = {**rec, **own, **merged, "v": VERSION}
     return rec
+
+
+def own(pid: str) -> dict | None:
+    """what has been set for him (data/looks.json), or None"""
+    return _stored().get(pid)
 
 
 def save(pid: str, rec: dict) -> None:
@@ -202,4 +311,12 @@ def save(pid: str, rec: dict) -> None:
     data = dict(_stored())
     data[pid] = {k: v for k, v in rec.items() if k != "v"}
     STORE.write_text(json.dumps(data, indent=1, sort_keys=True), encoding="utf-8")
+    _stored.cache_clear()
+
+
+def forget(pid: str) -> None:
+    """back to his made record"""
+    data = dict(_stored())
+    if data.pop(pid, None) is not None:
+        STORE.write_text(json.dumps(data, indent=1, sort_keys=True), encoding="utf-8")
     _stored.cache_clear()

@@ -19,11 +19,13 @@ and written as one small binary file:
 
     "B3G1", uint32 header length, header (JSON, padded with spaces to 4 bytes), then for each part:
     positions int16 x3 (times the part's scale / 32767), normals int8 x3 (/127), uvs float32 x2 (only for the
-    blade and the pads, in metres), for a skinned part (the gloves) the body's bones u8 x4 and weights u8 x4 (out of
-    255) per vertex, indices uint16 (each block padded to 4 bytes)
+    blade and the pads, in metres), for a skinned part (the gloves, the arm guards) the body's bones u8 x4 and
+    weights u8 x4 (out of 255) per vertex and its nearest body vertex u16, indices uint16 (each block padded to 4
+    bytes)
 
     header: {"parts": {name: {"n": vertices, "i": indices, "s": scale, "uv": bool, "o": [x, y, z], "pos": offset,
-                               "nrm": offset, "tex": offset or null, "jw": offset or null, "idx": offset}}}
+                               "nrm": offset, "tex": offset or null, "jw": offset or null, "nb": offset (skinned only),
+                               "idx": offset}}}
 
 "o" is where the part's origin sits in its frame (the helmet's and cap's are the middle of the head ellipsoid the
 view fits them to, B3BODY.headFit, so it can scale them about that point).
@@ -701,6 +703,109 @@ def glove_cuff(side, P, J, W, names, bind, out=0.008, tag="glove"):
     return ob
 
 
+def body_file_tris():
+    """all the body file's triangles (vertex indices)"""
+    import numpy as np
+    b = BODY.read_bytes()
+    n = struct.unpack("<I", b[4:8])[0]
+    H = json.loads(b[8:8 + n])
+    off = 8 + n
+    for sz in H["sizes"][:5]:
+        off += sz + (-sz % 4)
+    return np.frombuffer(b[off:off + H["sizes"][5]], np.uint16).reshape(-1, 3).astype(int)
+
+
+def arm_guard(side, P, J, W, names, bind):
+    """a forearm guard: a moulded plate over the back of the forearm (the side towards the bowler on a batter's
+    front arm), from the glove's cuff most of the way to the elbow, 7 mm out from the skin, wrapping 220 degrees
+    round it; and two straps round the arm. Fitted row by row like the cuff; skinned like the nearest body vertex."""
+    import numpy as np
+    w0 = bind[names.index("hand_" + side)].to_translation()            # the wrist
+    e0 = bind[names.index("lowerarm_" + side)].to_translation()        # the elbow
+    ax = (w0 - e0).normalized()
+    a1 = (BACK[side] - ax * BACK[side].dot(ax)).normalized()
+    a2 = ax.cross(a1)
+    R = (P - np.array(w0)) @ np.array([a1, a2, ax]).T
+    mine = (P[:, 0] > 0) if side == "l" else (P[:, 0] < 0)
+    ln = (w0 - e0).length
+    near = mine & (np.hypot(R[:, 0], R[:, 1]) < 0.07) & (R[:, 2] > -ln) & (R[:, 2] < -0.05)
+    end = -(ln - 0.05)
+    rows = [-0.082 + (end + 0.082) * t for t in (0, 0.03, 0.12, 0.25, 0.4, 0.55, 0.7, 0.85, 0.96, 1)]
+    # each row fitted by angle round the forearm's middle line: the body is coarse there (a dozen vertices to a
+    # 2 cm slice), so its triangles are sampled (21 points each), the middle is a straight line fitted along the
+    # arm, and at each of 72 angles the row takes the farthest point within 12 degrees and 8 mm of it (an empty
+    # angle from its neighbours): a box or an ellipse would cut the corners of its flattened, turned section
+    tri = body_file_tris()
+    T3 = P[tri]                                                        # (triangles, 3, 3)
+    cen = T3.mean(1)
+    Rc = (cen - np.array(w0)) @ np.array([a1, a2, ax]).T
+    keep = ((cen[:, 0] > 0) if side == "l" else (cen[:, 0] < 0)) & (np.hypot(Rc[:, 0], Rc[:, 1]) < 0.07)         & (Rc[:, 2] > -ln) & (Rc[:, 2] < -0.04)
+    bary = np.array([(i / 5, j / 5, 1 - i / 5 - j / 5) for i in range(6) for j in range(6 - i)])
+    S = np.einsum("kb,tbx->tkx", bary, T3[keep]).reshape(-1, 3)
+    RS = (S - np.array(w0)) @ np.array([a1, a2, ax]).T
+    cz = [(RS[np.abs(RS[:, 2] - z) < 0.01, :2].min(0) + RS[np.abs(RS[:, 2] - z) < 0.01, :2].max(0)) / 2 for z in rows]
+    line = np.polyfit(rows, np.array(cz), 1)                           # the middle: x and y, each straight in z
+    th = np.linspace(-math.pi, math.pi, 72, endpoint=False)
+    fit = []
+    for z in rows:
+        c = line[0] * z + line[1]
+        m = np.abs(RS[:, 2] - z) < 0.008
+        d = RS[m, :2] - c
+        ang, rad = np.arctan2(d[:, 1], d[:, 0]), np.hypot(d[:, 0], d[:, 1])
+        diff = np.abs((ang[None, :] - th[:, None] + math.pi) % TAU - math.pi)
+        r = np.where(diff < math.radians(12), rad[None, :], 0).max(1)
+        ok = r > 0
+        if not ok.all():                                               # an empty angle: from its neighbours
+            r = np.interp(th, np.concatenate([th[ok] - TAU, th[ok], th[ok] + TAU]), np.tile(r[ok], 3))
+        fit.append((c, th, r))
+
+    def ring(j, t, out):
+        c, th, r = fit[j]
+        k = (t + math.pi) / TAU * len(th)
+        i0 = int(math.floor(k)) % len(th)
+        rr = r[i0] + (r[(i0 + 1) % len(th)] - r[i0]) * (k - math.floor(k)) + out
+        return w0 + a1 * (c[0] + rr * math.cos(t)) + a2 * (c[1] + rr * math.sin(t)) + ax * rows[j]
+    span, nu = math.radians(220), 16
+
+    def plate(i, j):
+        th = -span / 2 + span * i / nu
+        edge = j in (0, len(rows) - 1) or i in (0, nu)
+        return tuple(ring(j, th, 0.0055 if edge else 0.007))          # the edges turned in towards the arm
+    pl = surface(f"arm_guard_{side}", plate, nu, len(rows) - 1, wrap=False)
+    outward(pl, w0 + ax * (end / 2))
+    mats(pl, 1)
+    solidify(pl, 0.004, offset=-1)
+    subsurf(pl, 1)
+    straps = []
+    for z in (0.25, 0.85):                                             # 2.5 cm wide, round the whole arm
+        j0 = min(range(len(rows)), key=lambda j: abs(rows[j] - (rows[0] + (end - rows[0]) * z)))
+
+        def band(i, j, j0=j0):
+            th = TAU * i / 24
+            zz = rows[j0] + (0.0125 if j else -0.0125)
+            p = ring(j0, th, 0.0035)
+            return tuple(p + ax * (zz - rows[j0]))
+        st = surface(f"arm_guard_strap_{side}{z}", band, 24, 1)
+        outward(st, w0 + ax * rows[j0])
+        mats(st, 1)
+        solidify(st, 0.002, offset=-1)
+        straps.append(st)
+    sel = np.flatnonzero(near)
+    for ob in [pl] + straps:
+        skin_groups(ob, names)
+        for v in ob.data.vertices:
+            k = sel[np.argmin(((P[sel] - np.array(v.co)) ** 2).sum(1))]
+            for j, w in zip(J[k], W[k]):
+                if w > 0:
+                    ob.vertex_groups[int(j)].add([v.index], float(w), "REPLACE")
+    return [(pl, 0, "arm_guard_" + side)] + [(st, 0, f"arm_guard_{side}_strap") for st in straps]
+
+
+def arm_guards():
+    P, J, W, tris, names, bind = body_file()
+    return {"arm_guards": [g for side in "lr" for g in arm_guard(side, P, J, W, names, bind)]}, Vector((0, 0, 0))
+
+
 def gloves():
     P, J, W, tris, names, bind = body_file()
     groups = []
@@ -774,6 +879,20 @@ def pad4(b: bytearray):
         b.append(0)
 
 
+def nearest_body(V):
+    """each point's nearest vertex of the body file (bind pose), u16: the view moves a skinned part's vertex by as
+    much as the player's shape keys move that body vertex, so a guard or glove stays out of a thicker arm"""
+    import numpy as np
+    P = body_file()[0]
+    Q, out = np.array([tuple(v) for v in V]), []
+    for i in range(0, len(Q), 512):
+        d = ((Q[i:i + 512, None, :] - P[None, :, :]) ** 2).sum(2)
+        out.append(d.argmin(1))
+    nb = np.concatenate(out)
+    assert nb.max() < 65536
+    return [int(k) for k in nb]
+
+
 def write(models):
     head, data = {"parts": {}}, bytearray()
     for parts, origin in models:
@@ -797,6 +916,9 @@ def write(models):
             if P.get("jw"):                   # skinned: the body's bones (b3model.bin's order) u8 x4, weights u8 x4
                 rec["jw"] = len(data)
                 data += bytes(x for j, w in P["jw"] for x in (*j, *w))
+                rec["nb"] = len(data)             # and each vertex's nearest body vertex, u16 (nearest_body)
+                data += struct.pack(f"<{len(V)}H", *nearest_body(P["v"]))
+                pad4(data)
             rec["idx"] = len(data)
             data += struct.pack(f"<{len(P['i'])}H", *P["i"])
             pad4(data)
@@ -813,7 +935,7 @@ def write(models):
 def main():
     bpy.ops.wm.read_factory_settings(use_empty=True)
     models = []
-    for make in (helmet, cap, hat, bat, pads, stumps, gloves):
+    for make in (helmet, cap, hat, bat, pads, stumps, gloves, arm_guards):
         groups, origin = make()
         models.append((parts_of([g for gs in groups.values() for g in gs]), origin))
     write(models)

@@ -689,6 +689,28 @@ const B3BODY = (() => {
     if (S.size > 40) { const [old, og] = S.entries().next().value; S.delete(old); og.dispose(); }
     return g;
   }
+  /* a skinned piece of gear (b3gear.bin: the gloves, the arm guards) on this figure's body: each vertex moved by as
+     much as his shape keys moved its nearest body vertex (the part's userData.nb), so it stays outside a thicker
+     forearm or a bigger hand. Its own copy (disposed by undress); the shared one when the body is the base. */
+  function fitGear(f, geo) {
+    const nb = geo.userData.nb, m = f.body && f.body.mesh;
+    if (!nb || !m || m.geometry === MODEL.geo) return geo;
+    const P0 = MODEL.geo.attributes.position.array, P = m.geometry.attributes.position.array;
+    const g = geo.clone(), a = g.attributes.position.array;
+    for (let i = 0; i < nb.length; i++) {
+      const o = 3 * nb[i];
+      a[3 * i] += P[o] - P0[o]; a[3 * i + 1] += P[o + 1] - P0[o + 1]; a[3 * i + 2] += P[o + 2] - P0[o + 2];
+    }
+    g.computeBoundingSphere();
+    g.userData = {fitted: true};
+    return g;
+  }
+  /* a figure taken out of the scene: its skeleton's bone texture and its fitted gear's buffers */
+  function undress(f) {
+    if (!f.body) return;
+    f.body.mesh.skeleton.dispose();
+    f.g.traverse(o => { if (o.isMesh && o.geometry.userData.fitted) o.geometry.dispose(); });
+  }
   /* how tall a dressed figure stands at rest (metres, feet at 0), as his shape keys made him: the top of his head */
   function stature(f) {
     const g = f.body && f.body.mesh.geometry;
@@ -887,6 +909,6 @@ const B3BODY = (() => {
     }
   }
 
-  return {init, rig, ik2, solve, moves, hasMove, moveTime, moveRoot, bowlMove, bowlEvents, play, grab, blend, stand, gait, bowl, bowlerAt, fitBowler, batter, throwArm, L, KIND, model, look, kit, dress, reshape, wear, grip, headGroup, capHair, headFit, stature};
+  return {init, rig, ik2, solve, moves, hasMove, moveTime, moveRoot, bowlMove, bowlEvents, play, grab, blend, stand, gait, bowl, bowlerAt, fitBowler, batter, throwArm, L, KIND, model, look, kit, dress, reshape, wear, grip, headGroup, capHair, headFit, stature, fitGear, undress};
 })();
 if (typeof module !== 'undefined') module.exports = B3BODY;

@@ -28,7 +28,9 @@ def test_record_is_whole_and_fixed():
     assert a == b                                         # the same every time
     assert a["v"] == L.VERSION and a["skin"] in L.SKINS and a["hair"].startswith("#")
     assert 1.62 <= a["height"] <= 1.98 and 0 <= a["beard"] <= 0.9 and isinstance(a["shades"], bool)
-    assert set(a["gear"]) == {"helmet", "bat", "gloves", "pads"}
+    assert set(a["gear"]) == set(L.GEAR) == {"helmet", "bat", "gloves", "pads", "arm_guard"}
+    assert set(a["bones"]) == set(L.BONES) and all(L.BONES[k][0] <= v <= L.BONES[k][1] for k, v in a["bones"].items())
+    assert a["kit"]["name"] == "Hasan" and 1 <= a["kit"]["number"] <= 99
     assert a["bat_style"] == "left" and a["bowl_action"] == "bowl_L_orthodox"   # left-handed, left-arm orthodox
     keys = a["keys"]
     assert all(k in keys for k in ("muscle", "old", "african", "asian", "caucasian", *L.FACE))
@@ -57,6 +59,57 @@ def test_gear_variants():
     # its own stream: what was made before the variants (the keys, the tones) is as it was
     p = player("t20", SHAKIB)
     assert L.made(p)["gear"] == L.gear(p.id) and "std" in L.GEAR["bat"]
+
+
+def test_bones_and_kit():
+    # pace bowlers' shoulders a little broader on average; every number 1 to 99 drawn; each on its own stream
+    pl = ratings("t20")["players"]
+    ps = [player("t20", pid) for pid in list(pl)[:600]]
+    sh = lambda t: [L.bones(p)["clavicle"] for p in ps if (p.bowl_type == "pace") == t]
+    pace, rest = sh(True), sh(False)
+    assert sum(pace) / len(pace) > sum(rest) / len(rest) + 0.01
+    assert len({L.kit(p)["number"] for p in ps}) > 90
+
+
+def test_clean():
+    c = L.clean({"height": 3, "keys": {"jaw": -5, "nope": 1}, "bones": {"Head": 2, "thigh": 1.2},
+                 "gear": {"bat": "gold", "boots": "x"}, "kit": {"number": 7, "name": " Dhoni "}, "hair": "#A1B2C3",
+                 "shades": 1, "colour": "x"})
+    assert c == {"height": 2.05, "keys": {"jaw": -1.0}, "bones": {"Head": 1.06}, "gear": {"bat": "gold"},
+                 "kit": {"number": 7, "name": "Dhoni"}, "hair": "#a1b2c3", "shades": True}   # limb bones dropped
+    for bad in ({"skin": "red"}, {"height": "tall"}, {"gear": {"bat": "gm"}}, {"kit": {"number": 1000}},
+                {"kit": {"name": "x" * 15}}, {"bat_style": "both"}, {"bowl_action": "bowl_R_doosra"}, []):
+        try:
+            L.clean(bad)
+        except ValueError:
+            continue
+        raise AssertionError(bad)
+
+
+def test_look_api():
+    import web_ui
+    app, cl = web_ui.app, web_ui.app.test_client()
+    with tempfile.TemporaryDirectory() as tmp:
+        old, multi = L.STORE, app.config.get("MULTI")
+        L.STORE = Path(tmp) / "looks.json"
+        L._stored.cache_clear()
+        try:
+            app.config["MULTI"] = False
+            g = cl.get(f"/api/look/{SHAKIB}").get_json()
+            assert g["editable"] and g["own"] is None and g["look"] == g["made"] and "bones" in g["options"]
+            assert cl.post(f"/api/look/{SHAKIB}", json={"look": {"gear": {"bat": "gm"}}}).status_code == 400
+            r = cl.post(f"/api/look/{SHAKIB}", json={"look": {"kit": {"number": 75}}}).get_json()
+            assert r["own"] == {"kit": {"number": 75}}
+            assert L.look(player("t20", SHAKIB))["kit"] == {"number": 75, "name": "Hasan"}
+            assert cl.post(f"/api/look/{SHAKIB}/reset").status_code == 200 and L.own(SHAKIB) is None
+            app.config["MULTI"] = True                    # a public site: one file for everyone, so no saving
+            assert not cl.get(f"/api/look/{SHAKIB}").get_json()["editable"]
+            assert cl.post(f"/api/look/{SHAKIB}", json={"look": {"kit": {"number": 9}}}).status_code == 403
+            assert cl.post(f"/api/look/{SHAKIB}/reset").status_code == 403 and L.own(SHAKIB) is None
+        finally:
+            app.config["MULTI"] = multi
+            L.STORE = old
+            L._stored.cache_clear()
 
 
 def test_bowl_actions():
