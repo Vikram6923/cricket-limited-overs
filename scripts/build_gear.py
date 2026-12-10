@@ -554,6 +554,9 @@ def glove_hands(P, J, W, tris, names):
             bm.faces.new([at[int(v)] for v in t])
         except ValueError:                    # a doubled face
             pass
+    # the body file splits a vertex where its picture has a seam (one copy per side, the same place and weights):
+    # joined again, or each copy would be pushed out along its own normal and the glove would open along the seam
+    bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-6)
     ob = new_obj("glove_src", bm)
     skin_groups(ob, names)
     if GLOVE_SUB:
@@ -619,7 +622,8 @@ def glove_pad(ob, names, bind, k):
 
 def glove_web(side, names, bind):
     """the keeper's web: leather between the thumb (its middle and last sections) and the index finger (its first
-    two), on the palm side of the bones and sagging a little towards the palm; each vertex skinned to the thumb's
+    two), level with the bones (the backs of the thumb and finger, so it fills the gap between them seen from
+    above) and sagging a little towards the palm; each vertex skinned to the thumb's
     bone and the finger's at its place, blended across"""
     at = lambda nm: bind[names.index(f"{nm}_{side}")]
     pos = lambda nm: at(nm).to_translation()
@@ -636,7 +640,7 @@ def glove_web(side, names, bind):
     def pt(i, j):
         u, v = 0.15 + 0.7 * i / nu, j / nv                     # not to the tips: the web stops short
         p = along(thumb, u).lerp(along(index, u * 0.8), v)
-        return tuple(p + palm * (0.006 + 0.004 * math.sin(math.pi * v)))
+        return tuple(p + palm * (0.001 + 0.004 * math.sin(math.pi * v)))
     ob = surface("kglove_web_" + side, pt, nu, nv, wrap=False)
     mats(ob, 1)
     skin_groups(ob, names)

@@ -2041,7 +2041,7 @@ const BAT3D = (() => {
     S.camera.position.copy(S.camPos); S.camera.lookAt(S.look);
     S.ballM.visible = false; S.ballSh.visible = false; S.lastBall = null;
     S.dust.material.opacity = 0; S.dustT = undefined; S.aid.visible = false;
-    S.bounced = false; S.stopT = 0; S.shake = null; S.outLook = null;
+    S.bounced = false; S.feet = {}; S.stopT = 0; S.shake = null; S.outLook = null;
     S.trailPts = []; S.trailOn = 0; S.trailPrev = null; S.trail.visible = false;
     zingOff();
     hkStop();
@@ -2237,10 +2237,19 @@ const BAT3D = (() => {
     }
     g.updateMatrixWorld(true);
   }
+  /* the bowler's feet heard as they land in his delivery stride, at the captured action's own moments (B3BODY:
+     bowlEvents): the back foot, then the front foot harder; a spinner's softer. Live balls only (not replays). */
+  function footfalls(tau) {
+    if (S.st !== 'runup' && S.st !== 'flight') return;
+    const ev = B3BODY.bowlEvents(S.bowlD), F = S.feet || (S.feet = {});
+    if (!ev) return;
+    for (const [k, p] of [['bfc', 0.55], ['ffc', 1]])
+      if (!F[k] && tau >= ev[k] && tau - ev[k] < 0.2) { F[k] = true; SND.step(p * (S.bowlD.spin ? 0.6 : 1)); }
+  }
   function people(dt, tau, skip = new Set()) {
     const d = S.d, F = S.figs, ball = S.ballM.visible ? S.ballM.position : null;
     const look = ball || new T.Vector3(S.bowlD.rel.x, 1.9, F.bowl.g.position.z + 0.5);
-    if (!skip.has(F.bowl)) { B3BODY.bowl(F.bowl, tau, S.bowlD, dt); nearlyHands(F.bowl, tau); }
+    if (!skip.has(F.bowl)) { B3BODY.bowl(F.bowl, tau, S.bowlD, dt); nearlyHands(F.bowl, tau); footfalls(tau); }
     // between balls (idle): nobody is a statue; each sways his weight from foot to foot at his own pace
     const it = S.st === 'ready' ? S.idleT : null, sway = (i, a) => it == null ? 0 : a * Math.sin(2 * Math.PI * (0.13 + 0.03 * (i % 3)) * it + 1.7 * i);
     B3BODY.stand(F.ump, {hands: 'front', crouch: tau > -0.3 && tau < d.tc + 0.4 ? 0.14 : 0.02, look, hx: sway(7, 0.02)});
@@ -2269,7 +2278,7 @@ const BAT3D = (() => {
       let crouch = S.st === 'ready' ? (d.spin ? 0.5 : 0.06) : S.st === 'post' || S.st === 'hold' ? 0.2 : rise ? (d.spin ? 0.45 : 0.3) : lerp(d.spin ? 0.5 : 0.08, down, sink * sink * (3 - 2 * sink));
       // a ball coming through low: he stays down for it (risen, his gloves stop at about knee height)
       if (near) crouch = Math.max(crouch, 0.2 + 0.65 * clamp((0.8 - ball.y) / 0.6, 0, 1));
-      B3BODY.stand(kf, {crouch, look, hands: S.st === 'ready' && !d.spin ? 'front' : 'keeper', hx: sway(5, 0.02), ...(near ? {handL: ball.clone().add(new T.Vector3(-0.06, 0, 0.05)), handR: ball.clone().add(new T.Vector3(0.06, 0, 0.05))} : {})});
+      B3BODY.stand(kf, {crouch, look, hands: S.st === 'ready' && !d.spin ? 'kfront' : 'keeper', hx: sway(5, 0.02), ...(near ? {handL: ball.clone().add(new T.Vector3(-0.06, 0, 0.05)), handR: ball.clone().add(new T.Vector3(0.06, 0, 0.05))} : {})});
     }
     for (const [i, fl] of S.field.entries()) {
       const fg = fl.fig;

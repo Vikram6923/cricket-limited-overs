@@ -130,7 +130,7 @@ const B3BODY = (() => {
       const off = {};
       let k = 0;
       for (const s of doc.layout) { const [name, n] = s.split(':'); off[name] = k; k += +n; }
-      for (const [name, m] of Object.entries(doc.moves)) MOVES[name] = {n: m.n, fps: m.fps || doc.fps, w: k, off, rel: m.rel, f: Float32Array.from(m.f)};
+      for (const [name, m] of Object.entries(doc.moves)) MOVES[name] = {n: m.n, fps: m.fps || doc.fps, w: k, off, rel: m.rel, ev: m.ev, f: Float32Array.from(m.f)};
     }
   }
   const hasMove = name => !!MOVES[name];
@@ -204,13 +204,14 @@ const B3BODY = (() => {
     }
   }
 
-  /* standing: crouch 0 (upright) to 1 (the keeper's squat), feet spread, hands: side, ready, up, front, keeper,
+  /* standing: crouch 0 (upright) to 1 (the keeper's squat), feet spread, hands: side, ready, up, front, keeper, kfront,
      or world points (handL, handR) */
   const HANDS = {
     ready: [0.14, 0.1, 0.36, 0.8],                   // the left hand in the spine's frame (the right mirrors it), the elbows' spread
     up: [0.12, 1.0, 0.18, 1],
     front: [0.05, 0.1, 0.22, 0.6],
-    keeper: [0.07, 0.02, 0.42, 0.9],
+    keeper: [0.085, 0.02, 0.42, 0.9],                // (the keeper's gloves are big: his hands a little apart, not into each other)
+    kfront: [0.085, 0.1, 0.22, 0.6],                 // the keeper standing between balls: as front, his gloves apart
     hips: [0.19, 0.04, 0.0, 1.6],                    // between balls: hands on the hips, elbows out
     behind: [0.05, 0.02, -0.15, 0.7],
     cheer: [0.3, 0.95, 0.14, 1.2],                   // a wicket: both arms up and apart                // or clasped behind the back
@@ -315,6 +316,12 @@ const B3BODY = (() => {
   function bowlMove(D) {
     const name = `bowl_${D.arm > 0 ? 'R' : 'L'}_${D.spin ? (D.wrist ? (D.arm > 0 ? 'leg' : 'wrist') : (D.arm > 0 ? 'off' : 'orthodox')) : (D.fast ? 'fast' : 'medium')}`;
     return MOVES[name] && MOVES[name].rel !== undefined ? name : null;
+  }
+  /* the captured action's moments (b3bowl.json's ev: scripts/build_moves.py), in seconds from the release: the back
+     foot and the front foot landing in the delivery stride; null for the coded action or a file without them */
+  function bowlEvents(D) {
+    const M = MOVES[D.move === undefined ? bowlMove(D) : D.move];
+    return M && M.ev && M.rel !== undefined ? {bfc: M.ev.bfc - M.rel, ffc: M.ev.ffc - M.rel} : null;
   }
   /* the captured action at tau from the release: the move's own run-up, played so that its pelvis is at (x0, z0) at
      the release. After it the bowler turns off the pitch, his heading easing round by `veer` (the way his hips
@@ -880,6 +887,6 @@ const B3BODY = (() => {
     }
   }
 
-  return {init, rig, ik2, solve, moves, hasMove, moveTime, moveRoot, bowlMove, play, grab, blend, stand, gait, bowl, bowlerAt, fitBowler, batter, throwArm, L, KIND, model, look, kit, dress, reshape, wear, grip, headGroup, capHair, headFit, stature};
+  return {init, rig, ik2, solve, moves, hasMove, moveTime, moveRoot, bowlMove, bowlEvents, play, grab, blend, stand, gait, bowl, bowlerAt, fitBowler, batter, throwArm, L, KIND, model, look, kit, dress, reshape, wear, grip, headGroup, capHair, headFit, stature};
 })();
 if (typeof module !== 'undefined') module.exports = B3BODY;

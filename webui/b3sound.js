@@ -99,6 +99,13 @@ const SND = (() => {
     burst(t, 'bandpass', 650, 1.6, 0.3 * power, 0.001, 0.018);
     tone(t, 150, 110, 0.12 * power, 0.025);
   }
+  /* a bowler's foot landing on the pitch in his delivery stride: a dull thud */
+  function step(power = 1) {
+    if (!ready()) return;
+    const t = ctx.currentTime + 0.003;
+    burst(t, 'lowpass', 420, 0.7, 0.16 * power, 0.002, 0.03);
+    tone(t, 95, 60, 0.1 * power, 0.04);
+  }
   /* the stumps hit: wood on wood, and the bails */
   function stumps() {
     vibrate([40, 50, 40]);
@@ -143,5 +150,5 @@ const SND = (() => {
     try { localStorage.setItem(KEY, on ? '1' : '0'); } catch (e) { /* private window */ }
     if (!on) ambient(false); else wake();
   }
-  return {wake, bat, bounce, stumps, crowd, ambient, set, isOn: () => on};
+  return {wake, bat, bounce, step, stumps, crowd, ambient, set, isOn: () => on};
 })();

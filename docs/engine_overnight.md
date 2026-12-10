@@ -19,6 +19,34 @@ bodies (their own clothes, shoes, eyes, brows and hair) and lit them from an env
 - At the end of a run the batter reaches his bat out (round two) and then, still or turning for another run,
   keeps it grounded (main).
 
+## Small checks after the gloves (2026-12-10)
+
+- **What the gloves cost**: measured in a normal Chrome window (Playwright, the laptop's Iris Xe, 954 x 740 canvas
+  at 2x), drawing one frame over and over with the glove meshes shown and hidden, alternated over 10 to 12 rounds,
+  the GPU made to finish each batch. With every effect on: 74.2 ms with gloves, 73.7 without (inside the noise).
+  The plain picture: about 2 ms more with them (49.5 to 51.0 against 47.8 to 48.9 over several runs). Without
+  their shadows they cost nothing, but leaving out their shadow does not save it reliably either (the runs moved
+  about as much as the difference), so nothing changed. The glove geometry itself is cheap.
+- **test_multiplayer**: could not make it fail. It passed twice with all 12 cores kept busy (259 and 279 s), 12 times
+  at once with PYTHONHASHSEED 0 to 11, and in two more full runs. Its server tests redirect web_ui.LAST to a temp
+  folder and write nothing else shared that I could find. Left alone: run_all.py prints a failing script's whole
+  output, so the next failure will say where.
+- **Seams in the gloves**: the body file splits a vertex where its picture has a seam. In the glove each copy was
+  pushed out along its own normal, opening hairline cracks along the seams (about 220 split vertices a glove).
+  They are welded before padding now (`remove_doubles`).
+- **The keeper's hands**: standing between balls he used the umpire's `front` pose (wrists 10 cm apart), which
+  pressed his big gloves into each other. Now he has `kfront`, his wrists 17 cm apart, and his crouch (`keeper`)
+  is widened the same way. The "hole" seen from above his clasped gloves was the hollow of a half-closed fist
+  (the palm inside, as on a real hand). The web is now level with the backs of the thumb and finger, not 6 mm
+  under them.
+- **The bowler's feet heard**: the delivery stride's moments in b3bowl.json (`ev`) are now read by the view.
+  `B3BODY.bowlEvents` gives them in seconds from the release. On a live ball `footfalls` in bat3d.js plays
+  `SND.step` (a low thud, new in b3sound.js) as the back foot lands, then the front foot harder; a spinner's are
+  softer. In the preview they fired 0.22 and 0.02 s before the release (the clip says 0.24 and 0.06; a frame or two
+  late at the pane's frame rate).
+- Tests: test_ballphys's page check also asks each captured action where its feet are at the moments. Every foot is
+  at least 3.8 cm up 1/30 s before its moment and at most 1.7 cm off the ground 1/60 s after.
+
 ## Stage 1: the keeper's gloves modelled too (2026-12-10)
 
 The keeper's gloves were his hands painted and made 35% bigger. Now `build_gear.py` makes `kglove...` parts the
@@ -36,8 +64,8 @@ same way as the batters' gloves, with its own padding (`PADDING`):
   the wrist, where it shows. The cuff ends 9 mm past the wrist instead of 14. And the hand bones are no longer
   scaled for modelled gloves (they were 1.05, and 1.1 for the keeper), which swelled the glove's wrist into the cuff;
   the gloves' own padding gives their size.
-- **Left as it is**: with the keeper's hands clasped at rest, a centimetre of one glove's palm shows through the
-  other where the two press together.
+- **Left as it is** (fixed the same day, see above): with the keeper's hands clasped at rest, a centimetre of one
+  glove's palm shows through the other where the two press together.
 - The file is 1178 KB (the keeper's gloves add about 250 KB); three builds give the same bytes.
 - Tests: `tests/test_gear.py` checks the keeper's parts as it does the batters' gloves. It also checks they are
   bigger every way, and that the web is there and skinned to a thumb bone and an index bone at once.
