@@ -3,8 +3,8 @@
 Stage 1 of the graphics plan (reports/Cricket game graphics and engine choice.md): the batting helmet (a shell with
 ear guards, a peak, padding inside and a steel grille), a six-panel cap, the umpire's wide-brimmed hat, the bat
 (a willow blade with a spine, shoulders and toe, a splice and a ribbed rubber grip), the batting and keeping pads
-(rounded canes, knee rolls, a lining and straps) and the LED stumps and bails, in place of the shapes
-webui/bat3d.js builds from spheres and cylinders. Everything here is modelled from numbers in this file (no
+(rounded canes, knee rolls, a lining and straps), the LED stumps and bails, and the batting gloves (skinned to the
+body's hand bones, from webui/b3model.bin), in place of the shapes and paint webui/bat3d.js used before. Everything here is modelled from numbers in this file (no
 downloaded model), so the result is the project's own.
 
 Run it with Blender (5.x; the portable zip needs no install):
@@ -19,10 +19,11 @@ and written as one small binary file:
 
     "B3G1", uint32 header length, header (JSON, padded with spaces to 4 bytes), then for each part:
     positions int16 x3 (times the part's scale / 32767), normals int8 x3 (/127), uvs float32 x2 (only for the
-    blade and the pads, in metres), indices uint16 (each block padded to 4 bytes)
+    blade and the pads, in metres), for a skinned part (the gloves) the body's bones u8 x4 and weights u8 x4 (out of
+    255) per vertex, indices uint16 (each block padded to 4 bytes)
 
     header: {"parts": {name: {"n": vertices, "i": indices, "s": scale, "uv": bool, "o": [x, y, z], "pos": offset,
-                               "nrm": offset, "tex": offset or null, "idx": offset}}}
+                               "nrm": offset, "tex": offset or null, "jw": offset or null, "idx": offset}}}
 
 "o" is where the part's origin sits in its frame (the helmet's and cap's are the middle of the head ellipsoid the
 view fits them to, B3BODY.headFit, so it can scale them about that point).
@@ -489,6 +490,182 @@ def stumps():
     return {"stumps": [(body, 0, "stump"), (top, 0, "stump_top"), (bail, 0, "bail")]}, Vector((0, 0, 0))
 
 
+# ------------------------------------------------------------------ the batting gloves
+# Fitted to the body (webui/b3model.bin, scripts/build_body.py), not to a head or a joint: the glove is the body's
+# own hands made a padded shell, skinned to the same bones (each vertex keeps the hand's bone weights, carried
+# through the Subdivision Surface by vertex groups), so the fingers bend with the grip (b3body.js: grip) and there
+# is no seam at a knuckle. Over that hand, pushed out along its normals: 2.5 mm everywhere (leather over a palm);
+# on the backs of the fingers and thumb a padded roll on each section, highest in its middle and down to a groove
+# at each joint (where a glove bends); a thinner pad over the back of the hand. A cuff round the wrist, in the
+# team's colour with a white band, lined inside, skinned like the skin under it. The palm side is its own part
+# (a grey leather), as the painted glove had it (bat3d.js: GLOVE_FS).
+BODY = ROOT / "webui" / "b3model.bin"
+BACK = {"l": Vector((0.747, 0.665, -0.007)).normalized(), "r": Vector((-0.747, 0.665, -0.007)).normalized()}
+DIGITS = ("thumb", "index", "middle", "ring", "pinky")
+GLOVE_SUB = 0                                 # Subdivision levels on the hand (1 is four times the triangles)
+TIP = 0.026                                   # the last section's length past its joint (the fingertip)
+
+
+def body_file():
+    """the body's base mesh, bone weights, hand triangles and bones at rest (b3model.bin, as b3body.js reads it)"""
+    import numpy as np
+    b = BODY.read_bytes()
+    n = struct.unpack("<I", b[4:8])[0]
+    H = json.loads(b[8:8 + n])
+    off, arr = 8 + n, []
+    for sz in H["sizes"][:6]:
+        arr.append(b[off:off + sz])
+        off += sz + (-sz % 4)
+    lo, sc = np.array(H["box"][0]), np.array(H["box"][1])
+    P = lo + (np.frombuffer(arr[0], np.int16).reshape(-1, 3).astype(float) + 32767) * sc
+    J = np.frombuffer(arr[3], np.uint8).reshape(-1, 4)
+    W = np.frombuffer(arr[4], np.uint8).reshape(-1, 4) / 255.0
+    ix = np.frombuffer(arr[5], np.uint16).reshape(-1, 3)
+    hand = H["regions"].index("hand")
+    tris = np.concatenate([ix[s // 3:(s + c) // 3] for s, c, r in H["groups"] if r == hand])
+    names = [x["name"] for x in H["bones"]]
+    bind = [Matrix([[H["ibm"][16 * i + 4 * c + r] for c in range(4)] for r in range(4)]).inverted() for i in range(len(names))]
+    return P, J, W, tris, names, bind
+
+
+def skin_groups(ob, names):
+    for nm in names:                          # a vertex group per bone, in the body's order: group index = bone index
+        ob.vertex_groups.new(name=nm)
+
+
+def glove_hands(P, J, W, tris, names):
+    bm = bmesh.new()
+    dl = bm.verts.layers.deform.verify()
+    used = sorted({int(v) for t in tris for v in t})
+    at = {}
+    for v in used:
+        bv = at[v] = bm.verts.new(tuple(P[v]))
+        for j, w in zip(J[v], W[v]):
+            if w > 0:
+                bv[dl][int(j)] = float(w)
+    for t in tris:
+        try:
+            bm.faces.new([at[int(v)] for v in t])
+        except ValueError:                    # a doubled face
+            pass
+    ob = new_obj("glove_src", bm)
+    skin_groups(ob, names)
+    if GLOVE_SUB:
+        subsurf(ob, GLOVE_SUB)
+    dg = bpy.context.evaluated_depsgraph_get()
+    me = bpy.data.meshes.new_from_object(ob.evaluated_get(dg), preserve_all_data_layers=True, depsgraph=dg)
+    out = bpy.data.objects.new("glove", me)
+    bpy.context.collection.objects.link(out)
+    skin_groups(out, names)
+    bpy.data.objects.remove(ob)
+    return out
+
+
+def glove_pad(ob, names, bind):
+    """push the hand out: the leather, the rolls on the backs of the fingers and thumb, the pad on the back of the
+    hand; and each face to the back (m0) or the palm (m1)"""
+    heads = {nm: bind[i].to_translation() for i, nm in enumerate(names)}
+    frame = {}
+    for i, nm in enumerate(names):
+        m = bind[i].to_3x3()
+        y, z = m.col[1].normalized(), m.col[2].normalized()
+        d = nm.split("_")
+        if d[0] in DIGITS:
+            nxt = f"{d[0]}_0{int(d[1]) + 1}_{d[2]}"
+            ln = (heads[nxt] - heads[nm]).length if nxt in heads else TIP
+            frame[i] = ("digit", heads[nm], y, -z, ln)
+        elif d[0] == "hand":
+            frame[i] = ("hand", heads[nm], y, BACK[d[1]], 0)
+    bm = bmesh.new()
+    bm.from_mesh(ob.data)
+    dl = bm.verts.layers.deform.verify()
+    bm.normal_update()
+    moves = []
+    for v in bm.verts:
+        n, d, tot = v.normal, 0.0, 0.0
+        for j, w in v[dl].items():
+            tot += w
+            f = frame.get(j)
+            if f is None:                     # the forearm, at the wrist's edge: under the cuff
+                d += w * 0.0025
+                continue
+            kind, h, y, back, ln = f
+            if kind == "digit":
+                u = min(1.0, max(0.0, (v.co - h).dot(y) / ln))
+                roll = math.sin(math.pi * u) ** 0.6
+                b = smoothstep(-0.15, 0.6, n.dot(back))
+                d += w * (0.0025 + b * (0.0035 + 0.005 * roll))
+            else:
+                b = smoothstep(-0.2, 0.5, n.dot(back))
+                d += w * (0.0025 + 0.0045 * b)
+        moves.append(n * (d / max(tot, 1e-6)))
+    for v, m in zip(bm.verts, moves):
+        v.co += m
+    bm.normal_update()
+    for f in bm.faces:
+        side = "l" if f.calc_center_median().x > 0 else "r"
+        f.material_index = 1 if f.normal.dot(BACK[side]) < -0.35 else 0
+    bm.to_mesh(ob.data)
+    bm.free()
+    mats(ob, 2)
+
+
+def glove_cuff(side, P, J, W, names, bind):
+    """the cuff: a tube round the end of the forearm, on the forearm's axis from 8 cm up it to just past the wrist,
+    fitted row by row round the body there (8 mm out, never narrower towards the elbow: a cuff flares), a little
+    squarer than an ellipse and rolled in at its ends; skinned like the body's nearest vertex"""
+    import numpy as np
+    w0 = bind[names.index("hand_" + side)].to_translation()            # the wrist
+    ax = bind[names.index("lowerarm_" + side)].to_3x3().col[1].normalized()
+    a1 = (BACK[side] - ax * BACK[side].dot(ax)).normalized()
+    a2 = ax.cross(a1)
+    R = (P - np.array(w0)) @ np.array([a1, a2, ax]).T     # each body vertex: (back, across, along the forearm)
+    mine = (P[:, 0] > 0) if side == "l" else (P[:, 0] < 0)
+    near = mine & (np.hypot(R[:, 0], R[:, 1]) < 0.06) & (R[:, 2] > -0.095) & (R[:, 2] < 0.025)
+    rows = [-0.078, -0.074, -0.065, -0.05, -0.035, -0.02, -0.01, -0.006, 0.0, 0.004, 0.01, 0.014]
+    fit = []
+    for s in rows:
+        m = near & (np.abs(R[:, 2] - s) < 0.012)
+        lo, hi = R[m, :2].min(0), R[m, :2].max(0)
+        fit.append([(lo + hi) / 2, (hi - lo) / 2 + 0.008])
+    for j in range(len(rows) - 2, -1, -1):                 # towards the elbow, never narrower
+        fit[j][1] = np.maximum(fit[j][1], fit[j + 1][1])
+    nu = 20
+
+    def pt(i, j):
+        th, (c, e) = TAU * i / nu, fit[j]
+        cs, sn = math.cos(th), math.sin(th)
+        r = (abs(cs) ** 2.6 + abs(sn) ** 2.6) ** (-1 / 2.6)     # a rounded box, a little squarer than an ellipse
+        r *= 0.97 if j in (0, len(rows) - 1) else 1.0           # rolled in at the ends
+        return tuple(w0 + a1 * (c[0] + e[0] * r * cs) + a2 * (c[1] + e[1] * r * sn) + ax * rows[j])
+    ob = surface("glove_cuff_" + side, pt, nu, len(rows) - 1)
+    outward(ob, w0 - ax * 0.03)
+    mats(ob, 5)                               # 0 the cuff, 1 its lining, 3 the band (4 the band's lining)
+    for p in ob.data.polygons:                            # the white band, just short of the wrist
+        p.material_index = 3 if -0.006 < (p.center - w0).dot(ax) < 0.004 else 0
+    skin_groups(ob, names)
+    sel = np.flatnonzero(near)
+    for v in ob.data.vertices:
+        k = sel[np.argmin(((P[sel] - np.array(v.co)) ** 2).sum(1))]
+        for j, w in zip(J[k], W[k]):
+            if w > 0:
+                ob.vertex_groups[int(j)].add([v.index], float(w), "REPLACE")
+    solidify(ob, 0.004, offset=-1, inner=1, rim=1)
+    subsurf(ob, 1)
+    return ob
+
+
+def gloves():
+    P, J, W, tris, names, bind = body_file()
+    hands = glove_hands(P, J, W, tris, names)
+    glove_pad(hands, names, bind)
+    groups = [(hands, 0, "glove"), (hands, 1, "glove_palm")]
+    for side in "lr":
+        cf = glove_cuff(side, P, J, W, names, bind)
+        groups += [(cf, 0, "glove_cuff"), (cf, 3, "glove_band"), (cf, 1, "glove_lining"), (cf, 4, "glove_lining")]
+    return {"gloves": groups}, Vector((0, 0, 0))
+
+
 # ------------------------------------------------------------------ out
 UVS = {"bat_blade": lambda v: (v[0], v[1]),   # the blade's picture: its UVs are the face's x and y in metres
        "pad": pad_uv, "kpad": pad_uv}
@@ -501,7 +678,8 @@ def parts_of(groups):
     out: dict[str, dict] = {}
     for ob, mi, name in groups:
         ev = ob.evaluated_get(dg)
-        me = bpy.data.meshes.new_from_object(ev)
+        me = bpy.data.meshes.new_from_object(ev, preserve_all_data_layers=True, depsgraph=dg)
+        skinned = len(ob.vertex_groups) > 0
         bm = bmesh.new()
         bm.from_mesh(me)
         bmesh.ops.triangulate(bm, faces=bm.faces, quad_method='FIXED', ngon_method='EAR_CLIP')   # the same every build
@@ -510,7 +688,7 @@ def parts_of(groups):
         for p in me.polygons:
             p.use_smooth = True
         me.set_sharp_from_angle(angle=math.radians(50))
-        P = out.setdefault(name, {"v": [], "n": [], "uv": [], "i": [], "map": {}})
+        P = out.setdefault(name, {"v": [], "n": [], "uv": [], "i": [], "jw": [] if skinned else None, "map": {}})
         for tri in me.loop_triangles:
             if tri.material_index != mi:
                 continue
@@ -522,9 +700,22 @@ def parts_of(groups):
                     k = P["map"][key] = len(P["v"])
                     P["v"].append(tuple(co))
                     P["n"].append(tuple(nr))
+                    if skinned:
+                        P["jw"].append(top4(me.vertices[vi].groups))
                 P["i"].append(k)
         bpy.data.meshes.remove(me)
     return out
+
+
+def top4(groups):
+    """a vertex's four strongest bones (group index = bone index) and their weights out of 255"""
+    g = sorted(((x.weight, x.group) for x in groups if x.weight > 0), reverse=True)[:4]
+    t = sum(w for w, _ in g) or 1.0
+    w = [round(255 * w / t) for w, _ in g]
+    if w:
+        w[0] += 255 - sum(w)
+    j = [k for _, k in g]
+    return (j + [0] * 4)[:4], (w + [0] * 4)[:4]
 
 
 def pad4(b: bytearray):
@@ -551,6 +742,10 @@ def write(models):
             if uv:
                 rec["tex"] = len(data)
                 data += struct.pack(f"<{2 * len(V)}f", *(c for v in P["v"] for c in UVS[name](v)))
+            rec["jw"] = None
+            if P.get("jw"):                   # skinned: the body's bones (b3model.bin's order) u8 x4, weights u8 x4
+                rec["jw"] = len(data)
+                data += bytes(x for j, w in P["jw"] for x in (*j, *w))
             rec["idx"] = len(data)
             data += struct.pack(f"<{len(P['i'])}H", *P["i"])
             pad4(data)
@@ -567,7 +762,7 @@ def write(models):
 def main():
     bpy.ops.wm.read_factory_settings(use_empty=True)
     models = []
-    for make in (helmet, cap, hat, bat, pads, stumps):
+    for make in (helmet, cap, hat, bat, pads, stumps, gloves):
         groups, origin = make()
         models.append((parts_of([g for gs in groups.values() for g in gs]), origin))
     write(models)

@@ -72,7 +72,8 @@ const BAT3D = (() => {
      each part's vertex and index counts, its scale and where its blocks start), then each part's positions (int16,
      times its scale), normals (int8), the blade's UVs (float32) and its triangles (uint16). A geometry per part;
      userData.o is the point it is placed at (the middle of the head ellipsoid it is fitted to). The pads, stumps and
-     bails are used only when the file has them (an older one may not). */
+     bails are used only when the file has them (an older one may not). A skinned part (the gloves) also has its
+     vertices' bones (the body's, b3model.bin's order) and weights, u8 x4 each. */
   function gearParts(buf) {
     const dv = new DataView(buf);
     if (String.fromCharCode(...new Uint8Array(buf, 0, 4)) !== 'B3G1') return null;
@@ -85,6 +86,12 @@ const BAT3D = (() => {
       g.setAttribute('position', new T.BufferAttribute(pos, 3));
       g.setAttribute('normal', new T.BufferAttribute(nrm, 3));
       if (p.tex != null) g.setAttribute('uv', new T.BufferAttribute(new Float32Array(buf.slice(at + p.tex, at + p.tex + p.n * 8)), 2));
+      if (p.jw != null) {
+        const jw = new Uint8Array(buf, at + p.jw, p.n * 8), J = new Uint16Array(p.n * 4), Wt = new Float32Array(p.n * 4);
+        for (let i = 0; i < p.n; i++) for (let k = 0; k < 4; k++) { J[4 * i + k] = jw[8 * i + k]; Wt[4 * i + k] = jw[8 * i + 4 + k] / 255; }
+        g.setAttribute('skinIndex', new T.Uint16BufferAttribute(J, 4));
+        g.setAttribute('skinWeight', new T.BufferAttribute(Wt, 4));
+      }
       g.setIndex(new T.BufferAttribute(new Uint16Array(buf.slice(at + p.idx, at + p.idx + p.i * 2)), 1));
       g.computeBoundingSphere();
       g.userData.o = p.o;
@@ -793,7 +800,11 @@ const BAT3D = (() => {
     // the body (b3body.js: dress), coloured for the kit; the shaped figure's own parts only without it
     // trousers in the team's colour a shade darker than the shirt, so the kit does not read as one piece
     const dark = c => '#' + new T.Color(c).multiplyScalar(0.78).getHexString();
-    const glove = opt.gloves ? gloveMat(mat(opt.gloves, {roughness: 0.7}), (opt.kit && opt.kit.badge) || opt.legs || shirt) : null;
+    const gAcc = (opt.kit && opt.kit.badge) || opt.legs || shirt;
+    const glove = opt.gloves ? gloveMat(mat(opt.gloves, {roughness: 0.7}), gAcc) : null;
+    // the batters' gloves modelled in Blender (b3gear.bin: glove...), skinned to the body's hand bones; the body's
+    // own hands are then not drawn under them. The keeper's are still his hands, painted and made bigger.
+    const gloves3 = !!(glove && !opt.keeper && GEAR && GEAR.glove);
     // the shirt and trousers have the kit's folds and seams (b3body.js: kit); the shoes are the body's own
     const K = opt.kit || {};
     const fold = B3BODY.kit();
@@ -803,12 +814,24 @@ const BAT3D = (() => {
     // the inside of the far side shows, not the ground through it
     const shirtM = mat(shirt, {roughness: 0.75, ...CLOTH, ...fold, side: T.DoubleSide}), legsM = mat(legC, {roughness: 0.85, ...CLOTH, ...fold, side: T.DoubleSide});
     const body = B3BODY.dress(f, {shirt: opt.kit ? shirtMat(shirtM, K, acc) : shirtM, trousers: opt.kit ? legsMat(legsM, acc) : legsM, skin,
-      hand: glove || skin}, lk);
+      hand: gloves3 ? (MAT.hidden || (MAT.hidden = new T.MeshBasicMaterial({visible: false}))) : glove || skin}, lk);
     // his height from his record: the whole figure scaled to it from what his shape keys made (within 0.9 to 1.12,
     // so a figure's moves and reach stay in range)
     if (body && L && L.height) g.scale.setScalar(Math.min(1.12, Math.max(0.9, L.height / B3BODY.stature(f))));
     // gloved hands are the body's own hands in the glove's colour, a little bigger (a keeper's much bigger)
-    if (body && glove) for (const b of f.body.bones) if (/^hand_[lr]$/.test(b.name)) b.scale.setScalar(opt.keeper ? 1.35 : 1.15);
+    if (body && glove) for (const b of f.body.bones) if (/^hand_[lr]$/.test(b.name)) b.scale.setScalar(opt.keeper ? 1.35 : gloves3 ? 1.05 : 1.15);
+    if (body && gloves3) {
+      // the leather over the backs and the rolls, a grey leather palm, the cuff in the side's colour with a white band
+      const GM = {glove: mat(opt.gloves, {roughness: 0.62}), glove_palm: mat('#a59d90', {roughness: 0.9}),
+        glove_cuff: mat(gAcc, {roughness: 0.75}), glove_band: mat('#f4f4f4', {roughness: 0.7}), glove_lining: mat('#2b2b2b', {roughness: 0.9})};
+      for (const [k, m] of Object.entries(GM)) {
+        if (!GEAR[k]) continue;
+        const sm = new T.SkinnedMesh(GEAR[k], m);
+        sm.bind(f.body.mesh.skeleton, new T.Matrix4());
+        sm.castShadow = k !== 'glove_lining'; sm.frustumCulled = false;
+        f.g.add(sm);
+      }
+    }
     // the fingers: round the bat's handle for the batters, half closed in the keeper's gloves and on the ball in the
     // bowler's hand, at rest for everyone else
     if (body) B3BODY.grip(f, opt.grip ?? (opt.keeper ? 0.6 : opt.gloves ? 1 : 0.5), opt.grip ?? (opt.gloves && !opt.keeper ? 1.2 : 0.4));

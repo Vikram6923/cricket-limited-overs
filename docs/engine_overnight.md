@@ -19,6 +19,37 @@ bodies (their own clothes, shoes, eyes, brows and hair) and lit them from an env
 - At the end of a run the batter reaches his bat out (round two) and then, still or turning for another run,
   keeps it grounded (main).
 
+## Stage 1: batting gloves modelled in Blender (2026-12-10)
+
+The batters' gloves were the body's own hands in white, 15% bigger, with rolls and a cuff painted on
+(GLOVE_FS). Now `scripts/build_gear.py` models them, and they are the first gear that bends: skinned to the
+body's own hand and finger bones rather than hung on one joint.
+
+- **How**: the glove is the body's hands (b3model.bin's hand region, read in Blender) pushed out along their
+  normals, each vertex keeping its bone weights (as vertex groups). That's 2.5 mm of leather everywhere. On the back
+  of each finger and thumb section a roll rises 6 to 11 mm in the section's middle and falls to a groove at each
+  joint; the back of the hand gets a 7 mm pad. The palm side (faces turned more than 0.35 from the back of the hand)
+  is its own part, a grey leather. So the fingers curl round the handle with `B3BODY.grip` and there is no seam at
+  a knuckle.
+- **Cuff**: a tube on the forearm's axis from 8 cm up it to just past the wrist, fitted row by row round the body
+  there (8 mm out, never narrower towards the elbow), a little squarer than an ellipse and rolled in at the ends,
+  4 mm thick with a dark lining and a white band at the wrist; each vertex skinned like the body's nearest one.
+  Fitted first round the wrist and palm together, it came out flat and the forearm showed through its sides.
+- **Cost**: Subdivision on the hand gave 38k triangles a figure and looked the same close up, so it is off
+  (`GLOVE_SUB`); the gloves are about 14k triangles a figure (the hands 6.4k, the cuffs 7.7k) on the striker and
+  the non-striker. b3gear.bin is now 927 KB, and three builds give the same bytes.
+- **Format**: a skinned part carries `jw` in the header: per vertex the body's bone indices u8 x4 and weights u8 x4.
+  bat3d.js reads them as skinIndex and skinWeight and binds each glove part as a SkinnedMesh to the figure's own
+  skeleton. The body's hands are then not drawn (an invisible material for the hand region) and the hand bones are
+  scaled 1.05 instead of 1.15. Without the parts (an older file), the painted gloves are used as before.
+- **Not changed**: the keeper's gloves are still his hands, painted and 35% bigger (a keeper's glove has webbing and
+  is a different shape).
+- Seen in the preview pane: the top hand's cuff and rolls round the handle, the bottom hand from in front and below,
+  the non-striker's at rest. No console errors.
+- Tests: `tests/test_gear.py` also reads the weights. Every glove vertex is on its own side's hand, finger or
+  forearm bones with weights summing to 255. The glove stays at least 1.5 mm clear of the skin still drawn (wrist
+  and forearm) and the lining 2 mm clear.
+
 ## Stage 1: a standard skeleton, and the bowling actions' moments (2026-12-10)
 
 Stage 1 asks for one skeleton naming scheme and clips with tagged moments, so that bodies and moves made once can go

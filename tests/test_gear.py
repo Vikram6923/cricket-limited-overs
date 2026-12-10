@@ -13,7 +13,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 GEAR = ROOT / "webui" / "b3gear.bin"
 PARTS = {"helmet", "helmet_pad", "helmet_grille", "cap", "cap_in", "hat", "hat_band", "bat_blade", "bat_cane", "bat_grip",
-         "pad", "pad_in", "pad_straps", "kpad", "kpad_in", "stump", "stump_top", "bail"}
+         "pad", "pad_in", "pad_straps", "kpad", "kpad_in", "stump", "stump_top", "bail",
+         "glove", "glove_palm", "glove_cuff", "glove_band", "glove_lining"}
+SKINNED = {k for k in PARTS if k.startswith("glove")}     # on the body's bones (b3model.bin), with weights
 UV = {"bat_blade", "pad", "kpad"}             # the parts with a picture or relief on them
 
 
@@ -33,7 +35,11 @@ def parts():
         nq = struct.unpack_from(f"<{3 * p['n']}b", buf, at + p["nrm"])
         idx = struct.unpack_from(f"<{p['i']}H", buf, at + p["idx"])
         uv = struct.unpack_from(f"<{2 * p['n']}f", buf, at + p["tex"]) if p["uv"] else None
-        out[k] = {"pos": pos, "nrm": nq, "idx": idx, "uv": uv, "o": p["o"]}
+        jw = None
+        if p.get("jw") is not None:
+            b = buf[at + p["jw"]:at + p["jw"] + 8 * p["n"]]
+            jw = [(tuple(b[8 * i:8 * i + 4]), tuple(b[8 * i + 4:8 * i + 8])) for i in range(p["n"])]
+        out[k] = {"pos": pos, "nrm": nq, "idx": idx, "uv": uv, "o": p["o"], "jw": jw}
     return out
 
 
@@ -49,6 +55,7 @@ def test_every_part_reads():
         for i in range(0, len(p["nrm"]), 3):        # unit normals, to int8's step
             assert abs(math.sqrt(sum(c * c for c in p["nrm"][i:i + 3])) / 127 - 1) < 0.03, k
     assert all(P[k]["uv"] for k in UV) and all(P[k]["uv"] is None for k in PARTS - UV)
+    assert all(P[k]["jw"] for k in SKINNED) and all(P[k]["jw"] is None for k in PARTS - SKINNED)
 
 
 def test_helmet_round_the_head():
@@ -110,6 +117,54 @@ def test_stumps_and_bails_to_the_laws():
     assert abs(tlo[1] - (0.711 - 0.2)) < 0.003
     lo, hi = box(P["bail"]["pos"])
     assert abs(hi[1] - lo[1] - 0.1095) < 0.002 and 0.012 + hi[0] <= 0.0127 + 0.012
+
+
+def body():
+    """the body file's bone names, base mesh positions and which vertices are the hands' (not drawn under a glove)"""
+    b = (ROOT / "webui" / "b3model.bin").read_bytes()
+    n = struct.unpack_from("<I", b, 4)[0]
+    H = json.loads(b[8:8 + n])
+    lo, sc = H["box"]
+    q = struct.unpack_from(f"<{3 * H['count']}h", b, 8 + n)
+    pos = [tuple(lo[a] + (q[3 * i + a] + 32767) * sc[a] for a in range(3)) for i in range(H["count"])]
+    at = 8 + n
+    for size in H["sizes"][:5]:
+        at += size + (-size % 4)
+    ix = struct.unpack_from(f"<{H['sizes'][5] // 2}H", b, at)
+    r = H["regions"].index("hand")
+    hand = {v for st, c, g in H["groups"] if g == r for v in ix[st:st + c]}
+    return [x["name"] for x in H["bones"]], pos, hand
+
+
+def test_gloves_on_the_hands():
+    """each glove vertex follows its own side's hand, fingers or forearm, with weights making 255; the glove stands
+    clear of the skin that is still drawn round it (the wrist and forearm: the hands themselves are not drawn under
+    a glove, and between the fingers their padding meets), and the cuff's lining clear of the wrist"""
+    P = parts()
+    names, pos, hand = body()
+    for k in SKINNED:
+        for (x, y, z), (j, w) in zip(P[k]["pos"], P[k]["jw"]):
+            assert sum(w) == 255, k
+            side = "_l" if x > 0 else "_r"
+            for b, wt in zip(j, w):
+                if wt:
+                    nm = names[b]
+                    assert nm.endswith(side) and nm.split("_")[0] in ("hand", "lowerarm", "thumb", "index", "middle", "ring", "pinky"), (k, nm)
+    # the body's vertices round the left hand and wrist, on a 1 cm grid for a quick nearest search
+    grid = {}
+    for i, v in enumerate(pos):
+        if v[0] > 0.4 and 0.85 < v[1] < 1.25 and i not in hand:
+            grid.setdefault(tuple(math.floor(c / 0.01) for c in v), []).append(v)
+
+    def nearest(p):
+        g = [math.floor(c / 0.01) for c in p]
+        return min((math.dist(p, v) for dx in (-1, 0, 1) for dy in (-1, 0, 1) for dz in (-1, 0, 1)
+                    for v in grid.get((g[0] + dx, g[1] + dy, g[2] + dz), [])), default=1.0)
+    for k, least in (("glove", 0.0015), ("glove_palm", 0.0015), ("glove_lining", 0.002)):
+        d = min(nearest(v) for v in P[k]["pos"] if v[0] > 0)
+        assert d >= least, (k, d)
+    lo, hi = box(P["glove_cuff"]["pos"])
+    assert 0.12 < hi[0] - lo[0] < 1.3                   # both cuffs, one either side
 
 
 if __name__ == "__main__":
