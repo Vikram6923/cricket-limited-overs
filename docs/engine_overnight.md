@@ -19,6 +19,28 @@ bodies (their own clothes, shoes, eyes, brows and hair) and lit them from an env
 - At the end of a run the batter reaches his bat out (round two) and then, still or turning for another run,
   keeps it grounded (main).
 
+## Stage 1: a standard skeleton, and the bowling actions' moments (2026-12-10)
+
+Stage 1 asks for one skeleton naming scheme and clips with tagged moments, so that bodies and moves made once can go
+to Unity or Unreal later. `engine/skeleton.py` writes it down; `python -m engine.skeleton` prints it as JSON.
+
+- **The standard is what the body already has**: MakeHuman's game-engine rig names its 53 bones as the Unreal
+  Engine 4 mannequin does (`pelvis`, `spine_01..03`, `thigh_l`, `index_02_r`, ..., the head spelt `Head`). The
+  module gives each bone's parent (checked against `webui/b3model.bin`), its Unity Humanoid name (HumanBodyBones)
+  and its Mixamo name, and Unreal's IK Retargeter chains (UE5's mannequin has five spine and two neck bones;
+  Unreal retargets between them by chain).
+- **What a clip frame is**: the clips are the poses of the view's fifteen IK joints, not bones; `CLIP_FIELDS`
+  names the bone each of a frame's fields belongs to (the ankle is `foot_l`'s place, the hand `index_01_l`'s,
+  in the chest's frame).
+- **Moments**: `scripts/build_moves.py` now tags each bowling action with `ev`: back-foot contact, front-foot
+  contact and release, in seconds from its first frame. A foot lands when its ankle comes within 2.5 cm of its
+  lowest. Pace: back foot 0.24 s and front foot 0.06 s before the release; spin: 0.50 s and 0.15 to 0.26 s. The
+  frames themselves are unchanged (same bytes), and the view does not use `ev` yet.
+- **Building from a worktree**: `--raw DIR` reads the mocap downloads from another checkout's `data/raw/mocap`.
+- Tests: `tests/test_skeleton.py` (the bones against the body file, each other rig's names used once, the chains
+  down the skeleton, the frame's fields as the layout; with the pack added, the moments in order and of a
+  delivery stride's length).
+
 ## Stage 1: pads, stumps and bails modelled in Blender too (2026-12-08)
 
 `scripts/build_gear.py` now also models the pads and the wicket; `webui/b3gear.bin` is 693 KB (the pads are most

@@ -27,7 +27,13 @@ front foot down (the fast bowler's arm also goes over in his bound, feet off the
 not captured, and its quicker run-ups slide the feet along the ground (2 m/s and more): each foot is held where it
 comes down for as long as it is down (lock), and the legs' IK reaches for it.
 
-    python scripts/build_moves.py
+Each bowling action is tagged with its moments (`ev`, seconds from its first frame; engine/skeleton.py: EVENTS):
+back-foot contact, front-foot contact and the release, so another front end can line its own clip up with the
+game, and a check can see the delivery stride is in the right order. A foot lands when its ankle comes within
+`DOWN` of its lowest in the clip; the front foot's is the last landing before the release, the back foot's the
+last before that.
+
+    python scripts/build_moves.py [--raw DIR]     # DIR: another checkout's data/raw/mocap (its cmu/, unity_bowling/)
 """
 from __future__ import annotations
 
@@ -45,6 +51,10 @@ RAW = ROOT / "data" / "raw" / "mocap" / "cmu"
 OUT = ROOT / "webui" / "b3moves.json"
 BOWL_RAW = ROOT / "data" / "raw" / "mocap" / "unity_bowling" / "bvh"
 BOWL_OUT = ROOT / "webui" / "b3bowl.json"
+if "--raw" in sys.argv:                                   # the downloads kept in another checkout (a git worktree)
+    _raw = Path(sys.argv[sys.argv.index("--raw") + 1])
+    RAW, BOWL_RAW = _raw / "cmu", _raw / "unity_bowling" / "bvh"
+DOWN = 0.025                                              # m above its lowest an ankle counts as down (as lock's `up`)
 BLENDER = np.array([[1, 0, 0], [0, 0, 1], [0, -1, 0]])     # Blender's axes (z up, facing -y) to ours (y up, facing +z)
 FPS = 30
 LEG, ARM, ANKLE, HIP_J = 0.87, 0.56, 0.07, 0.02          # b3body.js: L.thigh + L.shin, L.upper + L.fore, L.ankle, L.hipJ
@@ -179,6 +189,35 @@ def release(clip_id: str) -> float:
     raise SystemExit(f"{clip_id}: no release found")
 
 
+def field(name: str) -> int:
+    """where a frame's field starts (LAYOUT)"""
+    k = 0
+    for f in LAYOUT:
+        n, w = f.split(":")
+        if n == name:
+            return k
+        k += int(w)
+    raise KeyError(name)
+
+
+def events(F: np.ndarray, arm: str, rel: float, fps: float) -> dict:
+    """the delivery stride's moments (s from the first frame): back-foot contact (the bowling arm's side), front-foot
+    contact, the release"""
+    def landings(k: str) -> np.ndarray:
+        y = F[:, field("a" + k) + 1]
+        down = y < y.min() + DOWN
+        return np.flatnonzero(down[1:] & ~down[:-1]) + 1
+    front = "L" if arm == "R" else "R"
+    r = int(np.floor(rel * fps + 1e-6))
+    ff = [k for k in landings(front) if k <= r]
+    if not ff:
+        raise SystemExit(f"no front-foot landing before the release ({arm} arm)")
+    bf = [k for k in landings(arm) if k < ff[-1]]
+    if not bf:
+        raise SystemExit(f"no back-foot landing before the front foot's ({arm} arm)")
+    return {"bfc": round(bf[-1] / fps, 4), "ffc": round(ff[-1] / fps, 4), "rel": round(rel, 4)}
+
+
 def mirror(F: np.ndarray) -> np.ndarray:
     """the frames of the same move, left for right: across the figure's x = 0 (a turn's quaternion (x, y, z, w)
     becomes (x, -y, -z, w)), each side's joints swapped"""
@@ -218,9 +257,11 @@ def main() -> None:
         F, meta = frames(cid, t0, 1e3, "keep", "low", path=BOWL_RAW / f"{cid}.bvh", axes=BLENDER, chest="Spine2", fps=60, hold=True)
         if flip:
             F, meta["mirrored"] = mirror(F), True
-        bowl[name] = {**meta, "rel": round(rel - t0, 4), "fps": 60, "n": len(F),
+        ev = events(F, name.split("_")[1], rel - t0, 60)
+        bowl[name] = {**meta, "rel": round(rel - t0, 4), "ev": ev, "fps": 60, "n": len(F),
                       "f": [round(float(x), 3) for x in F.reshape(-1)]}
-        print(f"{name}: {cid}{' mirrored' if flip else ''} from {t0:.2f} s, release {rel:.3f} s, {len(F)} frames")
+        print(f"{name}: {cid}{' mirrored' if flip else ''} from {t0:.2f} s, release {rel:.3f} s, {len(F)} frames; "
+              f"back foot {ev['bfc'] - ev['rel']:+.3f} s, front foot {ev['ffc'] - ev['rel']:+.3f} s from the release")
     write(BOWL_OUT, bowl, "made by scripts/build_moves.py from the Unity Asset Store pack 'Cricket Bowling Animations'; "
           "not for redistribution outside the game (see the README)", 60)
 
