@@ -11,7 +11,7 @@ scripts/build_body.py) and gear and action ids, not anything of one engine's.
      "keys": {"muscle": 0.4, ...},   # MakeHuman shape keys by name: build, age, ancestry, face, head shape
      "beard": 0.6,                   # 0 none, about 0.4 stubble, 0.9 a full beard
      "shades": false,                # sunglasses by day, when not in a helmet
-     "gear": {"helmet": "std", "bat": "std", "gloves": "std", "pads": "std"},
+     "gear": {"helmet": "std", "bat": "navy", "gloves": "black", "pads": "std"},   # GEAR's ids
      "bat_style": "right",           # the batting action set (stance and strokes): his hand for now
      "bowl_action": "bowl_R_fast"}   # the bowling action (webui/b3bowl.json's names), or null
 
@@ -36,6 +36,18 @@ STORE = DATA / "looks.json"
 SKINS = ["#f1c7a5", "#e0ac85", "#c68c63", "#a96f4a", "#8a5536", "#5e3a24"]
 HAIR_DARK = ["#141110", "#1c1612", "#241a13", "#2e2117", "#3b2a1c"]
 HAIR_LIGHT = ["#57402b", "#6b4a2b", "#8a6a42", "#a8875a"]
+
+# the gear's variants, by name (a front end draws each its own way, and one it does not know as "std"), with how
+# often a made record has each. Words, not colours, so the same id can mean a model or a texture in another engine.
+GEAR = {
+    "helmet": {"std": ("a steel grille", 0.7), "black": ("a black grille", 0.3)},
+    "bat": {"std": ("black and red stickers, a black grip", 0.3), "navy": ("navy and gold, a navy grip", 0.15),
+            "green": ("green and lime, a dark green grip", 0.15), "red": ("red and black, a red grip", 0.15),
+            "gold": ("black and gold, a charcoal grip", 0.15), "plain": ("bare willow and a maker's band, a cream grip", 0.1)},
+    "gloves": {"std": ("the cuff in the side's colour, a white band", 0.6), "black": ("a black cuff", 0.25),
+               "white": ("a white cuff, the band in the side's colour", 0.15)},
+    "pads": {"std": ("grey straps", 0.6), "black": ("black straps", 0.25), "team": ("straps in the side's colour", 0.15)},
+}
 
 # broad weights over SKINS by where a player comes from; a weight, not a rule
 SOUTH_ASIA = [0.02, 0.18, 0.40, 0.30, 0.10, 0.0]
@@ -155,8 +167,14 @@ def made(p: Player) -> dict:
     beard = round(r.uniform(0.35, 0.9), 1) if r.random() < 0.45 else 0.0
     return {"v": VERSION, "skin": SKINS[tone], "hair": hair, "height": round(min(1.98, max(1.62, h)), 2),
             "keys": keys, "beard": beard, "shades": r.random() < 0.35,
-            "gear": {"helmet": "std", "bat": "std", "gloves": "std", "pads": "std"},
+            "gear": gear(p.id),
             "bat_style": p.bat_hand or "right", "bowl_action": bowl_action(p)}
+
+
+def gear(pid: str) -> dict:
+    """his gear's variants (GEAR), drawn from his id on their own stream: the rest of the record does not change"""
+    r = _rng("gear", pid)
+    return {k: r.choices(list(v), weights=[w for _, w in v.values()])[0] for k, v in GEAR.items()}
 
 
 @lru_cache(maxsize=1)

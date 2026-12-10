@@ -801,7 +801,12 @@ const BAT3D = (() => {
     // trousers in the team's colour a shade darker than the shirt, so the kit does not read as one piece
     const dark = c => '#' + new T.Color(c).multiplyScalar(0.78).getHexString();
     const gAcc = (opt.kit && opt.kit.badge) || opt.legs || shirt;
-    const glove = opt.gloves ? gloveMat(mat(opt.gloves, {roughness: 0.7}), gAcc) : null;
+    // his gear's variants (the record's gear: engine/look.py GEAR; std for an id the view does not know): the
+    // gloves' cuff and band, the pads' straps, the helmet's grille
+    const GV = (L && L.gear) || {};
+    const cuffC = {black: '#1d1f24', white: '#f4f4f4'}[GV.gloves] || gAcc, bandC = GV.gloves === 'white' ? gAcc : '#f4f4f4';
+    const strapC = {black: '#22252b', team: gAcc}[GV.pads] || '#d8dade';
+    const glove = opt.gloves ? gloveMat(mat(opt.gloves, {roughness: 0.7}), cuffC) : null;
     // the gloves modelled in Blender (b3gear.bin: glove... for the batters, kglove... for the keeper: thicker, a
     // padded palm and a web from the thumb), skinned to the body's hand bones; the body's own hands are then not
     // drawn under them. Without them (an older file) the hands are painted and made bigger.
@@ -826,7 +831,7 @@ const BAT3D = (() => {
       // the leather over the backs and the rolls, a grey leather palm, the cuff in the side's colour with a white band
       // (the keeper's palm and web a darker, grippy leather)
       const GM = {'': mat(opt.gloves, {roughness: 0.62}), _palm: mat(opt.keeper ? '#6f6a63' : '#a59d90', {roughness: 0.9}),
-        _cuff: mat(gAcc, {roughness: 0.75}), _band: mat('#f4f4f4', {roughness: 0.7}), _lining: mat('#2b2b2b', {roughness: 0.9})};
+        _cuff: mat(cuffC, {roughness: 0.75}), _band: mat(bandC, {roughness: 0.7}), _lining: mat('#2b2b2b', {roughness: 0.9})};
       for (const [k, m] of Object.entries(GM)) {
         if (!GEAR[gk + k]) continue;
         const sm = new T.SkinnedMesh(GEAR[gk + k], m);
@@ -849,10 +854,10 @@ const BAT3D = (() => {
         const kp = opt.keeper ? 'kpad' : 'pad';
         put(knee, GEAR[kp], mat('#ffffff', {roughness: 0.55, ...relief('pad', 1 / 0.15, 1 / 0.15, 1.3)}), 0, 0, 0.012);
         put(knee, GEAR[kp + '_in'], mat('#e4e0d6', {roughness: 0.85}), 0, 0, 0.012).castShadow = false;
-        put(knee, GEAR.pad_straps, mat('#d8dade', {roughness: 0.7}), 0, 0, 0.012);
+        put(knee, GEAR.pad_straps, mat(strapC, {roughness: 0.7}), 0, 0, 0.012);
       } else if (opt.pads) {
         put(knee, geo(opt.keeper ? 'kpad' : 'pad', () => padGeo(!!opt.keeper)), mat('#ffffff', {roughness: 0.55, vertexColors: true, side: T.DoubleSide, ...relief('pad', 1 / 0.15, 1 / 0.15, 1.3)}), 0, 0, 0.012);
-        put(knee, geo('straps', strapGeo), mat('#d8dade', {roughness: 0.7}), 0, 0, 0.012);
+        put(knee, geo('straps', strapGeo), mat(strapC, {roughness: 0.7}), 0, 0, 0.012);
       }
       part(f['ankle' + k], geo('shoe', () => new T.BoxGeometry(0.11, 0.07, 0.26)), shoe, 0, -0.035, 0.045);
     }
@@ -869,7 +874,8 @@ const BAT3D = (() => {
       // a batting helmet: the shell over the crown and down the back of the head, tilted so its front edge is above
       // the eyes; ear guards down to the jaw; the peak over the eyes; a grille of three bars in front of the face
       // (eyes, mouth, chin) with a bar down the middle and one each side into the ear guards
-      const hm = mat(opt.helmet, {roughness: 0.4, clearcoat: 0.8, clearcoatRoughness: 0.12, side: T.DoubleSide}), metal = mat('#9aa3ad', {roughness: 0.3, metalness: 0.7});
+      const hm = mat(opt.helmet, {roughness: 0.4, clearcoat: 0.8, clearcoatRoughness: 0.12, side: T.DoubleSide}), metal = GV.helmet === 'black'
+        ? mat('#26282c', {roughness: 0.45, metalness: 0.3}) : mat('#9aa3ad', {roughness: 0.3, metalness: 0.7});   // a black grille or steel
       // the shell and ear guards a little bigger on a bigger head (B3BODY.headFit), so the scalp stays inside
       const k = body ? Math.max(1, B3BODY.headFit(f, [0, 0.005, -0.008], [0.118 * 0.93, 0.118 * 0.92, 0.118]) * 1.02) : 1;
       if (GEAR) {
@@ -1046,7 +1052,13 @@ const BAT3D = (() => {
   /* the blade's face: willow with its grain running down the bat, a darker edge, and a maker's stickers (no real
      maker's: a band of colour at the shoulder and a panel down the middle). The blade's shape gives its UVs in
      metres (x -0.054 to 0.054, y -0.75 at the toe to -0.18), mapped onto the picture by repeat and offset. */
-  function batTex() {
+  /* the bats' designs (the record's gear.bat: engine/look.py GEAR): the stickers' panel and accent, and the grip;
+     plain is bare willow with only a maker's band at the shoulder. An id the view does not know is std. */
+  const BATS = {std: ['#141820', '#d23a3a', '#1d1f24'], navy: ['#1b2d5c', '#e8b923', '#1b2d5c'], green: ['#0f4d2e', '#9bd23a', '#16351f'],
+    red: ['#a3161a', '#141820', '#8a1418'], gold: ['#14130f', '#d4a72c', '#2a2a2a'], plain: ['#3a2c1e', '#b0262a', '#e6dfcf']};
+  const batOf = id => (BATS[id] ? id : 'std');
+  function batTex(id = 'std') {
+    const [pc, ac] = BATS[id];
     const t = canvasTex(128, 512, (g, w, h) => {
       const r = rng('willow');
       const lg = g.createLinearGradient(0, 0, w, 0);
@@ -1057,22 +1069,29 @@ const BAT3D = (() => {
         g.beginPath(); g.moveTo(x, 0); for (let y = 0; y <= h; y += 32) g.lineTo(x + Math.sin(y / 70 + i) * 1.5, y); g.stroke();
       }
       const yy = m => h * (1 - (m + 0.75) / 0.57);           // a height on the blade (m) to the picture's row
-      g.fillStyle = '#141820'; g.fillRect(6, yy(-0.215), w - 12, yy(-0.3) - yy(-0.215));            // the shoulder band
-      g.fillStyle = '#d23a3a'; g.fillRect(6, yy(-0.285), w - 12, 7);
-      g.fillStyle = '#141820'; g.fillRect(w * 0.32, yy(-0.36), w * 0.36, yy(-0.62) - yy(-0.36));  // the middle panel
-      g.fillStyle = '#d23a3a'; g.fillRect(w * 0.32, yy(-0.47), w * 0.36, 10);
+      if (id === 'plain') {                                   // a narrow maker's band and a thin line under it
+        g.fillStyle = pc; g.fillRect(6, yy(-0.225), w - 12, yy(-0.26) - yy(-0.225));
+        g.fillStyle = ac; g.fillRect(6, yy(-0.265), w - 12, 3);
+        return;
+      }
+      g.fillStyle = pc; g.fillRect(6, yy(-0.215), w - 12, yy(-0.3) - yy(-0.215));            // the shoulder band
+      g.fillStyle = ac; g.fillRect(6, yy(-0.285), w - 12, 7);
+      g.fillStyle = pc; g.fillRect(w * 0.32, yy(-0.36), w * 0.36, yy(-0.62) - yy(-0.36));  // the middle panel
+      g.fillStyle = ac; g.fillRect(w * 0.32, yy(-0.47), w * 0.36, 10);
       g.fillStyle = '#e9edf2'; g.fillRect(w * 0.42, yy(-0.39), w * 0.16, yy(-0.45) - yy(-0.39));   // white flashes
       g.fillRect(w * 0.42, yy(-0.53), w * 0.16, yy(-0.59) - yy(-0.53));
     });
     t.repeat.set(1 / 0.108, 1 / 0.57); t.offset.set(0.5, 0.75 / 0.57);
     return t;
   }
-  function makeBat(grip) {
+  function makeBat(id) {
+    id = batOf(id);
+    const grip = BATS[id][2], tex = MAT['batTex' + id] || (MAT['batTex' + id] = batTex(id));
     if (GEAR) {
       // the modelled bat (b3gear.bin): the blade with its spine down the back and its shoulders and toe, the cane
       // into the shoulders and the ribbed rubber grip; the blade's UVs are its x and y in metres, as below
       const g = new T.Group();
-      const b = new T.Mesh(GEAR.bat_blade, mat('#ffffff', {map: MAT.batTex || (MAT.batTex = batTex()), roughness: 0.5, ...relief('willow', 1 / 0.25, 1 / 0.25, 1)}));
+      const b = new T.Mesh(GEAR.bat_blade, mat('#ffffff', {map: tex, roughness: 0.5, ...relief('willow', 1 / 0.25, 1 / 0.25, 1)}));
       const c = new T.Mesh(GEAR.bat_cane, mat('#d9bd86', {roughness: 0.55})), hd = new T.Mesh(GEAR.bat_grip, mat(grip, {roughness: 0.9}));
       b.castShadow = hd.castShadow = true;
       g.add(b, c, hd);
@@ -1087,7 +1106,7 @@ const BAT3D = (() => {
       gm.translate(0, 0, -0.013); return gm;
     });
     const g = new T.Group();
-    const b = new T.Mesh(blade, mat('#ffffff', {map: MAT.batTex || (MAT.batTex = batTex()), roughness: 0.5, ...relief('willow', 1 / 0.25, 1 / 0.25, 1)})); b.castShadow = true;
+    const b = new T.Mesh(blade, mat('#ffffff', {map: tex, roughness: 0.5, ...relief('willow', 1 / 0.25, 1 / 0.25, 1)})); b.castShadow = true;
     const sp = new T.Mesh(geo('splice', () => new T.CylinderGeometry(0.019, 0.022, 0.06, 10)), mat('#d9bd86', {roughness: 0.55})); sp.position.y = -0.2;
     const hd = new T.Mesh(geo('grip', () => new T.CylinderGeometry(0.018, 0.018, 0.27, 12)), mat(grip, {roughness: 0.9})); hd.position.y = -0.05; hd.castShadow = true;
     g.add(b, sp, hd);
@@ -1594,11 +1613,12 @@ const BAT3D = (() => {
       return lum > 0.35 && c.a && c.a[0] === '#' ? c.a : '#' + col.multiplyScalar(0.42).getHexString();
     };
     add('bat', person(batCol, kit(q.striker.name, {look: q.striker.look, pads: true, gloves: '#f4f4f4', helmet: helmetOf(q.team), legs: batCol})), -0.42 * h, -1.05, h * Math.PI / 2);
-    S.bat = makeBat('#1d1f24'); S.scene.add(S.bat);
+    const batId = p => p && p.look && p.look.gear && p.look.gear.bat;
+    S.bat = makeBat(batId(q.striker)); S.scene.add(S.bat);
 
     // the non-striker backs up as the bowler runs in (from 0.5 m to 1.6 m out of his ground), bat in hand
     add('ns', person(batCol, kit(q.non_striker && q.non_striker.name, {look: q.non_striker && q.non_striker.look, pads: true, gloves: '#f4f4f4', helmet: helmetOf(q.team), legs: batCol})), -(Math.sign(d.relX) || 1) * 1.1, -BP.PITCH_LEN + 1.6, 0);   // the far side from the bowler's run-in
-    S.nsBat = makeBat('#1d1f24'); S.scene.add(S.nsBat);
+    S.nsBat = makeBat(batId(q.non_striker)); S.scene.add(S.nsBat);
     // the umpire stands a little to the other side from where the bowler runs past him
     add('ump', person('#f2f2f2', {seed: 'ump' + q.over, hat: '#f2f2f2', legs: '#23262b'}), -(Math.sign(d.relX) || 1) * 0.32, -BP.PITCH_LEN - 2.3, 0);
     // the bowler: sized and placed so that his hand is at the release point at the release (b3body.js)

@@ -19,6 +19,26 @@ bodies (their own clothes, shoes, eyes, brows and hair) and lit them from an env
 - At the end of a run the batter reaches his bat out (round two) and then, still or turning for another run,
   keeps it grounded (main).
 
+## Stage 1: gear variants in the appearance record (2026-12-10)
+
+The record's gear ids were all `std`. `engine/look.py` now has `GEAR`: each part's variants by name, with a
+description and how often a made record has each. The ids are words, not colours, so another engine can map the
+same id to its own model or texture. A front end draws an id it does not know as `std`.
+
+- **Bat**: `std` (black and red stickers, a black grip), `navy` (navy and gold), `green` (green and lime), `red`
+  (red and black), `gold` (black and gold), `plain` (bare willow, a narrow maker's band, a cream grip). The
+  view's `BATS` holds the stickers' panel and accent colours and the grip. The striker's and non-striker's bats
+  come from their records; each design's picture is made once.
+- **Gloves**: `std` (the cuff in the side's colour, a white band), `black` (a black cuff), `white` (a white cuff,
+  the band in the side's colour). The keeper's gloves follow his record too.
+- **Pads**: the straps grey (`std`), `black`, or in the side's colour (`team`).
+- **Helmet**: a steel grille (`std`) or a black one (`black`). The shell stays in the side's colour.
+- Made records draw their gear from the player's id on a separate random stream, so the rest of every record
+  (shape keys, tones, height) is unchanged. A set record (`data/looks.json`) can give any of the ids.
+- Seen in the preview: Sharma had the green bat, black cuffs and a black grille, Jaiswal all `std`. No console
+  errors. The preview server has to be restarted to pick up Python changes.
+- Tests: `tests/test_look.py` checks that every id is drawn, each at about its weight over 600 players.
+
 ## The gloves smooth-shaded, and leather grain tried (2026-12-10)
 
 - **Bright slivers between the fingers**: close up, thin white triangles lit up in the creases between a batter's

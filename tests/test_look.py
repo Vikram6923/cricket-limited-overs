@@ -45,6 +45,20 @@ def test_differs_between_players_and_follows_nation():
     assert dark > 0.6, dark                                # weights, not a rule: most, not all
 
 
+def test_gear_variants():
+    # every made record's gear is one of GEAR's ids, each drawn about as often as its weight says
+    pl = ratings("t20")["players"]
+    looks = [L.look(player("t20", pid)) for pid in list(pl)[:600]]
+    for part, ids in L.GEAR.items():
+        n = {k: sum(x["gear"][part] == k for x in looks) / len(looks) for k in ids}
+        assert set(x["gear"][part] for x in looks) == set(ids), (part, n)
+        for k, (_, w) in ids.items():
+            assert abs(n[k] - w) < 0.07, (part, k, n[k], w)
+    # its own stream: what was made before the variants (the keys, the tones) is as it was
+    p = player("t20", SHAKIB)
+    assert L.made(p)["gear"] == L.gear(p.id) and "std" in L.GEAR["bat"]
+
+
 def test_bowl_actions():
     def p(t, k, a):
         return Player(id="x", name="x", bowl_type=t, bowl_kind=k, bowl_arm=a)
@@ -67,7 +81,7 @@ def test_saved_record_wins_over_the_made_one():
             a = L.look(p)
             assert a["height"] == 1.73 and a["beard"] == 0.9 and a["keys"]["muscle"] == 0.1
             assert a["keys"]["jaw"] == L.made(p)["keys"]["jaw"]          # what it does not set stays made
-            assert a["gear"]["bat"] == "gm" and a["gear"]["helmet"] == "std"
+            assert a["gear"]["bat"] == "gm" and a["gear"]["helmet"] == L.made(p)["gear"]["helmet"]
         finally:
             L.STORE = old
             L._stored.cache_clear()
