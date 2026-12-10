@@ -737,7 +737,8 @@ def parts_of(groups):
         bm.free()
         for p in me.polygons:
             p.use_smooth = True
-        me.set_sharp_from_angle(angle=math.radians(50))
+        if not skinned:                       # soft leather (the gloves): no hard edges, or a crease between two rolls
+            me.set_sharp_from_angle(angle=math.radians(50))   # lights one thin triangle on its own
         P = out.setdefault(name, {"v": [], "n": [], "uv": [], "i": [], "jw": [] if skinned else None, "map": {}})
         for tri in me.loop_triangles:
             if tri.material_index != mi:

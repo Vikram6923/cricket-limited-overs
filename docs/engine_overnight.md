@@ -19,6 +19,23 @@ bodies (their own clothes, shoes, eyes, brows and hair) and lit them from an env
 - At the end of a run the batter reaches his bat out (round two) and then, still or turning for another run,
   keeps it grounded (main).
 
+## The gloves smooth-shaded, and leather grain tried (2026-12-10)
+
+- **Bright slivers between the fingers**: close up, thin white triangles lit up in the creases between a batter's
+  finger rolls. The build split the normals wherever two faces met at more than 50 degrees, which suits the hard
+  gear (the helmet's peak, the bat's edges) but not soft leather. In a crease a single thin triangle got its own
+  flat normal, faced the light, and shone while its neighbours were in shade. Skinned parts (the gloves) are now
+  smooth all over; the hard gear keeps the split. The gloves lose about 500 vertices each.
+  A handful of tiny triangles (1 to 8 square mm, 16 to 28 in a part) now face against their smoothed normals.
+  They sit in the folds at the base of the hand, out of the light.
+- **Leather grain on the gloves, tried and dropped**: the gloves were unwrapped in Blender (smart projection, the
+  islands scaled to metres) and given the pads' leather relief every 8 cm. On white leather in this light the
+  grain could not be seen, even at five times the pads' strength, where the islands' seams began to streak
+  instead. It cost 180 KB and 45% more glove vertices (the seams), so it is not kept. Stitching or the rolls'
+  shape would do more for them than grain.
+- **Seen, left**: where the bottom hand's wrist is bent round the handle, the glove meets the cuff's open end and
+  a jagged edge of the dark lining shows. It is visible from half a metre, not from the game's cameras.
+
 ## Small checks after the gloves (2026-12-10)
 
 - **What the gloves cost**: measured in a normal Chrome window (Playwright, the laptop's Iris Xe, 954 x 740 canvas
