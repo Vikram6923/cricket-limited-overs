@@ -2592,9 +2592,19 @@ const BAT3D = (() => {
   /* the bat: stance, backlift as the ball is bowled, then the stroke (aimed along the shot); the batter's body goes
      with it (b3body.js: both hands on the handle, the feet where batFeet puts them, the eyes on the ball) */
   const rest = () => S.figs.bat.g.position.clone().setY(0).add(new T.Vector3(0.32 * S.d.hand, 1.0, -0.1));
+  /* the backlift before he has picked his stroke: from the bat grounded at his feet (0) up to its top (1), where the
+     bottom hand has levered it up and out, the toe to the slips and the face open (the lateral backlift of most
+     international batters: docs/batting_strokes.md); it goes up as the ball is let go and is at the top 0.3 s later */
+  const LIFT = [[0, 0.3, 1.12], [-0.55, 0.45, 0.7]];
+  const batL2W = v => new T.Vector3(v[1] * S.d.hand, v[2], -v[0]);
+  const liftT = t => clamp(0.4 + t * 2, 0.4, 1);
+  function liftAt(lift) {
+    const top = S.figs.bat.g.position.clone().setY(0).add(batL2W(LIFT[0]));
+    return {p: rest().lerp(top, lift), d: new T.Vector3(0, -1, 0.1).lerp(batL2W(LIFT[1]).normalize(), lift).normalize()};
+  }
   function pose(lift) {
-    const dirv = new T.Vector3(0, -1, 0.1).lerp(new T.Vector3(0, 0.85, 0.45), lift).normalize();
-    setBat(rest(), dirv);
+    const l = liftAt(lift);
+    setBat(l.p, l.d);
   }
   function placeBat(obj, pos, dirv) {
     obj.position.copy(pos);
@@ -2631,7 +2641,10 @@ const BAT3D = (() => {
       // stretching his arms), and the foot is down just before then
       const sh = S.shot && S.shot.intent !== 'leave' && S.contact && (S.shot.contact === 'middle' || S.shot.contact === 'edge') ? S.shot : null;   // (a miss keeps its stride: lbw reads the legs)
       const tcm = sh ? Math.min(d.tc, S.tcEff) : d.tc, cp = sh ? S.contact.p : d.contact.p;
-      const ts = Math.max(0.15, tcm - 0.42), te = Math.max(ts + 0.1, tcm - 0.05), k = clamp((t - ts) / (te - ts), 0, 1), e = sm(k);
+      // forward, it starts 0.5 s before contact and the front foot is down 0.13 s before; back, it takes a quarter of
+      // a second and is done 0.2 s before (docs/batting_strokes.md)
+      const fwd = d.len !== 'short', ts = Math.max(0.15, tcm - (fwd ? 0.5 : 0.46)), te = Math.max(ts + 0.1, tcm - (fwd ? 0.13 : 0.2));
+      const k = clamp((t - ts) / (te - ts), 0, 1), e = sm(k);
       const lift = 0.07 * Math.sin(Math.PI * k), cx = cp[0], leave = S.shot && S.shot.intent === 'leave';
       if (d.len !== 'short') {
         const to = new T.Vector3(clamp((cx - FRONT_IN * h) * h, -0.55, 0.35) * h, A, clamp((sh ? cp[2] : d.zc) + 0.08, -2.15, -1.4));
@@ -2652,11 +2665,18 @@ const BAT3D = (() => {
     // a sweep goes down on one knee
     let kneel = 0, lean = 0;
     const sh = S.shot, st = sh && B3SHOT.S[sh.stroke];
-    if (st && t > sh.t) {
-      const fk = sm((t - sh.t) / 0.15), off = v => new T.Vector3(v[1] * h, 0, -v[0]).multiplyScalar(fk);
+    // (in a replay the stroke is known from the start, and its footwork comes in with the stride)
+    const tF = sh && S.rp ? Math.min(sh.t, S.tcEff - 0.42) : sh && sh.t, rF = S.rp ? 0.3 : 0.15;
+    if (st && t > tF) {
+      const fk = sm((t - tF) / rF), off = v => new T.Vector3(v[1] * h, 0, -v[0]).multiplyScalar(fk);
       if (st.feet && st.feet.front) front.add(off(st.feet.front));
       if (st.feet && st.feet.back) back.add(off(st.feet.back));
-      if (st.kneel) { kneel = sm((t - sh.t) / 0.1); weight = lerp(weight, 0.62, kneel); }   // he drops quickly
+      if (st.kneel) { kneel = sm((t - tF) / (rF * 0.7)); weight = lerp(weight, 0.62, kneel); }   // he drops quickly
+      // the pull and the hook swivel: the back foot pivots open and the weight goes from it to the front foot
+      if (sh.stroke === 'pull' || sh.stroke === 'hook') {
+        const w = sm((t - (S.tcEff - 0.2)) / 0.35);
+        yawBack = lerp(yawBack, -0.7 * h, w); weight = lerp(weight, 0.55, w);
+      }
       // a front-foot stroke along the ground puts the head over the ball (the forward defence most of all)
       if (st.foot !== 'back' && !st.kneel && d.len !== 'short' && sh.intent !== 'loft') {
         lean = (sh.stroke === 'fwdDef' ? 0.3 : 0.16) * fk; weight = lerp(weight, 0.8, fk);
@@ -2686,10 +2706,9 @@ const BAT3D = (() => {
       pose(lerp(0.1 * tap, 0.4, k * k * (3 - 2 * k)));
       return;
     }
-    if (!sh) { pose(S.st === 'flight' ? Math.min(1, 0.4 + S.simT * 2) : 0.4); return; }
+    if (!sh) { pose(S.st === 'flight' ? liftT(S.simT) : 0.4); return; }
     const u = BP.dir(sh.angle, d.hand), h = d.hand;
     const t = (S.st === 'post' || S.st === 'hold') ? S.tcEff + S.postT : S.simT;
-    const k = t - sh.t;                                         // since the swipe
     const after = (S.st === 'post' || S.st === 'hold') && !S.batRun;   // relaxing from rs s after contact, over 0.7 s
     const relaxFrom = rs => { if (after) { const r = clamp((S.postT - rs) / 0.7, 0, 1); S.relax = r * r * (3 - 2 * r); } };
     if (sh.intent === 'leave') { relaxFrom(0.5); setBat(rest().add(new T.Vector3(0, 0.25, 0.05)), new T.Vector3(0, 0.9, 0.35)); return; }
@@ -2701,19 +2720,35 @@ const BAT3D = (() => {
       dir0 = L2W(st.hit).normalize();
       if (st.hit[2] < -0.85 && sh.intent !== 'block') dir0.add(new T.Vector3(u[0] * 0.15, 0, u[2] * 0.15));   // a straight bat leans to the aim
     } else dir0 = sh.intent === 'block' ? new T.Vector3(0, -1, -0.25) : new T.Vector3(u[0] * 0.25, -1, u[2] * 0.25);
-    const hit = strike(sh, dir0);
-    const at = hit.at;
-    // the swing arrives when the ball does (a late swipe is a hurried one; meet() has judged it); it speeds up into
-    // the ball
-    const dur = Math.max(0.012, S.tcEff - sh.t);
-    const back = new T.Vector3(0, 0.85, 0.45), down = hit.dir;
-    if (k < dur) {
-      const e = Math.pow(clamp(k / dur, 0, 1), sh.intent === 'block' ? 1 : 1.4);
-      setBat(rest().lerp(at, e), back.clone().lerp(down, e).normalize());
+    const hit = strike(sh, dir0), at = hit.at, down = hit.dir, tc = S.tcEff;
+    // the swing arrives when the ball does (a late swipe is a hurried one; meet() has judged it). The stroke's
+    // downswing takes ds s (0.3 for a pull or a drive); live, he picks the stroke only at the swipe, 0.08 s before
+    // contact, so the bat comes down from his backlift in that time, through the stroke's mid-swing. A replay knows
+    // the stroke from the start and plays it whole: up to the stroke's own top of the backlift, then its downswing
+    const ds = (st && st.ds) || 0.28, full = !!S.rp;
+    const top = st && st.top ? {p: LP(st.top[0]), d: L2W(st.top[1]).normalize()} : liftAt(1);
+    const tDown = full ? tc - ds : Math.max(sh.t, tc - ds);
+    const sm01 = x => { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); };
+    if (t < tDown) {
+      const g = liftAt(liftT(full ? t : Math.min(t, sh.t))), t0 = full ? tDown - 0.25 : sh.t;
+      const w = sm01((t - t0) / Math.max(0.04, tDown - t0));
+      setBat(g.p.lerp(top.p, w), g.d.lerp(top.d, w).normalize());
       return;
     }
-    const kk = k - dur;
-    relaxFrom(Math.max(0, dur - (S.tcEff - sh.t)) + (Array.isArray(st && st.fin) ? st.fin[st.fin.length - 1][0] + 0.45 : 0.6));
+    if (t < tc) {
+      // from where the bat was, through the stroke's mid-swing (via: the blade's direction there and how far the
+      // hands' path bows), to the ball: a curve through the three, the bat speeding up into the ball
+      const A = full || tDown > sh.t ? top : liftAt(liftT(sh.t));
+      const s = Math.pow(clamp((t - tDown) / Math.max(0.012, tc - tDown), 0, 1), sh.intent === 'block' ? 1.2 : 1.7);
+      const via = st && st.via, vd = via ? L2W(via[1]).normalize() : A.d.clone().add(down).normalize();
+      const C = A.p.clone().add(at).multiplyScalar(0.5).add(via ? L2W(via[0]).multiplyScalar(2) : new T.Vector3());
+      const Cd = vd.multiplyScalar(2).sub(A.d.clone().add(down).multiplyScalar(0.5));
+      const q = (a, c, b) => a.clone().multiplyScalar((1 - s) * (1 - s)).addScaledVector(c, 2 * s * (1 - s)).addScaledVector(b, s * s);
+      setBat(q(A.p, C, at), q(A.d, Cd, down).normalize());
+      return;
+    }
+    const kk = t - tc;
+    relaxFrom(Array.isArray(st && st.fin) ? st.fin[st.fin.length - 1][0] + 0.45 : 0.6);
     if (!st || st.fin === 'hold') {                            // defence and the dabs: the bat stays on the ball, a little forward
       const push = sh.intent === 'block' ? 0.04 : 0.08;
       setBat(at.clone().add(new T.Vector3(u[0] * push, 0, u[2] * push).multiplyScalar(clamp(kk / 0.2, 0, 1))), down);
@@ -3598,6 +3633,16 @@ const BAT3D = (() => {
     window.bat3dStep = (ms = 16) => { const now = S.last + ms; const dt = Math.min(0.05, ms / 1000); S.last = now; tick(dt, now); render(); return S.st; };
     window.bat3dPlay = (intent, angle = 0) => played({intent, angle: angle * S.d.hand, at: S.last});
     window.bat3dTrack = (offered = true) => track(S.d, offered);
+    // the batter at time t (s from the ball's release) of the ball just played, as the replay shows it (the stroke
+    // known from the start): for looking at a stroke frame by frame
+    window.bat3dAt = t => {
+      const keep = [S.st, S.simT, S.postT, S.rp, S.batRun];
+      S.rp = S.rp || {}; S.batRun = false;
+      if (t < S.tcEff) { S.st = 'flight'; S.simT = t; } else { S.st = 'post'; S.postT = t - S.tcEff; }
+      batPose();
+      [S.st, S.simT, S.postT, S.rp, S.batRun] = keep;
+      render();
+    };
   }
 
   /* the player creator's preview (creator.js): one player in a small scene of his own, dressed from an appearance

@@ -719,7 +719,8 @@ const out = {
          c('full', 'ground', -90), c('full', 'loft', 0), c('full', 'loft', -60), c('full', 'ground', -150)],
   spin: [c('good', 'ground', -80, {spin: true}), c('good', 'loft', -80, {spin: true})],
   leave: c('good', 'leave', 0),
-  ok: Object.values(B.S).every(s => s.name && s.hit.length === 3 && (s.fin === 'hold' || (s.fin.length === 2 && s.fin.every(k => k[0] > 0 && k[1].length === 3 && k[2].length === 3)))),
+  ok: Object.values(B.S).every(s => s.name && s.hit.length === 3 && (s.fin === 'hold' || (s.fin.length === 2 && s.fin.every(k => k[0] > 0 && k[1].length === 3 && k[2].length === 3)))
+    && [s.top, s.via].every(k => k.length === 2 && k.every(v => v.length === 3)) && s.ds >= 0.15 && s.ds <= 0.4 && s.top[1][2] > 0),
 };
 console.log(JSON.stringify(out));
 """
@@ -727,7 +728,8 @@ console.log(JSON.stringify(out));
 
 def page_strokes():
     """The stroke for a ball and a swipe (webui/b3shots.js): a cut or pull to a short one, drives to a full one, a
-    flick off the pads, the sweep to a spinner, defence for a tap; every stroke's shape is well formed."""
+    flick off the pads, the sweep to a spinner, defence for a tap; every stroke's shape is well formed (its backlift
+    with the bat up, its mid-swing, a downswing of 0.15-0.4 s: docs/batting_strokes.md)."""
     node = shutil.which("node")
     if not node:
         print("node not found: the strokes were not checked")
