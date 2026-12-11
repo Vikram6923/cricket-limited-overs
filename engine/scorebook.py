@@ -23,7 +23,8 @@ def take_seen(innings: list, seen) -> None:
     the match centre's wagon wheel and pitch map show what was watched (webui/shotcharts.js). Presentation only:
     checked and clamped, matched to the ball by innings, index and batter, and a 3D ball is never replaced by a
     highlight. Each item: {inn, n, bat (batter id), src, ang (degrees, + off side), reach (share of the way to the
-    rope), len (m in front of the stumps), line (m off middle at the stumps, + off side), word (the length)}."""
+    rope), len (m in front of the stumps), line (m off middle at the stumps, + off side), hgt (its height there, m),
+    spd (km/h out of the hand), word (the length)}."""
     if not isinstance(seen, list):
         return
     for s in seen[:200]:
@@ -41,7 +42,8 @@ def take_seen(innings: list, seen) -> None:
         if old and old["src"] == "3d" and s["src"] != "3d":
             continue
         rec = {"src": s["src"]}
-        for k, lo, hi in (("ang", -180.0, 180.0), ("reach", 0.0, 1.2), ("len", -1.0, 25.0), ("line", -3.0, 3.0)):
+        for k, lo, hi in (("ang", -180.0, 180.0), ("reach", 0.0, 1.2), ("len", -1.0, 25.0), ("line", -3.0, 3.0),
+                          ("hgt", 0.0, 4.0), ("spd", 40.0, 175.0)):
             v = s.get(k)
             if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v):
                 rec[k] = round(min(hi, max(lo, float(v))), 2)

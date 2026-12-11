@@ -352,7 +352,7 @@ const HL = (() => {
      "Off" shows the last ball's outcome without moving. `opt.onLand(e)` runs when the last ball lands (the score
      ticks then), at once when nothing plays. A newer call stops this one. */
   /* what the highlights show of each ball (the match centre's wagon wheel and pitch map keep it: engine/scorebook.py,
-     take_seen): the length, and for runs off the bat where the shot went, as a field angle and a share of the way to
+     take_seen): the speed and the length, and for runs off the bat where the shot went, as a field angle and a share of the way to
      the rope. Every ball handed to play() is reported, shown or skipped: plan() draws the same for it either way. */
   let watchFn = null;
   function watch(f) { watchFn = f; }
@@ -361,7 +361,7 @@ const HL = (() => {
     for (const e of evs) {
       if (!e || e.n === undefined || !e.batter_id) continue;
       try {
-        const s = plan(e), rec = {inn: e.innings, n: e.n, bat: e.batter_id, src: 'hl', word: s.len};
+        const s = plan(e), rec = {inn: e.innings, n: e.n, bat: e.batter_id, src: 'hl', word: s.len, spd: s.speed};
         if (e.runs > 0 && !e.wicket && s.shot && s.shot.to) {
           const h = e.hand === 'left' ? -1 : 1, dx = s.shot.to.x - BAT.x, dy = s.shot.to.y - BAT.y;
           const a = Math.atan2(dx * h, -dy) * 180 / Math.PI;

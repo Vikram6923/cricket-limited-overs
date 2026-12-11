@@ -380,6 +380,7 @@ tr.gold td{background:rgba(246,196,83,.09)}
 .sc-head select{background:var(--panel2);color:var(--text);border:1px solid var(--border);border-radius:8px;padding:4px 8px;font-size:.82rem;max-width:60%}
 svg.chart.sc-wheel{max-width:340px;margin:0 auto}
 svg.chart.sc-pitch{max-width:240px;margin:0 auto}
+svg.chart.sc-hive{max-width:300px;margin:0 auto}
 .sc-legend{margin:6px 0 4px;gap:10px;font-size:.76rem}
 .sc-legend b{color:var(--text);font-weight:600}
 .sc-note{margin-top:8px}
@@ -1291,6 +1292,11 @@ body.b3-maxed{overflow:hidden}
 .b3-go{position:absolute;left:50%;bottom:58px;transform:translateX(-50%);border:0;border-radius:99px;padding:10px 22px;font-weight:750;font-size:1rem;
   background:rgba(46,232,138,.92);color:#04210f;box-shadow:0 4px 16px rgba(0,0,0,.4);animation:b3pulse 1.6s ease-in-out infinite}
 @keyframes b3pulse{50%{transform:translateX(-50%) scale(1.06)}}
+.b3-trk{position:absolute;right:12px;top:44px;z-index:3;border:1px solid rgba(255,255,255,.35);border-radius:99px;padding:7px 14px;font-weight:650;font-size:.85rem;
+  background:rgba(12,16,24,.72);color:#e8edf3;cursor:pointer}
+.b3-trk:hover{background:rgba(30,38,52,.85)}
+.b3-trking .b3-nets,.b3-trking .b3-hint,.b3-trking .b3-flash{display:none}
+.b3-hk small{font-weight:600;opacity:.75;margin-left:6px}
 .b3-level{display:flex;align-items:center;gap:6px;margin-top:10px}
 .b3-level span{margin-right:4px}
 .b3-level button{border:1px solid var(--border2);background:transparent;color:inherit;border-radius:99px;padding:3px 12px;font-size:.8rem}

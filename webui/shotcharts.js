@@ -9,6 +9,7 @@
    A ball the person watched carries what was shown (a sixth item: engine/scorebook.py, take_seen): the shot
    played in the 3D view, or what the highlights drew. Those are used as they are.
 
+   Also a beehive (where each ball passed the stumps, how high) and the pace of each bowler's balls.
    Angles: degrees from straight back past the bowler, positive to the batter's off side. Lengths: metres in front
    of the batter's stumps. Lines: metres off middle stump at the stumps, off side positive for that batter. */
 
@@ -66,7 +67,19 @@ const SC = (() => {
         if (ang === null) ang = -150 + 300 * r();
         reach = runs >= 4 ? 1 : (HK.ok && HK.reach(fmt, runs, r)) || {1: 0.42, 2: 0.74, 3: 0.9}[runs] || 0.5;
       }
-      out.push({n, bi, wi, runs, extra, how, hand: bat.hand || 'right', len, line, ang, reach, word, src: sn.src || null});
+      // the speed out of the hand: the bowler's own average (drawn from his name, as the highlights do) and this
+      // ball against it; the height at the stumps, from the length (higher the shorter, lower for a spinner)
+      let spd = typeof sn.spd === 'number' ? sn.spd : null;
+      if (spd === null) {
+        const mean = HK.ok && HK.bowlerSpeed(fmt, kind, rng(`bowler|${bowl.name || kind}`)());
+        spd = mean ? 3.6 * Math.max(spin ? 17 : 24, mean + (HK.speedDelta(fmt, kind, phase, over, r) || 0)) : spin ? 80 + 15 * r() : 126 + 22 * r();
+      }
+      let hgt = typeof sn.hgt === 'number' ? sn.hgt : null;
+      if (hgt === null) hgt = Math.max(0.04, (spin ? 0.12 + 0.085 * len : 0.08 + 0.13 * len) + (r() - 0.5) * 0.24);
+      // bowled and lbw: it was hitting the stumps (unless the 3D view said where it went)
+      if ((how === 'bowled' || how === 'lbw') && typeof sn.line !== 'number') line = Math.max(-0.1, Math.min(0.1, line * 0.25));
+      if ((how === 'bowled' || how === 'lbw') && typeof sn.hgt !== 'number') hgt = Math.min(hgt, 0.18 + 0.48 * r());
+      out.push({n, bi, wi, runs, extra, how, hand: bat.hand || 'right', len, line, ang, reach, word, spd: Math.round(spd * 10) / 10, hgt, src: sn.src || null});
     });
     cache.set(inn, out);
     return out;
@@ -126,12 +139,55 @@ const SC = (() => {
       <span>${['yorker', 'full', 'good', 'short'].map(w => `${w} <b>${share(w)}%</b>`).join(' · ')}</span></div>`;
   }
 
+  /* beehive: where each ball passed the batter's stumps, from the bowler's end (off side on the left, left-handers
+     mirrored as in the pitch map), how high; the stumps drawn to scale */
+  function hiveSVG(bs) {
+    const W = 260, H = 230, base = 205, sx = 88, sy = 92, X = m => W / 2 - m * sx, Y = h => base - h * sy;
+    let g = `<line x1="8" x2="${W - 8}" y1="${base}" y2="${base}" stroke="rgba(214,196,150,.45)"/>`;
+    for (const h of [0.5, 1, 1.5, 2]) g += `<line x1="22" x2="${W - 8}" y1="${Y(h)}" y2="${Y(h)}" class="grid"/><text x="18" y="${Y(h) + 3.5}" text-anchor="end" class="ax">${h}</text>`;
+    g += `<rect x="${X(0.1143)}" y="${Y(0.711)}" width="${(X(-0.1143) - X(0.1143)).toFixed(1)}" height="${(0.711 * sy).toFixed(1)}" fill="none" stroke="#e9dfc0" stroke-width="1.4"/>`;
+    for (const dx of [-0.08, 0, 0.08]) g += `<line x1="${X(dx)}" x2="${X(dx)}" y1="${base}" y2="${Y(0.711)}" stroke="#e9dfc0" stroke-width="1.6" opacity=".8"/>`;
+    const order = [...bs].sort((a, b) => (a.how ? 1 : 0) - (b.how ? 1 : 0) || a.runs - b.runs);
+    for (const b of order) {
+      const m = Math.max(-1.35, Math.min(1.35, b.hand === 'left' ? -b.line : b.line)), y = Y(Math.min(2.15, b.hgt));
+      const col = b.extra === 'w' || b.extra === 'nb' ? 'var(--extra)' : colRuns(b);
+      g += `<circle cx="${X(m).toFixed(1)}" cy="${y.toFixed(1)}" r="${b.how ? 4.2 : 3.2}" fill="${col}" opacity="${b.how ? 1 : 0.8}" stroke="var(--bg)" stroke-width=".8"/>`;
+    }
+    g += `<text x="12" y="${base + 16}" class="ax">off</text><text x="${W - 12}" y="${base + 16}" text-anchor="end" class="ax">leg</text><text x="${W / 2}" y="${base + 16}" text-anchor="middle" class="ax">height, m</text>`;
+    return `<svg viewBox="0 0 ${W} ${H}" class="chart sc-hive" role="img" aria-label="Beehive">${g}</svg>`;
+  }
+  function hiveStats(bs) {
+    const legal = bs.filter(b => b.extra !== 'w'), n = legal.length || 1;
+    const atStumps = legal.filter(b => Math.abs(b.line) <= 0.1143 + 0.036 && b.hgt <= 0.711 + 0.036).length;
+    const off = legal.filter(b => b.line > 0.1143).length;
+    return `<div class="legend sc-legend"><span>at the stumps <b>${Math.round(100 * atStumps / n)}%</b> · outside off <b>${Math.round(100 * off / n)}%</b> of ${legal.length} balls</span></div>`;
+  }
+
+  /* pace: every ball of each bowler as a dot along km/h, his average marked */
+  function paceSVG(bs, bowlers) {
+    const rows = bowlers.map(([i, b]) => ({b, xs: bs.filter(x => x.wi === i).map(x => x.spd)})).filter(r => r.xs.length);
+    if (!rows.length) return '';
+    const all = rows.flatMap(r => r.xs), lo = Math.floor(Math.min(...all) / 10) * 10, hi = Math.ceil(Math.max(...all) / 10) * 10 || lo + 10;
+    const W = 380, L = 112, R = 70, rowH = 24, top = 8, H = top + rows.length * rowH + 22, X = v => L + (W - L - R) * (v - lo) / Math.max(1, hi - lo);
+    let g = '';
+    for (let v = lo; v <= hi; v += 10) g += `<line x1="${X(v)}" x2="${X(v)}" y1="${top}" y2="${H - 18}" class="grid"/><text x="${X(v)}" y="${H - 5}" text-anchor="middle" class="ax">${v}</text>`;
+    rows.forEach((r, j) => {
+      const y = top + j * rowH + rowH / 2, avg = r.xs.reduce((a, v) => a + v, 0) / r.xs.length, top1 = Math.max(...r.xs);
+      g += `<text x="${L - 8}" y="${y + 4}" text-anchor="end">${esc_(r.b.name)}</text>`;
+      for (const v of r.xs) g += `<circle cx="${X(v).toFixed(1)}" cy="${y}" r="2.6" fill="var(--blue)" opacity=".55"/>`;
+      g += `<line x1="${X(avg).toFixed(1)}" x2="${X(avg).toFixed(1)}" y1="${y - 8}" y2="${y + 8}" stroke="var(--text)" stroke-width="2"/>`;
+      g += `<text x="${W - 4}" y="${y + 4}" text-anchor="end" class="ax"><title>average ${avg.toFixed(1)}, fastest ${top1.toFixed(1)} km/h</title>${Math.round(avg)} · ${Math.round(top1)}</text>`;
+    });
+    return `<svg viewBox="0 0 ${W} ${H}" class="chart sc-pace" role="img" aria-label="Pace of each bowler">${g}</svg>
+      <div class="legend sc-legend"><span><i style="background:var(--blue)"></i>each ball</span><span><i style="background:var(--text);width:3px"></i>average</span><span>right: average · fastest, km/h</span></div>`;
+  }
+
   /* the section: one innings at a time, the wheel for all its batters or one, the map for all its bowlers or one */
-  const sel = {inn: 0, bat: -1, bowl: -1};
+  const sel = {inn: 0, bat: -1, bowl: -1, hive: -1};
   function html(c, inns) {
     inns = (inns || c.innings).filter(i => i.deliveries && i.deliveries.length);
     if (!inns.length || typeof HK === 'undefined') return '';
-    if (sel.c !== c) { sel.c = c; sel.inn = 0; sel.bat = -1; sel.bowl = -1; }
+    if (sel.c !== c) { sel.c = c; sel.inn = 0; sel.bat = -1; sel.bowl = -1; sel.hive = -1; }
     const k = Math.min(sel.inn, inns.length - 1), inn = inns[k], bs = balls(c, inn);
     const label = i => esc_(typeof innTag === 'function' && /test/i.test(c.format || '') ? `${innTag(c, i)}` : (typeof dn === 'function' ? dn(i.team) : i.team));
     const opt = (v, cur, t) => `<option value="${v}"${v === cur ? ' selected' : ''}>${esc_(t)}</option>`;
@@ -139,21 +195,26 @@ const SC = (() => {
     const bowlers = inn.bowling.map((b, i) => [i, b]).filter(([i]) => bs.some(x => x.wi === i));
     const wb = bs.filter(b => b.ang !== null && (sel.bat < 0 || b.bi === sel.bat));
     const pb = bs.filter(b => sel.bowl < 0 || b.wi === sel.bowl);
+    const hb = bs.filter(b => sel.hive < 0 || b.bi === sel.hive);
+    const pbS = pb.filter(b => b.spd), avgS = pbS.length ? pbS.reduce((a, b) => a + b.spd, 0) / pbS.length : 0;
     const watched = bs.filter(b => b.src).length, played = bs.filter(b => b.src === '3d').length;
     const innSw = inns.length > 1 ? `<div class="sc-inns">${inns.map((i, j) => `<button data-sc-inn="${j}" class="${j === k ? 'on' : ''}">${label(i)}</button>`).join('')}</div>` : '';
     return `<div class="sc-wrap" id="sc-wrap">${innSw}<div class="chart-grid">
       <div class="chart-box"><div class="sc-head"><h4>Wagon wheel</h4><select data-sc="bat" aria-label="Batter">${opt(-1, sel.bat, 'All batters')}${batters.map(([i, b]) => opt(i, sel.bat, `${b.name} ${b.runs}${b.out ? '' : '*'}`)).join('')}</select></div>
         ${wheelSVG(wb)}${wheelStats(wb)}</div>
       <div class="chart-box"><div class="sc-head"><h4>Pitch map</h4><select data-sc="bowl" aria-label="Bowler">${opt(-1, sel.bowl, 'All bowlers')}${bowlers.map(([i, b]) => opt(i, sel.bowl, `${b.name} ${b.wickets}-${b.runs}`)).join('')}</select></div>
-        ${pitchSVG(pb)}${pitchStats(pb)}</div></div>
-      <p class="muted small sc-note">${watched ? `${watched} of these balls are shown as you watched them${played ? ` (${played} played by you in 3D)` : ''}. ` : ''}Where ${watched ? 'the other balls' : 'each ball'} pitched and each shot went is drawn from real ball-tracking figures for the runs and wickets the engine decided, the same way as the highlights: realistic, not measured.</p></div>`;
+        ${pitchSVG(pb)}${pitchStats(pb)}${avgS ? `<div class="legend sc-legend"><span>speed: average <b>${Math.round(avgS)}</b> · fastest <b>${Math.round(Math.max(...pbS.map(b => b.spd)))}</b> km/h</span></div>` : ''}</div>
+      <div class="chart-box"><div class="sc-head"><h4>Beehive</h4><select data-sc="hive" aria-label="Batter">${opt(-1, sel.hive, 'All batters')}${batters.map(([i, b]) => opt(i, sel.hive, `${b.name} ${b.runs}${b.out ? '' : '*'}`)).join('')}</select></div>
+        ${hiveSVG(hb)}${hiveStats(hb)}</div>
+      <div class="chart-box"><div class="sc-head"><h4>Pace</h4></div>${paceSVG(bs, bowlers)}</div></div>
+      <p class="muted small sc-note">${watched ? `${watched} of these balls are shown as you watched them${played ? ` (${played} played by you in 3D)` : ''}. ` : ''}Where ${watched ? 'the other balls' : 'each ball'} pitched, how fast and high it came and where each shot went is drawn from real ball-tracking figures for the runs and wickets the engine decided, the same way as the highlights: realistic, not measured.</p></div>`;
   }
   /* wire the switches once the section is on the page */
   function bind(root, c, inns) {
     const box = root.querySelector('#sc-wrap');
     if (!box) return;
     const redraw = () => { box.outerHTML = html(c, inns); bind(root, c, inns); };
-    box.querySelectorAll('[data-sc-inn]').forEach(b => b.onclick = () => { sel.inn = +b.dataset.scInn; sel.bat = sel.bowl = -1; redraw(); });
+    box.querySelectorAll('[data-sc-inn]').forEach(b => b.onclick = () => { sel.inn = +b.dataset.scInn; sel.bat = sel.bowl = sel.hive = -1; redraw(); });
     box.querySelectorAll('select[data-sc]').forEach(s => s.onchange = () => { sel[s.dataset.sc] = +s.value; redraw(); });
   }
   return {html, bind, balls};

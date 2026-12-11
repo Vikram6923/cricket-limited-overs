@@ -5,7 +5,7 @@ A ball-by-ball simulator for **One-Day Internationals (50 overs)**, **Twenty20 (
 to 1971, eleven franchise leagues, India's Syed Mushtaq Ali Trophy, and the County Championship, Sheffield Shield
 and Plunket Shield). Play them in any era's conditions and get a
 full scorecard, a match report, charts (run worm, Manhattan, win probability, partnerships, wagon wheel, pitch
-map) and a player of the match. Rain with DLS targets and the IPL Impact Player rule are modelled.
+map, beehive, pace) and a player of the match. Rain with DLS targets and the IPL Impact Player rule are modelled.
 
 The engine is a plain Python library: no prompts, no global state, and a seed makes every match reproducible. It
 is checked against reality by replaying ~1,500 real matches with their real line-ups (see
@@ -256,7 +256,9 @@ on a phone too. Modes:
     or bowler at the stumps takes the throw; the keeper moves across to a ball's line, stays down for a low one and
     gathers it. At a wicket the bowler, keeper, catcher (with the ball) and close fielders celebrate, the umpire gives the finger
     (and signals fours, sixes, wides and no balls), the batter drops his head and walks off; an lbw shout has the
-    bowler turned to the umpire, arms up. Batters slide their bats in at the end of a run, and a sweep goes down on
+    bowler turned to the umpire, arms up. Between balls *Tracking* (or T) shows the last ball as ball tracking draws
+    it, on the empty pitch: its speed, where it pitched, what it met (pad, bat, edge or nothing) and whether it would
+    have hit the stumps. Batters slide their bats in at the end of a run, and a sweep goes down on
     one knee. The bowler runs on bent over after the release; the batter relaxes once his stroke is over, the bat
     down and out of his stride, and the non-striker gets back in his ground; a bowler who beats the bat by a whisker
     puts his hands on his head; the slips crouch low as the bowler arrives; the keeper lobs a ball he has gathered on to a slip. The camera keeps a square cut in the picture. At night each player throws four faint shadows from the floodlight towers. Against spin the camera
@@ -337,8 +339,9 @@ on a phone too. Modes:
 For every run choose the format, the year and whose conditions to play in (full-member internationals or a league),
 optionally venues, a replay code (the seed) and whether rain can interrupt play (on by default). The results page has a summary
 (points tables with net run rate, knockouts, top performers, records), every match (Previous / Next, match report,
-rain notes, run worm, Manhattan, win-probability and partnership charts, a wagon wheel by batter and a pitch map by
-bowler (in a match you captain, the balls you watched as you saw them: played in 3D or drawn by the highlights),
+rain notes, run worm, Manhattan, win-probability and partnership charts, a wagon wheel by batter, a pitch map by
+bowler with its average and top speed, a beehive (where each ball passed the stumps, how high) by batter and
+each bowler's pace (in a match you captain, the balls you watched as you saw them: played in 3D or drawn by the highlights),
 scorecard and innings log), sortable batting and bowling tables, *Best players* (points: official and balanced) and,
 after a draft or an auction, the squads (with prices). Saved teams go in `data/teams.json` (not in git).
 

@@ -1228,6 +1228,7 @@ const BAT3D = (() => {
     wrap.innerHTML = `<canvas class="b3-canvas" aria-label="Batting view: swipe at the ball to play a shot"></canvas><div class="b3-vig"></div>
       <div class="b3-top"><span><span class="b3-score"></span><span class="b3-who"></span><span class="b3-pitch"></span></span><span class="b3-speed"></span></div>
       <button class="b3-go" type="button" hidden>&#9654; Bowl</button>
+      <button class="b3-trk" type="button" hidden title="Ball tracking of the last ball (T)">&#x25CE; Tracking</button>
       <div class="b3-flash"></div><div class="b3-fb"></div>
       <div class="b3-hk" hidden></div>
       <div class="b3-nets" hidden><div class="b3-nets-h"><b>Nets</b><span class="b3-nets-k" role="radiogroup" aria-label="Bowler">${Object.entries(NETS_KINDS).map(([k, v]) => `<button type="button" data-k="${k}" role="radio">${v.word}</button>`).join('')}</span><button class="b3-nets-x" type="button" title="Back to the match">Leave</button></div>
@@ -1762,6 +1763,7 @@ const BAT3D = (() => {
     const c = S.canvas;
     c.addEventListener('pointerdown', ev => {
       SND.wake();
+      if (S.st === 'track') { ev.preventDefault(); trkStop(); return; }
       if (S.st === 'ready' && NEXT && S.q && !S.goBusy) { ev.preventDefault(); goNext(); return; }
       if (S.st !== 'flight' || S.shot) return;
       c.setPointerCapture(ev.pointerId);
@@ -1802,6 +1804,8 @@ const BAT3D = (() => {
       if (ev.key === 'f' || ev.key === 'F') { setFull(!S.full); return true; }
       if ((ev.key === 'c' || ev.key === 'C') && (S.st === 'ready' || S.st === 'idle' || S.st === 'hold')) { setCam(!S.tv); return true; }
       if (ev.key === 'Escape' && S.full && !document.fullscreenElement) { setFull(false); return true; }
+      if ((ev.key === 't' || ev.key === 'T') && S.st === 'ready' && S.lastHk) { trkStart(); return true; }
+      if (S.st === 'track') { if (ev.key === ' ' || ev.key === 'Enter' || ev.key === 'Escape' || ev.key === 't' || ev.key === 'T') { trkStop(); return true; } return false; }
       if (NETS && S.st === 'ready' && (ev.key === ' ' || ev.key === 'Enter')) { goNext(); return true; }
       if (S.st === 'post' || S.st === 'hold' || S.st === 'replay') {
         if (ev.key === ' ' || ev.key === 'Enter') { if (S.st === 'replay') rpStop(true); else finish(); return true; }
@@ -1834,6 +1838,7 @@ const BAT3D = (() => {
 
   /* the next ball, from a tap on the view or its Bowl button */
   function goNext() {
+    if (S.st === 'track') trkStop();
     if (!NEXT || S.st !== 'ready') return;
     S.goBusy = true; S.wrap.querySelector('.b3-go').hidden = true;
     try { NEXT(); } finally { setTimeout(() => { if (S) S.goBusy = false; }, 400); }
@@ -1886,6 +1891,7 @@ const BAT3D = (() => {
     S.wrap.querySelector('.b3-cam').onclick = () => setCam(!S.tv);
     setCam(S.tv);
     S.wrap.querySelector('.b3-go').onclick = ev => { ev.stopPropagation(); goNext(); };
+    S.wrap.querySelector('.b3-trk').onclick = ev => { ev.stopPropagation(); trkStart(); };
     for (const b of pn.querySelectorAll('.b3-level button')) b.onclick = () => setLevel(b.dataset.lv);
     pn.querySelector('.b3-nets-go').onclick = netsStart;
     S.wrap.querySelector('.b3-nets-x').onclick = ev => { ev.stopPropagation(); netsEnd(false); };
@@ -1986,10 +1992,8 @@ const BAT3D = (() => {
     const ix = Math.abs(imp.p[0]);
     const impact = {p: imp.p, t: imp.t, v: ix <= ZONE_X ? 'IN LINE' : ix <= ZONE_X + R ? "UMPIRE'S CALL" : 'OUTSIDE', side: side(imp.p[0])};
     const sp = d.stumpsAt && d.stumpsAt.p, dist = -imp.p[2];
-    let wv = 'MISSING';
+    let wv = wicketsV(sp);
     if (sp) {
-      const dx = Math.abs(sp[0]) - ZONE_X, dy = sp[1] - ZONE_TOP;
-      wv = dx <= 0 && dy <= 0 ? 'HITTING' : dx <= R && dy <= R && Math.hypot(Math.max(0, dx), Math.max(0, dy)) <= R ? "UMPIRE'S CALL" : 'MISSING';
       const pitchGap = b ? Math.hypot(imp.p[0] - b.p[0], imp.p[2] - b.p[2]) : Infinity;
       if (wv === 'HITTING' && (dist >= 3 || (dist > 2.5 && pitchGap < 0.4))) wv = "UMPIRE'S CALL";
     }
@@ -1997,6 +2001,29 @@ const BAT3D = (() => {
     const impOk = impact.v !== 'OUTSIDE' || (impact.side === 'OFF' && !offered);
     const out = pitch.v !== 'OUTSIDE LEG' && impOk && wv !== 'MISSING';
     return {pad: true, out, pitch, impact, wickets, dist, offered};
+  }
+
+  // would it have hit the stumps, where it passed them (sp): in the zone, clipping it (umpire's call), or missing
+  function wicketsV(sp) {
+    if (!sp) return 'MISSING';
+    const R = BP.RADIUS, dx = Math.abs(sp[0]) - ZONE_X, dy = sp[1] - ZONE_TOP;
+    return dx <= 0 && dy <= 0 ? 'HITTING' : dx <= R && dy <= R && Math.hypot(Math.max(0, dx), Math.max(0, dy)) <= R ? "UMPIRE'S CALL" : 'MISSING';
+  }
+  /* ball tracking for any ball, as kept for the Tracking button after it: where it pitched, what it met (the pad,
+     as track found; the bat; nothing), and where it would have gone on to at the stumps, with its speed */
+  function trackAll(d) {
+    if (!d.path || !S.shot) return null;
+    const sh = S.shot, side = x => (x * d.hand > 0 ? 'OFF' : 'LEG');
+    if (S.track && S.track.pad) return {...S.track, kind: 'pad', speed: d.speed};
+    const bat = sh.intent !== 'leave' && (sh.contact === 'middle' || sh.contact === 'edge');
+    const ti = bat ? S.tcEff : null;
+    const b = d.bounce && (ti === null || d.bounce.t < ti) ? d.bounce : null;
+    const pitch = !b ? {v: 'FULL TOSS', p: null} : {p: b.p.slice(), v: Math.abs(b.p[0]) <= ZONE_X ? 'IN LINE' : side(b.p[0]) === 'OFF' ? 'OUTSIDE OFF' : 'OUTSIDE LEG'};
+    const ip = bat ? BP.at(d.path, ti).p.slice() : null;
+    const impact = bat ? {p: ip, t: ti, v: sh.contact === 'edge' ? 'EDGE' : 'BAT', side: side(ip[0])} : null;
+    const sp = d.stumpsAt && d.stumpsAt.p;
+    return {kind: bat ? 'bat' : 'none', pad: false, pitch, impact, wickets: {p: sp ? sp.slice() : null, v: wicketsV(sp)},
+      dist: ip ? -ip[2] : 0, offered: sh.intent !== 'leave', left: sh.intent === 'leave', speed: d.speed};
   }
 
   /* the person played (or left) the ball: judge it and send it at once */
@@ -2137,6 +2164,7 @@ const BAT3D = (() => {
     S.wrap.querySelector('.b3-fb').innerHTML = '';
     S.wrap.querySelector('.b3-hint').textContent = S.tv ? 'Swipe where it should go: down is straight · tap to defend' : 'Swipe at the ball as it reaches you · tap to defend';
     S.wrap.querySelector('.b3-go').hidden = !NEXT;
+    S.wrap.querySelector('.b3-trk').hidden = !S.lastHk;
     S.idleT = 0; people(0, -S.runup);
     S.breath = 0;
     pose(0);
@@ -2226,11 +2254,12 @@ const BAT3D = (() => {
   /* bowl it: the run-up, release, flight; `onShot(shot)` as soon as the person plays (or leaves it) */
   async function bowl(box, q, onShot) {
     if (NETS && !q.nets) netsEnd(true);
+    if (S && S.st === 'track') trkStop();
     if (!S || S.q !== q) await ready(box, q);
     S.onShot = onShot; S.shot = null; S.res = null; S.post = null;
     S.runup = S.bowlD.runup = B3BODY.runupTime(S.bowlD);
     S.st = 'runup'; S.realT = 0; S.simT = 0; S.scale = 1; S.waitFrom = 0;
-    S.wrap.querySelector('.b3-go').hidden = true;
+    S.wrap.querySelector('.b3-go').hidden = true; S.wrap.querySelector('.b3-trk').hidden = true;
     S.wrap.querySelector('.b3-hint').textContent = '';
     SND.wake(); SND.ambient(true);
     if (S.aidOn && S.d.bounce) { S.aid.position.set(S.d.bounce.p[0], 0.01, S.d.bounce.p[2]); S.aid.visible = true; }
@@ -2247,6 +2276,9 @@ const BAT3D = (() => {
     if (!S || !S.done) return;
     const d = S.done; S.done = null; S.st = 'ready';
     cancelAnimationFrame(S.raf);
+    const tr = S.shot && S.d && trackAll(S.d);
+    S.lastHk = tr ? {tr, d: S.d} : null;
+    S.wrap.querySelector('.b3-trk').hidden = !S.lastHk;
     NEXT = null;                       // the next question sets its own (captain.js), if it is a ball to play here
     d();
   }
@@ -2307,6 +2339,7 @@ const BAT3D = (() => {
       return;
     }
     if (S.st === 'replay') { rpStep(dt); return; }
+    if (S.st === 'track') { S.postT += dt; hkStep(); if (S.postT >= S.hk.end) trkStop(); return; }
     if (S.st === 'post' || S.st === 'hold') {
       dustStep(dt);
       if (S.stopT > 0) { S.stopT -= dt; followCam(dt); return; }        // the hit stop: a beat held at contact
@@ -3350,6 +3383,7 @@ const BAT3D = (() => {
   const HK_RED = '#e5484d', HK_GRN = '#30a46c', HK_AMB = '#f5a524';
   const hkCol = (k, tr) => {
     if (k === 'pitch') return tr.pitch.v === 'OUTSIDE LEG' ? HK_GRN : tr.pitch.v === 'FULL TOSS' ? null : HK_RED;
+    if (k === 'impact' && (!tr.impact || tr.impact.v === 'BAT' || tr.impact.v === 'EDGE')) return '#59616d';
     if (k === 'impact') return tr.impact.v === 'IN LINE' ? HK_RED : tr.impact.v === "UMPIRE'S CALL" ? HK_AMB : (tr.impact.side === 'OFF' && !tr.offered ? HK_RED : HK_GRN);
     return tr.wickets.v === 'HITTING' ? HK_RED : tr.wickets.v === "UMPIRE'S CALL" ? HK_AMB : HK_GRN;
   };
@@ -3358,19 +3392,21 @@ const BAT3D = (() => {
     for (let i = 0; i <= n; i++) pts.push(new T.Vector3(...BP.at(d.path, lerp(t0, t1, i / n)).p));
     return new T.TubeGeometry(new T.CatmullRomCurve3(pts), 90, BP.RADIUS * 0.85, 10, false);
   }
-  function hkStart(tr, r0) {
-    const d = S.d, H = S.hkObj;
+  function hkStart(tr, r0, d = S.d) {
+    const H = S.hkObj;
     hkStop();
-    const tEnd = tr.wickets.p && d.stumpsAt ? d.stumpsAt.t + (tr.wickets.v === 'MISSING' ? 0.03 : 0) : tr.impact.t + 0.08;
-    H.path = new T.Mesh(hkTube(d, 0, tr.impact.t, 70), H.pathM);
-    H.pred = new T.Mesh(hkTube(d, tr.impact.t, tEnd, 20), H.predM);
-    H.path.renderOrder = H.pred.renderOrder = 3;
-    H.path.geometry.setDrawRange(0, 0); H.pred.geometry.setDrawRange(0, 0);
-    H.g.add(H.path, H.pred);
+    const last = d.path[d.path.length - 1].t;
+    const tEnd = tr.wickets.p && d.stumpsAt ? d.stumpsAt.t + (tr.wickets.v === 'MISSING' ? 0.03 : 0) : tr.impact ? tr.impact.t + 0.08 : Math.min(last, (BP.first(d.path, x => x.p[2] >= 0.3) || {t: last}).t);
+    // to what it met (or, meeting nothing, all the way to the stumps), then where it would have gone
+    const tI = tr.impact ? tr.impact.t : tEnd;
+    H.path = new T.Mesh(hkTube(d, 0, tI, 70), H.pathM);
+    H.pred = tr.impact ? new T.Mesh(hkTube(d, tI, tEnd, 20), H.predM) : null;
+    H.path.renderOrder = 3; H.path.geometry.setDrawRange(0, 0); H.g.add(H.path);
+    if (H.pred) { H.pred.renderOrder = 3; H.pred.geometry.setDrawRange(0, 0); H.g.add(H.pred); }
     const c = hkCol('pitch', tr) || '#c9d1d9';
     H.pitchMk.material.color.set(c); H.pitchMk.visible = false;
     if (tr.pitch.p) H.pitchMk.position.set(tr.pitch.p[0], 0.008, tr.pitch.p[2]);
-    H.impMk.material.color.set(hkCol('impact', tr)); H.impMk.position.set(...tr.impact.p).add(new T.Vector3(0, 0, -0.04)); H.impMk.visible = false;
+    H.impMk.material.color.set(tr.impact && tr.kind === 'bat' ? '#ffffff' : hkCol('impact', tr)); if (tr.impact) H.impMk.position.set(...tr.impact.p).add(new T.Vector3(0, 0, -0.04)); H.impMk.visible = false;
     H.zone.material.color.set(hkCol('wickets', tr)); H.zone.material.opacity = 0.12;
     H.ball.visible = false;
     H.g.visible = true;
@@ -3378,9 +3414,9 @@ const BAT3D = (() => {
     for (const k in S.figs) S.figs[k].g.visible = false;
     for (const b of [S.bat, S.nsBat]) if (b) b.visible = false;
     S.ballM.visible = S.ballSh.visible = false; S.trail.visible = false; S.trailOn = 2;
-    S.hk = {tr, r0, fb: tr.pitch.p ? clamp(d.bounce.t / tr.impact.t, 0, 1) : -1, fov0: S.camera.fov, shown: {}};
+    S.hk = {tr, r0, d, tI, tEnd, end: r0 + 5.2, fb: tr.pitch.p ? clamp(d.bounce.t / tI, 0, 1) : -1, fov0: S.camera.fov, shown: {}};
     const pn = S.wrap.querySelector('.b3-hk');
-    pn.innerHTML = `<b>Ball tracking</b>
+    pn.innerHTML = `<b>Ball tracking</b>${tr.speed ? ` <small>${Math.round(tr.speed * 3.6)} km/h</small>` : ''}
       <div data-k="pitch"><span>Pitching</span><i></i></div>
       <div data-k="impact"><span>Impact</span><i></i></div>
       <div data-k="wickets"><span>Wickets</span><i></i></div>
@@ -3393,14 +3429,14 @@ const BAT3D = (() => {
     const h = S.hk, tr = h.tr;
     if (h.shown[k]) return;
     h.shown[k] = true;
-    const row = S.wrap.querySelector(`.b3-hk [data-k="${k}"]`), c = hkCol(k, tr), v = tr[k].v;
-    row.querySelector('i').textContent = k === 'impact' && v === 'OUTSIDE' ? `OUTSIDE ${tr.impact.side}` : v;
+    const row = S.wrap.querySelector(`.b3-hk [data-k="${k}"]`), c = hkCol(k, tr), v = tr[k] ? tr[k].v : '';
+    row.querySelector('i').textContent = k === 'impact' && !tr.impact ? (tr.left ? 'LEFT' : 'MISSED') : k === 'impact' && v === 'OUTSIDE' ? `OUTSIDE ${tr.impact.side}` : v;
     row.querySelector('i').style.background = c || '#59616d';
     row.classList.add('on');
-    if (k === 'impact') S.wrap.querySelector('.b3-hk-note').textContent = `Hit ${tr.dist.toFixed(1)} m in front of the stumps${tr.offered ? '' : ', no shot offered'}`;
+    if (k === 'impact') S.wrap.querySelector('.b3-hk-note').textContent = !tr.impact ? '' : tr.kind === 'bat' ? `Met the ${tr.impact.v === 'EDGE' ? 'edge' : 'bat'} ${tr.dist.toFixed(1)} m in front of the stumps` : `Hit ${tr.dist.toFixed(1)} m in front of the stumps${tr.offered ? '' : ', no shot offered'}`;
   }
   function hkStep() {
-    const h = S.hk, H = S.hkObj, d = S.d, r = S.postT - h.r0, hand = d.hand;
+    const h = S.hk, H = S.hkObj, d = h.d, r = S.postT - h.r0, hand = d.hand;
     const sm = k => { k = clamp(k, 0, 1); return k * k * (3 - 2 * k); };
     // the camera: from high behind the bowler, zoomed in down the pitch; then low, near the stumps
     const A = {p: new T.Vector3(0.25 * hand, 4.2, -24.5), l: new T.Vector3(0, 0.25, -4), fov: 15};
@@ -3413,13 +3449,13 @@ const BAT3D = (() => {
     const ka = clamp((r - 0.25) / 1.6, 0, 1), kp = clamp((r - 2.55) / 0.85, 0, 1);
     const tri = g => g.index.count / 90;               // indices per tube segment
     H.path.geometry.setDrawRange(0, Math.floor(ka * 90) * tri(H.path.geometry));
-    H.pred.geometry.setDrawRange(0, Math.floor(kp * 90) * tri(H.pred.geometry));
-    const tip = kp > 0 ? BP.at(d.path, lerp(h.tr.impact.t, d.stumpsAt ? d.stumpsAt.t : h.tr.impact.t, kp)).p : BP.at(d.path, ka * h.tr.impact.t).p;
+    if (H.pred) H.pred.geometry.setDrawRange(0, Math.floor(kp * 90) * tri(H.pred.geometry));
+    const tip = kp > 0 && H.pred ? BP.at(d.path, lerp(h.tI, h.tEnd, kp)).p : BP.at(d.path, ka * h.tI).p;
     H.ball.position.set(...tip); H.ball.visible = ka > 0;
     if (h.fb >= 0 && ka >= h.fb) { H.pitchMk.visible = true; hkShow('pitch'); }
     if (h.fb < 0 && ka >= 0.5) hkShow('pitch');
-    if (ka >= 1) { H.impMk.visible = true; hkShow('impact'); }
-    if (kp >= 1) { hkShow('wickets'); H.zone.material.opacity = 0.3 + 0.12 * Math.sin(r * 9); }
+    if (ka >= 1) { H.impMk.visible = !!h.tr.impact; hkShow('impact'); }
+    if (kp >= 1 || (!H.pred && ka >= 1)) { hkShow('wickets'); H.zone.material.opacity = 0.3 + 0.12 * Math.sin(r * 9); }
   }
   function hkStop() {
     const H = S.hkObj;
@@ -3427,8 +3463,38 @@ const BAT3D = (() => {
     for (const k of ['path', 'pred']) if (H[k]) { H.g.remove(H[k]); H[k].geometry.dispose(); H[k] = null; }
     H.g.visible = false;
     S.wrap.querySelector('.b3-hk').hidden = true;
-    if (S.hk) { S.camera.fov = S.hk.fov0; S.camera.updateProjectionMatrix(); }
+    if (S.hk) {
+      S.camera.fov = S.hk.fov0; S.camera.updateProjectionMatrix();
+      for (const k in S.figs) S.figs[k].g.visible = true;          // the people back on the field
+      for (const b of [S.bat, S.nsBat]) if (b) b.visible = true;
+    }
     S.hk = null;
+  }
+  /* the Tracking button between balls: the last ball as ball tracking draws it, on the empty pitch; a tap, the
+     button or T again (or the next ball) ends it, and the field is back as it was */
+  function trkStart() {
+    if (!S || S.st !== 'ready' || !S.lastHk) return;
+    cancelAnimationFrame(S.raf);
+    S.st = 'track'; S.postT = 0;
+    S.wrap.querySelector('.b3-go').hidden = true;
+    S.wrap.querySelector('.b3-trk').hidden = true;
+    S.wrap.classList.add('b3-trking');
+    hkStart(S.lastHk.tr, 0, S.lastHk.d);
+    hkStep();
+    S.last = performance.now();
+    loop();
+  }
+  function trkStop() {
+    if (!S || S.st !== 'track') return;
+    cancelAnimationFrame(S.raf);
+    S.st = 'ready';
+    S.wrap.classList.remove('b3-trking');
+    hkStop();
+    resetScene();
+    S.wrap.querySelector('.b3-go').hidden = !NEXT;
+    S.wrap.querySelector('.b3-trk').hidden = !S.lastHk;
+    render();
+    idle();
   }
 
   /* ------------------------------------------------------------------ what happened after contact */
@@ -3508,7 +3574,8 @@ const BAT3D = (() => {
      catch comes down where the catcher can get to in the ball's hang time; a run-out is a throw that beats the
      batter. If no path fits, the fielder is put by the ball as before. */
   /* what the person was shown of this ball, for the match centre's wagon wheel and pitch map (engine/scorebook.py,
-     take_seen; webui/captain.js sends it with the next answer): where it pitched and passed the stumps, and for runs
+     take_seen; webui/captain.js sends it with the next answer): its speed, where it pitched and passed the stumps (and
+     how high), and for runs
      off the bat where the shot went (the field angle from the striker's crease, as the fielders' angles, and how far,
      as a share of the way to the rope) */
   let watchFn = null;
@@ -3518,7 +3585,8 @@ const BAT3D = (() => {
     const rec = {inn: e.innings, n: e.n, bat: e.batter_id, src: '3d', word: d.len};
     if (d.bounce && !d.ft) rec.len = r2(-d.bounce.p[2]);
     const st = d.stumpsAt || d.contact;
-    if (st) rec.line = r2(st.p[0] * h);
+    if (st) { rec.line = r2(st.p[0] * h); rec.hgt = r2(st.p[1]); }
+    rec.spd = Math.round(d.speed * 3.6 * 10) / 10;
     const P = S.post;
     if (P && P.path && P.path.length && e.runs > 0 && !e.wicket) {
       let far = null, fd = -1;
