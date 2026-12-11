@@ -23,6 +23,7 @@ length.
 | 9 | ef31c65 | swipe bowling (expert setting) |
 | 10 | c2bcde9 | setting a batter up (a change of length after a run beats the bat a little more; neutral over real overs) |
 | 11 | c2bcde9, 35c4425 | two players: bowler in 3D, batter's intent and length guess (neutral for any fixed guess) |
+| polish | e9cdb89 | Space skips on when bowling; celebrations for fifties, hundreds and the win; rain over the ground |
 
 Checked: run_all 36 of 36 before each commit; `python tests/test_bowling.py --full` after the last engine change
 (T20 22,054 and ODI 20,432 balls, every rate inside 3 SE); overs bowled in the browser for pace and wrist spin,
@@ -34,7 +35,9 @@ step 10. I did not change the engine overnight.
 
 Uncertain or unfinished: the sizes of the set-up (x1.12) and guess (15%) effects and of confidence (x0.9-1.1) are
 judgement, with no data behind them; the bowler's captured action (b3bowl.json) is not in this checkout, so he bowls
-with the built-in action; the overnight polish list is below, under Next action, with what got done.
+with the built-in action. The overnight polish list (below, under Next action): playing it, celebrations and rain
+done; animation and graphics only partly (a stroke stepped through; the one new effect measured free), as nothing
+there measured as broken or slow.
 
 ## Decisions (agreed before the night)
 
@@ -143,4 +146,5 @@ Overnight polish list (after steps 1-11):
 - [~] Graphics: the one new effect (rain) measured before and after and made free (build log 9.30). No other
   graphics changes tonight: nothing measured as slow, and each change risks the phones.
 
-Next: commit the polish (run_all first, then test_ballphys, test_gear and test_shots again, which read bat3d.js).
+Done for the night (e9cdb89). If more time: frame-by-frame checks of more computer strokes from the bowler's camera,
+and a decision on the mixed-overs bound (Known problems).
