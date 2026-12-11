@@ -6,7 +6,35 @@ file and `git log --oneline -15`, then do the **Next action**.
 
 ## Morning summary
 
-(written at the end)
+**All 11 steps of the plan are built, tested, committed and pushed on `bowling`** (no PR, nothing merged).
+
+What you can do now: in a match, turn on the 🎯 *Bowl yourself* chip beside the bowler's plan (off until you turn it
+on). Drag the marker on the pitch (or the arrows), pick the ball (1-6), press Bowl and tap as the dot crosses the
+mark. The engine decides the outcome from where the ball pitched and passed (Bayes on the Hawk-Eye cells, honest
+over 20,000 balls), and the computer's batter plays a stroke that fits it. *How to bowl* and *Controls: Swipe* are in
+the ? panel. In a two-player match the bowler can do the same while the batter picks an intent and guesses the
+length.
+
+| Step | Commit | What |
+|---|---|---|
+| 1-2 | cabad86 | line x length tables from ball tracking; the engine rolls a bowled ball by Bayes on its cell; wides from where it passed; REPEAT anti-exploit |
+| 3-4 | d9a38d1 | the ball from the aim (scatter by control, release, tiredness); the computer batter (b3cpu.js) |
+| 5-8 | 735e8a1 | the bowling view, camera, marker, kinds, release meter, the page chip, over marks, How to bowl, the spread band (control, tiredness, confidence); fixed an old "TOE is not defined" crash on a missed ball |
+| 9 | ef31c65 | swipe bowling (expert setting) |
+| 10 | c2bcde9 | setting a batter up (a change of length after a run beats the bat a little more; neutral over real overs) |
+| 11 | c2bcde9, 35c4425 | two players: bowler in 3D, batter's intent and length guess (neutral for any fixed guess) |
+
+Checked: run_all 36 of 36 before each commit; `python tests/test_bowling.py --full` after the last engine change
+(T20 22,054 and ODI 20,432 balls, every rate inside 3 SE); overs bowled in the browser for pace and wrist spin,
+both camera sizes, 375x812; a two-tab two-player room.
+
+**Needs your decision** (details under Known problems): mixed overs (three good balls and a yorker) take 1.30-1.38x
+the engine's wickets at the death, past the 1.3 "no exploit" bound that single aims keep. This was there before
+step 10. I did not change the engine overnight.
+
+Uncertain or unfinished: the sizes of the set-up (x1.12) and guess (15%) effects and of confidence (x0.9-1.1) are
+judgement, with no data behind them; the bowler's captured action (b3bowl.json) is not in this checkout, so he bowls
+with the built-in action; the overnight polish list is below, under Next action, with what got done.
 
 ## Decisions (agreed before the night)
 
@@ -69,13 +97,13 @@ file and `git log --oneline -15`, then do the **Next action**.
 | 2. Engine: ball_of, bowled, delivery(ball=) | done | cabad86 | exact Bayes, wides, no-balls, same draws, no exploit; honest over 20k balls a format (--full); run_all 36/36 (test_look updated) |
 | 3. The ball from the aim (b3ball.js) | done | d9a38d1 | tests/test_bowl3d.py: scatter, strays, no-balls, speeds, swing/cut/turn signs |
 | 4. The computer's batter (b3cpu.js) | done | d9a38d1 | tests/test_bowl3d.py: a real stroke for the ball, contact as the result needs, dots a mix |
-| 5. The bowling view | done | | three overs bowled by script (every ball kind, releases on time, late, none): right strokes, no bad states, no errors; phone 375x812 laid out; camera reworked (build log 9.23) |
-| 6. The page (captain.js) | done | | Bowl yourself chip (off by default), {ball} sent, the result shown before the page moves on |
-| 7. The over's pitch map, How to bowl | done | | marks on the pitch while aiming; How to bowl in the ? panel; README |
-| 8. Control, tiredness, confidence | done | (with 5-7) | spread band and words in the view; tests: wayward, tired, rattled spray it more |
-| 9. Swipe the ball | done | (this commit) | swipeBall graded in node; a swiped outswinger in the browser; Controls setting in ? |
-| 10. Setting a batter up | done | (this commit) | g on dot/bowled/lbw/caught behind after a run; neutral over real overs (test); planned overs gain 1-3% |
-| 11. Two players | done | (this commit) | bowler in 3D, batter intent + guess (GUESS_G, neutral); test_multiplayer + two-tab browser check |
+| 5. The bowling view | done | 735e8a1 | three overs bowled by script (every ball kind, releases on time, late, none): right strokes, no bad states, no errors; phone 375x812 laid out; camera reworked (build log 9.23) |
+| 6. The page (captain.js) | done | 735e8a1 | Bowl yourself chip (off by default), {ball} sent, the result shown before the page moves on |
+| 7. The over's pitch map, How to bowl | done | 735e8a1 | marks on the pitch while aiming; How to bowl in the ? panel; README |
+| 8. Control, tiredness, confidence | done | 735e8a1 | spread band and words in the view; tests: wayward, tired, rattled spray it more |
+| 9. Swipe the ball | done | ef31c65 | swipeBall graded in node; a swiped outswinger in the browser; Controls setting in ? |
+| 10. Setting a batter up | done | c2bcde9 | g on dot/bowled/lbw/caught behind after a run; neutral over real overs (test); planned overs gain 1-3% |
+| 11. Two players | done | c2bcde9 (engine), 35c4425 (page) | bowler in 3D, batter intent + guess (GUESS_G, neutral); test_multiplayer + two-tab browser check |
 | After: play, polish, extras, celebrations, rain, graphics | pending | | |
 
 ## Known problems
