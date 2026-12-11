@@ -1118,6 +1118,7 @@ body.detail-full .bug.live{grid-template-rows:44px 12px 16px}
   .cl-cards .fs{font-size:.66rem}
   .cl-act kbd{display:none}
   .cl-bars{height:96px;flex:0 0 auto}
+  .cl-bars:has(.mp-play){height:auto}       /* two players, batting: the intent and guess rows below the bars */
   .cl-act .btn{height:48px}
   .cl-act{height:70px;flex:0 0 auto;margin:4px -14px 0;padding:8px 12px calc(10px + env(safe-area-inset-bottom));background:rgba(6,10,18,.94);border-top:1px solid var(--border)}
   .xi-compact{columns:1}
@@ -1327,10 +1328,10 @@ body.b3-maxed{overflow:hidden}
 .b3-trk:hover{background:rgba(30,38,52,.85)}
 .b3-trking .b3-nets,.b3-trking .b3-hint,.b3-trking .b3-flash{display:none}
 .b3-hk small{font-weight:600;opacity:.75;margin-left:6px}
-.b3-level{display:flex;align-items:center;gap:6px;margin-top:10px}
-.b3-level span{margin-right:4px}
-.b3-level button{border:1px solid var(--border2);background:transparent;color:inherit;border-radius:99px;padding:3px 12px;font-size:.8rem}
-.b3-level button.on{background:var(--green);border-color:var(--green);color:#04210f;font-weight:700}
+.b3-level,.b3-ctlset{display:flex;align-items:center;gap:6px;margin-top:10px}
+.b3-level span,.b3-ctlset span{margin-right:4px}
+.b3-ctlset button,.b3-level button{border:1px solid var(--border2);background:transparent;color:inherit;border-radius:99px;padding:3px 12px;font-size:.8rem}
+.b3-ctlset button.on,.b3-level button.on{background:var(--green);border-color:var(--green);color:#04210f;font-weight:700}
 .b3-fb .b3-stroke{color:#fff;font-weight:700}
 /* the replay (bat3d.js: rpStart) */
 .b3-rp{position:absolute;top:10px;left:50%;transform:translateX(-50%);padding:4px 12px;border-radius:6px;background:rgba(200,30,40,.88);color:#fff;
@@ -1444,4 +1445,15 @@ body.b3-maxed{overflow:hidden}
   .lk-sl>input{height:30px}
   .lk-row select,.lk-row input[type=text],.lk-row input[type=number]{min-height:40px}
   .lk-sw button{width:34px;height:34px}
+}
+
+/* two players, batting: this ball's intent and the length expected (captain.js mpPlayHTML) */
+.mp-play{display:flex;align-items:center;gap:5px;margin-top:8px;flex-wrap:wrap}
+.mp-play span{font-size:.8rem;color:var(--muted);min-width:68px}
+.mp-play button{border:1px solid var(--border2);background:transparent;color:inherit;border-radius:99px;padding:3px 10px;font-size:.8rem}
+.mp-play button.on{background:var(--green);border-color:var(--green);color:#04210f;font-weight:700}
+@media (max-width:760px){
+  .mp-play{flex-wrap:nowrap;overflow-x:auto;margin-top:4px;gap:4px;scrollbar-width:none}
+  .mp-play span{min-width:56px;font-size:.72rem}
+  .mp-play button{padding:2px 8px;font-size:.74rem;flex:0 0 auto}
 }

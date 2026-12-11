@@ -162,12 +162,13 @@ function liveState(q) {
     + '<span class="ball sm empty"></span>'.repeat(Math.max(0, 6 - legal));
   const say = [];
   const lb = mpOn() && q.since && q.since.length ? q.since[q.since.length - 1] : null;   // two players: both choices
-  if (lb && lb.bars) say.push(`${esc(sur(lb.batter))} <b>${BAT_WORD[lb.bars]}</b> v ${esc(sur(lb.bowler))} <b>${BOWL_WORD[lb.plan]}</b>`);
+  if (lb && lb.bowled) say.push(mpBowledLine(lb) + (lb.shot ? ` · ${esc(sur(lb.batter))} <b>${{leave: 'left it', block: 'blocked', ground: 'played along the ground', loft: 'went aerial'}[lb.shot.intent] || ''}</b>` : ''));
+  else if (lb && lb.bars) say.push(`${esc(sur(lb.batter))} <b>${BAT_WORD[lb.bars]}</b> v ${esc(sur(lb.bowler))} <b>${BOWL_WORD[lb.plan]}</b>`);
   if (q.kind === 'ball' && q.side === 'bat') {           // the strike changed: say so for a second
     if (CAP.striker && CAP.striker !== q.striker.id) say.push(`<b>${esc(sur(q.striker.name))}</b> on strike: ${BAT_WORD[q.striker.bars]}`);
     CAP.striker = q.striker.id;
   }
-  if (say.length) liveToast(say.join('<br>'), lb ? 1800 : 1100);
+  if (say.length) liveToast(say.join('<br>'), lb ? (lb.bowled ? 3200 : 1800) : 1100);
   if (q.kind !== 'ball') $('cap-bars').innerHTML = '';
 }
 function liveToast(html, ms = 1100) {
@@ -507,7 +508,7 @@ function qBall(q) {
   else CAP.vals[q.bowler.id] = q.bowler.bars;
   drawBars();
   const test = q.unit === 'over';              // a Test: the bars are set before an over
-  const send = (until, more) => { CAP.keys = null; HL.stop(); capSend({...(bat ? {bat: CAP.vals} : {bowl: CAP.vals}), until, ...(bat && q.tail ? {farm: !!q.tail.on} : {}), ...(more || {})}); };
+  const send = (until, more) => { CAP.keys = null; HL.stop(); capSend({...(bat ? {bat: CAP.vals} : {bowl: CAP.vals}), until, ...(bat && q.tail ? {farm: !!q.tail.on} : {}), ...(bat ? mpShot() : {}), ...(more || {})}); };
   const until = capLen() === 'key' ? 'key' : test ? 'over' : 'ball';     // Key moments: the engine plays on between them
   const next = () => (b3On(q) ? b3Ball(q, until) : send(until));
   CAP.send = send;
@@ -527,6 +528,39 @@ function qBall(q) {
   };
   coachBall(q);
 }
+/* two players, batting (step 11): this ball's intent (it sets the striker's bars for the ball, as a shot played in
+   3D does) and the length he expects. A right guess is beaten less, a wrong one a little more, against a ball the
+   other player bowled by hand (engine/ballmodel.py GUESS_G); both stay until changed. */
+const MPS = {intent: '', guess: ''};
+const MPS_INT = [['', 'Bars'], ['leave', 'Leave'], ['block', 'Block'], ['ground', 'Ground'], ['loft', 'Loft']];
+const MPS_GS = [['', 'Any'], ['yorker', 'Yorker'], ['full', 'Full'], ['good', 'Good'], ['short', 'Short']];
+const mpShot = () => mpOn() && MPS.intent ? {shot: {intent: MPS.intent, q: 0, ...(MPS.guess ? {guess: MPS.guess} : {})}} : {};
+function mpPlayHTML() {
+  const row = (lab, key, opts) => `<div class="mp-play" role="radiogroup" aria-label="${lab}"><span>${lab}</span>${opts.map(([v, w]) =>
+    `<button type="button" data-${key}="${v}" class="${MPS[key === 'int' ? 'intent' : 'guess'] === v ? 'on' : ''}" aria-checked="${MPS[key === 'int' ? 'intent' : 'guess'] === v}">${w}</button>`).join('')}</div>`;
+  return row('This ball', 'int', MPS_INT) + (MPS.intent ? row('Expecting', 'gs', MPS_GS) : '');
+}
+function mpPlayWire() {
+  $('cap-bars').querySelectorAll('.mp-play button').forEach(b => b.onclick = () => {
+    if (b.dataset.int !== undefined) { MPS.intent = b.dataset.int; if (!MPS.intent) MPS.guess = ''; }
+    else MPS.guess = b.dataset.gs;
+    drawBars();
+  });
+}
+/* the ball just bowled by hand, for the reveal: "Starc bowled an outswinger, good length" and the guess */
+function mpBowledLine(lb) {
+  const b = lb.bowled;
+  if (!b) return '';
+  const len = b.y < 0.25 ? 'full toss' : (typeof HK !== 'undefined' ? HK.word(b.y, b.spin, b.speed / 3.6) : '') + ' length';
+  const kind = (typeof B3BALL !== 'undefined' && B3BALL.BALLS[b.kind]) || b.kind;
+  let s = `${esc(sur(lb.bowler))} bowled <b>${esc(kind)}</b>, ${esc(len.replace('yorker length', 'yorker'))}, ${Math.round(b.speed)} km/h`;
+  const gs = lb.shot && lb.shot.guess;
+  if (gs) {
+    const w = b.y < 0.25 ? 'yorker' : HK.word(b.y, b.spin, b.speed / 3.6);
+    s += ` · ${esc(sur(lb.batter))} expected ${gs} ${w === gs ? '<b style="color:var(--green)">✓ read it</b>' : '✗'}`;
+  }
+  return s;
+}
 function drawBars() {
   const q = CAP.q, bat = q.side === 'bat';
   const who = bat ? (CAP.view === 'ns' ? q.non_striker : q.striker) : q.bowler, other = CAP.view === 'ns' ? q.striker : q.non_striker;
@@ -538,7 +572,8 @@ function drawBars() {
       ${chips ? `<span class="bh-chips">${chips}</span>` : ''}
       ${b3Can(q) ? (bat ? `<button class="b3-tog ${b3PrefOf(q) ? 'on' : ''}" id="cap-b3" aria-pressed="${b3PrefOf(q)}" title="Face the ball yourself in 3D: swipe or drag to play each shot">&#127951; Play shots</button>`
         : `<button class="b3-tog ${b3PrefOf(q) ? 'on' : ''}" id="cap-b3" aria-pressed="${b3PrefOf(q)}" title="Bowl each ball yourself in 3D: aim, pick the ball, time the release">&#127919; Bowl yourself</button>`) : ''}
-      <span class="word"><small class="full-only">${v} · </small>${words[v]}</span></div>${barsHTML(who.id, v, words)}`;
+      <span class="word"><small class="full-only">${v} · </small>${words[v]}</span></div>${barsHTML(who.id, v, words)}${bat && mpOn() && CAP.view !== 'ns' ? mpPlayHTML() : ''}`;
+  if (bat && mpOn()) mpPlayWire();
   $('cap-bars').querySelectorAll('.cbars button').forEach(b => b.onclick = () => setBars(+b.dataset.v));
   const strip = $('cap-bars').querySelector('.bh-chips');
   if (strip) {                                // chips cut off on a phone: fade the edge until scrolled to the end
@@ -581,7 +616,9 @@ let B3_FAILED = false;
 const b3Pref = () => lsGet(B3_KEY) !== '0' && !B3_FAILED;
 const b3BowlPref = () => lsGet(B3B_KEY) === '1' && !B3_FAILED;
 const b3PrefOf = q => (q && q.side === 'bowl' ? b3BowlPref() : b3Pref());
-const b3Can = q => !!q && q.kind === 'ball' && (q.side === 'bat' || q.side === 'bowl') && q.unit !== 'over' && !mpOn() && BAT3D.supported();
+// (two players: the bowler may bowl in 3D; the batter chooses an intent and a guess, as the ball is not known
+// until both have chosen: docs/bowling_plan.md step 11)
+const b3Can = q => !!q && q.kind === 'ball' && (q.side === 'bowl' || (q.side === 'bat' && !mpOn())) && q.unit !== 'over' && BAT3D.supported();
 const b3On = q => b3Can(q) && b3PrefOf(q);
 function b3Toggle(q) {
   B3_FAILED = false;
@@ -602,7 +639,9 @@ function b3Ball(q, until) {
   if (CAP.b3) return;
   CAP.keys = null; btns(true); coachHide(true);
   CAP.b3 = {q, st: 'bowl'};
-  BAT3D.onAbort(() => { CAP.b3 = null; poll(); });
+  BAT3D.onAbort(() => { CAP.b3 = null; mpOn() ? mpPoll() : poll(); });
+  // two players: the ball waits for the batter's choice (up to his shot clock, or a minute)
+  if (mpOn()) BAT3D.waitFor(MP.deadline ? Math.max(9000, MP.deadline - Date.now() + 3000) : 60000, 'Waiting for the batter to choose…');
   // (bowling it himself, what is sent is his ball: where it pitched and passed, as the view drew it)
   BAT3D.bowl($('hl-box'), q, a => { if (CAP.b3) CAP.b3.st = 'wait'; CAP.send(until, q.side === 'bowl' ? {ball: a} : {shot: a}); })
     .catch(err => { CAP.b3 = null; toast(err.message, true); btns(false); });

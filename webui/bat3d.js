@@ -1070,7 +1070,7 @@ const BAT3D = (() => {
         <p><b>Release</b>: tap (or <kbd>Space</kbd>) as the dot crosses the green mark, when his front foot lands. On time, the ball goes nearer the marker; off it, further away; very late, and his foot may be over the line (a no-ball). Not tapping at all is a middling release.</p>
         <p>The batter is the engine’s. Where your ball pitches and passes the stumps tilts what happens, as it did for real bowlers who bowled there: full and straight takes wickets and goes for runs, a good length outside off is hard to score from, short and wide is punished. The same length over and over is read: a yorker every ball loses its surprise.</p>
         <p class="muted small">The marks on the pitch are this over’s balls: grey a dot, blue runs, green a four or a six, red a wicket. The pale band is how far his balls spread: wider when he is wayward, tiring or rattled.</p>
-        <div class="b3-level b3-ctlset" role="radiogroup" aria-label="Bowling controls"><span>Controls</span><button type="button" data-ctl="normal">Normal</button><button type="button" data-ctl="swipe">Swipe</button></div>
+        <div class="b3-ctlset" role="radiogroup" aria-label="Bowling controls"><span>Controls</span><button type="button" data-ctl="normal">Normal</button><button type="button" data-ctl="swipe">Swipe</button></div>
         <p class="muted small"><b>Swipe</b> (for experts): as he runs in, swipe up the screen instead of tapping, ending as the dot crosses the mark. The swipe’s length is the length (a short flick a bouncer, most of the screen a yorker), where it ends across is the line, a bend is the swing (bowed out to leg and back for the outswinger), a slow one the slower ball. A wobbly swipe is a worse release.</p></div>
         <div class="b3-howbat"><b>Batting</b>
         <p><b>Swipe</b> across the ball as it reaches you, in the direction you want to hit it: up is straight back past the bowler, right and left go square. A mouse drag works the same.</p>
@@ -2573,8 +2573,9 @@ const BAT3D = (() => {
       // ball slows as it comes to him, as the batting view slows at contact (abandoned after 9 s, as there)
       if (S.mode === 'bowl' && !S.shot && S.st === 'flight' && S.simT > d.tc - LEAD - 0.28) {
         S.t0 += dt * 1000 * (1 - SLOW); S.simT = (now - S.t0) / 1000;
+        if (!S.waitFrom && S.waitNote) flashHint(S.waitNote);
         S.waitFrom = S.waitFrom || now;
-        if (now - S.waitFrom > 9000) { S.flow.go('ready'); if (S.onAbort) S.onAbort(); return; }
+        if (now - S.waitFrom > (S.waitMax || 9000)) { S.flow.go('ready'); if (S.onAbort) S.onAbort(); return; }
       }
       const s = BP.at(d.path, S.simT);
       placeBall(s.p);
@@ -3499,6 +3500,12 @@ const BAT3D = (() => {
       bits.push(`<span class="muted">${off < 0.3 ? 'On the spot' : `${off.toFixed(1)} m ${B.y > B.aim.y ? 'shorter' : 'fuller'} than aimed`}</span>`);
       if (sh.intent === 'leave') bits.push('<span>Left alone</span>');
       else if (B3SHOT.S[sh.stroke]) bits.push(`<span class="b3-stroke">${B3SHOT.S[sh.stroke].name}</span>`);
+      // two players: the length the other person expected (step 11), so the bowler learns to read him too
+      const gs = S.res && S.res.shot && S.res.shot.guess;
+      if (gs) {
+        const y = S.bowledRec ? S.bowledRec.y : B.y, w = y < 0.25 ? 'yorker' : HK.word(y, S.d.spin, S.d.speed);
+        bits.push(`<span class="${w === gs ? 'bad' : 'ok'}">He expected ${gs === 'good' ? 'a good length' : gs === 'short' ? 'it short' : gs === 'full' ? 'it full' : 'the yorker'}${w === gs ? ': read it' : ': fooled'}</span>`);
+      }
       fb.innerHTML = bits.join('');
       return;
     }
@@ -4342,6 +4349,9 @@ const BAT3D = (() => {
   const busy = () => !!S && !S.flow.is('idle', 'ready', 'track');
   const onKey = ev => !!(S && S.keys && S.keys(ev));
   const onAbort = fn => { if (S) S.onAbort = fn; };
+  /* how long a bowled ball waits for the engine's answer (ms) and what it says meanwhile: two players, it waits
+     for the other person to choose (the shot clock, or a minute) */
+  const waitFor = (ms, note) => { if (S) { S.waitMax = ms; S.waitNote = note || ''; } };
   // (in the nets the match's next ball waits for him to leave them: the match's screen sets it again whenever it
   // redraws, and the Bowl button must go on bowling net balls, not the match's)
   const onNext = fn => { if (NETS) NETS.back.next = fn; else NEXT = fn; };
@@ -4446,5 +4456,5 @@ const BAT3D = (() => {
     return {show, draw, turnTo(a) { yaw = a; draw(); }, dispose() { if (ro) ro.disconnect(); renderer.dispose(); cv.remove(); }};
   }
 
-  return {supported, ready, bowl, result, unmount, busy, onKey, onAbort, onNext, makeDelivery, judge, meet, preview, watch};
+  return {supported, ready, bowl, result, unmount, busy, onKey, onAbort, waitFor, onNext, makeDelivery, judge, meet, preview, watch};
 })();
