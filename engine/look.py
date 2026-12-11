@@ -54,6 +54,9 @@ GEAR = {
                "white": ("a white cuff, the band in the side's colour", 0.15)},
     "pads": {"std": ("grey straps", 0.6), "black": ("black straps", 0.25), "team": ("straps in the side's colour", 0.15)},
     "arm_guard": {"none": ("none", 0.75), "std": ("a guard on the front forearm", 0.25)},
+    # the bat's shape (last, so that adding it left every other part as it was drawn): where the middle is, the edges
+    "blade": {"std": ("a low-to-mid middle and big edges", 0.4), "low": ("a low middle, for driving", 0.2),
+              "high": ("a high middle, for back-foot play", 0.2), "classic": ("thinner edges, an older shape", 0.2)},
 }
 # bone scales (the standard skeleton's names, engine/skeleton.py, without the side): (lowest, highest, what it is)
 BONES = {"clavicle": (0.92, 1.08, "the shoulders' width"), "Head": (0.94, 1.06, "the head's size")}

@@ -12,13 +12,13 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 GEAR = ROOT / "webui" / "b3gear.bin"
-PARTS = {"helmet", "helmet_pad", "helmet_grille", "cap", "cap_in", "hat", "hat_band", "bat_blade", "bat_cane", "bat_grip",
+PARTS = {"helmet", "helmet_pad", "helmet_grille", "cap", "cap_in", "hat", "hat_band", "bat_blade", "bat_blade_low", "bat_blade_high", "bat_blade_classic", "bat_cane", "bat_grip",
          "pad", "pad_in", "pad_straps", "kpad", "kpad_in", "stump", "stump_top", "bail",
          "glove", "glove_palm", "glove_cuff", "glove_band", "glove_lining",
          "kglove", "kglove_palm", "kglove_cuff", "kglove_band", "kglove_lining",
          "arm_guard_l", "arm_guard_l_strap", "arm_guard_r", "arm_guard_r_strap"}
 SKINNED = {k for k in PARTS if "glove" in k or "arm_guard" in k}   # on the body's bones (b3model.bin), with weights
-UV = {"bat_blade", "pad", "kpad"}             # the parts with a picture or relief on them
+UV = {"bat_blade", "bat_blade_low", "bat_blade_high", "bat_blade_classic", "pad", "kpad"}             # the parts with a picture or relief on them
 
 
 def parts():
@@ -118,13 +118,25 @@ def test_cap_and_hat_sit_on_the_head():
 
 
 def test_bat_to_the_laws():
+    """every shape of blade within Law 5, its face flat and its spine behind; the middle (where it is thickest) low
+    on the low one, high on the high one, and the classic one's edges thinner"""
     P = parts()
-    lo, hi = box(P["bat_blade"]["pos"])
-    assert hi[0] - lo[0] <= 0.108 + 1e-3                              # Law 5: at most 10.8 cm wide
-    assert 0.5 < hi[1] - lo[1] < 0.6 and lo[1] > -0.77               # about 55 cm of blade below the hands
-    assert hi[2] - lo[2] <= 0.067                                     # at most 6.7 cm deep
-    face = [v for v in P["bat_blade"]["pos"] if abs(v[0]) < 0.03 and -0.6 < v[1] < -0.4]
-    assert min(v[2] for v in face) < -0.015 and max(v[2] for v in face) > 0.03   # flat face forward, spine behind
+    middle, edge = {}, {}
+    for k in ("bat_blade", "bat_blade_low", "bat_blade_high", "bat_blade_classic"):
+        V = P[k]["pos"]
+        lo, hi = box(V)
+        assert hi[0] - lo[0] <= 0.108 + 1e-3, k                       # Law 5: at most 10.8 cm wide
+        assert 0.5 < hi[1] - lo[1] < 0.6 and lo[1] > -0.77, k        # about 55 cm of blade below the hands
+        assert hi[2] - lo[2] <= 0.067, k                              # at most 6.7 cm deep
+        face = [v for v in V if abs(v[0]) < 0.03 and -0.6 < v[1] < -0.4]
+        assert min(v[2] for v in face) < -0.015 and max(v[2] for v in face) > 0.03, k   # flat face forward, spine behind
+        spine = [v for v in V if abs(v[0]) < 0.005 and v[2] > 0]
+        middle[k] = max(spine, key=lambda v: v[2])[1]
+        edges = [v for v in V if abs(v[0]) > 0.052 and -0.7 < v[1] < -0.45]
+        edge[k] = max(v[2] for v in edges) - min(v[2] for v in edges)
+        assert edge[k] <= 0.04 + 1e-3, k                              # Law 5: edges at most 4 cm
+    assert middle["bat_blade_low"] < middle["bat_blade"] < middle["bat_blade_high"], middle
+    assert edge["bat_blade_classic"] < edge["bat_blade"] - 0.005, edge
     glo, ghi = box(P["bat_grip"]["pos"])
     assert ghi[1] > 0.08 and glo[1] < -0.15                           # the grip from the shoulders to the top
 

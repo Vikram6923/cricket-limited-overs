@@ -19,6 +19,34 @@ bodies (their own clothes, shoes, eyes, brows and hair) and lit them from an env
 - At the end of a run the batter reaches his bat out (round two) and then, still or turning for another run,
   keeps it grounded (main).
 
+## Proper bats and balls, with variants (2026-12-11)
+
+- **The bat** (`scripts/build_gear.py`, `webui/b3gear.bin`) has four shapes, a new gear option `blade` in the look
+  (`engine/look.py`). It comes last in the table, so every existing player keeps the gear he had, and the creator
+  lists it.
+  - `std`: a low-to-mid middle and big edges (3.9 cm);
+  - `low`: the middle near the toe, for driving;
+  - `high`: the middle higher up, for back-foot play;
+  - `classic`: thinner edges (2.9 cm) and a gentler spine.
+- **Every blade** has:
+  - a spine ridge down the back;
+  - shoulders that round and slope into the handle;
+  - a toe rounded at its corners;
+  - the splice (the cane let into the face in a V) drawn on the face, with the sticker band moved down under it.
+- `tests/test_gear.py` holds every shape to Law 5: 10.8 cm wide, 6.7 cm deep, edges at most 4 cm. It also checks
+  that the middles fall in order (low, then std, then high) and that the classic blade's edges are thinner.
+- **The ball** (`webui/bat3d.js`: `ballTex`, `ballFor`) takes its colour from the match: red for a Test, pink for
+  one under lights, white for one-day and T20 games. The 3D view is only used in limited-overs matches, so white is
+  what shows today.
+  - The leather is in four quarters, with the main seam raised round the middle and three rows of stitches on each
+    side, in cream thread on red and black on pink.
+  - A quarter seam runs across each half, turned a quarter round from the other, and there is a gold maker's stamp
+    with no brand name.
+  - It wears with the overs it has had: one ball from each end in an ODI, a new one after 80 overs in a Test, a
+    used one in the nets. The lacquer goes, the leather darkens and scuffs, the stamp wears off, and one side stays
+    shinier.
+  - It is still drawn 1.9 times its real size, so it can be followed in flight.
+
 ## Phones, tablets and odd sizes: the creator and the 3D view checked (2026-12-10)
 
 Checked with Playwright (Chromium) on emulated devices: each a fresh context with its size, pixel ratio, touch and

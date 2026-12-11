@@ -313,25 +313,47 @@ def hat():
 
 # ------------------------------------------------------------------ the bat
 # the blade 10.8 cm wide (the Laws' limit), 55 cm from the shoulders to the toe; its face (towards -z) almost flat,
-# its back a spine, deepest a third of the way up from the toe (the middle), shallow at the shoulders and toe
+# its back a ridge (the spine) falling to the edges, thickest at the middle (the "sweet spot"), thinner at the toe and
+# the shoulders, which slope round into the handle. The bats' shapes (engine/look.py GEAR "blade"): where the middle
+# is and how thick the edges and the spine are. A modern bat has edges near the Laws' 4 cm.
 W = 0.054
 FACE = -0.02
-# along the blade, from the toe up: (y, edge thickness, spine thickness)
-PROFILE = [(-0.75, 0.03, 0.036), (-0.7, 0.036, 0.054), (-0.62, 0.039, 0.064), (-0.52, 0.037, 0.06),
-           (-0.4, 0.033, 0.05), (-0.3, 0.029, 0.042), (-0.235, 0.025, 0.035)]
+TOE, SHOULDER = -0.756, -0.235
+BLADES = {                                    # middle (m from the hands), edge and spine at it (m), how long a middle
+    "std": (-0.6, 0.039, 0.064, 0.14),        # low-to-mid middle, big edges
+    "low": (-0.66, 0.038, 0.064, 0.12),       # the middle near the toe: for driving on slow, low pitches
+    "high": (-0.5, 0.037, 0.062, 0.15),       # a high middle: for back-foot play on bouncy pitches
+    "classic": (-0.6, 0.029, 0.057, 0.16),    # an older shape: thinner edges, a gentler spine
+}
 
 
-def bat():
-    # the cage: one ring per row of PROFILE (face, edge, back), smoothed by Subdivision Surface
+def blade_profile(shape):
+    """along the blade, from the toe up: (y, edge thickness, spine thickness)"""
+    mid, e1, s1, w = BLADES[shape]
+    rows = []
+    for y in [-0.75, -0.72, -0.68, -0.64, -0.6, -0.56, -0.52, -0.47, -0.42, -0.36, -0.3, -0.265, SHOULDER]:
+        k = math.exp(-((y - mid) / w) ** 2)
+        toe = smoothstep(-0.75, -0.7, y)      # thinner right at the toe
+        e = 0.024 + (e1 - 0.024) * k - 0.004 * (1 - toe)
+        t = 0.033 + (s1 - 0.033) * k - 0.006 * (1 - toe)
+        rows.append((y, e, t))
+    return rows
+
+
+def bat_blade(shape):
+    # the cage: one ring per row (face, edge, back), smoothed by Subdivision Surface
     ring = []
     xs_face = [-W, -0.8 * W, -0.35 * W, 0.35 * W, 0.8 * W, W]
-    for y, e, t in PROFILE:
-        r = [Vector((x, y, FACE + 0.002 * (1 - (x / W) ** 2))) for x in xs_face]
-        r.append(Vector((W * 1.01, y, FACE + e * 0.55)))
+    ridge = 1.6 if shape == "classic" else 1.0     # how sharp the spine is
+    for y, e, t in blade_profile(shape):
+        cw = 1 - 0.12 * (1 - smoothstep(-0.756, -0.715, y))   # the toe's corners rounded off
+        r = [Vector((x * cw, y, FACE + 0.002 * (1 - (x / W) ** 2))) for x in xs_face]
+        r.append(Vector((W * 1.01 * cw, y, FACE + e * 0.55)))
         for x in [W, 0.75 * W, 0.35 * W, 0.0, -0.35 * W, -0.75 * W, -W]:
-            z = FACE + e + (t - e) * max(0.0, math.cos(math.pi / 2 * x / W)) ** 1.3
-            r.append(Vector((x, y, z)))
-        r.append(Vector((-W * 1.01, y, FACE + e * 0.55)))
+            u = abs(x) / W
+            z = FACE + e + (t - e) * (1 - u ** ridge) ** 1.2 if u < 1 else FACE + e
+            r.append(Vector((x * cw, y, z)))
+        r.append(Vector((-W * 1.01 * cw, y, FACE + e * 0.55)))
         ring.append(r)
     bm = bmesh.new()
     rows = [[bm.verts.new(p) for p in r] for r in ring]
@@ -339,18 +361,29 @@ def bat():
     for a, b in zip(rows, rows[1:]):
         for k in range(n):
             bm.faces.new((a[k], a[(k + 1) % n], b[(k + 1) % n], b[k]))
-    # the toe: rounded under; the shoulders: sloping in to the splice
-    toe = [bm.verts.new(Vector((p.x * 0.97, -0.756, FACE + (p.z - FACE) * 0.8))) for p in ring[0]]
-    top = [bm.verts.new(Vector((p.x * 0.5, -0.205 + 0.012 * (1 - abs(p.x) / W), FACE + 0.006 + (p.z - FACE) * 0.6))) for p in ring[-1]]
+    # the toe: rounded under, higher at the corners; the shoulders: two rings rounding in and up to the splice
+    toe = [bm.verts.new(Vector((p.x * 0.9, TOE + 0.01 * (abs(p.x) / W) ** 3, FACE + (p.z - FACE) * 0.75))) for p in ring[0]]
+    sh = []
+    for f, dy, dz in [(0.86, 0.013, 0.85), (0.6, 0.024, 0.68)]:
+        sh.append([bm.verts.new(Vector((p.x * f, SHOULDER + dy - 0.012 * (abs(p.x) / W) ** 2, FACE + (p.z - FACE) * dz)))
+                   for p in ring[-1]])                          # (the face stays flat up to the splice)
+    top = [bm.verts.new(Vector((p.x * 0.42, SHOULDER + 0.03, FACE + 0.002 + (p.z - FACE) * 0.58))) for p in ring[-1]]
     for k in range(n):
         bm.faces.new((toe[k], toe[(k + 1) % n], rows[0][(k + 1) % n], rows[0][k]))
-        bm.faces.new((rows[-1][k], rows[-1][(k + 1) % n], top[(k + 1) % n], top[k]))
+    for lo, hi in zip([rows[-1]] + sh, sh + [top]):
+        for k in range(n):
+            bm.faces.new((lo[k], lo[(k + 1) % n], hi[(k + 1) % n], hi[k]))
     bm.faces.new(list(reversed(toe)))
     bm.faces.new(top)
-    bl = new_obj("blade", bm)
+    bl = new_obj("blade_" + shape, bm)
     outward(bl, (0, -0.48, FACE + 0.02))
     mats(bl, 1)
     subsurf(bl, 2)
+    return bl
+
+
+def bat():
+    blades = [(bat_blade(k), 0, "bat_blade" if k == "std" else "bat_blade_" + k) for k in BLADES]
     # the handle: cane, oval (a little wider across the face), into the blade's shoulders; the grip's rubber over
     # most of it in fine rings, and rounded over at the top
     nu = 16
@@ -377,7 +410,7 @@ def bat():
     gp = surface("grip", grip, nu, rows_g + 3, pole=Vector((0, 0.094, FACE + 0.021)))
     outward(gp, (0, -0.04, FACE + 0.021))
     mats(gp, 1)
-    return {"bat": [(bl, 0, "bat_blade"), (cn, 0, "bat_cane"), (gp, 0, "bat_grip")]}, Vector((0, 0, 0))
+    return {"bat": blades + [(cn, 0, "bat_cane"), (gp, 0, "bat_grip")]}, Vector((0, 0, 0))
 
 
 # ------------------------------------------------------------------ the pads
@@ -824,6 +857,7 @@ def gloves():
 # ------------------------------------------------------------------ out
 UVS = {"bat_blade": lambda v: (v[0], v[1]),   # the blade's picture: its UVs are the face's x and y in metres
        "pad": pad_uv, "kpad": pad_uv}
+UVS.update({"bat_blade_" + k: UVS["bat_blade"] for k in BLADES if k != "std"})   # every shape of blade alike
 
 
 def parts_of(groups):

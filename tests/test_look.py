@@ -28,7 +28,7 @@ def test_record_is_whole_and_fixed():
     assert a == b                                         # the same every time
     assert a["v"] == L.VERSION and a["skin"] in L.SKINS and a["hair"].startswith("#")
     assert 1.62 <= a["height"] <= 1.98 and 0 <= a["beard"] <= 0.9 and isinstance(a["shades"], bool)
-    assert set(a["gear"]) == set(L.GEAR) == {"helmet", "bat", "gloves", "pads", "arm_guard"}
+    assert set(a["gear"]) == set(L.GEAR) == {"helmet", "bat", "gloves", "pads", "arm_guard", "blade"}
     assert set(a["bones"]) == set(L.BONES) and all(L.BONES[k][0] <= v <= L.BONES[k][1] for k, v in a["bones"].items())
     assert a["kit"]["name"] == "Hasan" and 1 <= a["kit"]["number"] <= 99
     assert a["bat_style"] == "left" and a["bowl_action"] == "bowl_L_orthodox"   # left-handed, left-arm orthodox

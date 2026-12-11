@@ -612,12 +612,83 @@ const BAT3D = (() => {
       });
     });
   }
-  function ballTex() {                                   // a white ball with its seam
-    return canvasTex(256, 128, (g, w, h) => {
-      g.fillStyle = '#f7f7f2'; g.fillRect(0, 0, w, h);
-      g.fillStyle = '#8f8f86'; g.fillRect(0, h / 2 - 5, w, 10);
-      g.fillStyle = '#d0d0c6'; for (let x = 0; x < w; x += 6) { g.fillRect(x, h / 2 - 9, 3, 3); g.fillRect(x, h / 2 + 6, 3, 3); }
+  /* the ball (Law 4: 22.4 to 22.9 cm round; drawn 1.9 times that, to be followed in flight): red for a Test, pink
+     for one under lights, white for the one-day and T20 games. The leather in four quarters: the main seam raised
+     round its middle with six rows of stitches, three each side; a quarter seam across each half, the two turned a
+     quarter of the way round from each other; a maker's stamp in gold leaf. It wears with the overs: the lacquer
+     goes, it darkens and scuffs, and one side is kept shiny (the bowlers polish it). Pictures round the sphere's
+     longitude (x) and down from its pole (y): the colour, the relief and the roughness. */
+  const BALL_KINDS = {
+    red: {leather: [158, 24, 30], old: [100, 40, 34], thread: '#f1ead6', scuff: 'rgba(205,150,130,A)'},
+    white: {leather: [247, 245, 238], old: [212, 204, 188], thread: '#c9c4b6', scuff: 'rgba(120,105,85,A)'},
+    pink: {leather: [238, 96, 156], old: [186, 104, 136], thread: '#1d1d1d', scuff: 'rgba(120,60,80,A)'},
+  };
+  function ballTex(kind = 'white', wear = 0) {
+    const K = BALL_KINDS[kind] || BALL_KINDS.white, W = 1024, H = 512, sy = H / 2;
+    const col = K.leather.map((c, i) => Math.round(c + (K.old[i] - c) * Math.min(1, wear * 0.85)));
+    const rgb = a => `rgba(${col[0]},${col[1]},${col[2]},${a})`;
+    const marks = rng(`ball${kind}`);
+    const scuffs = Array.from({length: Math.round(140 * wear)}, () => [marks() * W, sy + (marks() - 0.5) * H * 0.9, 3 + marks() * 12, marks(), marks()]);
+    const stitches = (g, colour, raised) => {               // three rows each side of the seam, short slanting stitches
+      for (const side of [-1, 1]) for (const [d, len] of [[7, 9], [17, 10], [27, 10]]) {
+        g.strokeStyle = colour; g.lineWidth = raised ? 3 : 2.2;
+        for (let x = (d * 3) % 20; x < W; x += 20) { g.beginPath(); g.moveTo(x, sy + side * (d - 3)); g.lineTo(x + 6, sy + side * (d + len - 6)); g.stroke(); }
+      }
+    };
+    const quarter = (g, colour, lw) => {                     // the quarter seams: across the top half here, the other half turned
+      g.strokeStyle = colour; g.lineWidth = lw;
+      for (const [x, y0, y1] of [[0, 0, sy - 40], [W / 2, 0, sy - 40], [W / 4, sy + 40, H], [3 * W / 4, sy + 40, H]]) {
+        g.beginPath(); g.moveTo(x, y0); g.lineTo(x, y1); g.stroke();
+      }
+    };
+    const map = canvasTex(W, H, (g) => {
+      g.fillStyle = rgb(1); g.fillRect(0, 0, W, H);
+      for (let i = 0; i < 2600; i++) { g.fillStyle = `rgba(0,0,0,${0.025 + marks() * 0.03})`; g.fillRect(marks() * W, marks() * H, 2, 2); }   // the leather's grain
+      quarter(g, 'rgba(0,0,0,0.28)', 2);
+      g.fillStyle = 'rgba(0,0,0,0.3)'; g.fillRect(0, sy - 3, W, 6);                   // the seam's join
+      stitches(g, K.thread, false);
+      if (wear < 0.95) {                                    // the maker's stamp: gold leaf, an oval with a crest, worn off with the ball
+        g.save(); g.globalAlpha = 1 - wear; g.translate(W * 0.375, H * 0.3); g.scale(1.25, 1);
+        g.strokeStyle = '#d8b04a'; g.lineWidth = 3; g.beginPath(); g.ellipse(0, 0, 34, 24, 0, 0, 2 * Math.PI); g.stroke();
+        g.fillStyle = '#d8b04a'; for (let k = -2; k <= 2; k++) { g.beginPath(); g.arc(k * 9, -4 - (2 - Math.abs(k)) * 3, 3, 0, 2 * Math.PI); g.fill(); }
+        g.fillRect(-20, 6, 40, 3); g.fillRect(-14, 12, 28, 2);
+        g.restore();
+      }
+      for (const [x, y, r, a, b] of scuffs) { g.fillStyle = K.scuff.replace('A', (0.06 + a * 0.18).toFixed(2)); g.beginPath(); g.ellipse(x, y, r, r * (0.3 + b * 0.5), b * 3, 0, 2 * Math.PI); g.fill(); }
     });
+    const bump = canvasTex(W, H, (g) => {
+      g.fillStyle = '#808080'; g.fillRect(0, 0, W, H);
+      for (let i = 0; i < 4000; i++) { const v = 118 + Math.floor(marks() * 20); g.fillStyle = `rgb(${v},${v},${v})`; g.fillRect(marks() * W, marks() * H, 2, 2); }
+      g.fillStyle = '#9a9a9a'; g.fillRect(0, sy - 34, W, 68);            // the seam stands proud
+      g.fillStyle = '#4a4a4a'; g.fillRect(0, sy - 3, W, 6);              // with the join sunk in it
+      stitches(g, '#dcdcdc', true);
+      quarter(g, '#666666', 3);
+    });
+    bump.colorSpace = T.NoColorSpace;
+    const rough = canvasTex(W, H, (g) => {                   // lacquered when new; one side kept shiny as it wears
+      const v = x => Math.round(255 * x);
+      g.fillStyle = `rgb(${v(0.28 + 0.25 * wear)},${v(0.28 + 0.25 * wear)},0)`; g.fillRect(0, 0, W / 2, H);
+      g.fillStyle = `rgb(${v(0.28 + 0.55 * wear)},${v(0.28 + 0.55 * wear)},0)`; g.fillRect(W / 2, 0, W / 2, H);
+      for (const [x, y, r, , b] of scuffs) { g.fillStyle = 'rgb(230,230,0)'; g.beginPath(); g.ellipse(x, y, r, r * (0.3 + b * 0.5), b * 3, 0, 2 * Math.PI); g.fill(); }
+    });
+    rough.colorSpace = T.NoColorSpace;
+    return {map, bump, rough, emissive: new T.Color(`rgb(${col.map(c => Math.round(c * 0.16)).join(',')})`)};
+  }
+  /* which ball this one is (the match's format, under lights or not) and how worn: the overs this ball has had, one
+     from each end in a one-day game, a new one after 80 overs in a Test; a nets ball is a used one */
+  function ballFor(q) {
+    const st = q.state || {}, fmt = String(st.format || '').toLowerCase(), over = Math.max(0, (q.over || 1) - 1);
+    const kind = fmt === 'test' ? (S.night ? 'pink' : 'red') : 'white';
+    const ov = q.nets ? 12 : fmt === 'odi' ? over / 2 : fmt === 'test' ? over % 80 : over;
+    return {kind, wear: Math.round(8 * Math.min(1, Math.pow(ov / 40, 0.8))) / 8};
+  }
+  function setBall(q) {
+    const {kind, wear} = ballFor(q), key = `${kind}|${wear}`, m = S.ballM.material;
+    if (S.ballKey === key) return;
+    S.ballKey = key;
+    const B = (MAT.balls || (MAT.balls = {}))[key] || (MAT.balls[key] = ballTex(kind, wear));
+    m.map = B.map; m.bumpMap = B.bump; m.bumpScale = 1.2; m.roughnessMap = B.rough; m.roughness = 1; m.emissive.copy(B.emissive);
+    m.needsUpdate = true;
   }
   /* LED stumps and bails, as in the professional game (the Zing wicket): a dark plastic stump with a frosted
      top that holds the lights, and frosted bails. Unlit until the wicket is broken; then the bails and the tops of
@@ -1090,29 +1161,36 @@ const BAT3D = (() => {
         g.beginPath(); g.moveTo(x, 0); for (let y = 0; y <= h; y += 32) g.lineTo(x + Math.sin(y / 70 + i) * 1.5, y); g.stroke();
       }
       const yy = m => h * (1 - (m + 0.75) / 0.57);           // a height on the blade (m) to the picture's row
+      // the splice: the handle's cane let into the top of the blade in a V, with a glue line round it
+      g.fillStyle = '#b8955e'; g.beginPath(); g.moveTo(w * 0.34, yy(-0.19)); g.lineTo(w * 0.66, yy(-0.19)); g.lineTo(w * 0.5, yy(-0.3)); g.closePath(); g.fill();
+      g.strokeStyle = 'rgba(70,45,20,0.6)'; g.lineWidth = 1.5; g.beginPath(); g.moveTo(w * 0.34, yy(-0.19)); g.lineTo(w * 0.5, yy(-0.3)); g.lineTo(w * 0.66, yy(-0.19)); g.stroke();
+      g.strokeStyle = 'rgba(120,85,45,0.35)'; g.lineWidth = 0.8;
+      for (const k of [0.42, 0.5, 0.58]) { g.beginPath(); g.moveTo(w * k, yy(-0.19)); g.lineTo(w * (0.5 + (k - 0.5) * 0.3), yy(-0.27)); g.stroke(); }
       if (id === 'plain') {                                   // a narrow maker's band and a thin line under it
-        g.fillStyle = pc; g.fillRect(6, yy(-0.225), w - 12, yy(-0.26) - yy(-0.225));
-        g.fillStyle = ac; g.fillRect(6, yy(-0.265), w - 12, 3);
+        g.fillStyle = pc; g.fillRect(6, yy(-0.305), w - 12, yy(-0.335) - yy(-0.305));
+        g.fillStyle = ac; g.fillRect(6, yy(-0.34), w - 12, 3);
         return;
       }
-      g.fillStyle = pc; g.fillRect(6, yy(-0.215), w - 12, yy(-0.3) - yy(-0.215));            // the shoulder band
-      g.fillStyle = ac; g.fillRect(6, yy(-0.285), w - 12, 7);
-      g.fillStyle = pc; g.fillRect(w * 0.32, yy(-0.36), w * 0.36, yy(-0.62) - yy(-0.36));  // the middle panel
-      g.fillStyle = ac; g.fillRect(w * 0.32, yy(-0.47), w * 0.36, 10);
-      g.fillStyle = '#e9edf2'; g.fillRect(w * 0.42, yy(-0.39), w * 0.16, yy(-0.45) - yy(-0.39));   // white flashes
-      g.fillRect(w * 0.42, yy(-0.53), w * 0.16, yy(-0.59) - yy(-0.53));
+      g.fillStyle = pc; g.fillRect(6, yy(-0.305), w - 12, yy(-0.36) - yy(-0.305));           // the shoulder band, under the splice
+      g.fillStyle = ac; g.fillRect(6, yy(-0.35), w - 12, 6);
+      g.fillStyle = pc; g.fillRect(w * 0.32, yy(-0.39), w * 0.36, yy(-0.63) - yy(-0.39));  // the middle panel
+      g.fillStyle = ac; g.fillRect(w * 0.32, yy(-0.49), w * 0.36, 10);
+      g.fillStyle = '#e9edf2'; g.fillRect(w * 0.42, yy(-0.42), w * 0.16, yy(-0.47) - yy(-0.42));   // white flashes
+      g.fillRect(w * 0.42, yy(-0.55), w * 0.16, yy(-0.6) - yy(-0.55));
     });
     t.repeat.set(1 / 0.108, 1 / 0.57); t.offset.set(0.5, 0.75 / 0.57);
     return t;
   }
-  function makeBat(id) {
+  function makeBat(id, shape) {
     id = batOf(id);
     const grip = BATS[id][2], tex = MAT['batTex' + id] || (MAT['batTex' + id] = batTex(id));
     if (GEAR) {
       // the modelled bat (b3gear.bin): the blade with its spine down the back and its shoulders and toe, the cane
       // into the shoulders and the ribbed rubber grip; the blade's UVs are its x and y in metres, as below
       const g = new T.Group();
-      const b = new T.Mesh(GEAR.bat_blade, mat('#ffffff', {map: tex, roughness: 0.5, ...relief('willow', 1 / 0.25, 1 / 0.25, 1)}));
+      // its shape (the record's gear.blade): where the middle is, how thick the edges (scripts/build_gear.py BLADES)
+      const bg = (shape && shape !== 'std' && GEAR['bat_blade_' + shape]) || GEAR.bat_blade;
+      const b = new T.Mesh(bg, mat('#ffffff', {map: tex, roughness: 0.5, ...relief('willow', 1 / 0.25, 1 / 0.25, 1)}));
       const c = new T.Mesh(GEAR.bat_cane, mat('#d9bd86', {roughness: 0.55})), hd = new T.Mesh(GEAR.bat_grip, mat(grip, {roughness: 0.9}));
       b.castShadow = hd.castShadow = true;
       g.add(b, c, hd);
@@ -1289,7 +1367,7 @@ const BAT3D = (() => {
     }
     const near = stumpSet(0), far = stumpSet(-BP.PITCH_LEN); scene.add(near.g, far.g);
 
-    const ballM = new T.Mesh(new T.SphereGeometry(BP.RADIUS * 1.9, 24, 16), mat('#ffffff', {map: ballTex(), roughness: 0.35, emissive: '#2a2a2a'}));
+    const ballM = new T.Mesh(new T.SphereGeometry(BP.RADIUS * 1.9, 32, 20), new T.MeshStandardMaterial({color: '#ffffff', roughness: 0.35, emissive: '#2a2a2a'}));
     ballM.castShadow = true; scene.add(ballM);
     const ballSh = new T.Mesh(new T.CircleGeometry(0.075, 16), new T.MeshBasicMaterial({color: 0, transparent: true, opacity: 0.4, depthWrite: false}));
     ballSh.rotation.x = -Math.PI / 2; scene.add(ballSh);
@@ -1634,12 +1712,12 @@ const BAT3D = (() => {
       return lum > 0.35 && c.a && c.a[0] === '#' ? c.a : '#' + col.multiplyScalar(0.42).getHexString();
     };
     add('bat', person(batCol, kit(q.striker.name, {look: q.striker.look, pads: true, gloves: '#f4f4f4', helmet: helmetOf(q.team), legs: batCol})), -0.42 * h, -1.05, h * Math.PI / 2);
-    const batId = p => p && p.look && p.look.gear && p.look.gear.bat;
-    S.bat = makeBat(batId(q.striker)); S.scene.add(S.bat);
+    const batId = p => p && p.look && p.look.gear && p.look.gear.bat, bladeOf = p => p && p.look && p.look.gear && p.look.gear.blade;
+    S.bat = makeBat(batId(q.striker), bladeOf(q.striker)); S.scene.add(S.bat);
 
     // the non-striker backs up as the bowler runs in (from 0.5 m to 1.6 m out of his ground), bat in hand
     add('ns', person(batCol, kit(q.non_striker && q.non_striker.name, {look: q.non_striker && q.non_striker.look, pads: true, gloves: '#f4f4f4', helmet: helmetOf(q.team), legs: batCol})), -(Math.sign(d.relX) || 1) * 1.1, -BP.PITCH_LEN + 1.6, 0);   // the far side from the bowler's run-in
-    S.nsBat = makeBat(batId(q.non_striker)); S.scene.add(S.nsBat);
+    S.nsBat = makeBat(batId(q.non_striker), bladeOf(q.non_striker)); S.scene.add(S.nsBat);
     // the umpire stands a little to the other side from where the bowler runs past him
     add('ump', person('#f2f2f2', {seed: 'ump' + q.over, hat: '#f2f2f2', legs: '#23262b'}), -(Math.sign(d.relX) || 1) * 0.32, -BP.PITCH_LEN - 2.3, 0);
     // the bowler: sized and placed so that his hand is at the release point at the release (b3body.js)
@@ -2048,6 +2126,7 @@ const BAT3D = (() => {
     if (!S.tex) await Promise.race([S.surf, new Promise(r => setTimeout(r, 5000))]);
     dressPitch(d);
     cast(q, d);
+    setBall(q);                                             // its colour from the match, worn with the overs
     S.runup = S.bowlD.runup = B3BODY.runupTime(S.bowlD);     // he stands at his mark between balls
     if (!S.warm) await warmUp();
     resetScene();
@@ -3742,7 +3821,7 @@ const BAT3D = (() => {
       // resting on the bat: its toe on the turf in front of him, both hands on the top of the handle
       B3BODY.stand(fig, {crouch: 0.05});
       if (batting) {
-        bat = makeBat(rec && rec.gear && rec.gear.bat);
+        bat = makeBat(rec && rec.gear && rec.gear.bat, rec && rec.gear && rec.gear.blade);
         const hs = fig.g.scale.x, top = new T.Vector3(0.05, 0.8 * hs, 0.34);
         placeBat(bat, top, new T.Vector3(-0.08, -1, 0.12));
         turn.add(bat);
