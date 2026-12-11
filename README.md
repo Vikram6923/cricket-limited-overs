@@ -4,8 +4,8 @@ A ball-by-ball simulator for **One-Day Internationals (50 overs)**, **Twenty20 (
 (five days, two innings a side), with players rated from real ball-by-ball data. Pick any XIs from about 10,700 rated players (internationals since ~2002, ODI players back
 to 1971, eleven franchise leagues, India's Syed Mushtaq Ali Trophy, and the County Championship, Sheffield Shield
 and Plunket Shield). Play them in any era's conditions and get a
-full scorecard, a match report, charts (run worm, Manhattan, win probability, partnerships) and a player of the
-match. Rain with DLS targets and the IPL Impact Player rule are modelled.
+full scorecard, a match report, charts (run worm, Manhattan, win probability, partnerships, wagon wheel, pitch
+map) and a player of the match. Rain with DLS targets and the IPL Impact Player rule are modelled.
 
 The engine is a plain Python library: no prompts, no global state, and a seed makes every match reproducible. It
 is checked against reality by replaying ~1,500 real matches with their real line-ups (see
@@ -337,7 +337,8 @@ on a phone too. Modes:
 For every run choose the format, the year and whose conditions to play in (full-member internationals or a league),
 optionally venues, a replay code (the seed) and whether rain can interrupt play (on by default). The results page has a summary
 (points tables with net run rate, knockouts, top performers, records), every match (Previous / Next, match report,
-rain notes, run worm, Manhattan, win-probability and partnership charts, scorecard and innings log), sortable batting and bowling tables, *Best players* (points: official and balanced) and,
+rain notes, run worm, Manhattan, win-probability and partnership charts, a wagon wheel by batter and a pitch map by
+bowler, scorecard and innings log), sortable batting and bowling tables, *Best players* (points: official and balanced) and,
 after a draft or an auction, the squads (with prices). Saved teams go in `data/teams.json` (not in git).
 
 ### Hosting it for friends
@@ -829,7 +830,8 @@ server/            the Flask server by mode: core.py (app, visitors, storage), r
 webui/             the page: index.html, style.css, one script per screen (base, home, setup, draft, run, results,
                    matchcentre, stats, builder, app) and per room (captain, auction, career, two players),
                    teams.js (team colours, badges); hawkeye.js (draws from the ball-tracking tables in
-                   hawkeye_data.js: lengths, lines, speeds, wagon wheels); ballphys.js (ball flight, bounce, roll, pitches, running and
+                   hawkeye_data.js: lengths, lines, speeds, wagon wheels); shotcharts.js (the match centre's wagon
+                   wheel and pitch map, drawn from each innings' deliveries and the tracking tables); ballphys.js (ball flight, bounce, roll, pitches, running and
                    fielding), bat3d.js (the 3D batting view, Play shots, its replays and nets),
                    b3shots.js (its strokes: which one for a ball and a swipe, and its shape), b3body.js (its people: joints, IK, the
                    run cycle, the bowling action, the batter's stance and stride, and the skinned body from

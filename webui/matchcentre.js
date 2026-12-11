@@ -40,7 +40,7 @@ function drawMatchCentre() {
     pane.querySelectorAll('[data-more]').forEach(b => b.onclick = () => { const r = b.previousElementSibling; r.hidden = !r.hidden; b.textContent = r.hidden ? 'Read more' : 'Show less'; }); }
   else if (MC_TAB === 'sc') { pane.innerHTML = mcScorecard(); pane.querySelectorAll('[data-inn]').forEach(b => b.onclick = () => { MC.inn = +b.dataset.inn; drawMatchCentre(); }); }
   else if (MC_TAB === 'bb') pane.innerHTML = mcOvers();
-  else if (MC_TAB === 'ch') pane.innerHTML = test ? testChartsHTML(c) : chartsHTML(c);
+  else if (MC_TAB === 'ch') { pane.innerHTML = (test ? testChartsHTML(c) : chartsHTML(c)) + SC.html(c, test ? null : c.innings.slice(0, 2)); SC.bind(pane, c, test ? null : c.innings.slice(0, 2)); }
   else pane.innerHTML = `<div class="card pad">${callsHTML(c)}</div>`;
 }
 function pomLine(c, pom) {
@@ -213,7 +213,8 @@ function callsHTML(c) {
   }).join('');
 }
 
-/* charts: run worm, Manhattan, win probability (inline SVG, data from each innings' overs_log) */
+/* charts: run worm, Manhattan, win probability (inline SVG, data from each innings' overs_log); the wagon wheel and
+   pitch map below them are shotcharts.js */
 let TEAM_COL = ['#4c8dff', '#e3b341'];
 function niceMax(v, steps = 5) {
   const raw = Math.max(v, 1) / steps, mag = 10 ** Math.floor(Math.log10(raw));

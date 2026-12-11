@@ -76,6 +76,10 @@ class Scorebook:
         self.runs = self.wkts = self.legal = 0
         self.extras = {"b": 0, "lb": 0, "w": 0, "nb": 0}
         self.fow, self.partnerships, self.overs, self.events = [], [], [], []
+        # every delivery, for the wagon wheel and the pitch map (webui/matchcentre.js): [batter (index into the
+        # batting card), bowler (index into the bowling figures), bat runs, extra ('w', 'nb', 'b', 'lb' or ''),
+        # how out ('' if not)]. Facts only: where it pitched and went are drawn by the browser.
+        self.deliveries: list[tuple] = []
         self.next_in = 2
         self.striker, self.non_striker = self.cards[0], self.cards[1]
         self.striker.batted = self.non_striker.batted = True
@@ -107,6 +111,7 @@ class Scorebook:
     # ------------------------------------------------------------------ one delivery
     def apply(self, o, bowler: Player, f: BowlFig, seq: list):
         s = self.striker
+        self.deliveries.append((s, bowler, o.bat_runs, o.extra or "", o.wicket or ""))
         total = o.bat_runs + o.extra_runs
         self.runs += total
         if o.extra:
@@ -254,6 +259,11 @@ class Scorebook:
         """What the format adds to the innings' header (a target, an over limit, a declaration ...)."""
         return {}
 
+    def deliveries_list(self) -> list[list]:
+        card = {id(c): i for i, c in enumerate(self.cards)}          # (a card is a dataclass: not hashable)
+        figs = {p: i for i, p in enumerate(self.figs)}
+        return [[card.get(id(c), -1), figs.get(b, -1), r, x, w] for c, b, r, x, w in self.deliveries]
+
     def to_dict(self) -> dict:
         bowl_order = list(self.figs.values())
         return {
@@ -264,12 +274,15 @@ class Scorebook:
                          "fours": c.fours, "sixes": c.sixes, "dots": c.dots, "out": c.out,
                          "dismissal": (c.how or {}).get("text", "not out") if c.batted else "did not bat",
                          "how_out": c.how, "batted": c.batted,
-                         "captain": c.p is self.bat.captain, "keeper": c.p is self.bat.keeper}
+                         "captain": c.p is self.bat.captain, "keeper": c.p is self.bat.keeper,
+                         "hand": c.p.bat_hand or "right"}
                         for c in self.cards],
             "bowling": [{"id": b.p.id, "name": b.p.name, "balls": b.balls, "overs": f"{b.balls // 6}.{b.balls % 6}",
                          "maidens": b.maidens, "runs": b.runs, "wickets": b.wkts, "wides": b.wides,
                          "noballs": b.noballs, "dots": b.dots, "fours": b.fours, "sixes": b.sixes,
-                         "economy": round(6 * b.runs / b.balls, 2) if b.balls else None}
+                         "economy": round(6 * b.runs / b.balls, 2) if b.balls else None,
+                         "type": b.p.bowl_type or "pace", "kind": (b.p.bowl_kind or "").replace("_", " ")}
                         for b in bowl_order],
             "fall_of_wickets": self.fow, "partnerships": self.partnerships, "overs_log": self.overs,
+            "deliveries": self.deliveries_list(),
         }
