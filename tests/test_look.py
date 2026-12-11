@@ -163,7 +163,8 @@ def test_ball_question_carries_looks_and_the_fielding_xi():
     assert q["bowler"]["id"] not in {f["id"] for f in field}
     assert all(f["look"]["v"] == L.VERSION and f["name"] for f in field)
     qb = next((x for x in c.q if x["side"] == "bowl"), None)
-    assert qb is None or qb["field"] is None
+    # bowling it in 3D (docs/bowling_plan.md) needs the fielders too: the asker's own ten, the bowler not among them
+    assert qb is None or (len(qb["field"]) == 10 and qb["bowler"]["id"] not in {f["id"] for f in qb["field"]})
 
 
 if __name__ == "__main__":

@@ -78,6 +78,40 @@ def shot_of(ans) -> dict | None:
     return out
 
 
+# A ball the person bowled (webui/bat3d.js, docs/bowling_plan.md 4.1): what he bowled, where it pitched (y, metres
+# in front of the batter's stumps; under 0.25 a full toss), where it passed the stumps (line, + to the batter's off
+# side), its speed (km/h), how well he let it go (q), whether he overstepped (nb) and where he aimed. The engine
+# rolls it given where it went (engine/ballmodel.py: bowled); none of the numbers is trusted.
+BALL_KINDS = ("stock", "outswing", "inswing", "offcut", "legcut", "slower", "bouncer", "yorker", "offbreak",
+              "legbreak", "arm", "googly", "top", "flipper", "doosra", "carrom", "flat", "flight")
+
+
+def _num(v, lo: float, hi: float, nd: int = 3) -> float | None:
+    try:
+        x = float(v)
+    except (TypeError, ValueError):
+        return None
+    return round(min(hi, max(lo, x)), nd) if math.isfinite(x) else None
+
+
+def ball_of(ans) -> dict | None:
+    """A bowled ball from an answer ({"kind", "y", "line", "speed", ...}), checked and clamped; None if absent or
+    malformed. Only what the engine and the record need is kept."""
+    if not isinstance(ans, dict) or ans.get("kind") not in BALL_KINDS:
+        return None
+    y, line, speed = _num(ans.get("y"), -3.0, 25.0), _num(ans.get("line"), -2.0, 2.0), _num(ans.get("speed"), 40, 170, 1)
+    if y is None or line is None or speed is None:
+        return None
+    out = {"kind": ans["kind"], "y": y, "line": line, "speed": speed, "q": _num(ans.get("q"), -1.0, 1.0) or 0.0,
+           "nb": ans.get("nb") is True, "spin": ans.get("spin") is True}
+    aim = ans.get("aim")
+    if isinstance(aim, dict):
+        ay, al = _num(aim.get("y"), -3.0, 25.0), _num(aim.get("line"), -2.0, 2.0)
+        if ay is not None and al is not None:
+            out["aim"] = {"y": ay, "line": al}
+    return out
+
+
 def bat_quality(p, tail: float) -> float:
     """A player's batting average index (runs / dismissals, middle overs) as fit_depth.py measures it."""
     b = p.bat.get("middle") if p.rated_bat else None

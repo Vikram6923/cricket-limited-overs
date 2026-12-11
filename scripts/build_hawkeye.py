@@ -130,6 +130,115 @@ def rope_frac(px: np.ndarray, py: np.ndarray) -> np.ndarray:
     return d / (-b + np.sqrt(b * b - c))
 
 
+# The delivery table, for bowling in 3D (docs/bowling_plan.md 4.5): of the legal balls that went for each outcome,
+# the share in each cell of length and line, so the engine can roll a ball the person bowled by Bayes,
+# P(outcome | cell) ~ P(outcome) x P(cell | outcome). Five lengths (a full toss, below 0.25 m, then the four words)
+# by five lines where it passed the stumps (off side + for that batter): wide down the leg side, at the legs, at the
+# stumps (they are 0.23 m wide), the corridor outside off, and wide of it. Coarse on purpose: the T20 file has
+# about 850 balls a pace bowler was bowled off, so 25 cells hold 34 each. A cell's outcome rates are drawn towards
+# the outcome's rate over all cells by DT_A pseudo-balls (a cell with few balls, a factor near 1: no evidence, no
+# tilt), and each phase's towards all phases' for that cell.
+DT_LENS = ("fulltoss",) + WORDS
+DT_LINES = (-0.3, -0.12, 0.12, 0.35)            # the edges between the five lines, m
+DT_LINE_NAMES = ("wideleg", "leg", "stumps", "off", "wideoff")
+DT_A = 200
+DT_OUT = ("0", "1", "23", "4", "6", "bowled", "lbw", "caught", "stumped", "run")
+WD_EDGES = np.round(np.arange(-1.6, 1.601, 0.1), 3)
+
+
+def outcome_of(df: pd.DataFrame) -> pd.Series:
+    """the ball's outcome for the striker: a dismissal kind, or the runs off the bat ('' for anything else)"""
+    out = df.dismissalDetails.fillna("").astype(str).str.strip().str.lower()
+    o = pd.Series(np.select(
+        [out.str.startswith("lbw"), out.str.startswith("st "), out.str.match(r"^(c |c&b|caught)"),
+         out.str.startswith("b "), out.str.startswith("run")],
+        ["lbw", "stumped", "caught", "bowled", "run"], default=""), index=df.index)
+    none, r = o == "", df.batterRuns
+    o[none] = np.select([r[none] == 0, r[none] == 1, r[none].isin([2, 3]), r[none] == 4, r[none] == 6],
+                        ["0", "1", "23", "4", "6"], default="")
+    return o
+
+
+def robust_sd(x: pd.Series) -> float:
+    q1, q3 = np.quantile(x, [0.25, 0.75])
+    return float((q3 - q1) / 1.349)
+
+
+def delivery_table(fmt: str, df: pd.DataFrame) -> dict:
+    tr = df[df.pitchY.between(-3, 25) & df.stumpsX.between(-3, 3) & (df.ballSpeed > 10)].copy()
+    tr["line"] = -tr.stumpsX * tr.hand
+    leg = tr[~tr.wide].copy()
+    leg["word"] = word(leg).where(leg.pitchY >= 0.25, "fulltoss")
+    leg["li"] = np.searchsorted(DT_LINES, leg.line.to_numpy(float))
+    leg["cell"] = leg.word.map({w: i for i, w in enumerate(DT_LENS)}) * len(DT_LINE_NAMES) + leg.li
+    leg["out"] = outcome_of(leg)
+    ncell = len(DT_LENS) * len(DT_LINE_NAMES)
+
+    def table(g: pd.DataFrame, prior: dict | None) -> tuple[list, dict]:
+        """the cells' shares of all balls, and for each outcome P(cell | outcome). A cell with few balls says
+        little: its outcome rates P(outcome | cell) are drawn towards the prior's for that cell (DT_A pseudo-balls;
+        with no prior, towards the outcome's rate over all cells), then turned round by Bayes."""
+        n_c = np.bincount(g.cell.to_numpy(int), minlength=ncell).astype(float)
+        p_c = n_c / max(n_c.sum(), 1)
+        out = {}
+        for o in DT_OUT:
+            n_oc = np.bincount(g.cell[g.out == o].to_numpy(int), minlength=ncell).astype(float)
+            p_o = n_oc.sum() / max(n_c.sum(), 1)
+            pr = prior[o] if prior else np.full(ncell, p_o)               # the prior's P(outcome | cell)
+            p_oc = (n_oc + DT_A * pr) / (n_c + DT_A)
+            j = p_oc * p_c
+            out[o] = j / j.sum() if j.sum() > 0 else p_c
+        return p_c, out
+
+    r5 = lambda a: [round(float(v), 6) for v in a]  # noqa: E731
+    cells, marg, counts = {}, {}, {}
+    for kind, gk in leg.groupby("kind"):
+        all_c, all_l = table(gk, None)
+        n_all = len(gk)
+        p_o = {o: (gk.out == o).mean() for o in DT_OUT}
+        # P(outcome | cell) over all phases, the prior each phase is drawn towards
+        all_r = {o: all_l[o] * p_o[o] / np.maximum(all_c, 1e-12) for o in DT_OUT}
+        marg[kind] = {"all": r5(all_c)}
+        cells[kind] = {"all": {o: r5(v) for o, v in all_l.items()}}
+        counts[kind] = {o: int((gk.out == o).sum()) for o in DT_OUT}
+        counts[kind]["balls"] = n_all
+        for ph, gp in gk.groupby("phase"):
+            # a phase's own outcome rates differ (the death's sixes): its prior keeps the shape of all phases' cells
+            # but at the phase's own rate for each outcome
+            p_op = {o: (gp.out == o).mean() for o in DT_OUT}
+            pr = {o: all_r[o] * (p_op[o] / p_o[o] if p_o[o] > 0 else 1.0) for o in DT_OUT}
+            pc, pl = table(gp, pr)
+            marg[kind][ph] = r5(pc)
+            cells[kind][ph] = {o: r5(v) for o, v in pl.items()}
+    # where the ball passed the stumps, for wides and for legal balls (0.1 m bins, half a ball added to each so no
+    # bin is certain): the engine calls a wide by Bayes from these and its own wide rate
+    wide = {}
+    for kind, gk in tr.groupby("kind"):
+        hw = np.histogram(np.clip(gk.line[gk.wide], -1.599, 1.599), WD_EDGES)[0] + 0.5
+        hl = np.histogram(np.clip(gk.line[~gk.wide], -1.599, 1.599), WD_EDGES)[0] + 0.5
+        wide[kind] = {"wide": [round(float(v), 6) for v in hw / hw.sum()],
+                      "legal": [round(float(v), 6) for v in hl / hl.sum()],
+                      "rate": round(float(gk.wide.mean()), 5)}
+    # how widely bowlers spread it: for each bowler with 300 or more tracked balls, a robust sd (from the quartiles)
+    # of where his balls pitched and passed; the median bowler, by pace and spin. With his own good-length balls
+    # alone, the spread of a ball aimed at a length (the 3D view's scatter is fitted to it: b3ball.js)
+    spread = {}
+    for kind, gk in leg.groupby("kind"):
+        per = [g for _, g in gk.groupby("bowlerId") if len(g) >= 300]
+        good = [g[g.word == "good"] for g in per]
+        spread[kind] = {"bowlers": len(per),
+                        "len": round(float(np.median([robust_sd(g.pitchY) for g in per])), 3),
+                        "line": round(float(np.median([robust_sd(g.line) for g in per])), 3),
+                        "lenGood": round(float(np.median([robust_sd(g.pitchY) for g in good if len(g) >= 100])), 3),
+                        "lineGood": round(float(np.median([robust_sd(g.line) for g in good if len(g) >= 100])), 3),
+                        "lenMedian": round(float(np.median([g.pitchY.median() for g in per])), 2)}
+    return {"src": "HawkeyeStats (github.com/alittlefitness/HawkeyeStats), from the ICC's Hawk-Eye feed; "
+                   "made by scripts/build_hawkeye.py",
+            "lens": list(DT_LENS), "lines": list(DT_LINES), "line_names": list(DT_LINE_NAMES), "cuts": CUTS,
+            "ref": REF, "outcomes": list(DT_OUT), "a": DT_A, "n": counts, "cells": cells, "marg": marg,
+            "wide_edges": [-1.6, 1.6, 0.1], "wide": wide, "spread": spread}
+
+
 def main() -> None:
     fetch()
     # a bowler's style where a file leaves it out (most of the ODI file's early matches): from his other balls
@@ -196,6 +305,10 @@ def main() -> None:
         T["reach"][fmt] = {rc: [round(float(v), 3) for v in np.quantile(np.clip(g.frac, 0, 1.3), [0.25, 0.5, 0.75])]
                            for rc, g in f.groupby("rc")}
         T["n"][fmt]["shots"] = int(len(f))
+        DT = delivery_table(fmt, df)
+        (ROOT / "data" / "engine" / f"delivery_{fmt}.json").write_text(json.dumps(DT, separators=(",", ":")),
+                                                                         encoding="utf-8")
+        print(" ", fmt, "delivery table:", DT["n"], "spreads:", DT["spread"])
     body = json.dumps(T, separators=(",", ":"))
     OUT.write_text(
         "/* Ball-tracking tables, made by scripts/build_hawkeye.py: do not edit (run it again). Source: HawkeyeStats\n"

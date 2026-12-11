@@ -18,7 +18,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-SLOW_FIRST = ("state_career", "engine", "career", "auction", "multiplayer", "control", "aggression")
+SLOW_FIRST = ("bowling", "state_career", "engine", "career", "auction", "multiplayer", "control", "aggression")
 
 
 def run(path: Path) -> tuple[str, int, float, str]:

@@ -1359,6 +1359,86 @@ From the review of the 3D view (three points it made, done now):
   *Back to automatic* button. A measured offset already holds this delay (the calibration's dot is drawn the same
   way), so it replaces it rather than adding to it.
 
+### 9.20 Bowling, step 1: where the balls went for each outcome (2026-12-12)
+
+Bowling yourself (docs/bowling_plan.md) rolls the ball the person bowled by Bayes on where it pitched and passed,
+as batting rolls on where the ball met the bat. That needs, for each outcome, the share of its balls in each cell
+of length and line. scripts/build_hawkeye.py now writes it (data/engine/delivery_<fmt>.json, 20 KB each) from the
+same HawkeyeStats files, downloaded again (the raw files are not kept):
+
+- **Cells**: five lengths (a full toss, pitching under 0.25 m from the stumps; then the yorker, full, good and short
+  bands the 3D view already uses, scaled by the ball's speed) by five lines where it passed the stumps, off side +
+  for that batter: wide down leg (under -0.3 m), at the legs (-0.3 to -0.12), at the stumps (within 0.12: the
+  stumps are 0.23 m wide), the corridor (0.12 to 0.35) and wide of it. Coarse on purpose: the T20 file has 849
+  balls a pace bowler was bowled off, 34 to a cell.
+- **Outcomes**: 0, 1, 2 or 3, 4, 6, and the dismissals the bowler takes (bowled, lbw, caught, stumped), plus run
+  outs; by pace and spin, by phase and for all phases. A sparse cell is drawn towards the shares of all balls (50
+  pseudo-balls: no evidence, no tilt), and each phase towards all phases.
+- **Wides**: where wides and legal balls passed the stumps, 0.1 m bins from -1.6 to 1.6 m: the engine calls a wide
+  by Bayes from them and its own wide rate for the bowler.
+- **Spreads**: for each bowler with 300 tracked balls, a robust sd of where his balls pitched and passed (the
+  median bowler). T20 pace: length 2.46 m over all his balls, 0.88 m within the good length; line 0.32 m (0.31 on a
+  good length). Test pace: a median length of 7.21 m (the research's "7 m"), sd 1.72 m, 0.83 m on a good length.
+  The line's spread is mostly where the bowler chose to bowl (outside off, at the stumps), not his error.
+
+What the cells say, T20 pace (the factor P(cell | outcome) / P(cell), by length then by line):
+
+| | full toss | yorker | full | good | short | wide leg | legs | stumps | corridor | wide off |
+|---|---|---|---|---|---|---|---|---|---|---|
+| four | 1.40 | 0.79 | 1.27 | 0.88 | 0.98 | 1.28 | 0.95 | 0.75 | 0.82 | 1.32 |
+| bowled | 0.98 | 2.49 | 1.53 | 1.15 | 0.53 | 0.38 | 0.74 | 2.33 | 0.74 | 0.36 |
+| lbw | 1.35 | 1.93 | 1.49 | 1.35 | 0.43 | 0.17 | 1.15 | 2.87 | 0.34 | 0.17 |
+| caught | 1.00 | 0.40 | 1.01 | 0.96 | 1.09 | 1.23 | 0.90 | 0.76 | 0.97 | 1.21 |
+
+Bowled and lbw come at the stumps and full; catches from wide balls and short ones; fours off full tosses and
+width. The rebuilt webui/hawkeye_data.js is byte for byte the one committed, so the downloaded files are the same.
+
+### 9.21 Bowling, step 2: the engine rolls a ball the person bowled (2026-12-12)
+
+- **The answer** (engine/situation.py: `ball_of`): the kind of ball, where it pitched (y, m in front of the
+  stumps), where it passed (line), its speed, the release's grade, whether he overstepped, where he aimed. Unknown
+  kinds and non-numbers are refused, every number clamped, the record about 150 bytes.
+- **Bayes on the cell** (engine/ballmodel.py: `bowled`): the engine's odds for the ball (the plan bars at 5: the
+  ball is the plan), each outcome times P(cell | outcome) / P(cell), and the dismissal kinds the same way. Run outs
+  and hit wickets say nothing about the ball. Exact: over the cells the engine's own balls fall in, the outcomes
+  and kinds are the engine's to 1e-9 (every format, phase, pace and spin: tests/test_bowling.py).
+- **The wide** is called from where the ball passed: the engine's wide rate for the bowler as the prior, where
+  tracked wides and legal balls passed as the likelihood. On the stumps or in the corridor, never; 1.3 m outside
+  off, 30-60%; a metre down the leg side, 20-40% (tracked batters often moved across). The **no-ball** is his foot:
+  only when the page says he overstepped. The same random numbers per ball: with no tilt and the wide at the
+  engine's rate, a match bowled by hand is the engine's match, ball for ball.
+- **Repeated lengths** (`REPEAT`): the cells were measured at the rate real bowlers bowl them, and a yorker works
+  partly as a surprise. Aimed at the stumps with a typical bowler's scatter, a yorker every ball took 1.5 (T20) to 2
+  (ODI) times the wicket rate: the "yorker spam" the research warned of. So a length bowled to the same batter at
+  more than twice its share of real balls (his last 12 balls by hand, 4 pseudo-balls of the real mix) has what
+  helps the bowler raised to a power s = 2 x share / his rate: the first yorker has all its effect, the sixth in a
+  row a seventh; a seamer's good length every ball keeps 0.7 of its edge, a spinner's (60% of real spin) all of
+  it. What hurts the bowler is never shrunk.
+
+Measured (tests/test_bowling.py), aiming every ball at a spot for an over and a half with a typical scatter (0.55
+m along, 0.12 m across), the factor on wickets and on runs a ball against the engine's:
+
+| | most wickets (aim, factor) | fewest runs (aim, factor) | good length outside off: runs, against full there |
+|---|---|---|---|
+| T20 pace, powerplay | full at the stumps 1.09 | good outside off 0.86 | 0.86 against 1.14 |
+| T20 pace, death | full at the stumps 1.27 | short at the stumps 0.92 | 0.98 against 1.11 |
+| T20 spin, middle | good at the stumps 1.22 | good at the stumps 0.82 | 0.87 against 1.16 |
+| ODI pace, powerplay | full at the stumps 1.29 (and 1.35 the runs) | good outside off 0.73 | 0.74 against 1.29 |
+| ODI spin, middle | good at the stumps 1.15 | good at the stumps 0.74 | 0.84 against 1.17 |
+
+So the plan shows in the runs (a good length 10-40% cheaper than full), the wickets move less, and nothing beats
+the engine by more than 1.3 times. And whole matches with both sides bowling every ball by hand as real bowlers do
+(cells and wides drawn from the tables), against the plan bars, over 20,000 balls a format (`--full`; a third of
+it in the everyday run):
+
+| | runs a ball | wickets | dots | fours | sixes | wides |
+|---|---|---|---|---|---|---|
+| T20, 22,033 balls: engine / bowled (z) | 1.560 / 1.547 (-0.8) | 0.0513 / 0.0511 (-0.1) | 0.335 / 0.337 (0.5) | 0.129 / 0.128 (-0.5) | 0.082 / 0.081 (-0.4) | 0.034 / 0.033 (-0.7) |
+| ODI, 20,597 balls | 0.972 / 0.950 (-1.3) | 0.0280 / 0.0286 (0.4) | 0.501 / 0.508 (1.5) | 0.094 / 0.086 (-2.6) | 0.024 / 0.026 (1.0) | 0.025 / 0.025 (0.1) |
+
+All inside three standard errors. The ODI's fours are the nearest (2.6): bowled as the tracking has it, a little
+fewer than the engine's; not enough to call, and the runs a ball are within 1.3.
+
 ### 9.7 Open questions for the user
 
 1. ~~Go towards design C (step 5)?~~ Built (9.9). The engine change keeps its calibration exactly when the
