@@ -8,10 +8,46 @@ about its state, `state_dict`.
 """
 from __future__ import annotations
 
+import math
 import random
 from dataclasses import dataclass
 
 from .data import Player
+
+SEEN_WORDS = ("yorker", "full", "good", "short")
+
+
+def take_seen(innings: list, seen) -> None:
+    """What the person was shown of some balls (webui/captain.js sends it with an answer): where the ball pitched and
+    where the shot went, as the 3D view played it ("3d") or the highlights drew it ("hl"). Kept with the delivery, so
+    the match centre's wagon wheel and pitch map show what was watched (webui/shotcharts.js). Presentation only:
+    checked and clamped, matched to the ball by innings, index and batter, and a 3D ball is never replaced by a
+    highlight. Each item: {inn, n, bat (batter id), src, ang (degrees, + off side), reach (share of the way to the
+    rope), len (m in front of the stumps), line (m off middle at the stumps, + off side), word (the length)}."""
+    if not isinstance(seen, list):
+        return
+    for s in seen[:200]:
+        if not isinstance(s, dict) or s.get("src") not in ("3d", "hl"):
+            continue
+        try:
+            num, n = int(s.get("inn")), int(s.get("n"))
+        except (TypeError, ValueError):
+            continue
+        inn = next((i for i in innings if i.number == num and 0 <= n < len(i.deliveries)
+                    and i.deliveries[n][0].p.id == s.get("bat")), None)
+        if inn is None:
+            continue
+        old = inn.seen.get(n)
+        if old and old["src"] == "3d" and s["src"] != "3d":
+            continue
+        rec = {"src": s["src"]}
+        for k, lo, hi in (("ang", -180.0, 180.0), ("reach", 0.0, 1.2), ("len", -1.0, 25.0), ("line", -3.0, 3.0)):
+            v = s.get(k)
+            if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v):
+                rec[k] = round(min(hi, max(lo, float(v))), 2)
+        if s.get("word") in SEEN_WORDS:
+            rec["word"] = s["word"]
+        inn.seen[n] = rec
 
 
 @dataclass
@@ -78,8 +114,10 @@ class Scorebook:
         self.fow, self.partnerships, self.overs, self.events = [], [], [], []
         # every delivery, for the wagon wheel and the pitch map (webui/matchcentre.js): [batter (index into the
         # batting card), bowler (index into the bowling figures), bat runs, extra ('w', 'nb', 'b', 'lb' or ''),
-        # how out ('' if not)]. Facts only: where it pitched and went are drawn by the browser.
+        # how out ('' if not)], and a sixth item where the person watched it (take_seen). Facts only: where it
+        # pitched and went are drawn by the browser, or reported by it.
         self.deliveries: list[tuple] = []
+        self.seen: dict[int, dict] = {}       # delivery index -> what the person was shown of it (take_seen)
         self.next_in = 2
         self.striker, self.non_striker = self.cards[0], self.cards[1]
         self.striker.batted = self.non_striker.batted = True
@@ -262,7 +300,8 @@ class Scorebook:
     def deliveries_list(self) -> list[list]:
         card = {id(c): i for i, c in enumerate(self.cards)}          # (a card is a dataclass: not hashable)
         figs = {p: i for i, p in enumerate(self.figs)}
-        return [[card.get(id(c), -1), figs.get(b, -1), r, x, w] for c, b, r, x, w in self.deliveries]
+        return [[card.get(id(c), -1), figs.get(b, -1), r, x, w] + ([self.seen[n]] if n in self.seen else [])
+                for n, (c, b, r, x, w) in enumerate(self.deliveries)]
 
     def to_dict(self) -> dict:
         bowl_order = list(self.figs.values())

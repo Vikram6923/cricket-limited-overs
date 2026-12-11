@@ -187,6 +187,31 @@ def test_captaincy_report_and_levels():
     assert c1["innings"][0]["runs"] == c2["innings"][0]["runs"]
 
 
+def test_seen_balls_kept_with_the_delivery():
+    """What the page reports it showed of a ball (webui/captain.js: seen) lands on that delivery in the card, checked
+    against the batter, clamped, and a 3D ball is never replaced by a highlight. Results are unchanged."""
+    a, b = ipl_teams()
+
+    class Watcher(Controller):
+        def decide(self, q):
+            if q["kind"] != "ball":
+                return None
+            seen = []
+            for e in q.get("since") or []:
+                seen.append({"inn": e["innings"], "n": e["n"], "bat": e["batter_id"], "src": "3d", "ang": 400,
+                             "reach": 0.5, "len": 6.25, "line": 0.1, "word": "good"})
+                seen.append({"inn": e["innings"], "n": e["n"], "bat": e["batter_id"], "src": "hl", "ang": 10})
+                seen.append({"inn": e["innings"], "n": e["n"], "bat": "someone else", "src": "3d", "ang": -20})
+            return {"seen": seen + [None, {"src": "tv"}, {"inn": "x"}]}
+    c1 = simulate_match(a, b, fmt="t20", comp="ipl", year=2024, seed=4, control={a["name"]: Watcher(a["name"], {"ball"})})
+    c2 = simulate_match(a, b, fmt="t20", comp="ipl", year=2024, seed=4, control={a["name"]: Controller(a["name"], {"ball"})})
+    assert [i["runs"] for i in c1["innings"]] == [i["runs"] for i in c2["innings"]]
+    kept = [d[5] for i in c1["innings"] for d in i["deliveries"] if len(d) > 5]
+    assert len(kept) > 100, len(kept)
+    assert all(k == {"src": "3d", "ang": 180.0, "reach": 0.5, "len": 6.25, "line": 0.1, "word": "good"} for k in kept)
+    assert not any(len(d) > 5 for i in c2["innings"] for d in i["deliveries"])
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):

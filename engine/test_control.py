@@ -38,6 +38,7 @@ import bisect
 
 from . import test_captain
 from .data import Player
+from .scorebook import take_seen
 from .stand_in import estimate_info
 from .test_situation import NORMAL_BARS, tail_role, tail_table
 
@@ -102,7 +103,10 @@ class Desk:
              "state": self.live(inn) if inn else self.pre_state(team), **payload}
         if inn:
             q["since"] = self.since(team, inn)
-        return self.control[team.name].decide(q)
+        ans = self.control[team.name].decide(q)
+        if isinstance(ans, dict) and ans.get("seen"):   # what the person was shown of the balls before
+            take_seen(self.m.innings, ans["seen"])
+        return ans
 
     def note(self, team, kind: str, when: str, you, computer, delta: float | None = None) -> None:
         name = lambda x: x.name if isinstance(x, Player) else x

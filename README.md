@@ -338,7 +338,8 @@ For every run choose the format, the year and whose conditions to play in (full-
 optionally venues, a replay code (the seed) and whether rain can interrupt play (on by default). The results page has a summary
 (points tables with net run rate, knockouts, top performers, records), every match (Previous / Next, match report,
 rain notes, run worm, Manhattan, win-probability and partnership charts, a wagon wheel by batter and a pitch map by
-bowler, scorecard and innings log), sortable batting and bowling tables, *Best players* (points: official and balanced) and,
+bowler (in a match you captain, the balls you watched as you saw them: played in 3D or drawn by the highlights),
+scorecard and innings log), sortable batting and bowling tables, *Best players* (points: official and balanced) and,
 after a draft or an auction, the squads (with prices). Saved teams go in `data/teams.json` (not in git).
 
 ### Hosting it for friends

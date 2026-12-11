@@ -6,6 +6,8 @@
    highlights draw them (highlight.js): from ball tracking (hawkeye.js: the Hawk-Eye tables of where shots for so
    many runs went, off which length, and the length behind each outcome), seeded by the ball, so a chart always
    shows the same picture for the same match. Presentation only: realistic, not decided by the engine.
+   A ball the person watched carries what was shown (a sixth item: engine/scorebook.py, take_seen): the shot
+   played in the 3D view, or what the highlights drew. Those are used as they are.
 
    Angles: degrees from straight back past the bowler, positive to the batter's off side. Lengths: metres in front
    of the batter's stumps. Lines: metres off middle stump at the stumps, off side positive for that batter. */
@@ -37,30 +39,34 @@ const SC = (() => {
     if (cache.has(inn)) return cache.get(inn);
     const fmt = fmtOf(c), out = [], d = inn.deliveries || [];
     let legal = 0;
-    d.forEach(([bi, wi, runs, extra, how], n) => {
+    d.forEach(([bi, wi, runs, extra, how, seen], n) => {
+      const sn = seen && typeof seen === 'object' ? seen : {};
       const bat = inn.batting[bi] || {}, bowl = inn.bowling[wi] || {}, spin = bowl.type === 'spin';
       const over = Math.floor(legal / 6) + 1, phase = phaseOf(fmt, over, inn.max_overs);
       if (extra !== 'w' && extra !== 'nb') legal++;
       const r = rng(`${c.teams.join('|')}|${inn.number}|${n}|${bat.id}|${runs}`);
       const kind = bowl.kind || bowl.type;
       // the length: the band behind this outcome, then metres in it from the length table for this bowler
-      const word = (HK.ok && HK.lenFor(fmt, spin, OUTCOME[how] || (extra === 'w' ? 0 : runs), r)) || 'good';
-      let len = null;
-      for (let k = 0; k < 10 && HK.ok; k++) {
+      const word = BAND[sn.word] ? sn.word : (HK.ok && HK.lenFor(fmt, spin, OUTCOME[how] || (extra === 'w' ? 0 : runs), r)) || 'good';
+      let len = typeof sn.len === 'number' ? sn.len : null;
+      for (let k = 0; k < 10 && HK.ok && len === null; k++) {
         const y = HK.length(fmt, kind, phase, over, r);
         if (y !== null && HK.word(y, spin) === word) { len = y; break; }
       }
       if (len === null) { const b = BAND[word]; len = b[0] + (b[1] - b[0]) * r(); }
-      let line = extra === 'w' ? (HK.ok && HK.wideLine(fmt, kind, r)) : (HK.ok && HK.line(fmt, kind, word, r));
+      let line = typeof sn.line === 'number' ? sn.line : extra === 'w' ? (HK.ok && HK.wideLine(fmt, kind, r)) : (HK.ok && HK.line(fmt, kind, word, r));
       if (line === null || line === false || line === undefined) line = (r() - 0.6) * 0.5;
       // the shot: runs off the bat go where tracking says shots for so many runs off that length go
       let ang = null, reach = null;
-      if (runs > 0 && !how) {
+      if (runs > 0 && !how && typeof sn.ang === 'number') {
+        ang = sn.ang;
+        reach = runs >= 4 ? 1 : typeof sn.reach === 'number' ? sn.reach : 0.5;
+      } else if (runs > 0 && !how) {
         ang = HK.ok ? HK.shotAngle(fmt, runs, word, r) : null;
         if (ang === null) ang = -150 + 300 * r();
         reach = runs >= 4 ? 1 : (HK.ok && HK.reach(fmt, runs, r)) || {1: 0.42, 2: 0.74, 3: 0.9}[runs] || 0.5;
       }
-      out.push({n, bi, wi, runs, extra, how, hand: bat.hand || 'right', len, line, ang, reach, word});
+      out.push({n, bi, wi, runs, extra, how, hand: bat.hand || 'right', len, line, ang, reach, word, src: sn.src || null});
     });
     cache.set(inn, out);
     return out;
@@ -133,13 +139,14 @@ const SC = (() => {
     const bowlers = inn.bowling.map((b, i) => [i, b]).filter(([i]) => bs.some(x => x.wi === i));
     const wb = bs.filter(b => b.ang !== null && (sel.bat < 0 || b.bi === sel.bat));
     const pb = bs.filter(b => sel.bowl < 0 || b.wi === sel.bowl);
+    const watched = bs.filter(b => b.src).length, played = bs.filter(b => b.src === '3d').length;
     const innSw = inns.length > 1 ? `<div class="sc-inns">${inns.map((i, j) => `<button data-sc-inn="${j}" class="${j === k ? 'on' : ''}">${label(i)}</button>`).join('')}</div>` : '';
     return `<div class="sc-wrap" id="sc-wrap">${innSw}<div class="chart-grid">
       <div class="chart-box"><div class="sc-head"><h4>Wagon wheel</h4><select data-sc="bat" aria-label="Batter">${opt(-1, sel.bat, 'All batters')}${batters.map(([i, b]) => opt(i, sel.bat, `${b.name} ${b.runs}${b.out ? '' : '*'}`)).join('')}</select></div>
         ${wheelSVG(wb)}${wheelStats(wb)}</div>
       <div class="chart-box"><div class="sc-head"><h4>Pitch map</h4><select data-sc="bowl" aria-label="Bowler">${opt(-1, sel.bowl, 'All bowlers')}${bowlers.map(([i, b]) => opt(i, sel.bowl, `${b.name} ${b.wickets}-${b.runs}`)).join('')}</select></div>
         ${pitchSVG(pb)}${pitchStats(pb)}</div></div>
-      <p class="muted small sc-note">Where each ball pitched and each shot went is drawn from real ball-tracking figures for the runs and wickets the engine decided, the same way as the highlights: realistic, not measured.</p></div>`;
+      <p class="muted small sc-note">${watched ? `${watched} of these balls are shown as you watched them${played ? ` (${played} played by you in 3D)` : ''}. ` : ''}Where ${watched ? 'the other balls' : 'each ball'} pitched and each shot went is drawn from real ball-tracking figures for the runs and wickets the engine decided, the same way as the highlights: realistic, not measured.</p></div>`;
   }
   /* wire the switches once the section is on the page */
   function bind(root, c, inns) {

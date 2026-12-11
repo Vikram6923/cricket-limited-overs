@@ -229,8 +229,15 @@ function renderAuto() {
 }
 
 const mpOn = () => typeof MP !== 'undefined' && MP.active;      // two players (multiplayer.js)
+/* what the highlights and the 3D view showed of each ball (HL.watch, BAT3D.watch), sent with the next answer that is
+   an object, so the match centre's wagon wheel and pitch map show what was watched (engine/scorebook.py, take_seen) */
+const SEEN_BUF = [];
+function seenNote(rec) { if (rec && SEEN_BUF.length < 400) SEEN_BUF.push(rec); }
+if (typeof HL !== 'undefined' && HL.watch) HL.watch(seenNote);
+if (typeof BAT3D !== 'undefined' && BAT3D.watch) BAT3D.watch(seenNote);
 async function capSend(choice, extra = {}) {
   const mp = mpOn();
+  if (SEEN_BUF.length && choice && typeof choice === 'object' && !Array.isArray(choice)) choice = {...choice, seen: SEEN_BUF.splice(0, 200)};
   if (CAP.land) { HL.stop(); CAP.land = null; liveState(CAP.q); }   // pressed during the replay: the ball lands at once
   CAP.keys = null; CAP.qid = 'sent'; CAP.sentAt = Date.now();
   coachHide(true); $('cap-gap').hidden = true;

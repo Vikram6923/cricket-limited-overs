@@ -18,7 +18,7 @@ from . import captain, conditions
 from .ballmodel import BallModel
 from .data import FORMATS, Player, baseline, basics, phase_at, player
 from .stand_in import estimate_info
-from .scorebook import BatInns, BowlFig, Scorebook, dismissal_text  # noqa: F401  (re-exported)
+from .scorebook import BatInns, BowlFig, Scorebook, dismissal_text, take_seen  # noqa: F401  (re-exported)
 from .situation import NORMAL_BARS, SHOT_BARS, Situation, bat_quality, depth_table, shot_of, shot_q
 from .look import look
 
@@ -683,7 +683,11 @@ class Match:
                 q["since"] = self.since(team, inn)     # the balls before this pause, so the field shows them first
             self.control[team.name].post(q)
             posted.append(team)
-        return [self.control[t.name].wait() if t else None for t in posted]
+        answers = [self.control[t.name].wait() if t else None for t in posted]
+        for ans in answers:              # what the person was shown of the balls before (presentation only)
+            if isinstance(ans, dict) and ans.get("seen"):
+                take_seen(self.innings_so_far() + list(getattr(self, "super_overs", None) or []), ans["seen"])
+        return answers
 
     def since(self, team: Team, inn: "Innings") -> list:
         """The balls `team`'s captain hasn't been shown yet (at most 18), for the field replay: those of `inn` since

@@ -3466,6 +3466,7 @@ const BAT3D = (() => {
     if (!S.shot) played({intent: 'leave', at: undefined});
     const e = S.res || {runs: 0};
     S.post = plan(e);
+    if (watchFn && e.n !== undefined) { try { watchFn(seenOf(e)); } catch (err) { /* presentation only */ } }
     if (S.post.path) S.post.path = offScreen(S.post.path);
     // the result is not given away while the ball is still going: its word comes up when it is settled (P.sayT:
     // over the rope, in the catcher's hands, the stumps broken, the runs made, the umpire's finger), and nothing
@@ -3506,6 +3507,28 @@ const BAT3D = (() => {
      stops it and his throw comes back in time for the runs the engine gave and no more; a four beats every dive; a
      catch comes down where the catcher can get to in the ball's hang time; a run-out is a throw that beats the
      batter. If no path fits, the fielder is put by the ball as before. */
+  /* what the person was shown of this ball, for the match centre's wagon wheel and pitch map (engine/scorebook.py,
+     take_seen; webui/captain.js sends it with the next answer): where it pitched and passed the stumps, and for runs
+     off the bat where the shot went (the field angle from the striker's crease, as the fielders' angles, and how far,
+     as a share of the way to the rope) */
+  let watchFn = null;
+  function watch(f) { watchFn = f; }
+  function seenOf(e) {
+    const d = S.d, h = d.hand, r2 = v => Math.round(v * 100) / 100;
+    const rec = {inn: e.innings, n: e.n, bat: e.batter_id, src: '3d', word: d.len};
+    if (d.bounce && !d.ft) rec.len = r2(-d.bounce.p[2]);
+    const st = d.stumpsAt || d.contact;
+    if (st) rec.line = r2(st.p[0] * h);
+    const P = S.post;
+    if (P && P.path && P.path.length && e.runs > 0 && !e.wicket) {
+      let far = null, fd = -1;
+      for (const q of P.path) { const dd = Math.hypot(q.p[0], q.p[2] + 1.05); if (dd > fd) { fd = dd; far = q.p; } }
+      const a = Math.atan2(far[0] * h, -(far[2] + 1.05)) / D2R;
+      rec.ang = Math.round(a * 10) / 10;
+      rec.reach = r2(Math.min(1.2, fd / BP.toRope([0, 0, -1.05], a, h)));
+    }
+    return rec;
+  }
   function plan(e) {
     const d = S.d, sh = S.shot, h = d.hand, G = d.ground, dec = {decel: G.decel};
     const C = S.contact.p, vIn = S.contact.v, tc = S.tcEff;
@@ -4014,5 +4037,5 @@ const BAT3D = (() => {
     return {show, draw, turnTo(a) { yaw = a; draw(); }, dispose() { if (ro) ro.disconnect(); renderer.dispose(); cv.remove(); }};
   }
 
-  return {supported, ready, bowl, result, unmount, busy, onKey, onAbort, onNext, makeDelivery, judge, meet, preview};
+  return {supported, ready, bowl, result, unmount, busy, onKey, onAbort, onNext, makeDelivery, judge, meet, preview, watch};
 })();
