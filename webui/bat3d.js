@@ -2699,10 +2699,65 @@ const BAT3D = (() => {
       pos = pos.clone().lerp(base.add(new T.Vector3(0.24 * h, 0.84, -0.3)), w);
       dirv = dirv.clone().normalize().lerp(new T.Vector3(0.08 * h, -1, -0.2).normalize(), w).normalize();
     }
-    placeBat(S.bat, pos, dirv);
-    const dn = dirv.clone().normalize(), look = S.outLook || (S.ballM.visible ? S.ballM.position : S.figs.bowl.g.position.clone().setY(1.9));
-    B3BODY.batter(S.figs.bat, {top: pos.clone().addScaledVector(dn, -0.03), bot: pos.clone().addScaledVector(dn, 0.09),
-      front: S.d.hand > 0 ? 'L' : 'R', look, ...batFeet()});
+    let dn = dirv.clone().normalize();
+    const look = S.outLook || (S.ballM.visible ? S.ballM.position : S.figs.bowl.g.position.clone().setY(1.9)), feet = batFeet();
+    const body = () => B3BODY.batter(S.figs.bat, {top: pos.clone().addScaledVector(dn, -0.03), bot: pos.clone().addScaledVector(dn, 0.09),
+      front: S.d.hand > 0 ? 'L' : 'R', look, ...feet});
+    body();
+    // the blade kept out of his body: posed, the blade is checked against his legs (padded), hips and trunk, and where
+    // it would pass through them it is turned about the hands just far enough to clear (it grows and goes smoothly,
+    // so the bat brushes past the pad instead of through it). Then he is posed again round the turned bat.
+    // (twice: his trunk leans after the hands, so the second look catches what the first move brought into him)
+    S.batPen = 0;
+    for (let i = 0; i < 2; i++) {
+      const c = bladeClear(pos, dn);
+      if (!i) S.batPen = c.pen;
+      if (!c.dir) break;
+      dn = c.dir; pos = c.pos; body();
+    }
+    placeBat(S.bat, pos, dn);
+  }
+  /* how far the blade is inside the batter (m), and a blade direction turned about the hands that clears him (where
+     the blade is in him right below the hands, which turning cannot move, the hands are slid out too, up to 12 cm). The
+     body as capsules round its bones, the pads, thigh guard and clothes in the radii; the blade as points down its
+     middle from the shoulders (0.24 m below the hands) to the toe (0.75), each 3.2 cm (half its depth) thick. */
+  const CLEAR_CAPS = [['pelvis', 'neck', 0.13], ['hipL', 'hipR', 0.1], ['neck', 'head', 0.09], ['shL', 'shR', 0.07],
+    ['hipL', 'kneeL', 0.085], ['kneeL', 'ankleL', 0.085], ['hipR', 'kneeR', 0.085], ['kneeR', 'ankleR', 0.085]];
+  const BLADE_HALF = 0.032;
+  function bladeClear(pos, dn) {
+    const f = S.figs.bat, J = {};
+    f.g.updateMatrixWorld(true);
+    for (const k of ['pelvis', 'head', 'shL', 'shR', 'hipL', 'hipR', 'kneeL', 'kneeR', 'ankleL', 'ankleR']) J[k] = f[k].getWorldPosition(new T.Vector3());
+    J.neck = J.shL.clone().add(J.shR).multiplyScalar(0.5);   // the trunk up to between the shoulders (the spine bone sits on the pelvis)
+    const ab = new T.Vector3(), q = new T.Vector3(), push = new T.Vector3();
+    let dir = dn.clone(), at = pos.clone(), pen0 = 0;
+    const slid = new T.Vector3();
+    for (let it = 0; it < 6; it++) {
+      let worst = 0, turn = null, slide = null, worstS = 0;
+      for (let s = 0.24; s <= 0.751; s += 0.0425) {
+        const p = at.clone().addScaledVector(dir, s);
+        for (const [a, b, r] of CLEAR_CAPS) {
+          ab.subVectors(J[b], J[a]);
+          const k = clamp(q.subVectors(p, J[a]).dot(ab) / Math.max(1e-6, ab.lengthSq()), 0, 1);
+          push.subVectors(p, q.copy(J[a]).addScaledVector(ab, k));
+          const dist = push.length(), pen = r + BLADE_HALF - dist;
+          if (pen <= 0) continue;
+          if (it === 0) pen0 = Math.max(pen0, pen);
+          push.addScaledVector(dir, -push.dot(dir));             // sideways from the blade only: turning, not sliding
+          if (push.lengthSq() < 1e-8) continue;
+          if (s < 0.4) {                                       // by the hands: slid out
+            if (pen > worstS) { worstS = pen; slide = push.normalize().multiplyScalar(pen + 0.004); }
+            continue;
+          }
+          const need = (pen + 0.004) / s;                      // the turn (radians) that takes this point clear
+          if (need > worst) { worst = need; turn = push.normalize().multiplyScalar(need); }
+        }
+      }
+      if (!turn && !slide) break;
+      if (turn) dir.add(turn).normalize();
+      if (slide) { slid.add(slide); if (slid.length() > 0.12) slid.setLength(0.12); at.copy(pos).add(slid); }
+    }
+    return {pen: pen0, dir: pen0 > 0 ? dir : null, pos: at};
   }
   /* the batter's feet (world, at the ankle): the stance; a small trigger step back and across as the bowler lets go;
      then the stride, forward towards the pitch of the ball (the front foot just inside the line, down just before
