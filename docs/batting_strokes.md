@@ -120,15 +120,21 @@ Where the sources disagree, the shape takes one of them:
   against his body. The body is modelled as capsules round the legs (with the pads), the hips, the trunk, the
   shoulders and the head; the blade as points from its shoulders to the toe, each 3.2 cm thick.
   - Where the blade would pass through him, it turns about the hands just far enough to clear. Where it is in him
-    right below the hands, which turning can't move, the hands slide out too, by up to 12 cm.
+    right below the hands, which turning can't move, the hands slide out too.
   - He is then posed again round the moved bat, and the check runs a second time, because his trunk follows the
     hands.
+  - The move is limited to 20 degrees of turn and 8 cm of slide from where the stroke puts the bat. Without the
+    limit, a blade wedged between the front pad and his body was pushed from one into the other until it lay flat
+    over his head (seen in a live forward defence). A blade brushing the pad is the lesser fault.
   - The correction grows and fades with the overlap, so the bat brushes past the pad instead of jumping.
-  - It works on every frame, live and in the replay.
-  - Measured over all 19 strokes, right- and left-handed, each with the ball where that stroke meets it:
+  - It works on every frame, live and in the replay, but not while he runs with the bat in one hand.
+  - Measured over all 19 strokes, right- and left-handed, posed with the ball where each stroke meets it:
     - before: up to 15 cm inside the body, for as many as 40 frames of a 1.4 s stroke (both defences and the glance
       sat in the front pad);
-    - after: none, apart from the slog sweep, at most 10 cm for one to three frames at contact, and two other
-      strokes, under 2 cm for a single frame.
+    - after: none in most strokes.
+  - Live, in the nets (the stroke picked 0.08 s before contact, from the generic backlift):
+    - before: 2 to 12 cm;
+    - after: mostly under 4 cm, at the top of the blade by the hands. Up to 10 cm for a frame or two where a ball
+      right on the pads is driven or flicked and the 20-degree limit stops the blade clearing the front thigh pad.
   - The two sweeps' backlift now goes out to the off side rather than up past his head (he is down on one knee
     under it). The slog sweep meets the ball with the toe slightly down, as the sweep does.

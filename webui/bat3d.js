@@ -2113,7 +2113,8 @@ const BAT3D = (() => {
   }
   /* the scene for the coming ball, nothing moving (between balls) */
   async function ready(box, q) {
-    if (NETS && !q.nets) netsEnd(true);
+    // the match's screen readying its ball while he is in the nets (it redraws as it polls): kept for when he leaves
+    if (NETS && !q.nets) { NETS.back.q = q; return; }
     await mount(box);
     const d = makeDelivery(q);
     S.q = q; S.d = d; S.shot = null; S.st = 'ready'; S.res = null; S.batRun = false;
@@ -2707,23 +2708,32 @@ const BAT3D = (() => {
     // the blade kept out of his body: posed, the blade is checked against his legs (padded), hips and trunk, and where
     // it would pass through them it is turned about the hands just far enough to clear (it grows and goes smoothly,
     // so the bat brushes past the pad instead of through it). Then he is posed again round the turned bat.
-    // (twice: his trunk leans after the hands, so the second look catches what the first move brought into him)
-    S.batPen = 0;
+    // (twice: his trunk leans after the hands, so the second look catches what the first move brought into him).
+    // It may move the bat only a little from where the stroke puts it, at most 20 degrees and 8 cm: wedged between
+    // the pad and his body, pushes out of one into the other add up, and a bat turned flat over his head is worse
+    // than a blade brushing the pad.
+    S.batPen = 0; S.batTurn = 0;
+    const dn0 = dn.clone(), pos0 = pos.clone();
     for (let i = 0; i < 2; i++) {
       const c = bladeClear(pos, dn);
       if (!i) S.batPen = c.pen;
       if (!c.dir) break;
-      dn = c.dir; pos = c.pos; body();
+      const ang = dn0.angleTo(c.dir);
+      dn = ang > CLEAR_TURN ? dn0.clone().applyQuaternion(new T.Quaternion().slerp(new T.Quaternion().setFromUnitVectors(dn0, c.dir), CLEAR_TURN / ang)) : c.dir;
+      const sl = c.pos.clone().sub(pos0);
+      pos = pos0.clone().add(sl.length() > CLEAR_SLIDE ? sl.setLength(CLEAR_SLIDE) : sl);
+      S.batTurn = dn0.angleTo(dn);
+      body();
     }
     placeBat(S.bat, pos, dn);
   }
   /* how far the blade is inside the batter (m), and a blade direction turned about the hands that clears him (where
-     the blade is in him right below the hands, which turning cannot move, the hands are slid out too, up to 12 cm). The
+     the blade is in him right below the hands, which turning cannot move, the hands are slid out too; setBat limits both). The
      body as capsules round its bones, the pads, thigh guard and clothes in the radii; the blade as points down its
      middle from the shoulders (0.24 m below the hands) to the toe (0.75), each 3.2 cm (half its depth) thick. */
   const CLEAR_CAPS = [['pelvis', 'neck', 0.13], ['hipL', 'hipR', 0.1], ['neck', 'head', 0.09], ['shL', 'shR', 0.07],
     ['hipL', 'kneeL', 0.085], ['kneeL', 'ankleL', 0.085], ['hipR', 'kneeR', 0.085], ['kneeR', 'ankleR', 0.085]];
-  const BLADE_HALF = 0.032;
+  const BLADE_HALF = 0.032, CLEAR_TURN = 0.35, CLEAR_SLIDE = 0.08;
   function bladeClear(pos, dn) {
     const f = S.figs.bat, J = {};
     f.g.updateMatrixWorld(true);
@@ -3789,7 +3799,9 @@ const BAT3D = (() => {
   const busy = () => !!S && (S.st === 'runup' || S.st === 'flight' || S.st === 'wait' || S.st === 'post' || S.st === 'hold' || S.st === 'replay');
   const onKey = ev => !!(S && S.keys && S.keys(ev));
   const onAbort = fn => { if (S) S.onAbort = fn; };
-  const onNext = fn => { NEXT = fn; };
+  // (in the nets the match's next ball waits for him to leave them: the match's screen sets it again whenever it
+  // redraws, and the Bowl button must go on bowling net balls, not the match's)
+  const onNext = fn => { if (NETS) NETS.back.next = fn; else NEXT = fn; };
   if (/[?&]debug(&|=|$)/.test(location.search)) {            // for looking around from the console, and for driving it
     window.bat3d = () => S;
     window.bat3dPause = on => { S.paused = on; };                              // without animation frames (a hidden page gets none)
