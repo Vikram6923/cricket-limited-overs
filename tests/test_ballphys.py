@@ -382,7 +382,8 @@ eval(fs.readFileSync(process.argv[1], 'utf8') + ';globalThis.B3BODY = B3BODY;');
           if (![f.g.position.x, f.g.position.z, f.pelvis.position.y, f.shR.quaternion.x, f.kneeL.rotation.x].every(Number.isFinite)) bad++;
           for (const k of ['L', 'R']) {
             const a = W(f['ankle' + k]), down = a.y < 0.075 * D.s;
-            if (down && prev[k] && t < 0.1) slip = Math.max(slip, Math.hypot(a.x - prev[k].x, a.z - prev[k].z) * 120);
+            // (not in his first 0.45 s from standing at his mark: the feet go from where he stood to the capture's)
+            if (down && prev[k] && t < 0.1 && t > 0.45 - B3BODY.runupTime(D)) slip = Math.max(slip, Math.hypot(a.x - prev[k].x, a.z - prev[k].z) * 120);
             prev[k] = down ? a : null;
           }
         }

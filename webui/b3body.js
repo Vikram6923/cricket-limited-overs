@@ -328,8 +328,18 @@ const B3BODY = (() => {
      go comes from the move, turned as he turns, so his feet stay where they are put down); at the move's end he
      settles into a stand. */
   const TURN_OFF = {pace: 0.5, spin: 0.35};          // radians the follow-through turns away from the pitch
+  /* the run-up's length, s before the release. A captured action starts with the bowler already running, so its
+     first LEAD_IN s are played slowly at first and up to speed (he gets going from his mark: the feet stay where
+     the capture puts them), and between balls he stands at his mark */
+  const LEAD_IN = 0.5, FROM_STAND = 0.45;
+  function runupTime(D) {
+    const name = D.move === undefined ? (D.move = bowlMove(D)) : D.move;
+    return name && MOVES[name] ? MOVES[name].rel + LEAD_IN / 2 : D.spin ? 1.05 : 1.5;
+  }
   function bowlCaptured(f, tau, D, name) {
     const M = MOVES[name], g = f.g, s = D.s, end = (M.n - 1) / M.fps - M.rel;
+    const run = tau + M.rel + LEAD_IN / 2;          // s since he set off
+    if (run < LEAD_IN) tau = Math.max(0, run) * Math.max(0, run) / (2 * LEAD_IN) - M.rel;   // the capture's time, speeding up
     const tc = clamp(tau, -M.rel, end), A = TURN_OFF[D.spin ? 'spin' : 'pace'] * D.veer;
     const head = u => A * smooth((u - 0.1) / 0.7);
     const r0 = moveRoot(name, M.rel), p = V(), q = V();
@@ -355,6 +365,12 @@ const B3BODY = (() => {
     // the hand meets the ball's first point at the release (the move's hand is the actor's, on our arm)
     const w = D.fit ? 0 : clamp(1 - Math.abs(tau) / 0.05, 0, 1);
     play(f, name, M.rel + tc, {k: bk, to: D.hand || D.rel, w}, p);
+    if (run < FROM_STAND) {                          // from standing at his mark into the run
+      stand(f, {look: V(0, 0.8, 0)});
+      const st = grab(f, f.leadIn || (f.leadIn = {q: {}, p: V()}));
+      play(f, name, M.rel + tc, {k: bk, to: D.hand || D.rel, w}, p);
+      blend(f, st, smooth(run / FROM_STAND));
+    }
     if (tau > end) {                                  // standing, once the move is over
       const from = grab(f, f.settle || (f.settle = {q: {}, p: V()}));
       stand(f, {look: V(0, 0.8, 0)});
@@ -371,7 +387,11 @@ const B3BODY = (() => {
     g.position.set(at.x, 0, at.z);
     g.rotation.set(0, 0, 0);
     const look = V(0, 0.8, 0);
-    if (tau < K.tB) { gait(f, dt, at.v, {lean: 0.05, look}); return; }
+    if (tau < K.tB) {
+      const k = D.runup ? clamp((tau + D.runup) / 0.4, 0, 1) : 1;     // from standing at his mark
+      if (k <= 0) { f.ph = 0; stand(f, {look}); } else gait(f, dt, at.v * k, {lean: 0.05 * k, look});
+      return;
+    }
     // where the feet land (world z): the front foot just behind the hips at the release (the hand is let go about
     // half a metre in front of it, so the heel is behind the popping crease), the back foot a stride behind
     const z0 = D.z0, ffW = z0 - 0.08 * s, bfW = ffW - K.stride * s;
@@ -909,6 +929,6 @@ const B3BODY = (() => {
     }
   }
 
-  return {init, rig, ik2, solve, moves, hasMove, moveTime, moveRoot, bowlMove, bowlEvents, play, grab, blend, stand, gait, bowl, bowlerAt, fitBowler, batter, throwArm, L, KIND, model, look, kit, dress, reshape, wear, grip, headGroup, capHair, headFit, stature, fitGear, undress};
+  return {init, rig, ik2, solve, moves, hasMove, moveTime, moveRoot, bowlMove, bowlEvents, runupTime, play, grab, blend, stand, gait, bowl, bowlerAt, fitBowler, batter, throwArm, L, KIND, model, look, kit, dress, reshape, wear, grip, headGroup, capHair, headFit, stature, fitGear, undress};
 })();
 if (typeof module !== 'undefined') module.exports = B3BODY;

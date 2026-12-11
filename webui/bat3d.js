@@ -25,6 +25,7 @@ const BAT3D = (() => {
   let NEXT = null;                   // bowls the next ball (captain.js: onNext), for a tap on the view between balls
   const LEAD = 0.08;                 // s from the swipe to the bat meeting the ball
   const SLOW = 0.07;                 // the time scale at contact while the engine's answer is on its way
+  const SCREEN = {z: BP.CENTRE_Z - BP.ROPE - 6, half: 7.8, top: 7.05};   // the sight screen behind the bowler: its face, half its width, its top (m)
   const TRAIL_N = 160, TRAIL_LIFE = 1.4, TRAIL_GAP = 0.35;   // a struck ball's trail: points kept, s for each to fade, m between points
   const LEN_WORD = {yorker: 'Yorker', full: 'Full', good: 'Good length', short: 'Short'};
   const lsGetN = (k, d) => { try { const v = localStorage.getItem(k); return v === null ? d : +v; } catch (e) { return d; } };
@@ -1280,7 +1281,7 @@ const BAT3D = (() => {
       for (let i = 1; i < 10; i++) { const x = Math.round(i * w / 10); c.fillStyle = 'rgba(0,0,0,0.55)'; c.fillRect(x - 1, 0, 2, h); c.fillStyle = 'rgba(255,255,255,0.06)'; c.fillRect(x + 1, 0, 1, h); }
       c.fillStyle = 'rgba(255,255,255,0.05)'; c.fillRect(0, Math.round(h * 0.5), w, 2);
     });
-    const SZ = BP.CENTRE_Z - BP.ROPE - 6, scrSteel = mat('#b9bfc8', {roughness: 0.45, metalness: 0.5});
+    const SZ = SCREEN.z, scrSteel = mat('#b9bfc8', {roughness: 0.45, metalness: 0.5});
     const screenM = new T.Mesh(new T.BoxGeometry(15, 6.5, 0.3), [scrSteel, scrSteel, scrSteel, scrSteel, mat('#ffffff', {roughness: 0.9, map: screenTex}), scrSteel]);
     screenM.position.set(0, 3.5, SZ); scene.add(screenM);
     for (const [w, hgt, x, y] of [[15.6, 0.35, 0, 6.85], [15.6, 0.3, 0, 0.2], [0.35, 7, -7.65, 3.5], [0.35, 7, 7.65, 3.5]]) {
@@ -2047,6 +2048,7 @@ const BAT3D = (() => {
     if (!S.tex) await Promise.race([S.surf, new Promise(r => setTimeout(r, 5000))]);
     dressPitch(d);
     cast(q, d);
+    S.runup = S.bowlD.runup = B3BODY.runupTime(S.bowlD);     // he stands at his mark between balls
     if (!S.warm) await warmUp();
     resetScene();
     hud(q, d, false);
@@ -2145,7 +2147,7 @@ const BAT3D = (() => {
     if (NETS && !q.nets) netsEnd(true);
     if (!S || S.q !== q) await ready(box, q);
     S.onShot = onShot; S.shot = null; S.res = null; S.post = null;
-    S.runup = S.d.spin ? 1.05 : 1.5;
+    S.runup = S.bowlD.runup = B3BODY.runupTime(S.bowlD);
     S.st = 'runup'; S.realT = 0; S.simT = 0; S.scale = 1; S.waitFrom = 0;
     S.wrap.querySelector('.b3-go').hidden = true;
     S.wrap.querySelector('.b3-hint').textContent = '';
@@ -3174,6 +3176,32 @@ const BAT3D = (() => {
   }
 
   /* ------------------------------------------------------------------ what happened after contact */
+  /* the sight screen behind the bowler (15 m by 7, its face SCREEN.z) stops the ball: a straight hit that reaches it
+     below its top hits it and drops off its face (a six over it goes on) */
+  function offScreen(path) {
+    const zf = SCREEN.z + 0.15 + BP.RADIUS;
+    for (let i = 1; path && i < path.length; i++) {
+      const a = path[i - 1], b = path[i];
+      if (!(a.p[2] > zf && b.p[2] <= zf)) continue;
+      const f = (a.p[2] - zf) / (a.p[2] - b.p[2]), p = a.p.map((x, k) => x + (b.p[k] - x) * f), t = a.t + (b.t - a.t) * f;
+      if (Math.abs(p[0]) > SCREEN.half || p[1] > SCREEN.top) return path;
+      const dt0 = Math.max(1e-3, b.t - a.t), v = b.p.map((x, k) => (x - a.p[k]) / dt0);
+      const out = path.slice(0, i).concat([{t, p, v}]);
+      const q = [...p], w = [v[0] * 0.4, Math.min(v[1], 0) * 0.3, -v[2] * 0.22], R = BP.RADIUS, dt = 1 / 60;
+      for (let tt = t + dt; tt < t + 3; tt += dt) {
+        w[1] -= 9.81 * dt;
+        for (let k = 0; k < 3; k++) q[k] += w[k] * dt;
+        if (q[1] < R) {                                   // bounces, then rolls to a stop on the grass
+          q[1] = R;
+          if (w[1] < -0.6) { w[1] = -w[1] * 0.35; w[0] *= 0.7; w[2] *= 0.7; } else { w[1] = 0; w[0] *= 0.94; w[2] *= 0.94; }
+        }
+        out.push({t: tt, p: [...q], v: [...w]});
+        if (q[1] <= R + 1e-4 && Math.hypot(w[0], w[2]) < 0.05) break;
+      }
+      return out;
+    }
+    return path;
+  }
   function startPost() {
     if (S.st === 'post' || S.st === 'hold') return;
     S.st = 'post'; S.postT = 0; S.scale = SLOW; S.batRun = false;
@@ -3182,6 +3210,7 @@ const BAT3D = (() => {
     if (!S.shot) played({intent: 'leave', at: undefined});
     const e = S.res || {runs: 0};
     S.post = plan(e);
+    if (S.post.path) S.post.path = offScreen(S.post.path);
     // the result is not given away while the ball is still going: its word comes up when it is settled (P.sayT:
     // over the rope, in the catcher's hands, the stumps broken, the runs made, the umpire's finger), and nothing
     // at the contact tells a six from a catch (the hit stop is for the timing, not the result). A no-ball is called
@@ -3635,13 +3664,13 @@ const BAT3D = (() => {
     window.bat3dTrack = (offered = true) => track(S.d, offered);
     // the batter at time t (s from the ball's release) of the ball just played, as the replay shows it (the stroke
     // known from the start): for looking at a stroke frame by frame
-    window.bat3dAt = t => {
+    window.bat3dAt = (t, draw = true) => {
       const keep = [S.st, S.simT, S.postT, S.rp, S.batRun];
       S.rp = S.rp || {}; S.batRun = false;
       if (t < S.tcEff) { S.st = 'flight'; S.simT = t; } else { S.st = 'post'; S.postT = t - S.tcEff; }
       batPose();
       [S.st, S.simT, S.postT, S.rp, S.batRun] = keep;
-      render();
+      if (draw) render(); else S.figs.bat.g.updateMatrixWorld(true);
     };
   }
 
