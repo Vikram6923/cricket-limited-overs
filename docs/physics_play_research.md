@@ -1655,3 +1655,47 @@ must be in front, as it would be.
   https://www.imperial.ac.uk/news/173488/imperial-research-designs-bowls-over-mcc/
 - People: https://quaternius.com/packs/universalanimationlibrary.html,
   https://quaternius.com/packs/universalanimationlibrary2.html, https://threejs.org/docs/pages/CCDIKSolver.html.md
+
+### 9.28 Bowling, the first polish pass: playing it (2026-12-12)
+
+A T20 chase bowled by script in the browser (every ball: random kinds, aims moved, releases near the mark):
+dots, singles, a two, a four (replayed), a wide left alone, and Head bowled playing a cover drive and missing;
+the wicket's replay and pause ran, the TV camera (C) worked in bowl mode, no errors, no bad state moves.
+
+A ball takes 5-12 s from Bowl to the next aim: run-up 1.5 s, flight 0.5-0.7 s, then the fielding and running
+("post") 1.7-7.8 s, the pause 1.1-1.2 s, and 6.5 s more for a boundary's replay. That is the batting view's own
+pace, but in bowl mode Space did not skip it: the bowling keys came first and had no skip, so only a tap on the
+view moved on. Space and Enter now skip as when batting (from the fielding to the next ball in 0.47 s, measured);
+How to bowl says so.
+
+### 9.29 Celebrations: a fifty, a hundred, the win (2026-12-12)
+
+Wickets already had theirs (wicketCheer: the bowler, keeper and close fielders up, the batter walking off). Now
+the 3D view (batting or bowling) also marks, from the question's state before the ball and the result
+(`celebOf`): the striker passing 50, 100, 150 or 200 (not if he was out on the ball), and the win: the chase
+reaching its target, the last wicket, or the last ball bowled short of it. In the pause after such a ball
+(`celebrate`, 3.0 s instead of 1.1; Space skips it): the word in gold ("FIFTY · WARNER", "AUSTRALIA WIN"), the
+crowd up, and the camera turning to the striker (or the bowler, for the fielding side's win). The striker raises
+his bat: at the crease the bat goes up and his hands, which hold it, follow; if he ran, his body goes up first and
+the bat with his hand. The other batter cheers a batting win; the bowler, the keeper and the fielders a bowling
+one, as for a wicket.
+
+Checked in the browser by giving the page's copy of the question a striker on 49 or 99, a target one run away, or
+one ball left 30 short (nothing sent to the server): "FIFTY · WARNER" and "HUNDRED · MARSH" (after a single, the
+bat at 1.97 m with his hand), "AUSTRALIA WIN" off a four (the bat at 1.95 m, the other batter's hands at 1.89 m),
+"INDIA WIN" (the bowler's hands at 2.04 m, the fielders' at 1.87-2.00 m); no errors, no bad state moves.
+
+### 9.30 Rain in the 3D view (2026-12-12)
+
+engine/rain.py decides when rain comes and what it costs (overs lost, DLS targets) and the page lists it ("☂ ...");
+the 3D view showed nothing. Now, when the match's rain list has grown since the last ball, the next ball opens
+under a shower: about 1,600 streaks falling at 9 m/s (light rain's drops, 2-4 mm, fall at 8-9 m/s: Gunn and Kinzer
+1949) in a 40 m box that moves with the camera, the light 30% greyer (tone-mapping exposure), "RAIN" over the
+ground, fading in over 0.8 s and clearing over 1.2 s, 5 s in all; then play. bat3dRain(text) shows it from the
+console (?debug).
+
+Frame time (rAF intervals, 2-2.5 s windows, this laptop, two runs each): first version, the drops moved on the CPU
+and the buffer sent every frame: median 16.7 ms, 95th percentile 33.4 ms (dropped frames). Now the drops are drawn
+twice, 18 m apart, and the whole set slides down and wraps, so nothing is uploaded per frame: median 16.7 ms, 95th
+percentile 16.8 ms with rain against 16.9 ms without.
+

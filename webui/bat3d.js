@@ -1067,7 +1067,7 @@ const BAT3D = (() => {
       <div class="b3-panel" hidden>
         <div class="b3-howbowl"><b>Bowling</b>
         <p><b>Aim</b>: drag on the pitch (or the arrow keys) to put the marker where the ball should pitch. Its colour and word tell you the length: yorker, full, good length, short. Pick the <b>ball</b> above (or keys <kbd>1</kbd>&ndash;<kbd>6</kbd>): a quick’s swing both ways, the slower ball, the bouncer and the yorker; a spinner’s stock ball, his variations, flatter or flighted.</p>
-        <p><b>Release</b>: tap (or <kbd>Space</kbd>) as the dot crosses the green mark, when his front foot lands. On time, the ball goes nearer the marker; off it, further away; very late, and his foot may be over the line (a no-ball). Not tapping at all is a middling release.</p>
+        <p><b>Release</b>: tap (or <kbd>Space</kbd>) as the dot crosses the green mark, when his front foot lands. On time, the ball goes nearer the marker; off it, further away; very late, and his foot may be over the line (a no-ball). Not tapping at all is a middling release. After the ball, a tap or <kbd>Space</kbd> skips on to the next.</p>
         <p>The batter is the engine’s. Where your ball pitches and passes the stumps tilts what happens, as it did for real bowlers who bowled there: full and straight takes wickets and goes for runs, a good length outside off is hard to score from, short and wide is punished. The same length over and over is read: a yorker every ball loses its surprise.</p>
         <p class="muted small">The marks on the pitch are this over’s balls: grey a dot, blue runs, green a four or a six, red a wicket. The pale band is how far his balls spread: wider when he is wayward, tiring or rattled.</p>
         <div class="b3-ctlset" role="radiogroup" aria-label="Bowling controls"><span>Controls</span><button type="button" data-ctl="normal">Normal</button><button type="button" data-ctl="swipe">Swipe</button></div>
@@ -1537,6 +1537,42 @@ const BAT3D = (() => {
     SND.crowd(level, dur);
     if (!S.rp) S.cheer = {t0: performance.now(), dur: dur * 1000, a: 0.014 * Math.min(1, level)};
   }
+  /* rain (engine/rain.py decides when and how much play it costs; the page says so): a shower over the ground when
+     a break has just happened, the light going grey under it, for RAIN_S seconds, then it clears for play. Drops
+     are short streaks falling at 9 m/s (light rain's terminal speed, 2-4 mm drops: Gunn and Kinzer 1949), a little
+     slanted by the wind, in a 40 m box that moves with the camera. */
+  const RAIN_S = 5, RAIN_N = 1600, RAIN_BOX = 40;
+  function rainStart(text) {
+    if (!S.rainM) {
+      // drawn twice, 18 m apart, and the whole set slides down and wraps: nothing is sent to the GPU per frame
+      const pos = new Float32Array(RAIN_N * 12);
+      for (let i = 0; i < RAIN_N; i++) {
+        const x = (Math.random() - 0.5) * RAIN_BOX, y = Math.random() * 18, z = (Math.random() - 0.5) * RAIN_BOX;
+        pos.set([x, y, z, x + 0.03, y + 0.45, z + 0.02, x, y + 18, z, x + 0.03, y + 18.45, z + 0.02], i * 12);
+      }
+      const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(pos, 3));
+      S.rainM = new T.LineSegments(g, new T.LineBasicMaterial({color: '#cfd9e6', transparent: true, opacity: 0, fog: false}));
+      S.rainM.frustumCulled = false; S.scene.add(S.rainM);
+    }
+    S.rain = {t0: performance.now(), exp: S.renderer.toneMappingExposure};
+    S.rainM.visible = true;
+    flash('RAIN', '#9ec9ff');
+    flashHint(`☂ ${text}`);
+  }
+  function rainStep() {
+    if (S.rainNext && S.st === 'ready' && S.warm) { const t = S.rainNext; S.rainNext = null; rainStart(t); }
+    const R = S.rain;
+    if (!R) return;
+    const t = (performance.now() - R.t0) / 1000, k = Math.min(1, t / 0.8, (RAIN_S - t) / 1.2);
+    if (t >= RAIN_S) {
+      S.rain = null; S.rainM.visible = false; S.renderer.toneMappingExposure = R.exp;
+      if (S.wrap.querySelector('.b3-flash').textContent === 'RAIN') flash('');
+      return;
+    }
+    S.rainM.position.set(S.camera.position.x, -((9 * t) % 18), S.camera.position.z);
+    S.rainM.material.opacity = 0.55 * Math.max(0, k);
+    S.renderer.toneMappingExposure = R.exp * (1 - 0.3 * Math.max(0, k));    // the grey under the cloud
+  }
   function crowdStep() {
     const c = S.cheer, m = S.lit.stands[0][0].map;
     if (!c) return;
@@ -1585,6 +1621,7 @@ const BAT3D = (() => {
     if (ai !== S.aimOn) { S.aimOn = ai; S.wrap.querySelector('.b3-bowl').hidden = !ai; S.aimM.visible = S.overG.visible = ai; }
     if (fo !== S.feetOn) { S.feetOn = fo; S.wrap.classList.toggle('b3-nofeet', !fo); }
     crowdStep();
+    rainStep();
     floodShadows();
     details();
     for (const k in S.figs) B3BODY.wear(S.figs[k]);          // the bodies onto the posed joints
@@ -1945,6 +1982,8 @@ const BAT3D = (() => {
   function bowlKey(ev) {
     const k = ev.key;
     if (S.flow.can('release') && (k === ' ' || k === 'Enter')) { release(ev.timeStamp); return true; }
+    // (on past the fielding, the replay and the pause, as in the batting view)
+    if (S.flow.can('skip') && (k === ' ' || k === 'Enter')) { skip(); return true; }
     if (!S.flow.can('aim')) return S.flow.is('runup', 'flight', 'wait');
     if (/^[1-9]$/.test(k) && S.kinds && S.kinds[+k - 1]) { setKind(S.kinds[+k - 1]); return true; }
     const step = ev.shiftKey ? 0.05 : 0.25, side = 0.04 * S.d.hand;   // (screen right is the camera's -x)
@@ -2397,6 +2436,10 @@ const BAT3D = (() => {
     S.bowled = null; S.relTap = null; S.onBall = null;
     S.runup = d.spin ? 1.05 : 1.5;
     cancelAnimationFrame(S.raf);
+    // a rain break since the last ball of this match (the page's list of them grew): the shower, once
+    const rains = (q.state && q.state.rain) || [];
+    if (S.rainKey === q.match_key && rains.length > (S.rainN || 0)) S.rainNext = rains[rains.length - 1];   // (rainStep starts it once he is ready)
+    S.rainKey = q.match_key; S.rainN = rains.length;
     const over = `${q.match_key}|${q.state && q.state.innings}|${q.over}`;
     if (S.scuffOver !== over) { clearScuffs(); S.scuffOver = over; S.overBalls = []; }
     // the sky and the surfaces before the players are dressed and the warm-up, so the pads and bat have their
@@ -2633,7 +2676,11 @@ const BAT3D = (() => {
         if (P.replay && S.replayOn && !S.rpDone) { rpStart(); return; }
         S.flow.go('hold'); S.holdT = 0;
       }
-      if (S.st === 'hold') { S.holdT += dt; if (S.holdT > 1.1) finish(); }
+      if (S.st === 'hold') {
+        S.holdT += dt;
+        if (P.cel) celebrate(P, S.holdT);
+        if (S.holdT > (P.cel ? 3.0 : 1.1)) finish();          // (a fifty, a hundred or the win: a longer pause)
+      }
     }
   }
 
@@ -3452,6 +3499,10 @@ const BAT3D = (() => {
         S.look.lerp(new T.Vector3(b.x * 0.5, 0.8, Math.min(-6, b.z - 6)).lerp(at, w), 1 - Math.exp(-dt * lerp(2.2, lookRate(b), w)));
       }
     }
+    if (S.st === 'hold' && S.post && S.post.cel && !S.rp) {
+      const c = S.post.cel, f = c.win === 'bowl' ? S.figs.bowl : S.figs.bat, p = f.g.position;
+      S.look.lerp(new T.Vector3(p.x, 1.3, p.z), 1 - Math.exp(-dt * 3));
+    }
     S.camera.position.copy(S.camPos);
     const sk = S.shake;                                   // a short nudge: a six, the stumps flying
     if (sk) {
@@ -3475,6 +3526,50 @@ const BAT3D = (() => {
     C.lookAt(S.look);
   }
 
+  /* what this ball is worth celebrating, from the question's state before it and the result: the win (the chase
+     reaching its target, the last wicket, or the last ball bowled short of it), or the striker's fifty, hundred,
+     150 or 200 (not if he was out on the ball). null for none. */
+  function celebOf(e) {
+    const q = S.q, st = (q && q.state) || {};
+    if (!q || !e) return null;
+    const team = n => String(n || '').replace(/\s+(T20|ODI|Test)?\s*\d{4}(-\d+)?$/i, '').toUpperCase();
+    const total = (e.runs || 0) + (e.extra_runs || 0), legal = e.extra !== 'w' && e.extra !== 'nb';
+    if (st.target && st.need != null) {
+      if (total >= st.need) return {win: 'bat', text: `${team(st.batting)} WIN`};
+      if ((e.wicket && (st.wkts || 0) + 1 >= 10) || (legal && st.balls_left === 1 && total < st.need - 1))
+        return {win: 'bowl', text: `${team(st.bowling)} WIN`};
+    }
+    if (!q.striker || (e.wicket && e.out === q.striker.name)) return null;
+    const b = q.striker.runs || 0, a = b + (e.runs || 0), mark = [200, 150, 100, 50].find(m => b < m && a >= m);
+    if (!mark) return null;
+    const who = String(q.striker.name).split(' ').pop().toUpperCase();
+    return {mark, text: `${mark === 50 ? 'FIFTY' : mark === 100 ? 'HUNDRED' : mark} · ${who}`};
+  }
+  /* the pause after a ball worth it (P.cel, t s into the pause): the word in gold and the crowd up; a milestone or
+     the winning runs, the striker raises his bat to them (and the other batter cheers a win); the fielding side's
+     win, they all go up as for a wicket */
+  function celebrate(P, t) {
+    const c = P.cel, F = S.figs;
+    if (!P.celSaid) { P.celSaid = true; flash(c.text, '#ffd166'); crowdUp(c.win ? 1 : 0.85, c.win ? 3 : 2.2); }
+    const bounce = 0.12 * Math.abs(Math.sin(2 * Math.PI * 1.5 * t)) * Math.max(0, 1 - t / 2.6), k = Math.min(1, t / 0.45);
+    const e3 = k * k * (3 - 2 * k), look = F.bowl.g.position.clone().setY(1.6);
+    if ((c.mark || c.win === 'bat') && F.bat && !F.bat.moving) {
+      const g = F.bat.g.position, h = S.d.hand, up = new T.Vector3(0.08 * h, 1, 0.25);
+      const now = new T.Vector3(0, -1, 0).applyQuaternion(S.bat.quaternion);
+      if (S.batRun) {
+        // he ran: the bat in his bottom hand, so the body goes up first and the bat with the hand
+        easeIn(F.bat, k, () => B3BODY.stand(F.bat, {hands: 'up', lean: -0.05, spread: 0.16, look}));
+        const hand = F.bat[h > 0 ? 'hR' : 'hL'].getWorldPosition(new T.Vector3());
+        placeBat(S.bat, hand, now.lerp(up, e3));
+      } else {                   // at the crease: the bat goes up and his hands, which hold it, with it
+        S.relax = 0;
+        setBat(S.bat.position.clone().lerp(new T.Vector3(g.x + 0.12 * h, 1.95, g.z - 0.1), e3), now.lerp(up, e3));
+      }
+    }
+    const cheer = f => { if (f && !f.moving) easeIn(f, Math.min(1, t / 0.3), () => B3BODY.stand(f, {hands: t > 0.25 ? 'cheer' : 'up', crouch: 0.04 + bounce, lean: -0.06, spread: 0.16, look})); };
+    if (c.win === 'bat') cheer(F.ns);
+    if (c.win === 'bowl' && !P.wk) [F.bowl, F.keep, ...S.field.map(x => x.fig)].forEach(cheer);
+  }
   function flash(text, color) {
     const f = S.wrap.querySelector('.b3-flash');
     f.textContent = text; f.style.color = color || '#fff'; f.classList.toggle('on', !!text);
@@ -3982,6 +4077,7 @@ const BAT3D = (() => {
     const w = e.wicket;
     const nb = e.extra === 'nb';
     P.nb = nb;
+    P.cel = celebOf(e);
     const say = (l, c, t) => { P.label = (nb ? 'NO BALL · ' : '') + l; P.color = nb ? '#f0b44a' : c; P.wk = c === '#ff5d5d'; if (t !== undefined) P.sayT = t; };
     const endT = () => P.path[P.path.length - 1].t;
 
@@ -4362,6 +4458,7 @@ const BAT3D = (() => {
     window.bat3dPlay = (intent, angle = 0) => played({intent, angle: angle * S.d.hand, at: S.last});
     window.bat3dTrack = (offered = true) => track(S.d, offered);
     window.bat3dFeet = k => setFeet(k);
+    window.bat3dRain = (text = 'Rain: a test shower') => rainStart(text);
     window.bat3dFlow = () => S && {st: S.st, bad: S.flow.bad.slice(), frameMs: S.frameMs, offset: timingOffset()};
     // the batter at time t (s from the ball's release) of the ball just played, as the replay shows it (the stroke
     // known from the start): for looking at a stroke frame by frame

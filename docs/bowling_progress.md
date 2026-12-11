@@ -131,7 +131,16 @@ with the built-in action; the overnight polish list is below, under Next action,
 
 ## Next action
 
-Steps 1-11 done once the step 10/11 commits are in. Next: the overnight improvement list: play several full innings
-(bowling and batting) and fix what feels slow, unclear or wrong; then extras, celebrations (wickets, fifties,
-hundreds, a win), rain (engine/rain.py), animation fixes (bat3dAt frame by frame), graphics (measure frame time
-before and after, build log 9.17; phones smooth). Keep the morning summary at the top of this file current.
+Overnight polish list (after steps 1-11):
+
+- [x] Play it: a T20 chase bowled in the browser (pace and spin, the TV camera, a wicket and its replay). Found
+  and fixed: Space did not skip on after the ball in bowl mode (build log 9.28).
+- [x] Celebrations: fifties, hundreds, 150s, 200s and the win in 3D (build log 9.29); wickets had them already.
+- [x] Rain: a shower in the 3D view after a rain break, measured free (build log 9.30).
+- [~] Animation: a computer late cut stepped through with bat3dAt from the side (before, at and after contact):
+  the body and bat move through the stroke without a broken pose. bat3dAt does not move the ball, so ball-on-bat
+  timing cannot be judged that way; the celebrations were checked by numbers (hands and bat heights), not frames.
+- [~] Graphics: the one new effect (rain) measured before and after and made free (build log 9.30). No other
+  graphics changes tonight: nothing measured as slow, and each change risks the phones.
+
+Next: commit the polish (run_all first, then test_ballphys, test_gear and test_shots again, which read bat3d.js).
