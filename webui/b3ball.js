@@ -403,6 +403,7 @@ const B3BALL = (() => {
   }
 
   return {rng, U, pickW, clamp, lerp, angDist, D2R, LEVELS, LEAD, setTiming, groundOf, wearOf, makeDelivery, contactAt, feetFit, judge, meet,
-    bowlerOf, BALLS, ballsFor, aimFor, releaseK, tiredK, bowlBall, ballSpeed, SD_LEN, SD_LINE, SPIN_LEN, STRAY};
+    bowlerOf, BALLS, ballsFor, aimFor, releaseK, tiredK, bowlBall, ballSpeed, SD_LEN, SD_LINE, SPIN_LEN, STRAY,
+    MISS, TOE};                      // (the view's words and its beaten-ball pose read where a miss starts and the toe is)
 })();
 if (typeof module !== 'undefined') module.exports = B3BALL;

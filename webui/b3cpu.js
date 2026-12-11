@@ -87,7 +87,8 @@ const B3CPU = (() => {
       if (leave) { intent = 'leave'; contact = null; why = 'left'; }
       else {
         const c = pick(r, {middle: 0.59, edge: 0.11, miss: 0.30});
-        contact = c; intent = c === 'middle' && r() < 0.45 ? 'ground' : 'block';
+        // (a yorker is dug out: blocked, not driven to a fielder)
+        contact = c; intent = c === 'middle' && len !== 'yorker' && r() < 0.45 ? 'ground' : 'block';
         if (c === 'miss') { dt = (lineOff > 0.1 ? 1 : -1) * (2.1 + 0.4 * r()); intent = r() < 0.5 ? 'ground' : 'block'; }
         if (c === 'edge') { edge = r() < 0.7 ? 'outside' : 'inside'; thick = true; dt = edge === 'outside' ? 1.1 : -1.1; }
         angle = intent === 'ground' ? angleFor(fmt, 1, len, r) : d.ideal || 0;

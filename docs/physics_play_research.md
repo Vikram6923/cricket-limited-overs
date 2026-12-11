@@ -1466,6 +1466,53 @@ spinner flat 103, stock 95, flighted 87. Swing 0.13 m both ways, cutters 0.54 m 
 no middled lbw, a caught-behind always a thin outside edge, the dots a mix (left, blocked, beaten, edged), at least
 six different strokes for fours.
 
+### 9.23 Bowling, steps 5 to 7: the view from the bowler's end, the page, the over's marks (2026-12-12)
+
+- **The states** (b3flow.js): the same table; the view is batting or bowling (`S.mode`), and each action belongs to
+  one of them: shot and feet the batter's, aim (between balls) and release (in the run-up) the bowler's. Tested
+  in tests/test_judge.py: neither can do the other's.
+- **The camera**: first 9.5 m behind the bowler's stumps at 2.6 m, as a player would stand: the umpire and the
+  non-striker were a wall in front of the pitch and the marker, 25 px of ring 22 m away, was lost (screenshots).
+  Now 24 m back, 4.6 m up, a 16.5-degree lens (25 on a phone), a little to the far side from his run-up: as
+  television's end-on camera, nearer; the umpire and non-striker small, the bowler at his mark at the edge of the
+  picture, the whole pitch in the middle. After the hit it rises and turns to the ball. The marker is 0.9 m across
+  with a 2 m line along the pitch (the pitch is foreshortened about 1 in 9 from there), drawn without the tone
+  curve and fog, which had washed it out.
+- **The release**: the meter's mark is the front foot landing, 0.3 s before the ball leaves the hand; the
+  window 0.12 s. The ball is drawn at the release (so a tap after it counts as none) and sent at once with where
+  it really pitched and passed the stumps (after its swing and turn), so the engine's answer is usually back
+  before the batter must swing; while it is not, the ball slows as it comes, as the batting view slows at contact.
+- **The batter** gets his stroke from b3cpu.js when the answer comes, his feet moved if it says so (down the pitch,
+  back), the swing started (`S.ptrT`) a tenth of a second before it, and where it met the bat from the result.
+  The rest is the batting view's own: the field, the run, the replay, the umpire.
+- **The page**: the chip *Bowl yourself*, its own setting, off by default; the answer carries `{ball}`; the 3D
+  view shows the engine's ball before the page moves on, as for a played shot.
+- **The over's marks**: each ball's pitch spot, coloured by its result, shown while he aims (kept for the over).
+
+Checked in the browser (T20, India bowling, Bumrah and Pandya): three overs bowled by script with every ball, aims
+moved, releases on time, late and not at all: dots, singles, a four, sixes (replayed), every stroke fitting its
+result (cover drive, flick, late cut, lofted drive, forward defence), no bad state moves, no page errors; at
+375x812 the balls in two columns at the bottom left and Bowl at the bottom right, off the pitch. The bowler's
+captured action (b3bowl.json, from the motion-capture pack) is not in this checkout, so he bowls with the built-in
+one (as the batting view does here).
+
+Found on the way: since 62fdbea bat3d.js read `MISS` and `TOE` (where a miss starts, where the toe is), which only
+b3ball.js defines inside its own scope, so a missed ball threw in the view (`strike`: "TOE is not defined") as soon
+as it was posed: in the nets a swing well late, and every beaten ball when bowling. b3ball.js exports them now;
+checked in the nets (a late swing: a miss, no error) and in the bowling over.
+
+### 9.24 Bowling, step 8: his control, tiredness and confidence, shown (2026-12-12)
+
+The scatter's k before the release (his control x tiredness x confidence) is drawn on the pitch as a pale band
+along the marker, one standard deviation each way (two balls in three pitch inside it: Bumrah's +-0.4 m, a
+part-timer's +-0.7 m), and said under the aim: the spread, *fresh* or *tiring* (past three overs in a spell), and
+*confident* or *rattled*. Confidence (plan 4.6) runs from -1 to 1 for each bowler through the match: each ball adds
+a fifth of its release grade, and 0.3 for a wicket, 0.1 for a dot, -0.2 for a four, -0.3 for a six or a wide, the
+older balls fading by 0.8 a ball; full confidence narrows his scatter to x0.9, none widens it to x1.1 (small next
+to the release, 0.7-1.6). Tested (tests/test_bowl3d.py): a metronome's lengths spread less than an average
+bowler's and a wayward one's more; eight overs into a spell 1.15 times more; confident less than rattled, along
+and across.
+
 ### 9.7 Open questions for the user
 
 1. ~~Go towards design C (step 5)?~~ Built (9.9). The engine change keeps its calibration exactly when the

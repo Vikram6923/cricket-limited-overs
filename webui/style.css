@@ -1299,6 +1299,29 @@ body.b3-maxed{overflow:hidden}
 .b3-go{position:absolute;left:50%;bottom:58px;transform:translateX(-50%);border:0;border-radius:99px;padding:10px 22px;font-weight:750;font-size:1rem;
   background:rgba(46,232,138,.92);color:#04210f;box-shadow:0 4px 16px rgba(0,0,0,.4);animation:b3pulse 1.6s ease-in-out infinite}
 @keyframes b3pulse{50%{transform:translateX(-50%) scale(1.06)}}
+/* bowling (bat3d.js: bowlUI): the balls he has, the words for his aim, the release meter; the batter's own controls go */
+.b3-bowl{position:absolute;left:8px;top:50%;transform:translateY(-50%);display:flex;flex-direction:column;align-items:flex-start;gap:6px;max-width:46%}
+.b3-kinds{display:flex;flex-direction:column;gap:4px;align-items:stretch}
+.b3-kinds button{border-radius:99px;border:1px solid rgba(255,255,255,.4);background:rgba(8,13,24,.62);color:#fff;font-weight:650;font-size:.78rem;padding:5px 10px;cursor:pointer}
+.b3-kinds button small{opacity:.6;margin-right:4px;font-size:.68rem}
+.b3-kinds button.on{background:#ffd84a;border-color:#ffd84a;color:#1d1600}
+.b3-aimw{white-space:nowrap;background:rgba(8,13,24,.62);color:#e8edf3;border-radius:8px;padding:3px 10px;font-size:.82rem}
+.b3-rel{position:absolute;left:50%;bottom:64px;transform:translateX(-50%);width:min(320px,70%);height:16px;border-radius:99px;background:rgba(8,13,24,.7);border:1px solid rgba(255,255,255,.35)}
+.b3-rel i{position:absolute;top:0;bottom:0}
+.b3-rel-win{background:rgba(46,232,138,.45);border-radius:4px}.b3-rel-mid{background:rgba(46,232,138,.95)}
+.b3-rel-dot{width:12px;height:12px;top:1px!important;margin-left:-6px;border-radius:50%;background:#fff;box-shadow:0 0 6px rgba(255,255,255,.8)}
+.b3-rel-w{position:absolute;left:0;right:0;bottom:20px;text-align:center;font-weight:750;font-size:.9rem;color:#fff;text-shadow:0 1px 3px #000}
+.b3-rel.done .b3-rel-dot{background:#ffd84a}
+.b3-bowl[hidden],.b3-rel[hidden]{display:none}
+.b3-bowling .b3-loft,.b3-bowling .b3-feet,.b3-bowling .b3-howbat,.b3-wrap:not(.b3-bowling) .b3-howbowl{display:none}
+/* (bowling: the Bowl button in the corner, off the middle of the pitch where the marker is) */
+.b3-bowling .b3-go{left:auto;right:12px;bottom:64px;transform:none;animation:b3pulse2 1.6s ease-in-out infinite}
+@keyframes b3pulse2{50%{transform:scale(1.06)}}
+/* a phone: the help panel says how to bowl, so the hint goes; the balls smaller; the aim's words at the top */
+@container b3 (max-width:820px){.b3-bowling .b3-hint{display:none}}
+@container b3 (max-width:520px){.b3-kinds button{font-size:.7rem;padding:3px 8px}
+  .b3-bowl{top:auto;bottom:62px;transform:none;max-width:60%}.b3-kinds{display:grid;grid-template-columns:1fr 1fr}.b3-aimw{font-size:.75rem}
+  .b3-bowling .b3-go{bottom:64px}}
 .b3-trk{position:absolute;right:12px;top:44px;z-index:3;border:1px solid rgba(255,255,255,.35);border-radius:99px;padding:7px 14px;font-weight:650;font-size:.85rem;
   background:rgba(12,16,24,.72);color:#e8edf3;cursor:pointer}
 .b3-trk:hover{background:rgba(30,38,52,.85)}

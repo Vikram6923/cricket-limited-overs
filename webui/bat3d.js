@@ -20,7 +20,7 @@ const BAT3D = (() => {
   let T = null, FX = null, LDR = null, GEAR = null, loading = null, S = null;
   const OFFSET_KEY = 'bat3d.offset', LOFT_KEY = 'bat3d.loft', LEVEL_KEY = 'bat3d.level';
   // the ball, and how a shot at it is judged (b3ball.js): drawn and judged there, without the scene
-  const {rng, U, pickW, clamp, lerp, angDist, D2R, LEVELS, LEAD, makeDelivery, contactAt, judge, meet} = B3BALL;
+  const {rng, U, pickW, clamp, lerp, angDist, D2R, LEVELS, LEAD, makeDelivery, contactAt, judge, meet, BALLS, ballsFor, aimFor, bowlBall, MISS, TOE} = B3BALL;
   const levelOf = () => { try { const v = localStorage.getItem(LEVEL_KEY); return LEVELS[v] ? v : 'normal'; } catch (e) { return 'normal'; } };
   let NEXT = null;                   // bowls the next ball (captain.js: onNext), for a tap on the view between balls
   const SLOW = 0.07;                 // the time scale at contact while the engine's answer is on its way
@@ -1040,6 +1040,8 @@ const BAT3D = (() => {
     wrap.innerHTML = `<canvas class="b3-canvas" aria-label="Batting view: swipe at the ball to play a shot"></canvas><div class="b3-vig"></div>
       <div class="b3-top"><span><span class="b3-score"></span><span class="b3-who"></span><span class="b3-pitch"></span></span><span class="b3-speed"></span></div>
       <button class="b3-go" type="button" hidden>&#9654; Bowl</button>
+      <div class="b3-bowl" hidden><div class="b3-kinds" role="radiogroup" aria-label="The ball"></div><div class="b3-aimw"></div></div>
+      <div class="b3-rel" hidden aria-hidden="true"><i class="b3-rel-win"></i><i class="b3-rel-mid"></i><i class="b3-rel-dot"></i><span class="b3-rel-w"></span></div>
       <button class="b3-trk" type="button" hidden title="Ball tracking of the last ball (T)">&#x25CE; Tracking</button>
       <div class="b3-flash"></div><div class="b3-fb"></div>
       <div class="b3-hk" hidden></div>
@@ -1063,14 +1065,19 @@ const BAT3D = (() => {
         <p class="b3-cal-out muted small"></p>
         <button class="btn sec sm b3-cal-x" type="button">Close</button></div>
       <div class="b3-panel" hidden>
-        <b>Batting</b>
+        <div class="b3-howbowl"><b>Bowling</b>
+        <p><b>Aim</b>: drag on the pitch (or the arrow keys) to put the marker where the ball should pitch. Its colour and word tell you the length: yorker, full, good length, short. Pick the <b>ball</b> above (or keys <kbd>1</kbd>&ndash;<kbd>6</kbd>): a quick’s swing both ways, the slower ball, the bouncer and the yorker; a spinner’s stock ball, his variations, flatter or flighted.</p>
+        <p><b>Release</b>: tap (or <kbd>Space</kbd>) as the dot crosses the green mark, when his front foot lands. On time, the ball goes nearer the marker; off it, further away; very late, and his foot may be over the line (a no-ball). Not tapping at all is a middling release.</p>
+        <p>The batter is the engine’s. Where your ball pitches and passes the stumps tilts what happens, as it did for real bowlers who bowled there: full and straight takes wickets and goes for runs, a good length outside off is hard to score from, short and wide is punished. The same length over and over is read: a yorker every ball loses its surprise.</p>
+        <p class="muted small">The marks on the pitch are this over’s balls: grey a dot, blue runs, green a four or a six, red a wicket.</p></div>
+        <div class="b3-howbat"><b>Batting</b>
         <p><b>Swipe</b> across the ball as it reaches you, in the direction you want to hit it: up is straight back past the bowler, right and left go square. A mouse drag works the same.</p>
         <p><b>Tap</b> to defend. <b>Don’t touch</b> to leave it (not if it is hitting the stumps). <b>Loft</b> hits it in the air: more sixes, more catches.</p>
         <p><b>Footwork</b> is yours if you want it: as the bowler runs in or the ball comes, the pad on the left (or a key) sends you <b>Out</b> down the pitch, <b>Front</b> or <b>Back</b>, or across (<b>&#9664;</b> <b>&#9654;</b>). Left alone, the length picks your foot. Going out early gets you further: it turns a spinner’s length ball into a half-volley, but miss it and you can be stumped. Moving across opens up the other side: away to leg for the inside-out drive and the cut, across to off for the scoop and the paddle.</p>
         <p>Keys: arrows to hit, two together for the diagonals (<kbd>↑</kbd><kbd>→</kbd> is a drive through the off side, <kbd>↓</kbd> goes behind: the scoop and the ramp); <kbd>W</kbd> front, <kbd>S</kbd> back, <kbd>E</kbd> out, <kbd>A</kbd> <kbd>D</kbd> across; <kbd>Space</kbd> to defend, <kbd>L</kbd> for loft (or hold <kbd>Shift</kbd>), <kbd>N</kbd> for night, <kbd>F</kbd> for full screen. Between balls, tap the view (or press <kbd>Space</kbd>) to bowl the next one.</p>
         <p>The shot follows the ball, your feet and your swipe: drives to a full ball, cuts and pulls to a short one, the sweep and the reverse sweep to a spinner, a flick off the pads, the helicopter to a yorker. Behind you: the scoop over the keeper, the paddle, the ramp over the slips to a short one. These are riskier, and want the right ball.</p>
         <p>Timing matters most, then playing with the line. Your batter’s rating and how settled they are widen the timing window.</p>
-        <p>Late takes the outside edge, early the inside edge, playing across the line the leading edge; well out, you miss it. A ball that seams or turns late can find the edge of a good swing.</p>
+        <p>Late takes the outside edge, early the inside edge, playing across the line the leading edge; well out, you miss it. A ball that seams or turns late can find the edge of a good swing.</p></div>
         <p><button class="btn sec sm b3-nets-go" type="button">Practise in the nets</button> <span class="muted small">Balls that do not count, from the bowler you pick, with a chart of your timing.</span></p>
         <div class="b3-level" role="radiogroup" aria-label="How hard"><span>Level</span>${Object.entries(LEVELS).map(([k, v]) => `<button type="button" data-lv="${k}">${v.word}</button>`).join('')}</div>
         <p class="muted small">Easy gives a wider timing window, Hard a narrower one (the batter’s rating still counts).</p>
@@ -1204,6 +1211,22 @@ const BAT3D = (() => {
     aid.add(new T.Mesh(new T.CircleGeometry(0.2, 28), aidM({opacity: 0.45})), new T.Mesh(new T.RingGeometry(0.2, 0.3, 28), aidM({opacity: 0.95})));
     for (const m of aid.children) m.rotation.x = -Math.PI / 2;
     aid.position.y = 0.01; aid.visible = false; scene.add(aid);
+    // bowling: the marker where he aims (aimShow colours it by the length), and this over's balls where they pitched
+    const aimM = new T.Group(), aimMat = o => aidM({toneMapped: false, fog: false, ...o});     // (its colours as they are: the long lens's fog and the tone curve washed them out)
+    // (seen from 30-45 m back on a long lens the pitch is foreshortened about 1 in 9: a ball's width would be a
+    // pixel or two high, so it is drawn 0.9 m across, filled, with a line 2 m along the pitch, as games draw theirs)
+    aimM.add(new T.Mesh(new T.CircleGeometry(0.3, 32), aimMat({opacity: 0.6})), new T.Mesh(new T.RingGeometry(0.3, 0.45, 32), aimMat({opacity: 1})),
+      new T.Mesh(new T.PlaneGeometry(0.05, 2.0), aimMat({opacity: 0.85, color: '#ffffff'})));
+    for (const m of aimM.children) m.rotation.x = -Math.PI / 2;
+    // his spread along the pitch (aimShow sizes it): two in three of his balls pitch inside the band
+    const band = new T.Mesh(new T.PlaneGeometry(1, 1), aimMat({opacity: 0.22, color: '#ffffff'}));
+    band.rotation.x = -Math.PI / 2; band.position.y = -0.001; aimM.add(band); aimM.userData.band = band;
+    aimM.position.y = 0.012; aimM.visible = false; scene.add(aimM);
+    const overG = new T.Group(); overG.visible = false; scene.add(overG);
+    for (let i = 0; i < 10; i++) {
+      const m = new T.Mesh(new T.CircleGeometry(0.14, 18), aimMat({opacity: 0.95, color: '#9aa4b2'}));
+      m.rotation.x = -Math.PI / 2; m.position.y = 0.011; m.visible = false; overG.add(m);
+    }
     // the trail a struck ball leaves on its way out (trailStep): a ribbon turned to the camera, a few pixels wide
     // however far the ball is, fading behind it
     const trG = new T.BufferGeometry(), trIdx = [];
@@ -1241,9 +1264,10 @@ const BAT3D = (() => {
     const hkObj = {g: hkG, lane, zone, zoneEdge, pitchMk, impMk, ball: hkBall, pathM, predM, path: null, pred: null};
 
     const lit = {env, hemi, sky, skyD, stars, ground, boardM, lamp, stands: [[people, '#ffffff', '#5d6578'], [concrete, '#8d939c', '#3e434d'], [tierM, '#5c636e', '#2b2f37'], [roofM, '#e9ecef', '#4a505c']], glows, fills, sunDay: sun.position.clone(), flood: towers[3], towerXZ: towers.map(t => [t.x, t.z])};
-    S = {wrap, canvas, renderer, scene, camera, sun, lit, hkObj, blobI, floodI, night: lsGetN(NIGHT_KEY, 1) === 1, near, far, ballM, ballSh, puff, dust, aid, trail, trailPts: [], pitchM: pitch, scuffs: [], figs: {}, bat: null, raf: 0, last: 0, st: 'idle',
+    S = {wrap, canvas, renderer, scene, camera, sun, lit, hkObj, blobI, floodI, night: lsGetN(NIGHT_KEY, 1) === 1, near, far, ballM, ballSh, puff, dust, aid, aimM, overG, trail, trailPts: [], pitchM: pitch, scuffs: [], figs: {}, bat: null, raf: 0, last: 0, st: 'idle',
       look: new T.Vector3(0, 0.8, -14), camPos: new T.Vector3(0, 2.3, 5.8), loft: lsGetN(LOFT_KEY, 0) === 1, hi: lsGetN(GFX_KEY, PHONE ? 0 : 1) === 1,
-      aidOn: lsGetN(AID_KEY, 0) === 1, fxQ: lsGetN(FXQ_KEY, 3), replayOn: lsGetN(REPLAY_KEY, 1) === 1, tv: lsGetN(CAM_KEY, 0) === 1};
+      aidOn: lsGetN(AID_KEY, 0) === 1, fxQ: lsGetN(FXQ_KEY, 3), replayOn: lsGetN(REPLAY_KEY, 1) === 1, tv: lsGetN(CAM_KEY, 0) === 1,
+      mode: 'bat', overBalls: [], aims: {}};
     S.flow = B3FLOW.machine(S);                       // S.st's moves, checked against one table (b3flow.js)
     const ro = new ResizeObserver(() => resize()); ro.observe(wrap);
     // if the GPU drops the context anyway (a driver reset, a sleeping laptop), three.js rebuilds it when the browser
@@ -1485,6 +1509,7 @@ const BAT3D = (() => {
   }
   function camFov() {
     const a = S.camera.aspect || 1;
+    if (S.mode === 'bowl' && !S.tv) return a < 0.9 ? 25 : 16.5;
     return S.tv ? (a < 0.9 ? 12 : 8.5) : (a < 0.9 ? 52 : 40);
   }
   function setCam(tv) {
@@ -1495,6 +1520,7 @@ const BAT3D = (() => {
   /* the batter's camera: behind him and off his line, so the length spot shows past him; to a spinner a little
      higher, to see over the keeper standing up to the stumps */
   function batCam() {
+    if (S.mode === 'bowl') { bowlCam(); return; }
     S.camPos.set(0.62 * S.d.hand, S.d.spin ? 3.2 : 2.75, 5.8); S.look.set(0.1 * S.d.hand, S.d.spin ? 0.55 : 0.7, -14);
   }
   function resetCamOnly() {
@@ -1551,7 +1577,10 @@ const BAT3D = (() => {
   }
   const render = () => {
     // the footwork pad only while it can be used (from between balls to the shot), out of the way of what follows
-    const fo = S.flow.is('ready', 'runup', 'flight') && !S.shot;
+    const fo = S.flow.is('ready', 'runup', 'flight') && !S.shot && S.mode !== 'bowl';
+    // bowling: the balls, the marker and the over's marks only while he aims (not over the last ball's result)
+    const ai = S.mode === 'bowl' && S.st === 'ready' && !S.shot;
+    if (ai !== S.aimOn) { S.aimOn = ai; S.wrap.querySelector('.b3-bowl').hidden = !ai; S.aimM.visible = S.overG.visible = ai; }
     if (fo !== S.feetOn) { S.feetOn = fo; S.wrap.classList.toggle('b3-nofeet', !fo); }
     crowdStep();
     floodShadows();
@@ -1576,8 +1605,10 @@ const BAT3D = (() => {
       return f;
     };
     const h = d.hand;
-    const batCol = (typeof tcol === 'function' && tcol(q.team).c) || '#2f6fdf';
-    const opp = (typeof CAP !== 'undefined' && (CAP.teams || []).find(t => t && t !== q.team)) || '';
+    // (bowling, the question is the fielding side's: its team bowls and the other bats)
+    const mine = q.team, other = (typeof CAP !== 'undefined' && (CAP.teams || []).find(t => t && t !== q.team)) || '';
+    const batTeam = S.mode === 'bowl' ? other : mine, opp = S.mode === 'bowl' ? mine : other;
+    const batCol = (typeof tcol === 'function' && batTeam && tcol(batTeam).c) || '#2f6fdf';
     const bowlCol = (typeof tcol === 'function' && opp && tcol(opp).c) || '#d6a640';
     // each side's kit: the team's colour, its accent on the trims, its own colour for the writing; the players'
     // names and numbers on their backs (a number from the name; the fielders get one each)
@@ -1588,7 +1619,7 @@ const BAT3D = (() => {
       return {accent: acc || undefined, text: (c && c.f) || '#ffffff', short: c ? c.short : '', badge: c ? c.c : undefined,
         name: sur, num: 1 + Math.floor(rng('num|' + (name || seed) + t)() * 98)};
     };
-    const kit = (seed, o) => ({seed, legs: o.legs, kit: sideKit(q.team, seed, seed), ...o});
+    const kit = (seed, o) => ({seed, legs: o.legs, kit: sideKit(batTeam, seed, seed), ...o});
     // helmets in the team's colour: a dark shade of a dark kit, the accent of a light one (Australia's green)
     const helmetOf = t => {
       const c = TC(t);
@@ -1596,13 +1627,13 @@ const BAT3D = (() => {
       const col = new T.Color(c.c), lum = 0.2126 * col.r + 0.7152 * col.g + 0.0722 * col.b;
       return lum > 0.35 && c.a && c.a[0] === '#' ? c.a : '#' + col.multiplyScalar(0.42).getHexString();
     };
-    add('bat', person(batCol, kit(q.striker.name, {look: q.striker.look, pads: true, gloves: '#f4f4f4', helmet: helmetOf(q.team), legs: batCol})), -0.42 * h, -1.05, h * Math.PI / 2);
+    add('bat', person(batCol, kit(q.striker.name, {look: q.striker.look, pads: true, gloves: '#f4f4f4', helmet: helmetOf(batTeam), legs: batCol})), -0.42 * h, -1.05, h * Math.PI / 2);
     S.bat0 = S.figs.bat.g.position.clone();                 // where he takes guard (his footwork moves him from it)
     const batId = p => p && p.look && p.look.gear && p.look.gear.bat, bladeOf = p => p && p.look && p.look.gear && p.look.gear.blade;
     S.bat = makeBat(batId(q.striker), bladeOf(q.striker)); S.scene.add(S.bat);
 
     // the non-striker backs up as the bowler runs in (from 0.5 m to 1.6 m out of his ground), bat in hand
-    add('ns', person(batCol, kit(q.non_striker && q.non_striker.name, {look: q.non_striker && q.non_striker.look, pads: true, gloves: '#f4f4f4', helmet: helmetOf(q.team), legs: batCol})), -(Math.sign(d.relX) || 1) * 1.1, -BP.PITCH_LEN + 1.6, 0);   // the far side from the bowler's run-in
+    add('ns', person(batCol, kit(q.non_striker && q.non_striker.name, {look: q.non_striker && q.non_striker.look, pads: true, gloves: '#f4f4f4', helmet: helmetOf(batTeam), legs: batCol})), -(Math.sign(d.relX) || 1) * 1.1, -BP.PITCH_LEN + 1.6, 0);   // the far side from the bowler's run-in
     S.nsBat = makeBat(batId(q.non_striker), bladeOf(q.non_striker)); S.scene.add(S.nsBat);
     // the umpire stands a little to the other side from where the bowler runs past him
     add('ump', person('#f2f2f2', {seed: 'ump' + q.over, hat: '#f2f2f2', legs: '#23262b'}), -(Math.sign(d.relX) || 1) * 0.32, -BP.PITCH_LEN - 2.3, 0);
@@ -1650,6 +1681,9 @@ const BAT3D = (() => {
       SND.wake();
       // what a tap does is what the state allows (b3flow.js): end the tracking, bowl the next ball, or start a swipe
       if (S.flow.can('untrack')) { ev.preventDefault(); trkStop(); return; }
+      if (S.flow.can('release')) { ev.preventDefault(); release(ev.timeStamp); return; }
+      if (S.flow.can('aim')) { ev.preventDefault(); c.setPointerCapture(ev.pointerId); S.aimPtr = ev.pointerId; aimAtScreen(ev); return; }
+      if (S.mode === 'bowl') return;
       if (S.flow.can('next') && NEXT && S.q && !S.goBusy) { ev.preventDefault(); goNext(); return; }
       if (!S.flow.can('shot') || S.shot) return;
       c.setPointerCapture(ev.pointerId);
@@ -1659,6 +1693,7 @@ const BAT3D = (() => {
       ev.preventDefault();
     });
     c.addEventListener('pointermove', ev => {
+      if (S.aimPtr === ev.pointerId && S.flow.can('aim')) { aimAtScreen(ev); return; }
       if (S.swp && S.swp.id === ev.pointerId) swipeDraw(ev);
       const p = S.ptr;
       if (!p || p.id !== ev.pointerId || S.shot) return;
@@ -1671,13 +1706,14 @@ const BAT3D = (() => {
       played({intent: S.loft ? 'loft' : 'ground', angle: sa * S.d.hand, at: ev.timeStamp});
     });
     c.addEventListener('pointerup', ev => {
+      if (S.aimPtr === ev.pointerId) { S.aimPtr = null; return; }
       if (S.swp && S.swp.id === ev.pointerId) swipeEnd();
       const p = S.ptr;
       if (!p || p.id !== ev.pointerId) return;
       S.ptr = null;
       if (!S.shot) played({intent: 'block', at: p.t});
     });
-    c.addEventListener('pointercancel', () => { S.ptr = null; if (S.swp) swipeEnd(); });
+    c.addEventListener('pointercancel', () => { S.ptr = null; S.aimPtr = null; if (S.swp) swipeEnd(); });
     S.wrap.querySelector('.b3-loft').onclick = () => setLoft(!S.loft);
     S.keys = ev => {
       // (shown: in the page, or in full screen, where it is fixed and so has no offsetParent)
@@ -1692,6 +1728,7 @@ const BAT3D = (() => {
       if (ev.key === 'Escape' && S.full && !document.fullscreenElement) { setFull(false); return true; }
       if ((ev.key === 't' || ev.key === 'T') && S.flow.can('track') && S.lastHk) { trkStart(); return true; }
       if (S.flow.can('untrack')) { if (ev.key === ' ' || ev.key === 'Enter' || ev.key === 'Escape' || ev.key === 't' || ev.key === 'T') { trkStop(); return true; } return false; }
+      if (S.mode === 'bowl') return bowlKey(ev);
       if (NETS && S.flow.can('next') && (ev.key === ' ' || ev.key === 'Enter')) { goNext(); return true; }
       if (S.flow.can('skip')) {
         if (ev.key === ' ' || ev.key === 'Enter') { skip(); return true; }
@@ -1717,6 +1754,10 @@ const BAT3D = (() => {
         feetKey(f === 'L' ? -1 : f === 'R' ? 1 : f);
       });
     }
+    S.wrap.querySelector('.b3-kinds').addEventListener('click', ev => {
+      const b = ev.target.closest('button[data-k]');
+      if (b && S.flow.can('aim')) setKind(b.dataset.k);
+    });
     S.wrap.addEventListener('click', ev => {
       if (ev.target !== c) return;
       if (S.flow.can('skip')) skip();
@@ -1789,6 +1830,204 @@ const BAT3D = (() => {
     const side = k === 'off' || k === 'leg' ? ((k === 'off' ? 1 : -1) * (S.d ? S.d.hand : 1) * (S.tv ? -1 : 1) > 0 ? 'R' : 'L') : k;
     for (const b of S.wrap.querySelectorAll('.b3-feet button')) b.classList.toggle('on', !!k && b.dataset.f === side);
     S.wrap.querySelector('.b3-feet').classList.toggle('used', !!k);
+  }
+
+  /* ------------------------------------------------------------------ bowling (docs/bowling_plan.md) */
+  /* The person bowls; the batter is the engine's. Between balls he aims (a marker on the pitch, dragged or moved with
+     the arrows; its colour and word the length) and picks the ball (ballsFor: keys 1-6). Bowl starts the run-up; a
+     tap as the meter's dot crosses its mark (his front foot landing, REL_LEAD before the release) is the release: how
+     near the ball goes to the marker (bowlBall: releaseK). At the release the ball is drawn (bowlBall, makeDelivery)
+     and sent; the engine rolls the outcome given where it pitched and passed; the computer's batter (b3cpu.js) plays
+     the stroke that shows it, and the rest is the batting view's (plan, the field, the replay). */
+  // well back behind the stumps on a longer lens, as television's camera at that end (TV_POS, nearer and lower):
+  // the umpire and the non-striker small in front, not a wall, and the whole pitch in sight for aiming. A little
+  // to the other side from where he runs in: standing at his mark 10 m in front, he is at the edge of the picture,
+  // not in front of the pitch
+  const BOWL_POS = [0.6, 4.6, -BP.PITCH_LEN - 24], BOWL_LOOK = [0, 0.2, -9.5];
+  // the release: the mark is the front foot landing, 0.3 s before the ball is let go (a quick's back foot to release
+  // is about 0.15-0.2 s and the front foot lands half way: Worthington et al. 2013; a round number for the eye). The
+  // window is 0.12 s (x the level): on time is a quarter of it (30 ms), its edge 120 ms
+  const REL_LEAD = 0.3, REL_W = 0.12, REL_SPAN = 0.6;
+  const LEN_COL = {yorker: '#ff8a5c', full: '#ffd84a', good: '#2ee88a', short: '#4aa8ff', 'full toss': '#ff5d5d'};
+  const bowlSide = () => -(Math.sign(S.d.relX) || 1);
+  function bowlCam() {
+    S.camPos.set(BOWL_POS[0] * bowlSide(), BOWL_POS[1], BOWL_POS[2]); S.look.set(...BOWL_LOOK);
+  }
+  /* his balls, his aim (kept for him from ball to ball and over to over), the over's marks */
+  function bowlUI(q) {
+    const on = S.mode === 'bowl';
+    S.aimOn = null;                                          // (shown or not by render)
+    relShow(false);
+    if (!on) return;
+    const kinds = ballsFor(q), name = q.bowler.name, prev = S.aims[name];
+    S.kinds = kinds;
+    S.aim = prev && kinds.includes(prev.kind) ? prev : {...aimFor(q, kinds[0]), kind: kinds[0]};
+    S.aims[name] = S.aim;
+    S.wrap.querySelector('.b3-kinds').innerHTML = kinds.map((k, i) =>
+      `<button type="button" data-k="${k}" role="radio" title="${BALLS[k]} (${i + 1})"><small>${i + 1}</small>${BALLS[k]}</button>`).join('');
+    setKind(S.aim.kind, true);
+    overShow();
+  }
+  function setKind(k, keep) {
+    if (!S.kinds || !S.kinds.includes(k)) return;
+    if (!keep) { S.aim = {...aimFor(S.q, k, S.aim), kind: k}; S.aims[S.q.bowler.name] = S.aim; }
+    for (const b of S.wrap.querySelectorAll('.b3-kinds button')) {
+      const on = b.dataset.k === k;
+      b.classList.toggle('on', on); b.setAttribute('aria-checked', on ? 'true' : 'false');
+    }
+    aimShow();
+  }
+  /* the marker where he aims, coloured by the length it would be at his pace, and the words for it */
+  function aimShow() {
+    const a = S.aim, h = S.d.hand, b = B3BALL.bowlerOf(S.q);
+    a.y = clamp(a.y, -0.5, 14); a.line = clamp(a.line, -1.2, 1.4);
+    S.aimM.position.set(a.line * h, 0.012, -a.y);
+    const len = a.y < 0.25 ? 'full toss' : HK.word(a.y, b.spin, b.pace || (b.spin ? 22 : 36));
+    for (const m of S.aimM.children.slice(0, 2)) m.material.color.set(LEN_COL[len]);
+    const line = a.line < -0.3 ? 'down leg' : a.line < -0.12 ? 'on the pads' : a.line <= 0.12 ? 'at the stumps'
+      : a.line <= 0.35 ? 'outside off' : 'wide of off';
+    const L = len === 'full toss' ? 'Full toss' : LEN_WORD[len];
+    // his form (plan 4.2, 4.6): the spread his control, tiredness and confidence give at a middling release, drawn
+    // as a band along the pitch (one sd each way: two balls in three pitch inside it) and said in words
+    const k = formK(), sd = B3BALL.SD_LEN * k * (b.spin ? B3BALL.SPIN_LEN : 1), band = S.aimM.userData.band;
+    band.scale.set(0.9, 2 * sd, 1);
+    const tired = B3BALL.tiredK(b.spin, S.q.bowler.spell), c = confOf();
+    const form = [`spread &plusmn;${sd.toFixed(1)} m`, tired > 1.001 ? `<span class="bad">tiring</span>` : 'fresh',
+      c > 0.35 ? '<span class="ok">confident</span>' : c < -0.35 ? '<span class="bad">rattled</span>' : ''].filter(Boolean).join(' · ');
+    S.wrap.querySelector('.b3-aimw').innerHTML = `<b style="color:${LEN_COL[len]}">${L}</b>, ${line} <span class="muted">${a.y.toFixed(1)} m</span><br><small>${form}</small>`;
+    if (S.st === 'ready') render();
+  }
+  /* his confidence (plan 4.6), -1 to 1, kept for him through the match: each ball moves it by his release (its
+     grade, -1 to 1, a fifth of it) and what came of it (a wicket up 0.3, a dot 0.1; a four down 0.2, a six or a
+     wide 0.3), the older balls fading (x0.8 a ball). Full confidence narrows his scatter to x0.9, none widens it to
+     x1.1 (as MLB The Show's pitcher's confidence; the size is judgement, small next to the release's 0.7-1.6). */
+  const confOf = () => (S.confs && S.q && S.confs[S.q.bowler.name]) || 0;
+  const confK = () => 1 - 0.1 * confOf();
+  /* the k his scatter has before the release: his control x tiredness x confidence */
+  const formK = () => {
+    const b = B3BALL.bowlerOf(S.q);
+    return clamp(S.q.bowler.control || 1, 0.6, 1.5) * B3BALL.tiredK(b.spin, S.q.bowler.spell) * confK();
+  };
+  function confNote(e) {
+    if (!S.bowled || !e) return;
+    S.confs = S.confs || {};
+    const n = S.q.bowler.name, old = S.confs[n] || 0;
+    const res = e.wicket && e.wicket !== 'run_out' ? 0.3 : e.extra === 'w' ? -0.3 : e.runs >= 6 ? -0.3 : e.runs >= 4 ? -0.2 : !e.runs && !e.extra ? 0.1 : 0;
+    S.confs[n] = clamp(0.8 * old + 0.2 * (S.bowled.q || 0) + res, -1, 1);
+  }
+  /* the pitch under the finger: the camera's ray to the ground */
+  function aimAtScreen(ev) {
+    const r = S.canvas.getBoundingClientRect(), C = S.camera;
+    const v = new T.Vector3(((ev.clientX - r.left) / r.width) * 2 - 1, -((ev.clientY - r.top) / r.height) * 2 + 1, 0.5).unproject(C).sub(C.position);
+    if (v.y >= -1e-4) return;
+    const t = -C.position.y / v.y, x = C.position.x + v.x * t, z = C.position.z + v.z * t;
+    S.aim.y = -z; S.aim.line = x * S.d.hand;
+    aimShow();
+  }
+  /* keys while he bowls: 1-6 the ball, the arrows the aim (up the screen is up the pitch, towards the batter: fuller),
+     Space or Enter bowls, then lets it go */
+  function bowlKey(ev) {
+    const k = ev.key;
+    if (S.flow.can('release') && (k === ' ' || k === 'Enter')) { release(ev.timeStamp); return true; }
+    if (!S.flow.can('aim')) return S.flow.is('runup', 'flight', 'wait');
+    if (/^[1-9]$/.test(k) && S.kinds && S.kinds[+k - 1]) { setKind(S.kinds[+k - 1]); return true; }
+    const step = ev.shiftKey ? 0.05 : 0.25, side = 0.04 * S.d.hand;   // (screen right is the camera's -x)
+    if (k === 'ArrowUp') { S.aim.y -= step; aimShow(); return true; }
+    if (k === 'ArrowDown') { S.aim.y += step; aimShow(); return true; }
+    if (k === 'ArrowLeft') { S.aim.line += side; aimShow(); return true; }
+    if (k === 'ArrowRight') { S.aim.line -= side; aimShow(); return true; }
+    if ((k === ' ' || k === 'Enter') && S.flow.can('next')) { goNext(); return true; }
+    return false;
+  }
+  /* the release meter: a dot running to the mark (the front foot landing), the window green round it */
+  const relW = () => REL_W * (LEVELS[levelOf()] || LEVELS.normal).w;
+  function relShow(on) {
+    const el = S.wrap.querySelector('.b3-rel');
+    el.hidden = !on || levelOf() === 'easy';
+    if (!on) return;
+    const w = 50 * relW() / REL_SPAN;
+    el.querySelector('.b3-rel-win').style.cssText = `left:${50 - w}%;width:${2 * w}%`;
+    el.querySelector('.b3-rel-mid').style.cssText = `left:${50 - w / 4}%;width:${w / 2}%`;
+    el.querySelector('.b3-rel-w').textContent = '';
+    el.classList.remove('done');
+  }
+  function relStep() {
+    if (S.relTap !== null) return;
+    const x = clamp(50 + 50 * (S.realT - (S.runup - REL_LEAD)) / REL_SPAN, 0, 100);
+    S.wrap.querySelector('.b3-rel-dot').style.left = `${x}%`;
+  }
+  function release(ts) {
+    if (S.relTap !== null || S.bowled) return;
+    const t = S.realT + Math.max(0, (ts - S.last) / 1000);           // (the tap's own time, since the last frame)
+    const e = (t - (S.runup - REL_LEAD)) / relW();
+    S.relTap = e;
+    const el = S.wrap.querySelector('.b3-rel');
+    el.querySelector('.b3-rel-dot').style.left = `${clamp(50 + 50 * e * relW() / REL_SPAN, 0, 100)}%`;
+    el.querySelector('.b3-rel-w').textContent = relWord(e);
+    el.classList.add('done');
+    SND.wake();
+  }
+  const relWord = e => (e === null || e === undefined ? 'No release' : Math.abs(e) <= 0.25 ? 'Perfect release'
+    : Math.abs(e) <= 1 ? `Good, ${e < 0 ? 'early' : 'late'}` : e < 0 ? 'Too early' : 'Too late');
+  /* he lets it go: the ball drawn from his aim and release, the batter's ball made from it, and sent */
+  function letGo() {
+    const q = S.q, a = S.aim, e = S.relTap === null ? null : S.relTap;
+    const bowled = bowlBall(q, {kind: a.kind, aim: {y: a.y, line: a.line}, e, level: levelOf(), conf: confK()});
+    const d = makeDelivery(q, bowled);
+    S.d = d; S.bowled = bowled; S.waitFrom = 0;
+    S.bowlD.rel.set(...d.path[0].p);
+    if (S.relTap === null) { S.wrap.querySelector('.b3-rel-w').textContent = relWord(null); S.wrap.querySelector('.b3-rel').classList.add('done'); }
+    setTimeout(() => { if (S && S.mode === 'bowl' && !S.flow.is('runup')) relShow(false); }, 900);
+    // what the engine is told: where it really pitched and passed his stumps (with the swing and turn), as shown
+    const st = d.stumpsAt || d.contact, r2 = v => Math.round(v * 1000) / 1000;
+    const rec = {kind: bowled.kind, y: d.bounce && !d.ft ? r2(-d.bounce.p[2]) : bowled.y, line: st ? r2(st.p[0] * d.hand) : bowled.line,
+      speed: Math.round(d.speed * 36) / 10, q: bowled.q, nb: !!bowled.nb, spin: !!d.spin, aim: bowled.aim};
+    S.bowledRec = rec;
+    if (S.onBall) S.onBall(rec);
+  }
+  /* the engine's ball, shown by the computer's batter (b3cpu.js): the stroke, when he swings (in timing windows from
+     the moment), where it met the bat; the rest as played() does it for the person's swipe */
+  function cpuPlay(e) {
+    const d = S.d, cs = B3CPU.shotFor(d, e, S.q);
+    if (cs.fw && !S.fw) { S.fw = {kind: cs.fw.kind, t0: S.simT, adv: cs.fw.adv || 0}; contactAt(d, S.fw); }
+    const shot = {intent: cs.intent, angle: cs.angle, fw: S.fw, feet: S.fw ? S.fw.kind : null, cpu: cs.why};
+    if (shot.intent === 'block' || shot.intent === 'leave') shot.angle = cs.contact === 'edge' || cs.contact === 'miss' ? cs.angle : d.ideal;
+    shot.stroke = shot.intent === 'leave' ? null : cs.stroke || B3SHOT.choose(d, shot);
+    const W = judge(d, {...shot, t: d.tc - LEAD}, S.q).W || 75;
+    shot.t = Math.max(S.simT, d.tc - LEAD + cs.dt * W / 1000);
+    shot.err = cs.dt * W; shot.W = W; shot.dirOk = null;
+    shot.q = cs.contact === 'miss' ? -0.6 : cs.contact === 'edge' ? -0.25 : shot.intent === 'leave' ? 0.2 : shot.intent === 'block' ? 0.35
+      : e.wicket ? 0.05 : (e.runs || 0) >= 4 ? 0.8 : 0.45;
+    S.shot = shot;
+    const late = (d.stumpsAt ? d.stumpsAt.t : d.tc + 0.06) - 0.015;
+    S.tcEff = shot.intent === 'leave' ? Math.max(d.tc, S.simT) : clamp(shot.t + LEAD, d.tc - 0.04, Math.max(d.tc, late));
+    S.ptrT = Math.max(S.simT, shot.t - 0.1);                   // the downswing starts (preAt)
+    if (cs.contact) {
+      const m = meet(d, shot, S.q, S.tcEff) || {u: 0, v: 0, uM: 0, moved: 0};
+      shot.meet = {...m, cls: cs.contact, edge: cs.edge, thick: cs.thick};
+      if (cs.contact === 'miss') { shot.meet.u = Math.sign(cs.dt || 1) * (95 + Math.abs(cs.dt) * 20); shot.meet.v = Math.max(m.v || 0, -100); }
+      if (cs.contact === 'middle') shot.meet.v = clamp(m.v || 0, -100, 100);
+      shot.contact = cs.contact;
+    } else { shot.meet = null; shot.contact = null; }
+    if (shot.contact === 'miss' && d.padT < S.tcEff) S.tcEff = Math.max(d.padT, S.simT);
+    S.contact = BP.at(d.path, S.tcEff);
+    S.track = shot.contact === 'miss' || shot.intent === 'leave' ? track(d, shot.intent !== 'leave') : null;
+  }
+  /* this over's balls where they pitched, coloured by what came of them */
+  function overNote(e) {
+    const d = S.d;
+    if (!d || !d.bounce || !e) return;
+    const col = e.wicket ? '#ff5d5d' : e.extra === 'w' || e.extra === 'nb' ? '#f0b44a' : e.runs >= 4 ? '#2ee88a' : e.runs > 0 ? '#4aa8ff' : '#9aa4b2';
+    S.overBalls.push({x: d.bounce.p[0], z: d.bounce.p[2], col});
+    overShow();
+  }
+  function overShow() {
+    const ms = S.overG.children;
+    ms.forEach((m, i) => {
+      const b = S.overBalls[S.overBalls.length - ms.length + i] || (S.overBalls.length < ms.length ? S.overBalls[i] : null);
+      m.visible = !!b;
+      if (b) { m.position.set(b.x, 0.011, b.z); m.material.color.set(b.col); }
+    });
   }
 
   /* the next ball, from a tap on the view or its Bowl button */
@@ -2111,12 +2350,15 @@ const BAT3D = (() => {
     // the match's screen readying its ball while he is in the nets (it redraws as it polls): kept for when he leaves
     if (NETS && !q.nets) { NETS.back.q = q; return; }
     await mount(box);
-    const d = makeDelivery(q);
+    S.mode = q.side === 'bowl' && !q.nets ? 'bowl' : 'bat';
+    S.wrap.classList.toggle('b3-bowling', S.mode === 'bowl');
+    const d = makeDelivery(q);                              // (bowling: a stand-in until he lets it go: the bowler's run, the field)
     S.q = q; S.d = d; S.shot = null; S.fw = null; feetShow(null); S.flow.go('ready'); S.res = null; S.batRun = false; S.ptrT = null;
+    S.bowled = null; S.relTap = null; S.onBall = null;
     S.runup = d.spin ? 1.05 : 1.5;
     cancelAnimationFrame(S.raf);
     const over = `${q.match_key}|${q.state && q.state.innings}|${q.over}`;
-    if (S.scuffOver !== over) { clearScuffs(); S.scuffOver = over; }
+    if (S.scuffOver !== over) { clearScuffs(); S.scuffOver = over; S.overBalls = []; }
     // the sky and the surfaces before the players are dressed and the warm-up, so the pads and bat have their
     // relief and every shader is compiled with it (a slow network waits 5 s at most; they go on when they come)
     if (!S.tex) await Promise.race([S.surf, new Promise(r => setTimeout(r, 5000))]);
@@ -2129,8 +2371,10 @@ const BAT3D = (() => {
     hud(q, d, false);
     flash('');
     S.wrap.querySelector('.b3-fb').innerHTML = '';
-    S.wrap.querySelector('.b3-hint').textContent = S.tv ? 'Swipe where it should go: down is straight · tap to defend' : 'Swipe at the ball as it reaches you · tap to defend';
+    S.wrap.querySelector('.b3-hint').textContent = S.mode === 'bowl' ? 'Drag on the pitch to aim · pick the ball · Bowl, then tap as the dot crosses the mark'
+      : S.tv ? 'Swipe where it should go: down is straight · tap to defend' : 'Swipe at the ball as it reaches you · tap to defend';
     S.wrap.querySelector('.b3-go').hidden = !NEXT;
+    bowlUI(q);
     S.wrap.querySelector('.b3-trk').hidden = !S.lastHk;
     S.idleT = 0; people(0, -S.runup);
     S.breath = 0;
@@ -2223,7 +2467,9 @@ const BAT3D = (() => {
     if (NETS && !q.nets) netsEnd(true);
     if (S && S.st === 'track') trkStop();
     if (!S || S.q !== q) await ready(box, q);
-    S.onShot = onShot; S.shot = null; S.fw = null; feetShow(null); S.res = null; S.post = null;
+    S.onShot = S.mode === 'bowl' ? null : onShot; S.onBall = S.mode === 'bowl' ? onShot : null;
+    S.shot = null; S.fw = null; feetShow(null); S.res = null; S.post = null; S.relTap = null; S.bowled = null;
+    if (S.mode === 'bowl') relShow(true);
     S.runup = S.bowlD.runup = B3BODY.runupTime(S.bowlD);
     S.flow.go('runup'); S.realT = 0; S.simT = 0; S.scale = 1; S.waitFrom = 0;
     S.wrap.querySelector('.b3-go').hidden = true; S.wrap.querySelector('.b3-trk').hidden = true;
@@ -2237,12 +2483,14 @@ const BAT3D = (() => {
   function result(e, done) {
     if (!S) { done(); return; }
     S.res = e; S.done = done;
+    if (S.mode === 'bowl' && !S.shot && S.bowled) cpuPlay(e);
     if (S.st === 'wait' || (S.shot && S.simT >= S.tcEff)) startPost();
   }
   function finish() {
     if (!S || !S.done) return;
     const d = S.done; S.done = null; S.flow.go('ready');
     cancelAnimationFrame(S.raf);
+    if (S.mode === 'bowl') { confNote(S.res); overNote(S.res); }
     const tr = S.shot && S.d && trackAll(S.d);
     S.lastHk = tr ? {tr, d: S.d} : null;
     S.wrap.querySelector('.b3-trk').hidden = !S.lastHk;
@@ -2271,6 +2519,8 @@ const BAT3D = (() => {
       const k = Math.min(1, S.realT / S.runup);
       people(dt, Math.min(0, S.realT - S.runup));
       batPose();
+      if (S.mode === 'bowl') relStep();
+      if (k >= 1 && S.mode === 'bowl' && !S.bowled) letGo();
       if (k >= 1) {
         S.flow.go('flight'); S.simT = 0; S.t0 = now; S.ballM.visible = S.ballSh.visible = true;
         hud(S.q, d, true);
@@ -2279,6 +2529,13 @@ const BAT3D = (() => {
     }
     if (S.st === 'flight' || S.st === 'wait') {
       if (S.st === 'flight') S.simT = (now - S.t0) / 1000;      // real time: the swipe's timestamp is too
+      // bowling: the batter cannot pick his stroke before the engine has rolled the ball; while it is on its way the
+      // ball slows as it comes to him, as the batting view slows at contact (abandoned after 9 s, as there)
+      if (S.mode === 'bowl' && !S.shot && S.st === 'flight' && S.simT > d.tc - LEAD - 0.28) {
+        S.t0 += dt * 1000 * (1 - SLOW); S.simT = (now - S.t0) / 1000;
+        S.waitFrom = S.waitFrom || now;
+        if (now - S.waitFrom > 9000) { S.flow.go('ready'); if (S.onAbort) S.onAbort(); return; }
+      }
       const s = BP.at(d.path, S.simT);
       placeBall(s.p);
       const b = d.bounce;
@@ -2295,7 +2552,7 @@ const BAT3D = (() => {
       dustStep(dt);
       people(S.st === 'wait' ? dt * SLOW : dt, S.simT);
       batPose();
-      if (!S.shot && S.simT > d.padT + 0.03) played({intent: 'leave', at: undefined});   // too late: it is on him
+      if (!S.shot && S.mode !== 'bowl' && S.simT > d.padT + 0.03) played({intent: 'leave', at: undefined});   // too late: it is on him
       if (S.st === 'flight' && S.shot && S.simT >= S.tcEff) {
         if (S.res) startPost();
         else { S.flow.go('wait'); S.waitFrom = now; S.simT = S.tcEff; }
@@ -3129,7 +3386,14 @@ const BAT3D = (() => {
   function followCam(dt) {
     const b = S.ballM.position, far = Math.hypot(b.x, b.z + 1);
     const k = 1 - Math.exp(-dt * 2.2), kl = 1 - Math.exp(-dt * lookRate(b));
-    if (S.tv) {
+    if (S.mode === 'bowl' && !S.tv) {
+      // from behind the bowler: up and back as the ball goes, turning to it (the TV's way, nearer)
+      if (!(S.post && S.post.still) && far > 4) {
+        const h = S.d.hand;
+        S.camPos.lerp(new T.Vector3(BOWL_POS[0] * h + b.x * 0.2, BOWL_POS[1] + far * 0.16, BOWL_POS[2] - far * 0.08), k);
+        S.look.lerp(new T.Vector3(b.x, b.y * 0.8, b.z), kl);
+      }
+    } else if (S.tv) {
       if (!(S.post && S.post.still) && far > 4) {
         S.camPos.lerp(new T.Vector3(TV_POS[0] * S.d.hand + b.x * 0.15, TV_POS[1] + far * 0.12, TV_POS[2]), k);
         S.look.lerp(new T.Vector3(b.x, b.y * 0.8, b.z), kl);
@@ -3178,7 +3442,7 @@ const BAT3D = (() => {
     const sh = S.shot, fb = S.wrap.querySelector('.b3-fb');
     if (!sh) { fb.innerHTML = ''; return; }
     const bits = [`<span>${S.d.ft ? 'Full toss' : LEN_WORD[S.d.len]}</span>`];
-    if (S.d.slower) bits.push('<span>Slower ball</span>');
+    if (S.d.slower && S.mode !== 'bowl') bits.push('<span>Slower ball</span>');      // (bowling: his ball is named first)
     const sw = S.d.sw;
     if (sw && Math.abs(sw.cs) >= 0.1)
       bits.push(`<span>${sw.reverse > 0.5 ? 'Reverse swing' : 'Swung'} ${sw.cs * S.d.hand > 0 ? 'away' : 'in'}</span>`);
@@ -3187,6 +3451,17 @@ const BAT3D = (() => {
     else if (Math.abs(tu) >= 0.6) bits.push(`<span>Seamed ${way}</span>`);
     const bo = S.d.pb.e / S.d.ground.e;                  // this ball against the pitch's usual bounce
     if (bo < 0.93) bits.push('<span>Kept low</span>'); else if (bo > 1.07) bits.push('<span>Climbed</span>');
+    if (S.mode === 'bowl' && S.bowled) {
+      const B = S.bowled, rel = S.relTap;
+      bits.unshift(`<span>${BALLS[B.kind] || B.kind}, ${Math.round(S.d.speed * 3.6)} km/h</span>`);
+      if (levelOf() !== 'easy') bits.push(`<span class="${rel !== null && Math.abs(rel) <= 1 ? 'ok' : rel === null ? '' : 'bad'}">${relWord(rel)}</span>`);
+      const off = Math.hypot((S.bowledRec ? S.bowledRec.y : B.y) - B.aim.y, 0);
+      bits.push(`<span class="muted">${off < 0.3 ? 'On the spot' : `${off.toFixed(1)} m ${B.y > B.aim.y ? 'shorter' : 'fuller'} than aimed`}</span>`);
+      if (sh.intent === 'leave') bits.push('<span>Left alone</span>');
+      else if (B3SHOT.S[sh.stroke]) bits.push(`<span class="b3-stroke">${B3SHOT.S[sh.stroke].name}</span>`);
+      fb.innerHTML = bits.join('');
+      return;
+    }
     if (sh.intent === 'leave') bits.push(`<span>${S.d.hits ? 'Left it: it was hitting the stumps' : 'Left alone'}</span>`);
     else {
       if (B3SHOT.S[sh.stroke]) bits.push(`<span class="b3-stroke">${B3SHOT.S[sh.stroke].name}</span>`);

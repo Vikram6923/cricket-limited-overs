@@ -536,7 +536,8 @@ function drawBars() {
   $('cap-bars').innerHTML = `<div class="bars-h"><span class="who"><b>${esc(sur(who.name))}</b>’s ${bat ? 'approach' : 'plan'}</span>
       <button class="info" id="cap-info" title="How the bars work">i</button>
       ${chips ? `<span class="bh-chips">${chips}</span>` : ''}
-      ${b3Can(q) ? `<button class="b3-tog ${b3Pref() ? 'on' : ''}" id="cap-b3" aria-pressed="${b3Pref()}" title="Face the ball yourself in 3D: swipe or drag to play each shot">&#127951; Play shots</button>` : ''}
+      ${b3Can(q) ? (bat ? `<button class="b3-tog ${b3PrefOf(q) ? 'on' : ''}" id="cap-b3" aria-pressed="${b3PrefOf(q)}" title="Face the ball yourself in 3D: swipe or drag to play each shot">&#127951; Play shots</button>`
+        : `<button class="b3-tog ${b3PrefOf(q) ? 'on' : ''}" id="cap-b3" aria-pressed="${b3PrefOf(q)}" title="Bowl each ball yourself in 3D: aim, pick the ball, time the release">&#127919; Bowl yourself</button>`) : ''}
       <span class="word"><small class="full-only">${v} · </small>${words[v]}</span></div>${barsHTML(who.id, v, words)}`;
   $('cap-bars').querySelectorAll('.cbars button').forEach(b => b.onclick = () => setBars(+b.dataset.v));
   const strip = $('cap-bars').querySelector('.bh-chips');
@@ -567,25 +568,32 @@ document.addEventListener('keydown', e => {
 });
 
 /* Play shots (webui/bat3d.js, docs/physics_play_research.md): the person faces the ball in 3D and swipes; the shot
-   goes with the ball's answer, the engine rolls the ball, and the 3D view shows what it decided. Batting only, in
-   T20s and ODIs, one person (two players would need the timing judged on the server). On unless the person turns
-   it off (remembered; a new key, so an old "off" from before it was the default does not stick). If 3D fails it is
-   off until the page is loaded again, not for good. */
-const B3_KEY = 'lo.play3d';
+   goes with the ball's answer, the engine rolls the ball, and the 3D view shows what it decided. In T20s and ODIs,
+   one person (two players would need the timing judged on the server). On unless the person turns it off
+   (remembered; a new key, so an old "off" from before it was the default does not stick). If 3D fails it is off
+   until the page is loaded again, not for good.
+   Bowl yourself (docs/bowling_plan.md): the same view from the bowler's end: the person aims, picks the ball and
+   times the release; where it pitched and passed goes with the answer ({ball}) and the engine rolls the outcome
+   given it. Off until turned on (its own key): bowling every ball takes longer than the bars, and a captain who
+   only sets plans should not find it on. */
+const B3_KEY = 'lo.play3d', B3B_KEY = 'lo.bowl3d';
 let B3_FAILED = false;
 const b3Pref = () => lsGet(B3_KEY) !== '0' && !B3_FAILED;
-const b3Can = q => !!q && q.kind === 'ball' && q.side === 'bat' && q.unit !== 'over' && !mpOn() && BAT3D.supported();
-const b3On = q => b3Can(q) && b3Pref();
+const b3BowlPref = () => lsGet(B3B_KEY) === '1' && !B3_FAILED;
+const b3PrefOf = q => (q && q.side === 'bowl' ? b3BowlPref() : b3Pref());
+const b3Can = q => !!q && q.kind === 'ball' && (q.side === 'bat' || q.side === 'bowl') && q.unit !== 'over' && !mpOn() && BAT3D.supported();
+const b3On = q => b3Can(q) && b3PrefOf(q);
 function b3Toggle(q) {
   B3_FAILED = false;
-  lsSet(B3_KEY, b3Pref() ? '0' : '1');
+  if (q.side === 'bowl') lsSet(B3B_KEY, b3BowlPref() ? '0' : '1');
+  else lsSet(B3_KEY, b3Pref() ? '0' : '1');
   drawBars();
   if (b3On(q)) b3Ready(q);
   else { BAT3D.unmount(); HL.idle($('hl-box'), nextBall(q)); }
 }
 function b3Ready(q) {
   BAT3D.ready($('hl-box'), q).catch(err => {
-    B3_FAILED = true; toast('Play shots needs 3D: ' + err.message, true);
+    B3_FAILED = true; toast((q.side === 'bowl' ? 'Bowl yourself' : 'Play shots') + ' needs 3D: ' + err.message, true);
     drawBars(); HL.idle($('hl-box'), nextBall(q));
   });
 }
@@ -595,7 +603,8 @@ function b3Ball(q, until) {
   CAP.keys = null; btns(true); coachHide(true);
   CAP.b3 = {q, st: 'bowl'};
   BAT3D.onAbort(() => { CAP.b3 = null; poll(); });
-  BAT3D.bowl($('hl-box'), q, shot => { if (CAP.b3) CAP.b3.st = 'wait'; CAP.send(until, {shot}); })
+  // (bowling it himself, what is sent is his ball: where it pitched and passed, as the view drew it)
+  BAT3D.bowl($('hl-box'), q, a => { if (CAP.b3) CAP.b3.st = 'wait'; CAP.send(until, q.side === 'bowl' ? {ball: a} : {shot: a}); })
     .catch(err => { CAP.b3 = null; toast(err.message, true); btns(false); });
 }
 /* the status after a played shot: the 3D view shows the person's ball first (it leaves the 2D replay), then the
@@ -608,7 +617,7 @@ function b3Intercept(st, q) {
   if (q.id === b.q.id) return true;
   if (b.st === 'show') { b.next = st; return true; }
   if (b.st !== 'wait') return false;
-  const ev = (q.since || []).find(e => e.shot);
+  const ev = (q.since || []).find(e => e.shot || e.bowled);
   if (!ev) { CAP.b3 = null; BAT3D.unmount(); return false; }
   b.st = 'show'; b.next = st;
   BAT3D.result(ev, () => {

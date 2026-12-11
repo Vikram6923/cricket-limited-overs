@@ -6,7 +6,10 @@
    swipe handlers ask (can) instead of each keeping its own list, so a key pressed at the wrong moment does nothing.
      - shot: play (or defend) the ball; feet: move the feet (setFeet has its own timing on top);
      - next: bowl the next ball; track / untrack: start or stop ball tracking; skip: on to the end of the ball;
-     - camera: change the camera (not while a ball is being shown).
+     - camera: change the camera (not while a ball is being shown);
+     - aim: move the marker and pick the ball (bowling); release: the tap that lets the ball go (bowling).
+   The view is batting or bowling (obj.mode, 'bat' by default): shot and feet are the batter's, aim and release the
+   bowler's, so the other's are never allowed (docs/bowling_plan.md 6.1: the same states, a different person).
    Going back to ready (a new ball, a ball given up, the nets left) or to idle (the view put away) is allowed from
    anywhere; anything else not in the table is a mistake, reported (go) and counted (bad). No three.js here, so it
    can be tested in node. */
@@ -15,8 +18,8 @@
 const B3FLOW = (() => {
   const FLOW = {
     idle:   {to: [], can: ['camera']},
-    ready:  {to: ['runup', 'track'], can: ['next', 'track', 'camera']},
-    runup:  {to: ['flight'], can: ['feet']},
+    ready:  {to: ['runup', 'track'], can: ['next', 'track', 'camera', 'aim']},
+    runup:  {to: ['flight'], can: ['feet', 'release']},
     flight: {to: ['wait', 'post'], can: ['feet', 'shot']},
     wait:   {to: ['post'], can: []},
     post:   {to: ['hold', 'replay'], can: ['skip']},
@@ -26,7 +29,8 @@ const B3FLOW = (() => {
   };
   const ANYWHERE = ['ready', 'idle'];
   const allowed = (from, to) => from === to || ANYWHERE.includes(to) || !!(FLOW[from] && FLOW[from].to.includes(to));
-  const can = (st, act) => !!(FLOW[st] && FLOW[st].can.includes(act));
+  const MODE = {shot: 'bat', feet: 'bat', aim: 'bowl', release: 'bowl'};     // whose an action is
+  const can = (st, act, mode = 'bat') => !!(FLOW[st] && FLOW[st].can.includes(act)) && (!MODE[act] || MODE[act] === mode);
   /* a machine over an object's field (the view's S.st): go(to) moves it (a move not in the table is still made, so
      the game goes on, but warned of and kept in bad); asIf(st, fn) runs fn with the field set to st for the while
      (posing the players as they were at a moment, for a replay or the lbw's legs), not a move */
@@ -44,11 +48,11 @@ const B3FLOW = (() => {
         obj[key] = st;
         try { return fn(); } finally { obj[key] = keep; }
       },
-      can: act => can(obj[key], act),
+      can: act => can(obj[key], act, obj.mode || 'bat'),
       is: (...sts) => sts.includes(obj[key]),
     };
     return m;
   }
-  return {FLOW, ANYWHERE, allowed, can, machine};
+  return {FLOW, ANYWHERE, MODE, allowed, can, machine};
 })();
 if (typeof module !== 'undefined') module.exports = B3FLOW;

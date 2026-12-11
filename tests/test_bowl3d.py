@@ -37,6 +37,9 @@ out.metronome = spread(many('right arm fast', {control: 0.75}, {}));
 out.wayward = spread(many('right arm fast', {control: 1.35}, {}));
 out.tired = spread(many('right arm fast', {spell: 8}, {}));
 out.tiredSpin = B.tiredK(true, 8);
+// confidence (plan 4.6, the view's confK: x0.9 at full, x1.1 rattled)
+out.confident = spread(many('right arm fast', {}, {conf: 0.9}));
+out.rattled = spread(many('right arm fast', {}, {conf: 1.1}));
 out.easy = spread(many('right arm fast', {}, {e: 2.5, level: 'easy'}));
 out.lateNb = spread(many('right arm fast', {}, {e: 2.2}));
 // the ball as sent: its word is hawkeye's
@@ -120,6 +123,7 @@ def main() -> None:
     assert 0.25 < o["spin"]["len"] < 0.5 and o["spin"]["good"] > 0.6, o["spin"]
     assert o["onTime"]["len"] < 0.8 * n["len"] and o["miss"]["len"] > 1.4 * n["len"], (o["onTime"], o["miss"])
     assert o["metronome"]["len"] < n["len"] < o["wayward"]["len"] and o["tired"]["len"] > 1.15 * n["len"]
+    assert o["confident"]["len"] < n["len"] < o["rattled"]["len"] and o["confident"]["line"] < o["rattled"]["line"]
     assert 1.04 < o["tiredSpin"] < 1.06
     assert abs(o["easy"]["len"] - n["len"]) < 0.05, o["easy"]               # Easy: no release, a middling one
     # stray balls: about twice his wide rate on a middling release, rarer on time, more on a miss; they go wide

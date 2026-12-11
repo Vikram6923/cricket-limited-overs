@@ -57,14 +57,14 @@ file and `git log --oneline -15`, then do the **Next action**.
 | Step | Status | Commit | Checked |
 |---|---|---|---|
 | 0. Branch, plan docs, this file | done | e13092f | |
-| 1. Data: line and length tables | done | (steps 1+2) | delivery_*.json built; hawkeye_data.js byte-identical; Test pace median length 7.21 m |
-| 2. Engine: ball_of, bowled, delivery(ball=) | done | (steps 1+2) | exact Bayes, wides, no-balls, same draws, no exploit; honest over 20k balls a format (--full); run_all 36/36 (test_look updated) |
-| 3. The ball from the aim (b3ball.js) | done, to commit | | tests/test_bowl3d.py: scatter, strays, no-balls, speeds, swing/cut/turn signs |
-| 4. The computer's batter (b3cpu.js) | done, to commit | | tests/test_bowl3d.py: a real stroke for the ball, contact as the result needs, dots a mix |
-| 5. The bowling view | working in the browser | | first ball bowled end to end: aim, release, engine, batter's stroke, no bad states |
-| 6. The page (captain.js) | working | | Bowl yourself toggle, {ball} sent, result shown |
-| 7. The over's pitch map, How to bowl | written | | marks on the pitch; How to bowl in the ? panel |
-| 8. Control, tiredness, confidence | pending | | |
+| 1. Data: line and length tables | done | cabad86 | delivery_*.json built; hawkeye_data.js byte-identical; Test pace median length 7.21 m |
+| 2. Engine: ball_of, bowled, delivery(ball=) | done | cabad86 | exact Bayes, wides, no-balls, same draws, no exploit; honest over 20k balls a format (--full); run_all 36/36 (test_look updated) |
+| 3. The ball from the aim (b3ball.js) | done | d9a38d1 | tests/test_bowl3d.py: scatter, strays, no-balls, speeds, swing/cut/turn signs |
+| 4. The computer's batter (b3cpu.js) | done | d9a38d1 | tests/test_bowl3d.py: a real stroke for the ball, contact as the result needs, dots a mix |
+| 5. The bowling view | done | | three overs bowled by script (every ball kind, releases on time, late, none): right strokes, no bad states, no errors; phone 375x812 laid out; camera reworked (build log 9.23) |
+| 6. The page (captain.js) | done | | Bowl yourself chip (off by default), {ball} sent, the result shown before the page moves on |
+| 7. The over's pitch map, How to bowl | done | | marks on the pitch while aiming; How to bowl in the ? panel; README |
+| 8. Control, tiredness, confidence | done | (with 5-7) | spread band and words in the view; tests: wayward, tired, rattled spray it more |
 | 9. Swipe the ball | pending | | |
 | 10. Setting a batter up | pending | | |
 | 11. Two players | pending | | |
@@ -72,10 +72,16 @@ file and `git log --oneline -15`, then do the **Next action**.
 
 ## Known problems
 
-(none yet)
+- The bowler's captured action (webui/b3bowl.json, git-ignored, from the motion-capture pack) is in neither this
+  worktree nor the main checkout: he bowls with the built-in action. Build it with scripts/build_moves.py where the
+  pack is (README) to see the real one.
+- The over's marks on the pitch are kept by the page: a reload in the middle of an over loses the earlier balls'
+  marks (the engine does not keep where a ball pitched).
+- An lbw the engine gives can, rarely, be for a ball ball tracking would show missing (the Bayes cell is where it
+  passed the stumps; the tracking replay is the 3D path). Not seen yet in play.
 
 ## Next action
 
-Commit steps 1+2 (engine side) and push. Then commit steps 3+4 (webui/b3ball.js, webui/b3cpu.js,
-tests/test_bowl3d.py, build log 9.22). Then finish steps 5-7 in the browser (play an over: every kind of result,
-the wide, a wicket's replay, phone 375x812, TV camera, keys), README, build log 9.23, run_all, commit.
+Commit steps 5-7 (webui/bat3d.js, b3ball.js (MISS, TOE), b3cpu.js (yorker dots), b3flow.js, captain.js,
+index.html, style.css, tests/test_judge.py, README.md, build log 9.23, this file) once run_all passes, and push.
+Then step 8 (control, tiredness and confidence shown in the view), step 9 (swipe), step 10, step 11.

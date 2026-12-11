@@ -63,6 +63,10 @@ out.flow = {
   shotOnlyInFlight: Object.keys(F.FLOW).filter(s => F.can(s, 'shot')), feet: Object.keys(F.FLOW).filter(s => F.can(s, 'feet')),
   next: Object.keys(F.FLOW).filter(s => F.can(s, 'next')),
   every: Object.values(F.FLOW).every(v => v.to.every(t => t in F.FLOW)),
+  // bowling: aim between balls, the release in the run-up, and never the batter's shot or feet (nor he the bowler's)
+  aim: Object.keys(F.FLOW).filter(s => F.can(s, 'aim', 'bowl')), release: Object.keys(F.FLOW).filter(s => F.can(s, 'release', 'bowl')),
+  bowlerBats: Object.keys(F.FLOW).filter(s => F.can(s, 'shot', 'bowl') || F.can(s, 'feet', 'bowl')),
+  batterBowls: Object.keys(F.FLOW).filter(s => F.can(s, 'aim') || F.can(s, 'release')),
 };
 const o = {st: 'ready'}, M = F.machine(o);
 const warn = console.warn; console.warn = () => {};
@@ -99,6 +103,7 @@ def main() -> None:
     fl = r["flow"]
     assert fl["ball"] and not fl["skipBack"] and fl["anyReady"] and fl["every"], fl
     assert fl["shotOnlyInFlight"] == ["flight"] and sorted(fl["feet"]) == ["flight", "runup"] and fl["next"] == ["ready"], fl
+    assert fl["aim"] == ["ready"] and fl["release"] == ["runup"] and not fl["bowlerBats"] and not fl["batterBowls"], fl
     mc = r["machine"]
     assert mc == {"st": "post", "bad": ["ready>post"], "inside": "flight", "can": True, "threw": True}, mc
     print(f"judging tests passed: perfect {t['perfect']:.2f}, a window late {t['oneWindow']:.2f}, across the line "
