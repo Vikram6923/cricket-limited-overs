@@ -100,6 +100,9 @@ Where the sources disagree, the shape takes one of them:
   - the trigger;
   - a lateral backlift as the ball is released;
   - a stride whose direction comes from the length (forward to a full ball, back to a short one).
+- **The downswing starts at the touch.** The finger going down to play (inside the last 0.3 s) is the batter
+  committing, so the hands start down and the blade turns from up behind him towards back down the pitch: the first
+  part every stroke's downswing shares (`bat3d.js`: `preAt`). Live downswings are about 0.15 s, not 0.08.
 - At the swipe, the bat swings from where it is through the stroke's own mid-swing position to the ball, then
   through the stroke's follow-through.
 - **In the replay** the stroke is known from the start, so it is played whole, at the researched times:
@@ -127,7 +130,23 @@ Where the sources disagree, the shape takes one of them:
     limit, a blade wedged between the front pad and his body was pushed from one into the other until it lay flat
     over his head (seen in a live forward defence). A blade brushing the pad is the lesser fault.
   - The correction grows and fades with the overlap, so the bat brushes past the pad instead of jumping.
-  - It works on every frame, live and in the replay, but not while he runs with the bat in one hand.
+  - It works on every frame, live and in the replay. As he relaxes after the stroke the hands may slide further
+    (up to 22 cm), since the bat is only coming down in front of him.
+  - **Running with the bat** (`carryClear`): his arm swings the carried bat into his thigh and shin, so it is
+    turned out about the hand, away from the leg, up to 35 degrees. The non-striker's bat too. Live: was about
+    4 cm into the shin, now none.
+  - **Playing round the pad** (`padFix`): on a ball on his pads the blade comes down where his front pad is, and
+    the 20-degree turn can't clear it. Posed at contact, any leg the blade is in is moved sideways away from it
+    (a thigh up by his hip moves both feet, so his hips go too), up to 25 cm, there by contact. Each stance is
+    scored against all of him after the clearance, because moving his feet can bring his hips into his hands,
+    and a moved stance is kept only for a gain of 2 cm or more. Only on a hit: a miss keeps its stride, because
+    the lbw reads the pads. Live, front-pad overlaps of about 10 cm came down to about 3 cm.
+  - **What is left:** on a ball into his body (a flick or an on drive off his hips, or a miss there), the hands at
+    contact are by his front hip, and the blade's shoulder sits up to 14 cm into his hips or trunk for a frame
+    or two around contact. This was the case before these changes too, and was checked by switching each one
+    off and on, ball for ball. Moving his hips out of the way of the hands ("room") was tried in the body
+    solver: it made almost no difference (a mean of 9.0 cm without it, 8.6 cm with it) and gave him a strained
+    lean, so it was taken out.
   - Measured over all 19 strokes, right- and left-handed, posed with the ball where each stroke meets it:
     - before: up to 15 cm inside the body, for as many as 40 frames of a 1.4 s stroke (both defences and the glance
       sat in the front pad);
@@ -138,3 +157,5 @@ Where the sources disagree, the shape takes one of them:
       right on the pads is driven or flicked and the 20-degree limit stops the blade clearing the front thigh pad.
   - The two sweeps' backlift now goes out to the off side rather than up past his head (he is down on one knee
     under it). The slog sweep meets the ball with the toe slightly down, as the sweep does.
+  - The slog sweep's follow-through swings the hands round in front of him (0.4 m out) rather than across his
+    chest. Posed, it went from 13.6 cm into his trunk just after contact to 6.6 cm, now in the downswing.

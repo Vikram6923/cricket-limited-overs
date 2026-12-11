@@ -1766,6 +1766,7 @@ const BAT3D = (() => {
       if (S.st !== 'flight' || S.shot) return;
       c.setPointerCapture(ev.pointerId);
       S.ptr = {x: ev.clientX, y: ev.clientY, t: ev.timeStamp, id: ev.pointerId};
+      S.ptrT = (ev.timeStamp - S.t0) / 1000;               // he has committed: the bat starts down (preAt)
       swipeDraw(ev, true);
       ev.preventDefault();
     });
@@ -2117,7 +2118,7 @@ const BAT3D = (() => {
     if (NETS && !q.nets) { NETS.back.q = q; return; }
     await mount(box);
     const d = makeDelivery(q);
-    S.q = q; S.d = d; S.shot = null; S.st = 'ready'; S.res = null; S.batRun = false;
+    S.q = q; S.d = d; S.shot = null; S.st = 'ready'; S.res = null; S.batRun = false; S.ptrT = null;
     S.runup = d.spin ? 1.05 : 1.5;
     cancelAnimationFrame(S.raf);
     const over = `${q.match_key}|${q.state && q.state.innings}|${q.over}`;
@@ -2433,7 +2434,15 @@ const BAT3D = (() => {
   /* the non-striker's bat: grounded in front of him, or carried as he runs */
   function placeNsBat() {
     const f = S.figs.ns, hk = S.d.hand > 0 ? 'R' : 'L', hand = f['h' + hk].getWorldPosition(new T.Vector3());
-    placeBat(S.nsBat, hand, runBat(f, hand, f.moving ? runEnd(f) : 1));
+    placeBat(S.nsBat, hand, carryClear(f, hand, runBat(f, hand, f.moving ? runEnd(f) : 1)));
+  }
+  /* a carried bat kept off the runner's legs: his arm swings it into his thigh and shin as he runs, so where the blade
+     would go into a leg it is turned out about the hand, away from it (up to 35 degrees) */
+  function carryClear(f, hand, dn) {
+    const c = bladeClear(hand, dn, f, CLEAR_CAPS.slice(4), 0);  // (the legs: CLEAR_CAPS is below; all turned, the hand is his)
+    if (!c.dir) return dn;
+    const ang = dn.angleTo(c.dir), lim = 0.6;
+    return ang > lim ? dn.clone().applyQuaternion(new T.Quaternion().slerp(new T.Quaternion().setFromUnitVectors(dn, c.dir), lim / ang)) : c.dir;
   }
   /* a batter's bat as he runs: carried, or (k 1) reached out ahead with its toe on the turf, as he slides it over
      the crease at the end of a run (and as the non-striker grounds it, standing) */
@@ -2684,6 +2693,19 @@ const BAT3D = (() => {
     const top = S.figs.bat.g.position.clone().setY(0).add(batL2W(LIFT[0]));
     return {p: rest().lerp(top, lift), d: new T.Vector3(0, -1, 0.1).lerp(batL2W(LIFT[1]).normalize(), lift).normalize()};
   }
+  /* live, the start of the downswing before the stroke is known: once he touches to play (S.ptrT) inside the last
+     0.3 s, the hands start down and the blade turns from up behind him towards back down the pitch, the first part
+     every stroke's downswing shares, so the stroke picked at the swipe carries on from a bat already coming down
+     (a downswing of about 0.15 s live, not 0.08). Not in a replay, which plays the whole stroke. */
+  const PRE = [[0, 0.26, 1.0], [-0.85, 0.4, -0.1]];
+  function preAt(t) {
+    const g = liftAt(liftT(t)), tp = S.ptrT;
+    if (S.rp || tp == null || !S.d) return g;
+    const sm = x => { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); };
+    const w = 0.55 * sm((t - tp) / 0.12) * sm((t - (S.d.tc - 0.3)) / 0.12);
+    if (w <= 0) return g;
+    return {p: g.p.lerp(S.figs.bat.g.position.clone().setY(0).add(batL2W(PRE[0])), w), d: g.d.lerp(batL2W(PRE[1]).normalize(), w).normalize()};
+  }
   function pose(lift) {
     const l = liftAt(lift);
     setBat(l.p, l.d);
@@ -2702,9 +2724,9 @@ const BAT3D = (() => {
     }
     let dn = dirv.clone().normalize();
     const look = S.outLook || (S.ballM.visible ? S.ballM.position : S.figs.bowl.g.position.clone().setY(1.9)), feet = batFeet();
-    const body = () => B3BODY.batter(S.figs.bat, {top: pos.clone().addScaledVector(dn, -0.03), bot: pos.clone().addScaledVector(dn, 0.09),
+    const body = (p, d) => B3BODY.batter(S.figs.bat, {top: p.clone().addScaledVector(d, -0.03), bot: p.clone().addScaledVector(d, 0.09),
       front: S.d.hand > 0 ? 'L' : 'R', look, ...feet});
-    body();
+    body(pos, dn);
     // the blade kept out of his body: posed, the blade is checked against his legs (padded), hips and trunk, and where
     // it would pass through them it is turned about the hands just far enough to clear (it grows and goes smoothly,
     // so the bat brushes past the pad instead of through it). Then he is posed again round the turned bat.
@@ -2712,20 +2734,26 @@ const BAT3D = (() => {
     // It may move the bat only a little from where the stroke puts it, at most 20 degrees and 8 cm: wedged between
     // the pad and his body, pushes out of one into the other add up, and a bat turned flat over his head is worse
     // than a blade brushing the pad.
-    S.batPen = 0; S.batTurn = 0;
+    const c = clearPose(pos, dn, body);
+    S.batPen = c.pen; S.batTurn = c.turn;
+    placeBat(S.bat, c.pos, c.dn);
+  }
+  /* the clearance (setBat): the bat turned and the hands slid out of him, limited, and body() posing him round it */
+  function clearPose(pos, dn, body) {
     const dn0 = dn.clone(), pos0 = pos.clone();
+    let pen = 0, turn = 0;
     for (let i = 0; i < 2; i++) {
       const c = bladeClear(pos, dn);
-      if (!i) S.batPen = c.pen;
+      if (!i) pen = c.pen;
       if (!c.dir) break;
       const ang = dn0.angleTo(c.dir);
       dn = ang > CLEAR_TURN ? dn0.clone().applyQuaternion(new T.Quaternion().slerp(new T.Quaternion().setFromUnitVectors(dn0, c.dir), CLEAR_TURN / ang)) : c.dir;
-      const sl = c.pos.clone().sub(pos0);
-      pos = pos0.clone().add(sl.length() > CLEAR_SLIDE ? sl.setLength(CLEAR_SLIDE) : sl);
-      S.batTurn = dn0.angleTo(dn);
-      body();
+      const sl = c.pos.clone().sub(pos0), slMax = CLEAR_SLIDE + 0.14 * (S.relax || 0);   // relaxing, the hands go round him freely
+      pos = pos0.clone().add(sl.length() > slMax ? sl.setLength(slMax) : sl);
+      turn = dn0.angleTo(dn);
+      body(pos, dn);
     }
-    placeBat(S.bat, pos, dn);
+    return {pos, dn, pen, turn};
   }
   /* how far the blade is inside the batter (m), and a blade direction turned about the hands that clears him (where
      the blade is in him right below the hands, which turning cannot move, the hands are slid out too; setBat limits both). The
@@ -2734,8 +2762,8 @@ const BAT3D = (() => {
   const CLEAR_CAPS = [['pelvis', 'neck', 0.13], ['hipL', 'hipR', 0.1], ['neck', 'head', 0.09], ['shL', 'shR', 0.07],
     ['hipL', 'kneeL', 0.085], ['kneeL', 'ankleL', 0.085], ['hipR', 'kneeR', 0.085], ['kneeR', 'ankleR', 0.085]];
   const BLADE_HALF = 0.032, CLEAR_TURN = 0.35, CLEAR_SLIDE = 0.08;
-  function bladeClear(pos, dn) {
-    const f = S.figs.bat, J = {};
+  function bladeClear(pos, dn, f = S.figs.bat, caps = CLEAR_CAPS, slideBelow = 0.4) {
+    const J = {};
     f.g.updateMatrixWorld(true);
     for (const k of ['pelvis', 'head', 'shL', 'shR', 'hipL', 'hipR', 'kneeL', 'kneeR', 'ankleL', 'ankleR']) J[k] = f[k].getWorldPosition(new T.Vector3());
     J.neck = J.shL.clone().add(J.shR).multiplyScalar(0.5);   // the trunk up to between the shoulders (the spine bone sits on the pelvis)
@@ -2746,7 +2774,7 @@ const BAT3D = (() => {
       let worst = 0, turn = null, slide = null, worstS = 0;
       for (let s = 0.24; s <= 0.751; s += 0.0425) {
         const p = at.clone().addScaledVector(dir, s);
-        for (const [a, b, r] of CLEAR_CAPS) {
+        for (const [a, b, r] of caps) {
           ab.subVectors(J[b], J[a]);
           const k = clamp(q.subVectors(p, J[a]).dot(ab) / Math.max(1e-6, ab.lengthSq()), 0, 1);
           push.subVectors(p, q.copy(J[a]).addScaledVector(ab, k));
@@ -2755,7 +2783,7 @@ const BAT3D = (() => {
           if (it === 0) pen0 = Math.max(pen0, pen);
           push.addScaledVector(dir, -push.dot(dir));             // sideways from the blade only: turning, not sliding
           if (push.lengthSq() < 1e-8) continue;
-          if (s < 0.4) {                                       // by the hands: slid out
+          if (s < slideBelow) {                                // by the hands: slid out
             if (pen > worstS) { worstS = pen; slide = push.normalize().multiplyScalar(pen + 0.004); }
             continue;
           }
@@ -2765,7 +2793,7 @@ const BAT3D = (() => {
       }
       if (!turn && !slide) break;
       if (turn) dir.add(turn).normalize();
-      if (slide) { slid.add(slide); if (slid.length() > 0.12) slid.setLength(0.12); at.copy(pos).add(slid); }
+      if (slide) { slid.add(slide); const sm = 0.12 + 0.14 * (S.relax || 0); if (slid.length() > sm) slid.setLength(sm); at.copy(pos).add(slid); }
     }
     return {pen: pen0, dir: pen0 > 0 ? dir : null, pos: at};
   }
@@ -2773,9 +2801,9 @@ const BAT3D = (() => {
      then the stride, forward towards the pitch of the ball (the front foot just inside the line, down just before
      the bat meets it) or back and across to a short one. A leave strides less. */
   const FRONT_IN = 0.14;                  // m: the front ankle inside the line of the ball, so the pad is just behind the bat (lbw: track)
-  function batFeet() {
+  function batFeet(tAt, fixAt) {
     const d = S.d, h = d.hand, g = S.figs.bat.g.position, A = B3BODY.L.ankle;
-    const t = S.st === 'post' || S.st === 'hold' ? S.tcEff + S.postT : S.st === 'runup' ? S.realT - S.runup : S.st === 'ready' || S.st === 'idle' ? -1 : S.simT;
+    const t = tAt !== undefined ? tAt : S.st === 'post' || S.st === 'hold' ? S.tcEff + S.postT : S.st === 'runup' ? S.realT - S.runup : S.st === 'ready' || S.st === 'idle' ? -1 : S.simT;
     const sm = k => { k = clamp(k, 0, 1); return k * k * (3 - 2 * k); };
     const front = new T.Vector3(g.x + 0.02 * h, A, -1.29), back = new T.Vector3(g.x, A, -0.85);
     const trig = sm((t - 0.05) / 0.2);
@@ -2827,6 +2855,12 @@ const BAT3D = (() => {
       if (st.foot !== 'back' && !st.kneel && d.len !== 'short' && sh.intent !== 'loft') {
         lean = (sh.stroke === 'fwdDef' ? 0.3 : 0.16) * fk; weight = lerp(weight, 0.8, fk);
       }
+      // the feet moved off the line of the bat where at contact his pad would be in its way (padFix), there by contact
+      const fx = fixAt || sh.padFix;
+      if (fx) {
+        const w = fixAt ? 1 : sm((t - tF) / Math.max(0.04, S.tcEff - tF));
+        front.addScaledVector(fx.front, w); back.addScaledVector(fx.back, w);
+      }
     }
     if (S.relax > 0) {                                         // up out of the stride: the back foot steps up, off the knee
       const w = S.relax;
@@ -2843,7 +2877,7 @@ const BAT3D = (() => {
     S.relax = 0;
     if (S.batRun) {                                              // running: the bat carried in the bottom hand
       const f = S.figs.bat, hand = f[d.hand > 0 ? 'hR' : 'hL'].getWorldPosition(new T.Vector3());
-      placeBat(S.bat, hand, runBat(f, hand, f.moving ? runEnd(f) : 1));   // grounded while he stands or turns
+      placeBat(S.bat, hand, carryClear(f, hand, runBat(f, hand, f.moving ? runEnd(f) : 1)));   // grounded while he stands or turns
       return;
     }
     if (!sh && S.st === 'runup') {                             // tapping the bat as the bowler runs in, then picking it up
@@ -2852,7 +2886,8 @@ const BAT3D = (() => {
       pose(lerp(0.1 * tap, 0.4, k * k * (3 - 2 * k)));
       return;
     }
-    if (!sh) { pose(S.st === 'flight' ? liftT(S.simT) : 0.4); return; }
+    if (!sh && S.st === 'flight') { const g = preAt(S.simT); setBat(g.p, g.d); return; }
+    if (!sh) { pose(0.4); return; }
     const u = BP.dir(sh.angle, d.hand), h = d.hand;
     const t = (S.st === 'post' || S.st === 'hold') ? S.tcEff + S.postT : S.simT;
     const after = (S.st === 'post' || S.st === 'hold') && !S.batRun;   // relaxing from rs s after contact, over 0.7 s
@@ -2867,6 +2902,7 @@ const BAT3D = (() => {
       if (st.hit[2] < -0.85 && sh.intent !== 'block') dir0.add(new T.Vector3(u[0] * 0.15, 0, u[2] * 0.15));   // a straight bat leans to the aim
     } else dir0 = sh.intent === 'block' ? new T.Vector3(0, -1, -0.25) : new T.Vector3(u[0] * 0.25, -1, u[2] * 0.25);
     const hit = strike(sh, dir0), at = hit.at, down = hit.dir, tc = S.tcEff;
+    if (st && !sh.padFix) sh.padFix = padFix(sh, at, down);
     // the swing arrives when the ball does (a late swipe is a hurried one; meet() has judged it). The stroke's
     // downswing takes ds s (0.3 for a pull or a drive); live, he picks the stroke only at the swipe, 0.08 s before
     // contact, so the bat comes down from his backlift in that time, through the stroke's mid-swing. A replay knows
@@ -2876,7 +2912,7 @@ const BAT3D = (() => {
     const tDown = full ? tc - ds : Math.max(sh.t, tc - ds);
     const sm01 = x => { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); };
     if (t < tDown) {
-      const g = liftAt(liftT(full ? t : Math.min(t, sh.t))), t0 = full ? tDown - 0.25 : sh.t;
+      const g = full ? liftAt(liftT(t)) : preAt(Math.min(t, sh.t)), t0 = full ? tDown - 0.25 : sh.t;
       const w = sm01((t - t0) / Math.max(0.04, tDown - t0));
       setBat(g.p.lerp(top.p, w), g.d.lerp(top.d, w).normalize());
       return;
@@ -2884,7 +2920,7 @@ const BAT3D = (() => {
     if (t < tc) {
       // from where the bat was, through the stroke's mid-swing (via: the blade's direction there and how far the
       // hands' path bows), to the ball: a curve through the three, the bat speeding up into the ball
-      const A = full || tDown > sh.t ? top : liftAt(liftT(sh.t));
+      const A = full || tDown > sh.t ? top : preAt(sh.t);
       const s = Math.pow(clamp((t - tDown) / Math.max(0.012, tc - tDown), 0, 1), sh.intent === 'block' ? 1.2 : 1.7);
       const via = st && st.via, vd = via ? L2W(via[1]).normalize() : A.d.clone().add(down).normalize();
       const C = A.p.clone().add(at).multiplyScalar(0.5).add(via ? L2W(via[0]).multiplyScalar(2) : new T.Vector3());
@@ -2909,6 +2945,56 @@ const BAT3D = (() => {
     setBat(p0.clone().lerp(p1, sm), d0.clone().lerp(d1, sm).normalize());
   }
 
+  /* the batter's feet moved for this ball so that at contact his legs are clear of the bat: a ball on his pads has the
+     blade coming down where his front pad is, and turning the bat out of it (setBat) can only go so far. A batter
+     plays round it: his front foot goes a little further across, or out of the way of a sweep. Posed at contact
+     (the bat where strike() puts it), each leg the blade is in is moved away from it, sideways, and posed again,
+     up to 25 cm (a thigh in the way up by his hip moves both feet, so his hips go too). Only when he hits it: a miss keeps its stride, as the lbw reads the pads. */
+  function padFix(sh, at, dn) {
+    const fix = {front: new T.Vector3(), back: new T.Vector3()};
+    if (!(sh.contact === 'middle' || sh.contact === 'edge') || sh.intent === 'leave') return fix;
+    const f = S.figs.bat, fk = S.d.hand > 0 ? 'L' : 'R', look = S.contact ? new T.Vector3(...S.contact.p) : S.ballM.position;
+    const ab = new T.Vector3(), q = new T.Vector3(), push = new T.Vector3();
+    let best = null, bestPen = Infinity, base = Infinity;
+    for (let it = 0; it < 7; it++) {
+      const feet = batFeet(S.tcEff, fix);
+      const pose = (p, d) => B3BODY.batter(f, {top: p.clone().addScaledVector(d, -0.03), bot: p.clone().addScaledVector(d, 0.09), front: fk, look, ...feet});
+      // scored by what is left of the blade in him, all of him, once the clearance has done what it can (moving his
+      // feet can bring his hips into his hands), and the best stance kept
+      pose(at, dn);
+      const cp = clearPose(at, dn, pose);
+      f.g.updateMatrixWorld(true);
+      const all = bladeClear(cp.pos, cp.dn).pen;
+      // (a moved stance only for a clear gain, 2 cm: the frames either side of contact are not scored)
+      if (!best || (all < bestPen - 0.002 && all < base - 0.02)) { bestPen = all; best = {front: fix.front.clone(), back: fix.back.clone()}; }
+      if (!it) base = all;
+      if (it === 6) break;
+      let moved = false;
+      for (const k of ['L', 'R']) {
+        const J = ['hip', 'knee', 'ankle'].map(n => f[n + k].getWorldPosition(new T.Vector3()));
+        let worst = 0, dirn = null, up = 0;
+        for (let s = 0.24; s <= 0.751; s += 0.0425) {
+          const p = at.clone().addScaledVector(dn, s);
+          for (let b = 0; b < 2; b++) {
+            ab.subVectors(J[b + 1], J[b]);
+            const kk = clamp(q.subVectors(p, J[b]).dot(ab) / Math.max(1e-6, ab.lengthSq()), 0, 1);
+            push.subVectors(p, q.copy(J[b]).addScaledVector(ab, kk)).setY(0);
+            const pen = 0.085 + BLADE_HALF - push.length();
+            if (pen > worst && push.lengthSq() > 1e-8) { worst = pen; dirn = push.clone().normalize(); up = b ? 0 : 1 - kk; }
+          }
+        }
+        if (worst < 0.004) continue;
+        // the shin: that foot moves; the thigh, up by the hip: his other foot goes too, so the hips move with it
+        const mv = -(worst + 0.012), me = k === fk ? 'front' : 'back', other = me === 'front' ? 'back' : 'front';
+        fix[me].addScaledVector(dirn, mv);
+        if (up > 0) fix[other].addScaledVector(dirn, mv * up);
+        for (const v of [fix.front, fix.back]) if (v.length() > 0.25) v.setLength(0.25);
+        moved = true;
+      }
+      if (!moved) break;
+    }
+    return best;
+  }
   /* the hands and the blade's direction at contact, so that the ball meets the blade where meet() says: the
      sweet spot is 0.59 m down the blade from the hands, the ball u across and v along from it (a miss passes
      beside or over); a high ball is met with a flatter bat, the hands no higher than 1.45 m */
