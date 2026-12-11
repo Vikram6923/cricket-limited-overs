@@ -99,6 +99,17 @@ for (const [kind, k] of [['right arm fast', 'stock'], ['right arm off spin', 'of
   }
 }
 out.cpu = cpu;
+// swiping the ball (step 9): a swipe up the screen, L of its height, ending dx across, bowed by bulge, wobbling
+const H = 600, swipe = (L, dx = 0, bulge = 0, dur = 250, wob = 0) => Array.from({length: 21}, (_, i) => {
+  const t = i / 20;
+  return {x: 300 + dx * H * t + bulge * H * Math.sin(Math.PI * t) + (i % 2 ? wob : -wob) * H * (i > 0 && i < 20), y: 500 - L * H * t, t: dur * t};
+});
+const SW = (pts, o = {}) => B.swipeBall(pts, {H, hand: 1, spin: false, kind: 'stock', kinds: ['stock', 'outswing', 'inswing', 'slower', 'bouncer', 'yorker'], ...o});
+out.swipe = {good: SW(swipe(0.42)), yorker: SW(swipe(0.72)), bouncer: SW(swipe(0.15)), toLeg: SW(swipe(0.42, 0.2)),
+  toLegLeft: SW(swipe(0.42, 0.2), {hand: -1}), out: SW(swipe(0.42, 0, 0.06)), in: SW(swipe(0.42, 0, -0.06)),
+  outLeft: SW(swipe(0.42, 0, 0.06), {hand: -1}), slow: SW(swipe(0.42, 0, 0, 600)), wobbly: SW(swipe(0.42, 0, 0, 250, 0.02)),
+  spin: SW(swipe(0.42, 0, 0.06), {spin: true, kind: 'offbreak'}), bouncerKept: SW(swipe(0.42, 0, 0.06), {kind: 'bouncer'}),
+  short: SW(swipe(0.05)), down: SW(swipe(-0.4))};
 const dd = B.makeDelivery(q(), B.bowlBall(q(), {kind: 'stock', aim: {y: 7, line: 0.1}, e: 0}));
 out.cpuSame = JSON.stringify(B3CPU.shotFor(dd, {runs: 4, n: 3}, q())) === JSON.stringify(B3CPU.shotFor(dd, {runs: 4, n: 3}, q()));
 console.log(JSON.stringify(out));
@@ -152,6 +163,7 @@ def main() -> None:
     assert t["legbreak"] > 0 > t["googly"] and t["offbreak"] < 0, t
     assert o["same"]
     cpu_batter(o)
+    swipe_grades(o["swipe"])
     print("bowling in 3D:", json.dumps({k: o[k] for k in ("neutral", "onTime", "miss", "speed", "swing", "cut", "turn")}))
 
 
@@ -192,6 +204,21 @@ def cpu_batter(o: dict) -> None:
     fours = [x for x in rows if x["res"] == "four"]
     assert len({x["stroke"] for x in fours}) >= 6, {x["stroke"] for x in fours}          # not the same shot each time
     assert o["cpuSame"]
+
+
+def swipe_grades(w: dict) -> None:
+    """Swiping the ball (step 9): length from the swipe's length, line from where it ends, swing from its bend,
+    the slower ball from a slow one, and a wobble graded down; a flick too short or downwards is no swipe."""
+    g = w["good"]
+    assert g["ok"] and abs(g["aim"]["y"] - 7.0) < 0.3 and abs(g["aim"]["line"]) < 0.01 and g["kind"] == "stock" and g["pen"] == 0, g
+    assert w["yorker"]["aim"]["y"] < 1.2 and w["bouncer"]["aim"]["y"] > 12, w
+    assert abs(w["toLeg"]["aim"]["line"] + 0.4) < 0.01 and abs(w["toLegLeft"]["aim"]["line"] - 0.4) < 0.01, w
+    assert w["out"]["kind"] == "outswing" and w["in"]["kind"] == "inswing" and w["outLeft"]["kind"] == "inswing", w
+    assert w["out"]["pen"] < 0.2 and w["in"]["pen"] < 0.2, w                 # a clean bend is not a wobble
+    assert w["slow"]["kind"] == "slower" and w["wobbly"]["pen"] > 0.5, w
+    assert w["spin"]["kind"] == "offbreak" and abs(w["spin"]["aim"]["y"] - 4.62) < 0.3, w
+    assert w["bouncerKept"]["kind"] == "bouncer", w
+    assert not w["short"]["ok"] and not w["down"]["ok"], w
 
 
 def test_bowl3d():

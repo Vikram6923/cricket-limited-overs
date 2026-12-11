@@ -135,6 +135,57 @@ const B3BALL = (() => {
       q: +(1 - Math.min(2, Math.abs(e ?? 1)) ).toFixed(2), nb, spin: b.spin, stray,
       aim: {y: +aim.y.toFixed(2), line: +aim.line.toFixed(3)}};
   }
+  /* Swipe the ball (plan 3.2, the expert setting; research: MLB's Pinpoint, Big Hit Baseball): one swipe up the
+     screen from the bowler's end as he runs in. pts: [{x, y, t}] (px, ms), H the view's height in px, hand the
+     batter's (1 right), spin, kind the ball picked. Returns where it is aimed and how well it was drawn:
+       - its length on the screen is the length: a short flick a bouncer (13.5 m), most of the screen a yorker;
+         0.42 of the screen's height a seamer's good length (7 m);
+       - where it ends across from where it began is the line (a fifth of the screen = 0.4 m; screen right is the
+         batter's leg side for a right-hander, as the camera faces him);
+       - its bend is the swing: bowed out to the leg side and coming back is the outswinger (the ball goes away),
+         the other way the inswinger, past 6% of its length (a quick's stock and swing balls only: a slower ball, a
+         bouncer, a yorker or a spinner's ball keep their kind);
+       - a slow swipe (over 0.45 s) makes a quick's stock ball his slower one;
+       - its shape is graded: the turning that is not the bend (a wobble, a hook at the end) adds to the release's
+         error, in windows (pen), up to 1.5.
+     Too short (under a tenth of the screen) or not upwards: ok false, and the ball goes where the marker is. */
+  function swipeBall(pts, o) {
+    const n = pts.length, H = o.H || 600;
+    if (n < 2) return {ok: false};
+    const a = pts[0], b = pts[n - 1], cx = b.x - a.x, cy = b.y - a.y, ch = Math.hypot(cx, cy);
+    const L = -cy / H;
+    if (L < 0.1 || ch < 1) return {ok: false, L};
+    // the bend: the furthest point from the chord, signed (+ to the right of the screen)
+    let bend = 0;
+    for (const p of pts) {
+      const d = ((p.x - a.x) * cy - (p.y - a.y) * cx) / ch;     // + left of the upward chord... (screen y down)
+      if (Math.abs(d) > Math.abs(bend)) bend = d;
+    }
+    bend = -bend / ch;                                           // + bowed to the screen's right
+    // the wobble: all the turning along the path, less the one turn a single bend needs (twice its net heading)
+    let turn = 0, prev = null;
+    for (let i = 1; i < n; i++) {
+      const dx = pts[i].x - pts[i - 1].x, dy = pts[i].y - pts[i - 1].y;
+      if (Math.hypot(dx, dy) < 3) continue;
+      const h = Math.atan2(dy, dx);
+      if (prev !== null) { let d = h - prev; d = Math.atan2(Math.sin(d), Math.cos(d)); turn += Math.abs(d); }
+      prev = h;
+    }
+    const expect = 4 * Math.atan(2 * Math.abs(bend));            // an arc's heading turns twice its end angle
+    const pen = clamp((turn - expect - 0.15) / 1.2, 0, 1.5);
+    const y = clamp(13.5 - (L - 0.12) / 0.6 * 13, -0.5, 13.5) * (o.spin ? 0.66 : 1);
+    const line = clamp(-2 * (cx / H) * (o.hand || 1), -1.2, 1.4);
+    const dur = (b.t - a.t) / 1000;
+    let kind = o.kind;
+    if (!o.spin && ['stock', 'outswing', 'inswing'].includes(kind)) {
+      const legBulge = bend * (o.hand || 1) > 0;                 // (screen right is his leg side, right-handed)
+      kind = Math.abs(bend) < 0.06 ? (kind === 'stock' || dur <= 0.45 ? kind : 'stock') : legBulge ? 'outswing' : 'inswing';
+      if (kind === 'stock' && dur > 0.45 && (o.kinds || []).includes('slower')) kind = 'slower';
+    }
+    return {ok: true, aim: {y: +y.toFixed(2), line: +line.toFixed(3)}, kind, pen: +pen.toFixed(2), L: +L.toFixed(3),
+      bend: +bend.toFixed(3), dur: +dur.toFixed(3)};
+  }
+
   /* the ball's speed (m/s): the bowler's own, then the kind (a slower ball about 15% off, a cutter 10%, the effort
      ball 3% on; a spinner's flat one 8% quicker, a flighted one 8% slower, the arm ball and flipper a little
      quicker), then a little from ball to ball */
@@ -404,6 +455,6 @@ const B3BALL = (() => {
 
   return {rng, U, pickW, clamp, lerp, angDist, D2R, LEVELS, LEAD, setTiming, groundOf, wearOf, makeDelivery, contactAt, feetFit, judge, meet,
     bowlerOf, BALLS, ballsFor, aimFor, releaseK, tiredK, bowlBall, ballSpeed, SD_LEN, SD_LINE, SPIN_LEN, STRAY,
-    MISS, TOE};                      // (the view's words and its beaten-ball pose read where a miss starts and the toe is)
+    MISS, TOE, swipeBall};                      // (the view's words and its beaten-ball pose read where a miss starts and the toe is)
 })();
 if (typeof module !== 'undefined') module.exports = B3BALL;

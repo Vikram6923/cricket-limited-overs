@@ -1513,6 +1513,22 @@ to the release, 0.7-1.6). Tested (tests/test_bowl3d.py): a metronome's lengths s
 bowler's and a wayward one's more; eight overs into a spell 1.15 times more; confident less than rattled, along
 and across.
 
+### 9.25 Bowling, step 9: swipe the ball (2026-12-12)
+
+The expert setting (plan 3.2; research: MLB's Pinpoint pitching, Big Hit Baseball's swipe curve), chosen under
+*Controls* in the ? panel. As he runs in, one swipe up the screen replaces the tap (b3ball.js: `swipeBall`, pure):
+its length on the screen is the length (a tenth of the height is too short to count; 0.12 a bouncer at 13.5 m,
+0.42 a seamer's 7 m, 0.72 a yorker at 0.7 m; a spinner's two thirds of that), where it ends across from where it
+began the line (a fifth of the height 0.4 m; the camera faces the batter, so the screen's right is a
+right-hander's leg side), a bend past 6% of its length the swing (bowed out to leg and back: the outswinger), a
+swipe over 0.45 s the slower ball. Its timing is where the finger lifts, against the same mark; its wobble (the
+turning a single bend does not need) adds up to 1.5 windows to the release's error. Tested: a straight swipe of
+0.42 is a stock ball at 7.0 m on the stumps with no penalty; 0.2 across is 0.4 m to leg (to off for a
+left-hander); bowed either way the two swings (reversed for a left-hander) with no penalty for a clean bend; a
+slow one the slower ball; a zigzag penalised; a bouncer or a spinner's ball keeps its kind; too short or downwards,
+no swipe. In the browser (scripted pointer events): a 0.6 swipe bowed to the right, lifted 0.07 s late, was an
+outswinger, full (3.5 m), "Good, late".
+
 ### 9.7 Open questions for the user
 
 1. ~~Go towards design C (step 5)?~~ Built (9.9). The engine change keeps its calibration exactly when the

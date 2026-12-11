@@ -291,7 +291,9 @@ on a phone too. Modes:
     keeper, beaten and bowled. The marks on the pitch are this over's balls (grey a dot, blue runs, green a
     boundary, red a wicket). A pale band along the marker shows how far his balls spread (two in three land
     inside it): wider for a wayward bowler, one tiring in a long spell, or one rattled after being hit; narrower for
-    a confident one after good balls. T20s and ODIs, one person. See [docs/bowling_plan.md](docs/bowling_plan.md).
+    a confident one after good balls. *Controls: Swipe* (in *?*), for experts: as he runs in, one swipe up the screen bowls it,
+    its length the length, where it ends the line, a bend the swing, a slow one the slower ball; a wobbly swipe is a
+    worse release. T20s and ODIs, one person. See [docs/bowling_plan.md](docs/bowling_plan.md).
   - **Opponent captains: Expert / Average / Easy.** Expert is the engine's own best calls. Weaker computer
     captains sometimes make another call (bowler, next batter, a swap in the XI, the toss, the Impact Player
     moment), the less costly ones more often, so their mistakes are plausible. Measured over 900 IPL 2024 games:

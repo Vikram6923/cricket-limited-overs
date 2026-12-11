@@ -65,7 +65,7 @@ file and `git log --oneline -15`, then do the **Next action**.
 | 6. The page (captain.js) | done | | Bowl yourself chip (off by default), {ball} sent, the result shown before the page moves on |
 | 7. The over's pitch map, How to bowl | done | | marks on the pitch while aiming; How to bowl in the ? panel; README |
 | 8. Control, tiredness, confidence | done | (with 5-7) | spread band and words in the view; tests: wayward, tired, rattled spray it more |
-| 9. Swipe the ball | pending | | |
+| 9. Swipe the ball | done | (this commit) | swipeBall graded in node; a swiped outswinger in the browser; Controls setting in ? |
 | 10. Setting a batter up | pending | | |
 | 11. Two players | pending | | |
 | After: play, polish, extras, celebrations, rain, graphics | pending | | |
@@ -82,6 +82,7 @@ file and `git log --oneline -15`, then do the **Next action**.
 
 ## Next action
 
-Commit steps 5-7 (webui/bat3d.js, b3ball.js (MISS, TOE), b3cpu.js (yorker dots), b3flow.js, captain.js,
-index.html, style.css, tests/test_judge.py, README.md, build log 9.23, this file) once run_all passes, and push.
-Then step 8 (control, tiredness and confidence shown in the view), step 9 (swipe), step 10, step 11.
+Step 10: setting a batter up (plan section 4.7 and step 10): in engine/ballmodel.py a small factor on the miss and
+edge odds after a change of length, line, pace or kind following a run of the same, averaging 1 over a real over's
+variety; tests: neutral on real overs, a well-planned over gains a little, repeating one ball gains nothing. Then
+step 11 (two players).

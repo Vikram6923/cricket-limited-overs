@@ -1069,7 +1069,9 @@ const BAT3D = (() => {
         <p><b>Aim</b>: drag on the pitch (or the arrow keys) to put the marker where the ball should pitch. Its colour and word tell you the length: yorker, full, good length, short. Pick the <b>ball</b> above (or keys <kbd>1</kbd>&ndash;<kbd>6</kbd>): a quick’s swing both ways, the slower ball, the bouncer and the yorker; a spinner’s stock ball, his variations, flatter or flighted.</p>
         <p><b>Release</b>: tap (or <kbd>Space</kbd>) as the dot crosses the green mark, when his front foot lands. On time, the ball goes nearer the marker; off it, further away; very late, and his foot may be over the line (a no-ball). Not tapping at all is a middling release.</p>
         <p>The batter is the engine’s. Where your ball pitches and passes the stumps tilts what happens, as it did for real bowlers who bowled there: full and straight takes wickets and goes for runs, a good length outside off is hard to score from, short and wide is punished. The same length over and over is read: a yorker every ball loses its surprise.</p>
-        <p class="muted small">The marks on the pitch are this over’s balls: grey a dot, blue runs, green a four or a six, red a wicket.</p></div>
+        <p class="muted small">The marks on the pitch are this over’s balls: grey a dot, blue runs, green a four or a six, red a wicket. The pale band is how far his balls spread: wider when he is wayward, tiring or rattled.</p>
+        <div class="b3-level b3-ctlset" role="radiogroup" aria-label="Bowling controls"><span>Controls</span><button type="button" data-ctl="normal">Normal</button><button type="button" data-ctl="swipe">Swipe</button></div>
+        <p class="muted small"><b>Swipe</b> (for experts): as he runs in, swipe up the screen instead of tapping, ending as the dot crosses the mark. The swipe’s length is the length (a short flick a bouncer, most of the screen a yorker), where it ends across is the line, a bend is the swing (bowed out to leg and back for the outswinger), a slow one the slower ball. A wobbly swipe is a worse release.</p></div>
         <div class="b3-howbat"><b>Batting</b>
         <p><b>Swipe</b> across the ball as it reaches you, in the direction you want to hit it: up is straight back past the bowler, right and left go square. A mouse drag works the same.</p>
         <p><b>Tap</b> to defend. <b>Don’t touch</b> to leave it (not if it is hitting the stumps). <b>Loft</b> hits it in the air: more sixes, more catches.</p>
@@ -1677,12 +1679,22 @@ const BAT3D = (() => {
   /* ------------------------------------------------------------------ input */
   function wireInput() {
     const c = S.canvas;
+    // (a pointer the browser does not know as down, as a scripted one, cannot be captured: the drag works without)
+    const capture = ev => { try { c.setPointerCapture(ev.pointerId); } catch (e) { /* not a live pointer */ } };
     c.addEventListener('pointerdown', ev => {
       SND.wake();
       // what a tap does is what the state allows (b3flow.js): end the tracking, bowl the next ball, or start a swipe
       if (S.flow.can('untrack')) { ev.preventDefault(); trkStop(); return; }
-      if (S.flow.can('release')) { ev.preventDefault(); release(ev.timeStamp); return; }
-      if (S.flow.can('aim')) { ev.preventDefault(); c.setPointerCapture(ev.pointerId); S.aimPtr = ev.pointerId; aimAtScreen(ev); return; }
+      if (S.flow.can('release')) {
+        ev.preventDefault();
+        if (ctlOf() !== 'swipe' || S.bowled) { release(ev.timeStamp); return; }
+        // swiping the ball: the finger's path, graded when it lifts (swipeGo)
+        capture(ev);
+        S.bswp = {id: ev.pointerId, pts: [ptOf(ev)]};
+        swipeDraw(ev, true);
+        return;
+      }
+      if (S.flow.can('aim')) { ev.preventDefault(); capture(ev); S.aimPtr = ev.pointerId; aimAtScreen(ev); return; }
       if (S.mode === 'bowl') return;
       if (S.flow.can('next') && NEXT && S.q && !S.goBusy) { ev.preventDefault(); goNext(); return; }
       if (!S.flow.can('shot') || S.shot) return;
@@ -1694,6 +1706,7 @@ const BAT3D = (() => {
     });
     c.addEventListener('pointermove', ev => {
       if (S.aimPtr === ev.pointerId && S.flow.can('aim')) { aimAtScreen(ev); return; }
+      if (S.bswp && S.bswp.id === ev.pointerId) { S.bswp.pts.push(ptOf(ev)); swipeDraw(ev); return; }
       if (S.swp && S.swp.id === ev.pointerId) swipeDraw(ev);
       const p = S.ptr;
       if (!p || p.id !== ev.pointerId || S.shot) return;
@@ -1707,13 +1720,14 @@ const BAT3D = (() => {
     });
     c.addEventListener('pointerup', ev => {
       if (S.aimPtr === ev.pointerId) { S.aimPtr = null; return; }
+      if (S.bswp && S.bswp.id === ev.pointerId) { S.bswp.pts.push(ptOf(ev)); swipeEnd(); swipeGo(ev.timeStamp); return; }
       if (S.swp && S.swp.id === ev.pointerId) swipeEnd();
       const p = S.ptr;
       if (!p || p.id !== ev.pointerId) return;
       S.ptr = null;
       if (!S.shot) played({intent: 'block', at: p.t});
     });
-    c.addEventListener('pointercancel', () => { S.ptr = null; S.aimPtr = null; if (S.swp) swipeEnd(); });
+    c.addEventListener('pointercancel', () => { S.ptr = null; S.aimPtr = null; S.bswp = null; if (S.swp) swipeEnd(); });
     S.wrap.querySelector('.b3-loft').onclick = () => setLoft(!S.loft);
     S.keys = ev => {
       // (shown: in the page, or in full screen, where it is fixed and so has no offsetParent)
@@ -1754,6 +1768,8 @@ const BAT3D = (() => {
         feetKey(f === 'L' ? -1 : f === 'R' ? 1 : f);
       });
     }
+    for (const b of S.wrap.querySelectorAll('.b3-ctlset button')) b.onclick = () => setCtl(b.dataset.ctl);
+    setCtl(ctlOf());
     S.wrap.querySelector('.b3-kinds').addEventListener('click', ev => {
       const b = ev.target.closest('button[data-k]');
       if (b && S.flow.can('aim')) setKind(b.dataset.k);
@@ -1967,11 +1983,35 @@ const BAT3D = (() => {
     el.classList.add('done');
     SND.wake();
   }
+  /* the bowling controls (plan 3.2): Normal (the marker and a tap) or Swipe (one swipe as he runs in) */
+  const CTL_KEY = 'lo.bowlctl';
+  const ctlOf = () => { try { return localStorage.getItem(CTL_KEY) === 'swipe' ? 'swipe' : 'normal'; } catch (e) { return 'normal'; } };
+  function setCtl(k) {
+    lsPut(CTL_KEY, k);
+    for (const b of S.wrap.querySelectorAll('.b3-ctlset button')) {
+      const on = b.dataset.ctl === k;
+      b.classList.toggle('on', on); b.setAttribute('aria-checked', on ? 'true' : 'false');
+    }
+  }
+  const ptOf = ev => { const r = S.canvas.getBoundingClientRect(); return {x: ev.clientX - r.left, y: ev.clientY - r.top, t: ev.timeStamp}; };
+  /* the swipe has ended: graded (B3BALL.swipeBall), timed where the finger lifted, its wobble added to the error */
+  function swipeGo(ts) {
+    const pts = S.bswp.pts; S.bswp = null;
+    if (S.bowled || S.relTap !== null) return;
+    const r = B3BALL.swipeBall(pts, {H: S.canvas.clientHeight, hand: S.d.hand, spin: S.d.spin, kind: S.aim.kind, kinds: S.kinds});
+    if (!r.ok) { flashHint('Swipe up the screen, towards the batter'); return; }
+    S.swipeRes = r;
+    release(ts);
+    if (S.relTap !== null && r.pen > 0) S.relTap += (S.relTap < 0 ? -1 : 1) * r.pen;
+    const len = r.aim.y < 0.25 ? 'Full toss' : LEN_WORD[HK.word(r.aim.y, S.d.spin, B3BALL.bowlerOf(S.q).pace)];
+    S.wrap.querySelector('.b3-rel-w').textContent = `${BALLS[r.kind] || r.kind}, ${len.toLowerCase()} · ${relWord(S.relTap)}${r.pen >= 0.3 ? ', wobbly' : ''}`;
+  }
   const relWord = e => (e === null || e === undefined ? 'No release' : Math.abs(e) <= 0.25 ? 'Perfect release'
     : Math.abs(e) <= 1 ? `Good, ${e < 0 ? 'early' : 'late'}` : e < 0 ? 'Too early' : 'Too late');
   /* he lets it go: the ball drawn from his aim and release, the batter's ball made from it, and sent */
   function letGo() {
-    const q = S.q, a = S.aim, e = S.relTap === null ? null : S.relTap;
+    const q = S.q, sw = S.swipeRes, e = S.relTap === null ? null : S.relTap;
+    const a = sw ? {...sw.aim, kind: sw.kind} : S.aim;               // (swiped: where the swipe put it)
     const bowled = bowlBall(q, {kind: a.kind, aim: {y: a.y, line: a.line}, e, level: levelOf(), conf: confK()});
     const d = makeDelivery(q, bowled);
     S.d = d; S.bowled = bowled; S.waitFrom = 0;
@@ -2468,7 +2508,7 @@ const BAT3D = (() => {
     if (S && S.st === 'track') trkStop();
     if (!S || S.q !== q) await ready(box, q);
     S.onShot = S.mode === 'bowl' ? null : onShot; S.onBall = S.mode === 'bowl' ? onShot : null;
-    S.shot = null; S.fw = null; feetShow(null); S.res = null; S.post = null; S.relTap = null; S.bowled = null;
+    S.shot = null; S.fw = null; feetShow(null); S.res = null; S.post = null; S.relTap = null; S.bowled = null; S.swipeRes = null; S.bswp = null;
     if (S.mode === 'bowl') relShow(true);
     S.runup = S.bowlD.runup = B3BODY.runupTime(S.bowlD);
     S.flow.go('runup'); S.realT = 0; S.simT = 0; S.scale = 1; S.waitFrom = 0;
