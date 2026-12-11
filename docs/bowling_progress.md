@@ -144,7 +144,9 @@ Overnight polish list (after steps 1-11):
   the body and bat move through the stroke without a broken pose. bat3dAt does not move the ball, so ball-on-bat
   timing cannot be judged that way; the celebrations were checked by numbers (hands and bat heights), not frames.
 - [~] Graphics: the one new effect (rain) measured before and after and made free (build log 9.30). No other
-  graphics changes tonight: nothing measured as slow, and each change risks the phones.
+  graphics changes tonight: nothing measured as slow, and each change risks the phones. At 375x812 (this laptop's GPU, so an upper
+  bound on a phone's smoothness, not a phone measurement) the bowling view held 16.7 ms median, 16.8 ms 95th
+  percentile while aiming, through a ball, and under the rain. A real phone is still to be tried.
 
 Done for the night (e9cdb89). If more time: frame-by-frame checks of more computer strokes from the bowler's camera,
 and a decision on the mixed-overs bound (Known problems).
