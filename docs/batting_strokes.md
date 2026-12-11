@@ -141,12 +141,25 @@ Where the sources disagree, the shape takes one of them:
     scored against all of him after the clearance, because moving his feet can bring his hips into his hands,
     and a moved stance is kept only for a gain of 2 cm or more. Only on a hit: a miss keeps its stride, because
     the lbw reads the pads. Live, front-pad overlaps of about 10 cm came down to about 3 cm.
-  - **What is left:** on a ball into his body (a flick or an on drive off his hips, or a miss there), the hands at
-    contact are by his front hip, and the blade's shoulder sits up to 14 cm into his hips or trunk for a frame
-    or two around contact. This was the case before these changes too, and was checked by switching each one
-    off and on, ball for ball. Moving his hips out of the way of the hands ("room") was tried in the body
-    solver: it made almost no difference (a mean of 9.0 cm without it, 8.6 cm with it) and gave him a strained
-    lean, so it was taken out.
+  - **Balls into his body** (a flick or an on drive off his hips, or a miss there): he meets the ball level with
+    his hips rather than out in front, and the bat sat up to 14 cm into his hips or trunk around contact. Four
+    changes, each measured live over the same eight balls (the nets bowl the same sequence after a reload):
+    - *Making room* (`B3BODY.batter`, `room`): his hips go back from the handle and the top half of the blade, up
+      to 15 cm, the trunk as leaned and rolled. Always on it helped the misses and hurt clean hits (the hips moved
+      into the blade on the other side), so `setBat` poses him with and without it on every frame and blends
+      towards whichever leaves the bat clearer, over a tenth of a second.
+    - *A miss passes on the clear side* (`strike`): a miss is shown 17 cm beside the ball; close to his body, on
+      whichever side the blade is not in him. It is a miss either way, by as much.
+    - *The flick's follow-through* goes round in front of him towards midwicket (the blade was flat across his
+      belly just after contact).
+    - *Relaxing* (`setBat`): the bat comes down in front of where his feet are (from where he stood at the crease, a
+      long stride put it in his hips), and the hands come round in front of him, not across through him.
+    - Worst per ball, cm, before and after: flick middle 3.0 / 0; flick miss 10.9 / 6.1; straight miss 0.5 / 0.5;
+      cover 0.6 / 0.6; flick edge 14.1 / 10.9; pull miss (relaxing) 13.8 / 5.3; square 3.6 / 4.6; on drive miss
+      11.4 / 4.0. A mean of 7.2 came down to 4.0.
+    - Tried and not kept: a larger turn limit (30 to 40 degrees) only moved the overlap up the blade to the hands;
+      the hip room on every frame (see above).
+    - **What is left:** the flick off an edge, about 11 cm into his trunk for one frame at contact.
   - Measured over all 19 strokes, right- and left-handed, posed with the ball where each stroke meets it:
     - before: up to 15 cm inside the body, for as many as 40 frames of a 1.4 s stroke (both defences and the glance
       sat in the front pad);

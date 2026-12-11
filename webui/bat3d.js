@@ -2717,16 +2717,21 @@ const BAT3D = (() => {
   /* the batter relaxes once the stroke is over and he is not running: the bat comes down in front of him, toe to the
      turf, and he stands up out of his stride (S.relax, 0 to 1, set by batPose) */
   function setBat(pos, dirv) {
+    const feet = batFeet();
     if (S.relax > 0) {
-      const h = S.d.hand, base = S.figs.bat.g.position.clone().setY(0), w = S.relax;
+      const h = S.d.hand, w = S.relax;
+      // in front of where his feet are (from where he stood at the crease, a long stride put it in his hips), the
+      // hands coming round in front of him, not across through him
+      const base = feet.frontFoot.clone().lerp(feet.backFoot, 0.5).setY(0), mid = base.clone();
       pos = pos.clone().lerp(base.add(new T.Vector3(0.24 * h, 0.84, -0.3)), w);
+      const r = new T.Vector3(pos.x - mid.x, 0, pos.z - mid.z), rl = r.length(), rmin = 0.36 * Math.min(1, 3 * w);
+      if (rl < rmin && rl > 1e-4) { pos.x = mid.x + r.x * rmin / rl; pos.z = mid.z + r.z * rmin / rl; }
       dirv = dirv.clone().normalize().lerp(new T.Vector3(0.08 * h, -1, -0.2).normalize(), w).normalize();
     }
     let dn = dirv.clone().normalize();
-    const look = S.outLook || (S.ballM.visible ? S.ballM.position : S.figs.bowl.g.position.clone().setY(1.9)), feet = batFeet();
-    const body = (p, d) => B3BODY.batter(S.figs.bat, {top: p.clone().addScaledVector(d, -0.03), bot: p.clone().addScaledVector(d, 0.09),
-      front: S.d.hand > 0 ? 'L' : 'R', look, ...feet});
-    body(pos, dn);
+    const look = S.outLook || (S.ballM.visible ? S.ballM.position : S.figs.bowl.g.position.clone().setY(1.9));
+    const body = (p, d, room) => B3BODY.batter(S.figs.bat, {top: p.clone().addScaledVector(d, -0.03), bot: p.clone().addScaledVector(d, 0.09), dir: d,
+      front: S.d.hand > 0 ? 'L' : 'R', look, room, ...feet});
     // the blade kept out of his body: posed, the blade is checked against his legs (padded), hips and trunk, and where
     // it would pass through them it is turned about the hands just far enough to clear (it grows and goes smoothly,
     // so the bat brushes past the pad instead of through it). Then he is posed again round the turned bat.
@@ -2734,7 +2739,20 @@ const BAT3D = (() => {
     // It may move the bat only a little from where the stroke puts it, at most 20 degrees and 8 cm: wedged between
     // the pad and his body, pushes out of one into the other add up, and a bat turned flat over his head is worse
     // than a blade brushing the pad.
-    const c = clearPose(pos, dn, body);
+    // Where the bat stays in his hips or trunk all the same (the ball met level with his hips, the blade across his
+    // belly), he makes room: his hips go back from the bat (B3BODY.batter: room). Only where that leaves the bat
+    // clearer than not, and in and out over a fifth of a second, so the hips never jump.
+    const pose = rm => { const b = (p, d) => body(p, d, rm); b(pos, dn); const c = clearPose(pos, dn, b); c.left = bladeClear(c.pos, c.dn).pen; return c; };
+    const now = S.st === 'post' || S.st === 'hold' ? S.tcEff + S.postT : S.st === 'flight' ? S.simT : -1;
+    if (now < 0 || S.roomAt === undefined || now < S.roomAt) S.roomW = 0;
+    const dt = now >= 0 && S.roomAt !== undefined && now >= S.roomAt ? Math.min(0.1, now - S.roomAt) : 0;
+    S.roomAt = now;
+    if (now >= 0) {
+      const c0 = pose(0);
+      const want = c0.left > 0.015 && pose(1).left < c0.left - 0.01 ? 1 : 0;
+      S.roomW = clamp(S.roomW + clamp(want - S.roomW, -10 * dt, 10 * dt), 0, 1);
+    }
+    const c = pose(S.roomW);
     S.batPen = c.pen; S.batTurn = c.turn;
     placeBat(S.bat, c.pos, c.dn);
   }
@@ -3004,8 +3022,16 @@ const BAT3D = (() => {
     let dir = dir0.clone().normalize();
     // a miss is shown plainly missed: from behind the batter a bat 9 cm off the ball looks like a hit, so it passes
     // at least 17 cm beside it (or, kept low, a hand's width over it)
-    const miss = m.cls === 'miss', su = miss && m.v >= TOE ? Math.sign(m.u || 1) * Math.max(Math.abs(m.u), 170) : m.u;
+    const miss = m.cls === 'miss';
+    let su = miss && m.v >= TOE ? Math.sign(m.u || 1) * Math.max(Math.abs(m.u), 170) : m.u;
     const sv = miss && m.v < TOE ? Math.min(m.v, -330) : m.v;
+    const atFor = u => ball.clone().add(new T.Vector3(-u / 1000 * h, 0, 0.05)).addScaledVector(dir, sv / 1000).addScaledVector(dir, -0.59);
+    // missed beside a ball into his body, the bat passes on the side clear of him (on the other side it would be
+    // in his hips): either way it is a miss, by as much
+    if (miss && m.v >= TOE) {
+      const pen = u => bladeClear(atFor(u), dir).pen, p0 = pen(su), p1 = pen(-su);
+      if (p1 < p0 - 0.02) su = -su;
+    }
     const spot = ball.clone().add(new T.Vector3(-su / 1000 * h, 0, 0.05)).addScaledVector(dir, sv / 1000);
     let at = spot.clone().addScaledVector(dir, -0.59);
     if (at.y > 1.45) {

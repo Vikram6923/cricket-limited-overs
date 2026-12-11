@@ -488,6 +488,21 @@ const B3BODY = (() => {
     const sh = V(0, y0 + L.shY * Math.cos(lean), L.shY * Math.sin(lean)).applyAxisAngle(V(0, 1, 0), yaw + twist).add(hip);
     const gap = hands.clone().sub(sh), over = gap.length() - 0.46;
     if (over > 0) { const hz = V(gap.x, 0, gap.z); if (hz.lengthSq() > 1e-6) hip.addScaledVector(hz.normalize(), Math.min(over, 0.22)); }
+    // room for the bat (o.room, 0 to 1, asked for by the caller where it helps): the handle and the top half of the
+    // blade, in at his belly or chest, stay off his trunk (the hips go back from them, the trunk as leaned)
+    if (o.room > 0) {
+      const spine = V(0, L.shY, 0).applyEuler(new T.Euler(lean, twist, roll, 'YXZ')).applyAxisAngle(V(0, 1, 0), yaw);
+      const dir = o.dir ? toL(o.top.clone().add(o.dir)).sub(top).normalize() : top.clone().sub(bot).normalize().negate();
+      let worst = 0, away = null;
+      for (const [s, R] of [[0, 0.24], [0.24, 0.2], [0.4, 0.2], [0.55, 0.2]]) {
+        const p = hands.clone().addScaledVector(dir, s), pel = V(hip.x, y0, hip.z);
+        const k = clamp(p.clone().sub(pel).dot(spine) / spine.lengthSq(), 0, 1);
+        if (k >= 0.95) continue;                       // up by his shoulders and head: the clearance's
+        const off = p.clone().sub(pel.addScaledVector(spine, k)), oh = V(off.x, 0, off.z), need = R - oh.length();
+        if (need > worst && oh.lengthSq() > 1e-6) { worst = need; away = oh.normalize(); }
+      }
+      if (away) hip.addScaledVector(away, -Math.min(worst, 0.15) * Math.min(1, o.room));
+    }
     // the front leg takes the weight; in a long stride the back heel lifts and the toe drags (it does not hold
     // the hips down)
     const stride = Math.hypot(feet.L.x - feet.R.x, feet.L.z - feet.R.z);
