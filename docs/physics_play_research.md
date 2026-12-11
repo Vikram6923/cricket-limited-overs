@@ -1439,6 +1439,33 @@ it in the everyday run):
 All inside three standard errors. The ODI's fours are the nearest (2.6): bowled as the tracking has it, a little
 fewer than the engine's; not enough to call, and the runs a ball are within 1.3.
 
+### 9.22 Bowling, steps 3 and 4: the ball from the aim, and the computer's batter (2026-12-12)
+
+- **The ball** (webui/b3ball.js: `bowlBall`): from where he aimed, the ball he picked and his release. The scatter is
+  0.55 m along the pitch and 0.12 m across at k = 1 (the tracking's own spread of a bowler's good-length balls is
+  0.6-0.9 m, which holds his changes of length too), 0.7 of that along for a spinner; k = his control (from his
+  wide and economy ratings, 0.75-1.35) x the release x tiredness. The release: on time (a quarter of the window)
+  0.7, at the window's edge 1.0, no tap 1.0, two windows off 1.6. Now and then a ball gets away altogether (STRAY:
+  twice his wide rate x the release squared) and goes where real wides went. A no-ball only from a tap well late.
+  The speed is his own (hawkeye.js: bowlerSpeed), a slower ball about 15% off, a cutter 10%, the effort ball 3% on;
+  a spinner's flat one 8% quicker, flighted 8% slower. `makeDelivery(q, bowled)` then makes the 3D ball pitch and
+  pass the stumps where it was drawn, swinging, cutting and turning as the kind says.
+- **The batter** (webui/b3cpu.js: `shotFor`): the engine's outcome comes first; he plays the stroke that shows
+  it: a leave for a wide and for some dots outside off; for bowled a miss or an inside edge on (37%, the engine's
+  CONTACT_KIND share); for lbw a miss in front; caught behind a thin outside edge; caught in the field mostly a
+  mistimed loft, some edges; stumped a miss down the pitch; runs along the ground to where those runs go off that
+  length (the wagon wheel: HK.shotAngle), a six lofted, 12-14% of singles to fours off a thick edge. The stroke
+  is the batting view's own stroke book for that ball and direction; the swing time is in timing windows from
+  perfect, late for an outside edge, early for an inside one.
+
+Measured (tests/test_bowl3d.py, 6,000 balls a case): aimed at 7 m with a neutral release, lengths spread 0.546 m
+and lines 0.120 m, 97.7% of balls good length, 5.5% strays; on time 0.38 m, 3% strays; a missed release 0.87 m,
+15% strays, 7.9% no-balls (very late taps only). Speeds for a 142 km/h quick: slower ball 121, yorker 146; a finger
+spinner flat 103, stock 95, flighted 87. Swing 0.13 m both ways, cutters 0.54 m both ways, a leg-break turns
+3.0 degrees away and the googly 3.2 back. The batter: no back-foot stroke to a full ball, no drive to a short one,
+no middled lbw, a caught-behind always a thin outside edge, the dots a mix (left, blocked, beaten, edged), at least
+six different strokes for fours.
+
 ### 9.7 Open questions for the user
 
 1. ~~Go towards design C (step 5)?~~ Built (9.9). The engine change keeps its calibration exactly when the

@@ -45,7 +45,108 @@ const B3BALL = (() => {
     const day = st.day ? (st.day - 1) / 4 : (st.innings || 1) > 1 ? 0.12 : 0;
     return clamp(day + 0.08 * Math.min(1, (q.over || 1) / 50), 0, 1);
   }
-  function makeDelivery(q) {
+  /* who is bowling: his kind, pace or spin, wrist or finger, his arm, the batter's hand, and his own pace (m/s: the
+     same from ball to ball, drawn from his name) */
+  function bowlerOf(q) {
+    const kind = String(q.bowler.kind || '').toLowerCase();
+    const spin = /spin|orthodox|wrist|break|googly|slow/.test(kind);
+    const leftArm = q.bowler.arm === 'left' || /left arm/.test(kind);
+    const name = (q.bowler && q.bowler.name) || kind;
+    const fmt = (q.state && q.state.format) || 't20';
+    const me = rng(`bowler|${name}`);
+    const pace = HK.bowlerSpeed(fmt, kind, me());
+    const wrist = spin && (/leg spin|wrist|googly/.test(kind) || (!/off spin|orthodox|finger/.test(kind) && me() < 0.4));
+    return {kind, spin, wrist, leftArm, name, fmt, pace, hand: (q.striker.hand || q.hand || 'right') === 'left' ? -1 : 1};
+  }
+
+  /* ------------------------------------------------------------------ bowling it yourself (docs/bowling_plan.md) */
+  /* the balls a bowler has (keys 1-6), from his kind (plan 4.4): a quick's swing both ways, the slower ball, the
+     bouncer and the yorker (aims: they set the marker's length); a medium-pacer's cutters; a finger spinner's arm
+     ball, top-spinner and a flatter and a slower, loopier one; a wrist spinner's googly and flipper */
+  const BALLS = {
+    stock: 'Stock', outswing: 'Outswinger', inswing: 'Inswinger', offcut: 'Off-cutter', legcut: 'Leg-cutter',
+    slower: 'Slower ball', bouncer: 'Bouncer', yorker: 'Yorker', offbreak: 'Off-break', legbreak: 'Leg-break',
+    arm: 'Arm ball', googly: 'Googly', top: 'Top-spinner', flipper: 'Flipper', flat: 'Flat', flight: 'Flighted',
+  };
+  function ballsFor(q) {
+    const b = bowlerOf(q);
+    if (b.spin) {
+      const stock = b.wrist ? 'legbreak' : 'offbreak';
+      return b.wrist ? [stock, 'googly', 'top', 'flipper', 'flat', 'flight'] : [stock, 'arm', 'top', 'flat', 'flight'];
+    }
+    return /medium/.test(b.kind) && !/fast/.test(b.kind) ? ['stock', 'outswing', 'inswing', 'offcut', 'legcut', 'slower']
+      : ['stock', 'outswing', 'inswing', 'slower', 'bouncer', 'yorker'];
+  }
+  /* where a ball is first aimed: a good length (7 m for a seamer: the research's 7 m; spinners 4.6 m), a hand's
+     width outside off; the bouncer and the yorker set their own length */
+  function aimFor(q, kind, prev) {
+    const b = bowlerOf(q);
+    const a = prev ? {...prev} : {y: b.spin ? 4.6 : 7.0, line: 0.12};
+    if (kind === 'yorker') a.y = 1.0;
+    else if (kind === 'bouncer') a.y = 11.0;
+    else if (prev && (prev.kind === 'yorker' || prev.kind === 'bouncer')) a.y = b.spin ? 4.6 : 7.0;
+    return a;
+  }
+  /* how wide the scatter is, and the release (plan 4.2): k = the bowler's control x the release x tiredness.
+     Release: e is how far the tap was from the moment, in windows (0 on time); no tap is a middling release (1);
+     Easy has no release (1). On time 0.7, at the window's edge 1.0, past two windows 1.6. Tiredness: 1 for the
+     first three overs of a spell, then 4% an over for a quick, 1% for a spinner (the Loughborough workload studies
+     find a quick's accuracy falls through a long spell; the rates are judgement). */
+  function releaseK(e) {
+    if (e === null || e === undefined) return 1.0;
+    const a = Math.abs(e);
+    return a <= 0.25 ? 0.7 : a <= 1 ? 0.7 + 0.3 * (a - 0.25) / 0.75 : Math.min(1.6, 1.0 + 0.6 * (a - 1));
+  }
+  const tiredK = (spin, spell) => 1 + Math.max(0, (spell || 0) - 3) * (spin ? 0.01 : 0.04);
+  /* The spread of a ball aimed at a spot: 0.55 m along the pitch and 0.12 m across at k = 1 (plan 4.2; the tracking's
+     own spread of a bowler's good-length balls is 0.6-0.9 m, which holds his changes of length too), 0.7 times as
+     much along the pitch for a spinner (his good-length balls spread 0.6-0.73 m against a seamer's 0.83-0.88). */
+  const SD_LEN = 0.55, SD_LINE = 0.12, SPIN_LEN = 0.7;
+  /* Now and then a ball gets away from him altogether (a slip in the stride, a wet ball): it goes where real wides
+     went (hawkeye.js: wideLine), and the engine calls it wide or not as umpires called balls there (about one in
+     three, as the batter has often moved across). How often: STRAY times his wide rate, the release's k^2 times
+     (half as often on time, two and a half times on a miss), so a middling release bowls about three quarters of
+     the wides the engine would. A no-ball only from a tap well late (his front foot over): past 1.5 windows late,
+     NB_LATE times his no-ball rate a window, so a middling bowler bowls about the engine's rate (plan 4.3: never
+     from a good release; judgement). */
+  const STRAY = 2.0, NB_LATE = 20;
+  function bowlBall(q, o) {
+    const b = bowlerOf(q);
+    const fmt = b.fmt;
+    const r = rng(`bowl|${q.match_key || ''}|${q.state && q.state.innings}|${q.over}.${q.ball}|${q.id}|${o.seed || ''}`);
+    const gz = () => Math.sqrt(-2 * Math.log(1 - r())) * Math.cos(2 * Math.PI * r());
+    const e = o.level === 'easy' ? null : o.e;
+    const kRel = releaseK(e);
+    const k = clamp(q.bowler.control || 1, 0.6, 1.5) * kRel * tiredK(b.spin, q.bowler.spell) * (o.conf || 1);
+    const aim = {y: clamp(o.aim.y, -1, 14), line: clamp(o.aim.line, -1.2, 1.4)};
+    let y = aim.y + gz() * SD_LEN * k * (b.spin ? SPIN_LEN : 1);
+    let line = aim.line + gz() * SD_LINE * k;
+    const stray = r() < STRAY * (q.bowler.p_wide || 0) * kRel * kRel;
+    if (stray) {                     // (the table's wides near the stumps were called for height: pushed out)
+      const x = HK.wideLine(fmt, b.kind, r) ?? (r() < 0.6 ? -0.8 : 1.0);
+      line = x > 0 ? clamp(x, 0.8, 1.4) : clamp(x, -1.2, -0.55);
+    }
+    const late = e !== null && e !== undefined && e > 1.5;
+    const nb = late && r() < Math.min(0.5, NB_LATE * (q.bowler.p_nb || 0) * (e - 1.5));
+    const speed = 3.6 * ballSpeed(b, o.kind, r);
+    y = clamp(y, -2.5, 14);
+    const len = y < 0.25 ? 'full toss' : HK.word(y, b.spin, speed / 3.6);
+    return {kind: o.kind, len, y: +y.toFixed(3), line: +line.toFixed(3), speed: +speed.toFixed(1),
+      q: +(1 - Math.min(2, Math.abs(e ?? 1)) ).toFixed(2), nb, spin: b.spin, stray,
+      aim: {y: +aim.y.toFixed(2), line: +aim.line.toFixed(3)}};
+  }
+  /* the ball's speed (m/s): the bowler's own, then the kind (a slower ball about 15% off, a cutter 10%, the effort
+     ball 3% on; a spinner's flat one 8% quicker, a flighted one 8% slower, the arm ball and flipper a little
+     quicker), then a little from ball to ball */
+  const KIND_PACE = {slower: 0.85, offcut: 0.9, legcut: 0.9, bouncer: 1.03, yorker: 1.03, flat: 1.08, flight: 0.92,
+    arm: 1.05, flipper: 1.06};
+  function ballSpeed(b, kind, r) {
+    const base = b.pace ?? (b.spin ? 23.5 : 36);
+    const v = base * (KIND_PACE[kind] || 1) + (r() - 0.5) * (b.spin ? 0.8 : 1.2);
+    return b.spin ? clamp(v, 17, 30) : clamp(v, 24, 44);
+  }
+
+  function makeDelivery(q, bowled) {
     const seed = `${q.match_key || ''}|${q.state && q.state.innings}|${q.over}.${q.ball}|${q.id}`;
     const r = rng(seed);
     const kind = String(q.bowler.kind || '').toLowerCase();
@@ -59,8 +160,17 @@ const B3BALL = (() => {
     // the length, the line and the pace from ball tracking (hawkeye.js: real deliveries by format, phase and the
     // bowler's kind); the rules below are kept for a page without the tables
     let len, pitchZ, speed, line = null, slower = false, ft = false;
-    const yT = HK.length(fmt, kind, ph, q.over, r);
-    if (yT !== null) {
+    const yT = bowled ? null : HK.length(fmt, kind, ph, q.over, r);
+    if (bowled) {
+      // bowled by the person (bowlBall): where it pitched, the line and the pace are his ball's
+      me();                                       // (his pace was drawn from his name first, as below)
+      ft = bowled.y < 0.25;
+      pitchZ = -bowled.y;
+      speed = bowled.speed / 3.6;
+      slower = bowled.kind === 'slower';
+      len = ft ? 'full' : HK.word(bowled.y, spin, speed);
+      line = bowled.line;
+    } else if (yT !== null) {
       // a full toss: the tables' first bin holds the balls that would have pitched within 0.25 m of the stumps or
       // past them (2.3% in a T20, 1% in an ODI). It is aimed at a spot behind the stumps, so it reaches the bat on
       // the full, mostly below the knee as real ones are: tracked, they would have landed a median 0.7 m behind
@@ -98,17 +208,22 @@ const B3BALL = (() => {
       // The rates are the measured 25-38 rev/s; the mixes are a guess.
       wrist = /leg spin|wrist|googly/.test(kind) || (!/off spin|orthodox|finger/.test(kind) && me() < 0.4);
       const stock = (wrist ? 1 : -1) * arm;               // the direction (x) the stock ball turns
-      const v = wrist ? pickW(r, {'Leg-break': 68, 'Googly': 15, 'Top-spinner': 10, 'Flipper': 7})
-        : pickW(r, {[arm > 0 ? 'Off-break' : 'Left-arm spin']: 82, 'Arm ball': 18});
+      const stockName = wrist ? 'Leg-break' : arm > 0 ? 'Off-break' : 'Left-arm spin';
+      const v = bowled ? ({googly: 'Googly', top: 'Top-spinner', flipper: 'Flipper', arm: 'Arm ball'}[bowled.kind] || stockName)
+        : wrist ? pickW(r, {'Leg-break': 68, 'Googly': 15, 'Top-spinner': 10, 'Flipper': 7})
+          : pickW(r, {[stockName]: 82, 'Arm ball': 18});
       ball = v === 'Leg-break' && arm < 0 ? 'Left-arm wrist spin' : v;
       const A = {'Googly': [0.55, 0.7, 0.3, -1, 28, 37], 'Top-spinner': [0.95, 0.15, 0.1, 1, 28, 37],
         'Flipper': [-0.85, 0.3, 0.1, 1, 22, 30], 'Arm ball': [-0.6, 0.1, 0.2, -1, 15, 22]}[v]
         || (wrist ? [0.6, 0.65, 0.35, 1, 28, 37] : [0.45, 0.75, 0.35, 1, 24, 32]);
       const way = stock * A[3];
       const fr = [A[0] + U(r, -0.1, 0.1), A[1] + U(r, -0.1, 0.1), A[2] + U(r, -0.08, 0.08)];
-      const m = Math.hypot(...fr), rate = U(r, A[4], A[5]) * 2 * Math.PI / m;
+      // flighted: more revolutions, more drift (the tilt) and dip; flat: fewer, and pushed through (plan 4.4)
+      const fk = bowled && bowled.kind === 'flight' ? 1.15 : bowled && bowled.kind === 'flat' ? 0.75 : 1;
+      if (fk !== 1) fr[2] *= fk;
+      const m = Math.hypot(...fr), rate = fk * U(r, A[4], A[5]) * 2 * Math.PI / m;
       w = [fr[0] * rate, -way * fr[2] * rate, -way * fr[1] * rate];
-      if (v === 'Flipper' || v === 'Arm ball') speed += U(r, 1, 2);
+      if (!bowled && (v === 'Flipper' || v === 'Arm ball')) speed += U(r, 1, 2);   // (bowled: in its speed)
       if (v === 'Arm ball') cs = -way * U(r, 0.04, 0.1);      // held across the seam: it goes on, a touch away
       else cs = U(r, -0.02, 0.02);
       turnEst = way * 0.9 * fr[1] / m;
@@ -117,10 +232,16 @@ const B3BALL = (() => {
       w = [-U(r, 8, 13) * 2 * Math.PI, U(r, -4, 4), U(r, -4, 4)];
       // seam movement: more off a new ball
       turn = U(r, -0.45, 0.45) * (1.3 - 0.55 * Math.min(1, age / 30));
+      // a cutter: the seam angled and the fingers down one side, so it moves off the pitch one way: an off-cutter
+      // into a right-hander (to his leg side), a leg-cutter away; more than the seam's own wobble
+      if (bowled && (bowled.kind === 'offcut' || bowled.kind === 'legcut'))
+        turn = (bowled.kind === 'offcut' ? -1 : 1) * hand * U(r, 0.35, 0.6) * (1.3 - 0.4 * Math.min(1, age / 30));
       // swing (ballphys.js: swing): a bowler has a stock ball (away from a right-hander for most right-armers,
       // into him for most left-armers) and bowls it 7 times in 10; the square wears the ball at its own rate
       const away = me() < (leftArm ? 0.4 : 0.6);
-      const out = r() < 0.7 ? away : !away;
+      const pick = r() < 0.7 ? away : !away;
+      const out = !bowled ? pick : bowled.kind === 'outswing' ? true : bowled.kind === 'inswing' ? false
+        : /cut|slower|bouncer/.test(bowled.kind) ? pick : away;     // the stock ball, and a yorker: his natural swing
       sw = BP.swing(r, speed, age, (out ? 1 : -1) * hand, U(match, 0.5, 1.2));
       cs = sw.cs;
       turnEst = turn;
@@ -134,7 +255,7 @@ const B3BALL = (() => {
     // the engine is told which (played: shot.wide). Where it goes is from tracking (63% down the leg side in a T20),
     // pushed past the line a wide is called at: behind the batter's legs, or past the guideline outside off
     const pw = (q.bowler && q.bowler.p_wide) || 0, rw = rng(`wide|${seed}`);
-    const wide = pw > 0 && rw() < pw;
+    const wide = !bowled && pw > 0 && rw() < pw;     // (a bowled ball: the engine calls it from where it went)
     if (wide) {
       const x = HK.wideLine(fmt, kind, rw) ?? (rw() < 0.63 ? -0.9 : 1.05);
       line = x > 0 ? clamp(x, 0.98, 1.35) : clamp(x, -1.15, -0.85);
@@ -281,6 +402,7 @@ const B3BALL = (() => {
     return {cls, edge, thick: au < THIN, u, v, uT, uA, uM, moved};
   }
 
-  return {rng, U, pickW, clamp, lerp, angDist, D2R, LEVELS, LEAD, setTiming, groundOf, wearOf, makeDelivery, contactAt, feetFit, judge, meet};
+  return {rng, U, pickW, clamp, lerp, angDist, D2R, LEVELS, LEAD, setTiming, groundOf, wearOf, makeDelivery, contactAt, feetFit, judge, meet,
+    bowlerOf, BALLS, ballsFor, aimFor, releaseK, tiredK, bowlBall, ballSpeed, SD_LEN, SD_LINE, SPIN_LEN, STRAY};
 })();
 if (typeof module !== 'undefined') module.exports = B3BALL;
