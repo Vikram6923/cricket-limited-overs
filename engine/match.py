@@ -98,6 +98,7 @@ class Innings(Scorebook):
         self.free_hit = False
         self.ball_log: list[dict] = []   # what each delivery was, for the highlights (only when a person captains)
         self.seen_len: dict = {}     # batter id -> the lengths of the balls bowled to him by hand (ballmodel REPEAT)
+        self.over_cells: list = []   # (batter id, cell) of this over's hand-bowled balls (ballmodel: setting him up)
         self.rain_stopped = False    # play could not resume (rain): the result goes by DLS par
         self._depth: tuple = (None, 0.0)      # (next_in, cards) -> batting still to come (depth)
         self._wp: tuple = (None, 0.0)         # innings state -> win probability of the side batting first
@@ -245,15 +246,19 @@ class Innings(Scorebook):
                     return p
         return planned
 
-    def hand_ball(self, bowled: dict | None, bowler: Player, ph: str) -> dict | None:
+    def hand_ball(self, bowled: dict | None, bowler: Player, ph: str, guess: str | None = None) -> dict | None:
         """A ball the person bowled, made ready for the engine (ballmodel.bowled_ball), and its length kept for
-        the batter it was bowled to (a length repeated to him tilts the odds less)."""
+        the batter it was bowled to (a length repeated to him tilts the odds less). guess: the length the other
+        person, batting, said he expected (two players)."""
         if not bowled:
             return None
-        seen = self.seen_len.setdefault(self.striker.p.id, [])
-        bb = self.m.model.bowled_ball(bowled, self.m.fmt, bowler.bowl_type, ph, seen)
+        pid = self.striker.p.id
+        seen = self.seen_len.setdefault(pid, [])
+        before = [c for b, c in self.over_cells if b == pid]
+        bb = self.m.model.bowled_ball(bowled, self.m.fmt, bowler.bowl_type, ph, seen, before, guess)
         if bb:
             seen.append(bb["len"])
+            self.over_cells.append((pid, bb["cell"]))
         return bb
 
     def spell(self, bowler: Player) -> int:
@@ -269,6 +274,7 @@ class Innings(Scorebook):
         balls_in_over = 0
         btype = bowler.bowl_type or "unknown"
         seq = []
+        self.over_cells = []
         while balls_in_over < 6 and not self.done:
             if self.m.control:
                 self.m.ball_turn(self, bowler, ph, seq)
@@ -293,7 +299,7 @@ class Innings(Scorebook):
             o = self.m.model.delivery(self.m.rng, base, self.striker.p, bowler, ph, btype, sit, self.free_hit,
                                       shot.get("contact") if shot else None, shot.get("wide") if shot else None,
                                       shot.get("lbw") if shot else None, shot.get("feet") if shot else None,
-                                      self.hand_ball(bowled, bowler, ph))
+                                      self.hand_ball(bowled, bowler, ph, shot.get("guess") if shot else None))
             wp0 = self.m.wp_batting(self)
             striker = self.striker.p
             if o.legal:                       # counted first so events carry the ball they happened on

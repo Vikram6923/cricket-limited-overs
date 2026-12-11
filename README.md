@@ -293,7 +293,11 @@ on a phone too. Modes:
     inside it): wider for a wayward bowler, one tiring in a long spell, or one rattled after being hit; narrower for
     a confident one after good balls. *Controls: Swipe* (in *?*), for experts: as he runs in, one swipe up the screen bowls it,
     its length the length, where it ends the line, a bend the swing, a slow one the slower ball; a wobbly swipe is a
-    worse release. T20s and ODIs, one person. See [docs/bowling_plan.md](docs/bowling_plan.md).
+    worse release. Batters remember the over: after two or three of the same length, the ball that changes it
+    beats the bat a little more often (bowled, lbw, caught behind); bowling the same ball over and over gains nothing.
+    In a two-player match the bowler can bowl in 3D too; the batter picks this ball's intent (Leave, Block, Ground,
+    Loft) and the length he expects. Read the bowler right and he is beaten less often; guess wrong and a little more.
+    Both see afterwards what was bowled and what was expected. T20s and ODIs, one person. See [docs/bowling_plan.md](docs/bowling_plan.md).
   - **Opponent captains: Expert / Average / Easy.** Expert is the engine's own best calls. Weaker computer
     captains sometimes make another call (bowler, next batter, a swap in the XI, the toss, the Impact Player
     moment), the less costly ones more often, so their mistakes are plausible. Measured over 900 IPL 2024 games:

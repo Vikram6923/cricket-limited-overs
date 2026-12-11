@@ -25,6 +25,14 @@ file and `git log --oneline -15`, then do the **Next action**.
 
 ## Decisions made during the night
 
+- **Setting a batter up (step 10) moves only what comes of beating the bat**: a dot, bowled, lbw, caught behind
+  (the plan's "miss and edge odds"), x1.06 after two of a length, x1.12 after three or more, normalised to 1 over
+  real overs; only length and line count (the data has no kinds or speeds to keep a change of pace honest).
+- **The guessing game (step 11) is neutral against real bowling for any fixed guess**: right, beaten 15% less;
+  wrong, more by 0.15 x p/(1-p). The batter in a two-player match does not face the ball in 3D (both choose at
+  once, so the ball is unknown); he picks an intent and may guess the length.
+- **Bowling controls: Normal is the default, Swipe in the ? panel** (step 9).
+
 - **The wide is called by the engine, not the page** (plan 4.3 said the page decides). The page sends where the ball
   passed; the engine calls it by Bayes from where tracked wides and legal balls passed, at its own wide rate for
   the bowler, with the ball's first random number. Safer (the server trusts nothing) and honest: umpires in the
@@ -66,11 +74,24 @@ file and `git log --oneline -15`, then do the **Next action**.
 | 7. The over's pitch map, How to bowl | done | | marks on the pitch while aiming; How to bowl in the ? panel; README |
 | 8. Control, tiredness, confidence | done | (with 5-7) | spread band and words in the view; tests: wayward, tired, rattled spray it more |
 | 9. Swipe the ball | done | (this commit) | swipeBall graded in node; a swiped outswinger in the browser; Controls setting in ? |
-| 10. Setting a batter up | pending | | |
-| 11. Two players | pending | | |
+| 10. Setting a batter up | done | (this commit) | g on dot/bowled/lbw/caught behind after a run; neutral over real overs (test); planned overs gain 1-3% |
+| 11. Two players | done | (this commit) | bowler in 3D, batter intent + guess (GUESS_G, neutral); test_multiplayer + two-tab browser check |
 | After: play, polish, extras, celebrations, rain, graphics | pending | | |
 
 ## Known problems
+
+- **The ODI fours rate is the closest to the honesty bound**: the full run after steps 10-11 (T20 22,054 balls, ODI
+  20,432) passed every rate inside 3 standard errors, but ODI fours sat at z -2.9 (-2.6 before step 10). Real
+  bowling drawn ball by ball gets slightly fewer fours than the engine in ODIs; worth a look if it ever fails.
+
+- **For Vikram to decide: mixed overs beat the "no exploit" bound (found in step 10, not caused by it).** Section
+  9's bound is for one spot aimed every ball and holds (best: a good length at the stumps, 1.23x wickets). But three
+  good balls and a yorker at the stumps take 1.30x the engine's wickets in a T20 death over (0.98x runs) and 1.38x
+  in an ODI death over (0.85x runs): each yorker keeps its full first-ball factor, since REPEAT counts lengths, not
+  plans. Options: accept it (it is good death bowling, and real death specialists do take wickets faster); or shrink
+  the factors by how far the batter's recent cell mix is from the real one (a KL-style REPEAT), which would cap any
+  plan. I left the engine as it is (safest: no unreviewed change to the honesty model) and tested only that step 10
+  adds 1-3% to a plan.
 
 - The bowler's captured action (webui/b3bowl.json, git-ignored, from the motion-capture pack) is in neither this
   worktree nor the main checkout: he bowls with the built-in action. Build it with scripts/build_moves.py where the
@@ -82,7 +103,7 @@ file and `git log --oneline -15`, then do the **Next action**.
 
 ## Next action
 
-Step 10: setting a batter up (plan section 4.7 and step 10): in engine/ballmodel.py a small factor on the miss and
-edge odds after a change of length, line, pace or kind following a run of the same, averaging 1 over a real over's
-variety; tests: neutral on real overs, a well-planned over gains a little, repeating one ball gains nothing. Then
-step 11 (two players).
+Steps 1-11 done once the step 10/11 commits are in. Next: the overnight improvement list: play several full innings
+(bowling and batting) and fix what feels slow, unclear or wrong; then extras, celebrations (wickets, fifties,
+hundreds, a win), rain (engine/rain.py), animation fixes (bat3dAt frame by frame), graphics (measure frame time
+before and after, build log 9.17; phones smooth). Keep the morning summary at the top of this file current.

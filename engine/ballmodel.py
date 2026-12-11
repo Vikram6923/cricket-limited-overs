@@ -74,6 +74,28 @@ BALL_OUT = {"0": "0", "1": "1", "2": "23", "3": "23", "4": "4", "6": "6"}
 # ball aimed every ball takes wickets at 1.3 times the engine's rate (tests/test_bowling.py; docs/bowling_plan.md
 # 4.5, "no exploit"; the other half of setting a batter up, step 10). Judgement: there is no data on repeated balls.
 REPEAT_TOL, REPEAT_N, REPEAT_K = 2.0, 12, 4.0
+# Setting a batter up (docs/bowling_plan.md step 10; research: a batter "gets set" to a length, and the ball that
+# changes it after a run beats him: the bouncer after the full ones, the yorker after the back of a length). In an
+# over, a ball whose length differs from a run of SETUP_RUN or more of the same length just bowled to him (or one
+# two line bands from the run's line) has its factor on a wicket and a dot raised by 1 + SETUP_G x (the run, past
+# its first ball, up to 2) / 2: x1.06 after two of a kind, x1.12 after three or more, on what comes of beating
+# the bat (the plan's "miss and edge odds"): a dot, bowled, lbw, caught behind. Every factor is divided by
+# its mean over real overs (balls drawn as the tracking data has them, so a real over's variety is in it), which
+# makes it average 1 over real bowling: the balls that set nothing up lose a little (about 1%) of what the planned
+# ones gain, so the engine's rates stand and repeating one ball gains nothing. The size is judgement: no data
+# measures it; it stays small next to a cell's own tilt (a yorker's wicket factor is about 2). Only length and
+# line count: the data has no kinds or speeds to keep a change of pace honest against.
+SETUP_G, SETUP_RUN, SETUP_MC = 0.12, 2, 20000
+BEATEN = ("bowled", "lbw", "caught_keeper")
+# The guessing game (two players, docs/bowling_plan.md step 11): the batter may say which length he expects. Right,
+# what comes of beating the bat (as setting up: a dot, bowled, lbw, caught behind) is GUESS_G less likely; wrong, it
+# is more likely by GUESS_G x p / (1 - p), p the guessed length's share of real balls (its share in the tracking
+# data, this format, kind and phase), so a guess averages 1 against a bowler who bowls as real bowlers do, whatever
+# he guesses: guessing the commonest length every ball gains nothing, reading the bowler does. A yorker guess
+# covers the full toss too. The size is judgement (no data on what batters expect).
+GUESS_G = 0.15
+GUESS_LENS = {"yorker": (0, 1), "full": (2,), "good": (3,), "short": (4,)}
+_SETUP_Z: dict = {}
 BALL_KIND = {"bowled": "bowled", "lbw": "lbw", "caught_fielder": "caught", "caught_keeper": "caught",
              "caught_bowler": "caught", "stumped": "stumped"}
 
@@ -232,11 +254,14 @@ class BallModel:
 
     # ------------------------------------------------------------------ a ball the person bowled
     @staticmethod
-    def bowled_ball(ball: dict, fmt: str, bowl_type: str | None, phase: str, seen: list | None = None) -> dict | None:
+    def bowled_ball(ball: dict, fmt: str, bowl_type: str | None, phase: str, seen: list | None = None,
+                    over: list | None = None, guess: str | None = None) -> dict | None:
         """A bowled ball (situation.ball_of) made ready for delivery(): the table for the format, pace or spin, the
         phase's shares (all phases where the table has no such phase), the ball's cell and how much of its tilt
         stands (s), from the lengths of the batter's last hand-bowled balls (seen: their length indices, oldest
-        first). None if there is no table (the ball is then rolled as the engine has it)."""
+        first). over: the cells bowled to him earlier in this over (setting him up: g, SETUP_G). None if there is
+        no table (the ball is then rolled as the engine has it). guess: the length the batter said he expects
+        (two players; GUESS_G)."""
         T = delivery_table(fmt)
         if not T or not ball:
             return None
@@ -250,8 +275,46 @@ class BallModel:
         last = (seen or [])[-REPEAT_N:]
         rate = (last.count(li) + REPEAT_K * share) / (len(last) + REPEAT_K)
         s = min(1.0, REPEAT_TOL * share / rate) if rate > 0 else 1.0
-        return {"cell": cell, "len": li, "s": round(s, 4), "line": ball["line"], "nb": bool(ball.get("nb")),
+        g = BallModel.setup_raw(over or [], cell, nl) / BallModel.setup_z(fmt, kind, ph, marg[ph], nl)
+        if guess in GUESS_LENS:
+            lens = GUESS_LENS[guess]
+            p = min(sum(sum(marg[ph][i * nl:(i + 1) * nl]) for i in lens), 0.95)
+            g *= (1.0 - GUESS_G) if li in lens else 1.0 + GUESS_G * p / (1.0 - p)
+        return {"cell": cell, "len": li, "s": round(s, 4), "g": round(g, 4), "line": ball["line"], "nb": bool(ball.get("nb")),
                 "lik": cells[ph], "marg": marg[ph], "wide": T["wide"][kind], "wide_edges": T["wide_edges"]}
+
+    @staticmethod
+    def setup_raw(before: list, cell: int, nl: int) -> float:
+        """The set-up factor before normalising: before, the cells bowled to this batter earlier in this over
+        (oldest first); cell, this ball's."""
+        if len(before) < SETUP_RUN:
+            return 1.0
+        li, lj = divmod(cell, nl)
+        run_l, r = before[-1] // nl, 0
+        lines = []
+        for c in reversed(before):
+            if c // nl != run_l:
+                break
+            r, lines = r + 1, lines + [c % nl]
+        if r < SETUP_RUN:
+            return 1.0
+        changed = li != run_l or abs(lj - sum(lines) / len(lines)) >= 2
+        return 1.0 + SETUP_G * min(r - 1, 2) / 2 if changed else 1.0
+
+    @staticmethod
+    def setup_z(fmt: str, kind: str, ph: str, marg: list, nl: int) -> float:
+        """The set-up factor's mean over real overs: six balls drawn from the data's cells (a fixed seed, so it is
+        the same number every run), the factor of each ball after the first."""
+        key = (fmt, kind, ph)
+        if key not in _SETUP_Z:
+            rng = random.Random(10)
+            cells, tot, n = list(range(len(marg))), 0.0, 0
+            for _ in range(SETUP_MC // 5):
+                over = rng.choices(cells, weights=marg, k=6)
+                for i in range(1, 6):
+                    tot, n = tot + BallModel.setup_raw(over[:i], over[i], nl), n + 1
+            _SETUP_Z[key] = tot / n
+        return _SETUP_Z[key]
 
     @staticmethod
     def wide_given(bb: dict, pw: float) -> float:
@@ -285,7 +348,14 @@ class BallModel:
                 return 1.0
             helps = f > 1.0 if k in ("W", "0") else f < 1.0
             return f ** s if helps else f
+        # set up (or not) by the balls before it in the over: the ball that beats the bat, a dot (the play and
+        # miss), bowled, lbw or caught behind off the edge (BEATEN), is g times as likely; the other kinds stand
+        g = bb.get("g", 1.0)
+        if g != 1.0:
+            kind_lik = {d: f * (g if d in BEATEN else 1.0) for d, f in kind_lik.items()}
         L = {k: factor(k) for k in probs}
+        if "0" in L:
+            L["0"] *= g
         if s < 1.0:
             kind_lik = {d: f ** s for d, f in kind_lik.items()}
         joint = {k: p * L[k] for k, p in probs.items()}

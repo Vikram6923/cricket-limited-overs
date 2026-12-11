@@ -11,7 +11,11 @@ where it pitched and passed (engine/ballmodel.py: bowled, Bayes on the tracking 
     REPEAT: a repeated length loses its surprise);
   - the random numbers: the same draws are made per ball (a ball with no tilt is the engine's ball, so a match
     with every ball in a cell of factor 1 plays out the same), and a match replays the same;
-  - the wide is called from where the ball passed; a no-ball comes only when the page says he overstepped.
+  - the wide is called from where the ball passed; a no-ball comes only when the page says he overstepped;
+  - setting a batter up (step 10): neutral over real overs, a well-planned over gains a little, repeating one ball
+    gains nothing, and a planned over gains only a little;
+  - the guessing game (two players, step 11): a fixed guess averages 1 against real bowling, a right guess is
+    beaten less, a wrong one more.
 """
 from __future__ import annotations
 
@@ -120,7 +124,8 @@ def exact() -> None:
                 bb0 = BallModel.bowled_ball({"y": 6, "line": 0.1, "speed": 120}, fmt, kind, ph)
                 got = []
                 for c in range(len(bb0["marg"])):
-                    q, mx, pc = BallModel.bowled(p, mix, {**bb0, "cell": c})
+                    # (the cell alone: setting up, g, is a tilt of its own, neutral over real overs: setting_up)
+                    q, mx, pc = BallModel.bowled(p, mix, {**bb0, "cell": c, "g": 1.0})
                     got.append((bb0["marg"][c] * pc, q, mx))
                 assert math.isclose(sum(g[0] for g in got), 1.0, abs_tol=1e-9), (fmt, ph, kind)
                 for k in p:
@@ -261,6 +266,113 @@ def plan_and_exploit() -> None:
     print("no exploit: the best aim for wickets and for runs", worst)
 
 
+PLANS = {"three good, a yorker": ["good", "good", "good", "yorker", "good", "good"],
+         "two short, a full one": ["short", "short", "full", "short", "short", "full"],
+         "good, then a bouncer": ["good", "good", "good", "short", "good", "yorker"]}
+
+
+def setting_up() -> None:
+    """Step 10: the set-up factor g averages 1 over real overs (a seed the normaliser did not use), lifts the ball
+    that changes the length after a run, never lifts a repeated one, and no plan of an over is an exploit."""
+    nl = 5
+    for fmt in ("t20", "odi", "test"):
+        T = delivery_table(fmt)
+        for kind in ("pace", "spin"):
+            for ph in T["marg"][kind]:
+                marg = T["marg"][kind][ph]
+                z = BallModel.setup_z(fmt, kind, ph, marg, nl)
+                rng, tot, n = random.Random(99), 0.0, 0
+                for _ in range(6000):
+                    over = rng.choices(range(len(marg)), weights=marg, k=6)
+                    for i in range(1, 6):
+                        tot, n = tot + BallModel.setup_raw(over[:i], over[i], nl) / z, n + 1
+                assert abs(tot / n - 1) < 0.004, (fmt, kind, ph, tot / n)
+    good, yorker = 2 * nl + 2, 0 * nl + 2                     # (a good length and a yorker, at the stumps)
+    raw = BallModel.setup_raw
+    assert raw([good, good, good], yorker, nl) == 1 + 0.12 and raw([good, good], yorker, nl) == 1 + 0.06
+    assert raw([good], yorker, nl) == 1.0 and raw([good] * 5, good, nl) == 1.0
+    assert raw([good, good + 1, good], good - 2 if good % nl >= 2 else good + 2, nl) > 1   # two bands across
+    assert raw([yorker, good, good], good, nl) == 1.0         # (the same length again: no surprise)
+    # in the model: the yorker after three good balls takes more wickets than the same yorker first up
+    p, m = PROBS["t20"], model("t20")
+    mix = m.mix("death", "pace")
+    T = delivery_table("t20")
+    ball = lambda y: {"kind": "stock", "y": y, "line": 0.0, "speed": T["ref"]["pace"] * 3.6}  # noqa: E731
+    cold = BallModel.bowled_ball(ball(1.0), "t20", "pace", "death", [], [])
+    set_ = BallModel.bowled_ball(ball(1.0), "t20", "pace", "death", [], [good] * 3)
+    (q0, k0, _), (q1, k1, _) = BallModel.bowled(p, mix, cold), BallModel.bowled(p, mix, set_)
+    wy0, wy1 = q0["W"], q1["W"]
+    assert 1.02 < wy1 / wy0 < 1.13 and q1["0"] > q0["0"], (wy0, wy1)
+    assert k1["bowled"] > k0["bowled"] and k1["caught_fielder"] < k0["caught_fielder"], (k0, k1)   # (beaten, not hit)
+    # a planned over (a typical bowler's scatter, an over and a half to one batter) gains a little from being
+    # planned: the same balls, scored with and without the set-up factor; and nothing planned is cheap in runs.
+    # (Section 9's bound is for one spot aimed every ball, plan_and_exploit; three good balls and a yorker at the
+    # death already takes about 1.30 times the engine's wickets with no set-up at all, at 0.98 of its runs.)
+    rng, out = random.Random(5), {}
+    for fmt in ("t20", "odi"):
+        m, T, p = model(fmt), delivery_table(fmt), PROBS[fmt]
+        for kind in ("pace", "spin"):
+            for ph in ("powerplay", "middle", "death"):
+                mix = m.mix(ph, kind)
+                for name, plan in PLANS.items():
+                    w = w0 = r = 0.0
+                    n = 200
+                    for _ in range(n):
+                        seen, over = [], []
+                        for i in range(9):
+                            if i == 6:
+                                over = []
+                            bb = BallModel.bowled_ball(aimed(T, kind, AIMS[kind][plan[i % 6]], 0.0, rng), fmt, kind, ph,
+                                                       seen, over)
+                            seen.append(bb["len"])
+                            over.append(bb["cell"])
+                            if i >= 3:
+                                q, _, _ = BallModel.bowled(p, mix, bb)
+                                q0, _, _ = BallModel.bowled(p, mix, {**bb, "g": 1.0})
+                                w, w0, r = w + q["W"] / 6, w0 + q0["W"] / 6, r + RUNS(q) / 6
+                    gain, fw, fr = w / w0, w / n / p["W"], r / n / RUNS(p)
+                    out[(fmt, kind, ph, name)] = (round(gain, 3), round(fw, 2), round(fr, 2))
+                    assert 0.99 < gain < 1.03 and fr > 0.7, (fmt, kind, ph, name, gain, fw, fr)
+    best = max(out.items(), key=lambda x: x[1][0])
+    print("setting up: neutral over real overs; the yorker after three good balls x%.3f wickets; the plan that gains "
+          "most" % (wy1 / wy0), best, "; the most wickets", max(out.items(), key=lambda x: x[1][1]))
+
+
+def guessing() -> None:
+    """Step 11: the batter's guess of the length. Against balls bowled as the data has them, any fixed guess
+    leaves the beaten outcomes' factor at 1 on average (exact, over the cells); a right guess is beaten less."""
+    from engine.ballmodel import GUESS_LENS
+    nl = 5
+    for fmt in ("t20", "odi", "test"):
+        T = delivery_table(fmt)
+        for kind in ("pace", "spin"):
+            for ph, marg in T["marg"][kind].items():
+                for guess in GUESS_LENS:
+                    tot = 0.0
+                    for cell, share in enumerate(marg):
+                        if share <= 0:
+                            continue
+                        li, lj = divmod(cell, nl)
+                        a, b, c = T["cuts"][kind]       # a ball in this cell: pitched mid-band, at the reference pace
+                        ball = {"kind": "stock", "y": [0.1, a / 2, (a + b) / 2, (b + c) / 2, c + 2][li],
+                                "line": [-0.5, -0.2, 0.0, 0.22, 0.5][lj], "speed": T["ref"][kind] * 3.6}
+                        bb = BallModel.bowled_ball(ball, fmt, kind, ph, [], [], guess)
+                        bb0 = BallModel.bowled_ball(ball, fmt, kind, ph, [], [], None)
+                        assert bb["cell"] == cell, (cell, bb["cell"])
+                        tot += share * bb["g"] / bb0["g"]
+                    assert abs(tot / sum(marg) - 1) < 1e-3, (fmt, kind, ph, guess, tot)
+    # in the model: a good length at the stumps, guessed right, wrong, not guessed
+    p, m, T = PROBS["t20"], model("t20"), delivery_table("t20")
+    mix = m.mix("middle", "pace")
+    ball = {"kind": "stock", "y": 6.8, "line": 0.0, "speed": T["ref"]["pace"] * 3.6}
+    q = {gs: BallModel.bowled(p, mix, BallModel.bowled_ball(ball, "t20", "pace", "middle", [], [], gs))[0]
+         for gs in ("good", "short", None)}
+    assert q["good"]["W"] < q[None]["W"] < q["short"]["W"], q
+    assert RUNS(q["good"]) > RUNS(q[None]) > RUNS(q["short"]), q
+    print("guessing: right %.2f, wrong %.2f of the wickets with no guess" % (q["good"]["W"] / q[None]["W"],
+                                                                         q["short"]["W"] / q[None]["W"]))
+
+
 def same_draws() -> None:
     """Hand-bowled balls in cells with no tilt (a factor of 1), the wide called at the engine's own rate, are the
     engine's balls: same seed, same match, so the draws per ball are the same. (No no-balls on either side for
@@ -324,6 +436,8 @@ def main() -> None:
     wides_and_no_balls()
     same_draws()
     plan_and_exploit()
+    setting_up()
+    guessing()
     honest("--full" in sys.argv)
     print("bowling tests passed")
 

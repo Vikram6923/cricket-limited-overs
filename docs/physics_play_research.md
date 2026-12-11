@@ -1529,6 +1529,53 @@ slow one the slower ball; a zigzag penalised; a bouncer or a spinner's ball keep
 no swipe. In the browser (scripted pointer events): a 0.6 swipe bowed to the right, lifted 0.07 s late, was an
 outswinger, full (3.5 m), "Good, late".
 
+### 9.26 Bowling, step 10: setting a batter up (2026-12-12)
+
+The batter remembers the over (engine/ballmodel.py, `setup_raw`, `setup_z`; engine/match.py keeps the over's
+cells by batter). A ball whose length differs from a run of two or more of the same length just bowled to him in
+this over (or lands two line bands from the run's line) makes what comes of beating the bat more likely: the dot
+(the play and miss) and bowled, lbw and caught behind, x1.06 after two of a kind, x1.12 after three or more
+(SETUP_G 0.12, judgement: no data measures it). Every factor is divided by its mean over real overs (six balls
+drawn from the tracking table's cells, a fixed seed; 1.011 to 1.016 by format, kind and phase), so over real
+bowling it averages 1 and the engine's rates stand; the balls that set nothing up lose that 1-1.5%.
+
+Measured (tests/test_bowling.py, `setting_up`): the mean over real overs on a fresh seed is within 0.004 of 1 for
+every format, kind and phase; a yorker at the death after three good balls takes 1.06 times the wickets of the same
+yorker first up, and more of them bowled, fewer caught in the field; a repeated length is never lifted. Planned
+overs, scored with and without the factor on the same balls: the gain is 1-3% (the most, two short and a full one
+in an ODI powerplay, 1.01 on wickets).
+
+Found on the way (not step 10's): the "no exploit" bound (section 9: one spot aimed every ball, under 1.3 times
+the engine's wickets) holds, but a mixed over does better than any single aim before setting up adds anything:
+three good balls and a yorker at the stumps takes 1.30 times the engine's wickets in a T20 death over (0.98 of its
+runs) and 1.38 times in an ODI death over (0.85 of its runs), against 1.23 for a good length every ball. Each
+yorker keeps its full first-ball factor because the REPEAT rule counts lengths, not plans. Left for a decision
+(docs/bowling_progress.md).
+
+### 9.27 Bowling, step 11: two players, one bowls in 3D, the other reads him (2026-12-12)
+
+In a two-player match (docs/multiplayer_design.md) the bowling seat may now *Bowl yourself* in 3D; the batting
+seat cannot face it in 3D, since both choose at once and the ball is not known until both have. Instead the batter
+chooses this ball's intent (Leave, Block, Ground, Loft: it sets the striker's bars for the ball, as a shot played in
+3D does) and, with an intent, the length he expects (Yorker, Full, Good, Short). The guessing game (engine/
+ballmodel.py GUESS_G 0.15, judgement): a right guess makes what comes of beating the bat (a dot, bowled, lbw, caught
+behind) 15% less likely; a wrong one more likely by 0.15 x p / (1 - p), p the guessed length's share of real balls,
+so any fixed guess averages 1 against real bowling (tested exactly over the cells, every format, kind, phase and
+guess) and only reading the bowler pays: right, 0.96 of the wickets with no guess; wrong, 1.03 (a T20 good length
+at the stumps, middle overs). The bowled ball waits for the batter's choice in slow motion, saying so, up to the
+shot clock or a minute (BAT3D.waitFor; alone it is 9 s). After the ball the batter's screen says what was bowled
+and whether he read it ("Bumrah bowled Bouncer, short length, 140 km/h · Warner expected short, read it"); the
+bowler's 3D result says what the batter expected ("He expected a good length: read it").
+
+Checked: tests/test_multiplayer.py (one side bowls every ball by hand, the other plays an intent and a guess: three
+T20s keep the laws, the balls and guesses are logged, the intents set the bars); in the browser, a room with the
+host on localhost and the guest on 127.0.0.1: the host bowled a stock ball, a yorker, a bouncer and an outswinger
+in 3D, each waiting 2-4 s for the guest; the guest's guesses and intents reached the log, the reveal showed on both
+sides; no errors, no bad states; the guest's rows at 375x812 sit above the action bar on one line each (the bars
+panel grows; the field keeps 327 px). Found on the way: the server must be restarted after an engine change (the
+first try ran the old shot_of, which dropped the guess). A hidden tab's 2D replay never lands, so a player's tab
+must be in front, as it would be.
+
 ### 9.7 Open questions for the user
 
 1. ~~Go towards design C (step 5)?~~ Built (9.9). The engine change keeps its calibration exactly when the

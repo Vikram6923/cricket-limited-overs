@@ -1,6 +1,7 @@
 """Two players (docs/multiplayer_design.md): both sides' questions are open at once; two people who leave everything
 to the computer get the computer's match; random play keeps the laws; a skip hands the bars back to the computer;
-the shot clock answers for a slow player; the server shows each seat only its own question."""
+the shot clock answers for a slow player; the server shows each seat only its own question; one person bowls by
+hand (3D) while the other chooses an intent and guesses the length (docs/bowling_plan.md step 11)."""
 from __future__ import annotations
 
 import json
@@ -109,6 +110,43 @@ def test_skip_hands_the_bars_to_the_computer():
         c1 = simulate_match(a, b, fmt="t20", comp="ipl", year=2022, seed=seed, control=ctl)
         c2 = simulate_match(a, b, fmt="t20", comp="ipl", year=2022, seed=seed)
         assert [i["runs"] for i in c1["innings"]] == [i["runs"] for i in c2["innings"]], seed
+
+
+class HandAndGuess(Controller):
+    """Two players, step 11: bowling, every ball by hand (a length and line drawn as a person might aim, the
+    ball and speed his); batting, an intent and a guess of the length. Keeps the events it is shown."""
+
+    def __init__(self, team, seed):
+        super().__init__(team, {"ball"})
+        self.rng, self.events = random.Random(seed), []
+
+    def decide(self, q):
+        if q["kind"] != "ball":
+            return None
+        self.events += q.get("since") or []
+        r = self.rng
+        if q["side"] == "bowl":
+            spin = (q["bowler"].get("type") == "spin")
+            y = r.choice([0.8, 3.5, 6.5, 9.5]) * (0.7 if spin else 1.0) + r.gauss(0, 0.5)
+            return {"bowl": {}, "ball": {"kind": "offbreak" if spin else r.choice(["stock", "outswing", "yorker"]),
+                                         "y": y, "line": r.gauss(0.1, 0.25), "speed": 90.0 if spin else 135.0,
+                                         "q": r.uniform(-1, 1), "nb": r.random() < 0.01, "spin": spin}}
+        return {"bat": {}, "shot": {"intent": r.choice(["block", "ground", "ground", "loft"]), "q": 0,
+                                    "guess": r.choice(["yorker", "full", "good", "short"])}}
+
+
+def test_one_bowls_by_hand_the_other_guesses():
+    a, b = TEAMS["India T20 2024"], TEAMS["Australia T20 2024"]
+    for seed in range(3):
+        ctl = {a["name"]: HandAndGuess(a["name"], seed), b["name"]: HandAndGuess(b["name"], seed + 50)}
+        check_card(simulate_match(a, b, fmt="t20", comp="t20i_full", year=2024, seed=seed, control=ctl))
+        ev = [e for c in ctl.values() for e in c.events]
+        hand = [e for e in ev if e.get("bowled")]
+        assert len(hand) > 150, len(hand)                     # (each side sees the balls since it last chose)
+        assert all(e["shot"] and e["shot"]["guess"] in ("yorker", "full", "good", "short") for e in hand
+                   if e.get("shot")), hand[:3]
+        assert sum(1 for e in hand if e.get("shot")) > 100
+        assert all(e["bars"] in (2, 5, 8) for e in hand if e.get("shot"))   # (the intent set the striker's bars)
 
 
 def test_shot_clock_answers_for_a_slow_player():
