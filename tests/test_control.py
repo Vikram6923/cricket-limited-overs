@@ -212,6 +212,23 @@ def test_seen_balls_kept_with_the_delivery():
     assert not any(len(d) > 5 for i in c2["innings"] for d in i["deliveries"])
 
 
+def test_seen_kept_on_a_finished_card():
+    """The last balls' views reach the server after the match is over (server/runs.py /api/seen): take_seen_card puts
+    them on the finished scorecard, checked the same way, and a 3D ball is never replaced by a highlight."""
+    from engine.scorebook import take_seen_card
+    a, b = ipl_teams()
+    card = simulate_match(a, b, fmt="t20", comp="ipl", year=2024, seed=4)
+    inn = card["innings"][-1]
+    n = len(inn["deliveries"]) - 1
+    bat = inn["batting"][inn["deliveries"][n][0]]["id"]
+    rec = {"inn": inn["number"], "n": n, "bat": bat, "src": "3d", "spd": 400, "hgt": 0.6, "word": "short"}
+    assert take_seen_card(card, [rec, {"inn": inn["number"], "n": n, "bat": "nobody", "src": "3d", "ang": 5}])
+    assert inn["deliveries"][n][5] == {"src": "3d", "spd": 175.0, "hgt": 0.6, "word": "short"}
+    assert not take_seen_card(card, [{**rec, "src": "hl", "spd": 120}])         # a highlight does not replace it
+    assert not take_seen_card(card, [{**rec, "n": n + 5}, "junk", None])
+    assert inn["deliveries"][n][5]["spd"] == 175.0
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):

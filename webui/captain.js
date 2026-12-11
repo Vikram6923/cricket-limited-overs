@@ -232,11 +232,25 @@ const mpOn = () => typeof MP !== 'undefined' && MP.active;      // two players (
 /* what the highlights and the 3D view showed of each ball (HL.watch, BAT3D.watch), sent with the next answer that is
    an object, so the match centre's wagon wheel and pitch map show what was watched (engine/scorebook.py, take_seen) */
 const SEEN_BUF = [];
-function seenNote(rec) { if (rec && SEEN_BUF.length < 400) SEEN_BUF.push(rec); }
+function seenNote(rec) { if (rec && SEEN_BUF.length < 400) SEEN_BUF.push({...rec, mk: rec.mk || (CAP.q && CAP.q.match_key) || null}); }
+/* what was watched of a match that is over (the last balls: no answer of that match is left to carry them), sent on
+   its own (/api/seen: kept on the finished match's scorecard). keep: the match still being played, whose records
+   go with its next answer. */
+async function seenFlush(keep) {
+  const out = {};
+  for (let i = SEEN_BUF.length - 1; i >= 0; i--) {
+    const r = SEEN_BUF[i];
+    if (r.mk && r.mk !== keep) { (out[r.mk] = out[r.mk] || []).unshift(r); SEEN_BUF.splice(i, 1); }
+  }
+  if (mpOn()) return;
+  await Promise.all(Object.entries(out).map(([key, seen]) => api('/api/seen', {key, seen}).catch(() => {})));
+}
 if (typeof HL !== 'undefined' && HL.watch) HL.watch(seenNote);
 if (typeof BAT3D !== 'undefined' && BAT3D.watch) BAT3D.watch(seenNote);
 async function capSend(choice, extra = {}) {
   const mp = mpOn();
+  // the match's own balls go with the answer; another match's, or any once this one is over (its result), on their own
+  if (SEEN_BUF.length) await seenFlush(CAP.q && CAP.q.kind !== 'result' ? CAP.q.match_key : null);
   if (SEEN_BUF.length && choice && typeof choice === 'object' && !Array.isArray(choice)) choice = {...choice, seen: SEEN_BUF.splice(0, 200)};
   if (CAP.land) { HL.stop(); CAP.land = null; liveState(CAP.q); }   // pressed during the replay: the ball lands at once
   CAP.keys = null; CAP.qid = 'sent'; CAP.sentAt = Date.now();

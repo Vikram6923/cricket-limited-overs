@@ -159,7 +159,25 @@ Where the sources disagree, the shape takes one of them:
       11.4 / 4.0. A mean of 7.2 came down to 4.0.
     - Tried and not kept: a larger turn limit (30 to 40 degrees) only moved the overlap up the blade to the hands;
       the hip room on every frame (see above).
-    - **What is left:** the flick off an edge, about 11 cm into his trunk for one frame at contact.
+    - *In time after contact* (`setBat`): the worst of what was left was in the follow-through's first frames,
+      where the play runs slowed just after contact and the room, timed by the play's clock, had barely begun.
+      Now it is timed by the screen (20 a second, the old 10 once he relaxes), stays a tenth of a second once
+      wanted (only while it does not make it worse), and is not dropped as the flight hands over to the
+      follow-through. Another eight balls, cm, before and after: straight drive 11.1 / 0; edged flick 9.0 / 2.3;
+      punch 3.0 / 0.4; cut 6.5 / 6.2; and eight more unchanged (they are while he relaxes, or a cut whose blade
+      goes the other way round him).
+    - **What is left:** a cut or a pull with the blade across his trunk for a frame (about 6 cm), and the bat in his
+      hips while he relaxes after some pulls (6 to 12 cm).
+  - **The last frames of the downswing.** Live, the stroke is picked at the swipe, 0.08 to 0.1 s before contact, and
+    the bat came down from the backlift in that time. Two things put most of the movement in the last frames:
+    - the blade's direction was a straight blend of directions pointing nearly opposite ways (up behind him, down
+      at the ball), made unit length after, which turns slowly at first and fast at the end (an on drive 14, 14,
+      18, 39, 68 degrees a frame). It now turns along the sphere (slerps through the same mid-swing direction);
+    - the timing, u^1.7 from rest, fits a whole 0.28 s downswing (a replay, kept) but in 0.08 s put twice the
+      average speed into the last frame. Live it now starts at half the average and ends at 1.45 times.
+    - The toe, m/s, the last five frames before contact, before and after: lofted drive 10, 13, 20, 41, 60 / 7,
+      13, 22, 39, 50; straight drive ... 32, 60 / 9, 15, 26, 43, 51; cover 9, 14, 22, 35, 42 (after). The bat still
+      speeds up into the ball, without the snap.
   - Measured over all 19 strokes, right- and left-handed, posed with the ball where each stroke meets it:
     - before: up to 15 cm inside the body, for as many as 40 frames of a 1.4 s stroke (both defences and the glance
       sat in the front pad);

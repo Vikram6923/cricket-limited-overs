@@ -141,7 +141,7 @@ async function poll() {
     $('run-bar').style.width = (st.total ? Math.round(100 * st.done / st.total) : 0) + '%';
     $('run-count').textContent = `${st.done} of ${st.total} ${/Test/.test(st.title || '') || (CAR && CAR.kind === 'test' && /season/.test(st.title || '')) ? 'Tests' : 'matches'} · ${fmtTime(st.elapsed)} elapsed`;
     POLL_T = setTimeout(poll, 500);
-  } else if (st.status === 'done') { $('last-btn').style.display = ''; showResults(); }
+  } else if (st.status === 'done') { $('last-btn').style.display = ''; if (typeof seenFlush === 'function') await seenFlush(null); showResults(); }
   else if (st.status === 'error') showError(st);
   else if (st.status === 'stopped') { toast('Simulation stopped.'); goHome(); }
 }

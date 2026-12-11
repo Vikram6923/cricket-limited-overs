@@ -56,7 +56,7 @@ choose to bat or bowl. **Key moments** (the default, about 5 minutes for a T20) 
 6 balls after each wicket and the last 3 overs of each innings, and the rest plays on with a one-line summary over
 the field ("Wicket · 0.6–10.2: 85/1 · Jaiswal 43*, Kohli 0*"); **Every ball** plays them all. You set the bars
 each ball you play and pick the bowler for those overs; the computer picks the XI, the next batter and the
-Impact Player. In your first match four short tips point at the bars, *Next ball*, *Sim over* and *More* (one more
+Impact Player. When it ends, the result screen shows the last balls first (*Continue* opens the match centre). In your first match four short tips point at the bars, *Next ball*, *Sim over* and *More* (one more
 on the first bowler sheet). Every other screen has first-visit tips too, 2–4 each, one at a time next to what they
 name: home (the teams, Play, the four doors, the tab bar), the pre-match card (length, XI, toss), setup screens
 (How it works, Start, More options), Two players (Host / Join, then the code, the seats and I'm ready in the room),
@@ -341,7 +341,8 @@ optionally venues, a replay code (the seed) and whether rain can interrupt play 
 (points tables with net run rate, knockouts, top performers, records), every match (Previous / Next, match report,
 rain notes, run worm, Manhattan, win-probability and partnership charts, a wagon wheel by batter, a pitch map by
 bowler with its average and top speed, a beehive (where each ball passed the stumps, how high) by batter and
-each bowler's pace (in a match you captain, the balls you watched as you saw them: played in 3D or drawn by the highlights),
+each bowler's pace (in a match you captain, the balls you watched as you saw them: played in 3D or drawn by the
+highlights, the last balls of a match too),
 scorecard and innings log), sortable batting and bowling tables, *Best players* (points: official and balanced) and,
 after a draft or an auction, the squads (with prices). Saved teams go in `data/teams.json` (not in git).
 

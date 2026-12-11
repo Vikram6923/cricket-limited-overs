@@ -2777,13 +2777,26 @@ const BAT3D = (() => {
     // clearer than not, and in and out over a fifth of a second, so the hips never jump.
     const pose = rm => { const b = (p, d) => body(p, d, rm); b(pos, dn); const c = clearPose(pos, dn, b); c.left = bladeClear(c.pos, c.dn).pen; return c; };
     const now = S.st === 'post' || S.st === 'hold' ? S.tcEff + S.postT : S.st === 'flight' ? S.simT : -1;
-    if (now < 0 || S.roomAt === undefined || now < S.roomAt) S.roomW = 0;
-    const dt = now >= 0 && S.roomAt !== undefined && now >= S.roomAt ? Math.min(0.1, now - S.roomAt) : 0;
+    // back to nothing for a new ball or a replay (the clock going back); not for the hair it can go back as the
+    // flight hands over to what follows contact, which dropped the room just as the flick's blade came into him
+    if (now < 0 || S.roomAt === undefined || now < S.roomAt - 0.05) { S.roomW = 0; S.roomHold = 0; }
+    // (by the time on the screen: just after contact the play runs slowed (S.scale), and timed by the play's own
+    // clock the room came too late for the first frames of the follow-through, where the bat was 11 cm in his hips)
+    const slow = (S.st === 'post' || S.st === 'hold') && !S.rp ? Math.max(0.1, S.scale || 1) : 1;
+    const dt = now >= 0 && S.roomAt !== undefined && now >= S.roomAt ? Math.min(0.1, (now - S.roomAt) / slow) : 0;
     S.roomAt = now;
     if (now >= 0) {
       const c0 = pose(0);
-      const want = c0.left > 0.015 && pose(1).left < c0.left - 0.01 ? 1 : 0;
-      S.roomW = clamp(S.roomW + clamp(want - S.roomW, -10 * dt, 10 * dt), 0, 1);
+      // once wanted it stays a moment (0.1 s on the screen): through a flick the bat goes in, out and back into his
+      // hips over a few frames, and the hips going and coming back with it were away just when it came back (6 cm).
+      // In and out over a twentieth of a second, a few cm a frame: in time for the follow-through's first frames
+      // (held only where it does not make it worse: a cut's blade goes the other way round him; and not once he relaxes)
+      const c1 = c0.left > 0.015 || S.roomHold > 0 ? pose(1) : null;
+      let want = c0.left > 0.015 && c1.left < c0.left - 0.01 ? 1 : 0;
+      if (want) S.roomHold = 0.1;
+      else if (S.roomHold > 0) { S.roomHold -= dt; if (c1.left <= c0.left + 0.003 && !(S.relax > 0)) want = 1; }
+      const rate = S.relax > 0 ? 10 : 20;                     // (relaxing, slower, as it was: a fifth of a second)
+      S.roomW = clamp(S.roomW + clamp(want - S.roomW, -rate * dt, rate * dt), 0, 1);
     }
     const c = pose(S.roomW);
     S.batPen = c.pen; S.batTurn = c.turn;
@@ -2972,12 +2985,26 @@ const BAT3D = (() => {
       // from where the bat was, through the stroke's mid-swing (via: the blade's direction there and how far the
       // hands' path bows), to the ball: a curve through the three, the bat speeding up into the ball
       const A = full || tDown > sh.t ? top : preAt(sh.t);
-      const s = Math.pow(clamp((t - tDown) / Math.max(0.012, tc - tDown), 0, 1), sh.intent === 'block' ? 1.2 : 1.7);
+      // how it speeds up: over a whole downswing (a replay, 0.28 s) from rest, u^1.7, fastest at the ball; live, in
+      // the 0.08-0.1 s left after the swipe, that put twice the average speed into the last frame (a lofted drive's
+      // toe 40 then 71 m/s), a snap at the end: there it is already moving at half its average and ends at 1.45 times
+      const win = tc - tDown, u = clamp((t - tDown) / Math.max(0.012, win), 0, 1);
+      const sFull = Math.pow(u, sh.intent === 'block' ? 1.2 : 1.7), sLive = u * (sh.intent === 'block' ? 0.8 + 0.2 * u : 0.55 + 0.45 * u);
+      const s = lerp(sLive, sFull, clamp((win - 0.12) / 0.12, 0, 1));
       const via = st && st.via, vd = via ? L2W(via[1]).normalize() : A.d.clone().add(down).normalize();
       const C = A.p.clone().add(at).multiplyScalar(0.5).add(via ? L2W(via[0]).multiplyScalar(2) : new T.Vector3());
       const Cd = vd.multiplyScalar(2).sub(A.d.clone().add(down).multiplyScalar(0.5));
       const q = (a, c, b) => a.clone().multiplyScalar((1 - s) * (1 - s)).addScaledVector(c, 2 * s * (1 - s)).addScaledVector(b, s * s);
-      setBat(q(A.p, C, at), q(A.d, Cd, down).normalize());
+      // the blade's direction on the sphere (the same curve, its control point Cd, with slerps): a straight blend of
+      // directions that point nearly opposite ways (up behind him, down at the ball), made unit length after, put most
+      // of the turn into the last frames (an on drive 14, 14, 18, 39, 68 degrees a frame), which flung the toe
+      const sl = (a, b, k) => {
+        const w = Math.acos(clamp(a.dot(b), -1, 1)), sw = Math.sin(w);
+        if (sw < 1e-3) { const v = a.clone().lerp(b, k); return v.lengthSq() > 1e-8 ? v.normalize() : (k < 0.5 ? a : b).clone(); }
+        return a.clone().multiplyScalar(Math.sin((1 - k) * w) / sw).addScaledVector(b, Math.sin(k * w) / sw);
+      };
+      const cn = Cd.clone().normalize(), a0 = A.d.clone().normalize(), b0 = down.clone().normalize();
+      setBat(q(A.p, C, at), sl(sl(a0, cn, s), sl(cn, b0, s), s).normalize());
       return;
     }
     const kk = t - tc;

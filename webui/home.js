@@ -115,7 +115,8 @@ function quickPayload(cap) {
   const p = {mode: 'series', fmt, comp: cond.comp, year: cond.year, venues: [], seed: '', rain: $('c-rain').checked,
     team1: tt[0], team2: tt[1], matches: 1};
   if (cap) Object.assign(p, {captain_i: 0, opponents: $('g-opp').value || 'expert',
-    manual: ['toss', 'bowler', 'ball', ...(fmt === 'test' ? TEST_ONLY_KINDS : []), ...(PRE.xi ? ['xi'] : [])]});
+    // the result pause too: the last balls are shown (and what was watched of them kept) before the results
+    manual: ['toss', 'bowler', 'ball', 'result', ...(fmt === 'test' ? TEST_ONLY_KINDS : []), ...(PRE.xi ? ['xi'] : [])]});
   if (fmt === 'test') p.host = 'home';          // a quick Test: your side at home
   return p;
 }

@@ -25,6 +25,39 @@ def take_seen(innings: list, seen) -> None:
     highlight. Each item: {inn, n, bat (batter id), src, ang (degrees, + off side), reach (share of the way to the
     rope), len (m in front of the stumps), line (m off middle at the stumps, + off side), hgt (its height there, m),
     spd (km/h out of the hand), word (the length)}."""
+    for num, n, bat, rec in _seen_items(seen):
+        inn = next((i for i in innings if i.number == num and 0 <= n < len(i.deliveries)
+                    and i.deliveries[n][0].p.id == bat), None)
+        if inn is None:
+            continue
+        old = inn.seen.get(n)
+        if not (old and old["src"] == "3d" and rec["src"] != "3d"):
+            inn.seen[n] = rec
+
+
+def take_seen_card(card: dict, seen) -> bool:
+    """take_seen for a match already over, on its scorecard (to_dict): the last ball's view reaches the server after
+    the match has finished (server/runs.py, /api/seen). True if any ball took one."""
+    changed = False
+    inns = list(card.get("innings") or []) + list(card.get("super_overs") or [])
+    for num, n, bat, rec in _seen_items(seen):
+        inn = next((i for i in inns if i.get("number") == num and 0 <= n < len(i.get("deliveries") or [])), None)
+        if inn is None:
+            continue
+        d = inn["deliveries"][n]
+        bi = d[0]
+        if not (0 <= bi < len(inn.get("batting") or [])) or inn["batting"][bi].get("id") != bat:
+            continue
+        old = d[5] if len(d) > 5 and isinstance(d[5], dict) else None
+        if old and old.get("src") == "3d" and rec["src"] != "3d":
+            continue
+        inn["deliveries"][n] = d[:5] + [rec]
+        changed = True
+    return changed
+
+
+def _seen_items(seen):
+    """take_seen's items, checked and clamped: (innings number, ball index, batter id, the record)."""
     if not isinstance(seen, list):
         return
     for s in seen[:200]:
@@ -34,13 +67,6 @@ def take_seen(innings: list, seen) -> None:
             num, n = int(s.get("inn")), int(s.get("n"))
         except (TypeError, ValueError):
             continue
-        inn = next((i for i in innings if i.number == num and 0 <= n < len(i.deliveries)
-                    and i.deliveries[n][0].p.id == s.get("bat")), None)
-        if inn is None:
-            continue
-        old = inn.seen.get(n)
-        if old and old["src"] == "3d" and s["src"] != "3d":
-            continue
         rec = {"src": s["src"]}
         for k, lo, hi in (("ang", -180.0, 180.0), ("reach", 0.0, 1.2), ("len", -1.0, 25.0), ("line", -3.0, 3.0),
                           ("hgt", 0.0, 4.0), ("spd", 40.0, 175.0)):
@@ -49,7 +75,7 @@ def take_seen(innings: list, seen) -> None:
                 rec[k] = round(min(hi, max(lo, float(v))), 2)
         if s.get("word") in SEEN_WORDS:
             rec["word"] = s["word"]
-        inn.seen[n] = rec
+        yield num, n, s.get("bat"), rec
 
 
 @dataclass

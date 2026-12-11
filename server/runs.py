@@ -663,4 +663,34 @@ def api_decide():
     return jsonify(ok=True)
 
 
+@app.post("/api/seen")
+def api_seen():
+    """What the person watched of a match's last balls ({key: the match's key, seen: [...]}, webui/captain.js): it
+    reaches here once the match is over, with no answer left to carry it. Kept on the match's scorecard: the run's
+    copy while it goes on (the controller's last card, the same dict the results are saved from) and the results
+    already saved for it (engine/scorebook.py take_seen_card)."""
+    from engine.scorebook import take_seen_card
+    p = request.get_json(force=True) or {}
+    key, seen = str(p.get("key") or ""), p.get("seen")
+    if not key or not isinstance(seen, list):
+        return jsonify(error="Nothing to keep."), 400
+    def is_it(c):
+        return isinstance(c, dict) and f"{c.get('seed')}|{'|'.join(c.get('teams') or [])}" == key
+    v, kept = V(), 0
+    job = v.job
+    ctrls = ([job.controller] if job and job.controller else []) + list(((job and job.controllers) or {}).values())
+    for c in ctrls:
+        if is_it(getattr(c, "last_card", None)) and take_seen_card(c.last_card, seen):
+            kept += 1
+    d = v.last / "matches"
+    for f in sorted(d.glob("*.json"), reverse=True) if d.exists() else []:
+        card = json.loads(f.read_text(encoding="utf-8"))
+        if is_it(card):
+            if take_seen_card(card, seen):
+                f.write_text(json.dumps(card, ensure_ascii=False, indent=1), encoding="utf-8")
+                kept += 1
+            break
+    return jsonify(ok=True, kept=kept)
+
+
 __all__ = [n for n in dir() if not n.startswith("__")]      # everything, underscore names too: one program in several files
