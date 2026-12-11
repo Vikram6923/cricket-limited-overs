@@ -218,13 +218,14 @@ on a phone too. Modes:
     page, no sound files; M mutes), phones vibrate on contact, a good shot freezes for an instant, and after each
     ball you are told your timing in ms. *Measure my timing* under *?* sets the time offset for a laggy screen
     by having you swipe to a beat (or set it by hand), *Show the pitching spot* helps a beginner read the length,
-    and *Sharp graphics* there (on by default) can be turned off on a slow device. Sharp draws sun shadows and
+    and *Sharp graphics* there (on by default on a computer, off on a phone) can be turned off on a slow device. Sharp draws sun shadows and
     a TV-style finish: soft shade where things meet (ambient occlusion), a glow round the brightest lights,
     smooth edges and a colour grade, at full resolution. It watches its own frame rate while a ball is in play
-    and steps down by itself (one pixel per CSS pixel, then no ambient occlusion, then the plain picture),
-    remembering the step for next time; turning it off and on again starts it at the top. Before the first ball
+    and steps down by itself (one pixel per CSS pixel, then no ambient occlusion, then the plain picture, and
+    last Sharp off), remembering the step for next time; turning it off and on again starts it at the top. Before the first ball
     the view compiles all its shaders (*Getting the ground ready…*), so that ball does not freeze for a
-    couple of seconds as it starts.
+    couple of seconds as it starts. Far players are drawn with fewer triangles, and the farthest in one piece, and
+    the server sends the page's files compressed (a first visit is about 5.5 MB).
     Each shot is a real cricket stroke picked from the ball and your swipe, as Cricket 07 and the mobile games do
     it (webui/b3shots.js): forward and back-foot defence, the straight, cover, square and on drives, the flick,
     glance, late cut, cut, back-foot punch, pull, hook, sweep and slog sweep against spin, the lofted drives, the

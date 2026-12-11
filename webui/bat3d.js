@@ -342,8 +342,13 @@ const BAT3D = (() => {
   // mapping; the sun casts real shadows near the pitch when graphics are Sharp (blob shadows elsewhere, and in Fast).
   const GEO = {}, MAT = {};
   const geo = (k, f) => GEO[k] || (GEO[k] = f());
+  /* the cache key of a material's options: a texture by its id, a vector or colour by its numbers. Not
+     JSON.stringify: it calls a texture's own toJSON before any replacer sees it, which encodes the whole picture
+     as a data URL (the kit's normal map: about 180 ms, for every player, every ball, just to find the material
+     already made) */
+  const optKey = o => Object.entries(o).map(([k, v]) => k + ':' + (v && v.isTexture ? v.uuid : v && v.toArray ? v.toArray().join(',') : String(v))).join(';');
   function mat(c, o = {}) {
-    const k = c + JSON.stringify(o, (key, v) => (v && v.isTexture ? v.uuid : v));
+    const k = c + '|' + optKey(o);
     // cloth's sheen (the soft rim light on fabric), a helmet's clear coat and a weaker shine (GROUND) need the
     // physical material
     const M = o.sheen || o.clearcoat || o.specularIntensity !== undefined ? T.MeshPhysicalMaterial : T.MeshStandardMaterial;
@@ -911,7 +916,7 @@ const BAT3D = (() => {
         if (!GEAR[gk + k]) continue;
         const sm = new T.SkinnedMesh(B3BODY.fitGear(f, GEAR[gk + k]), m);
         sm.bind(f.body.mesh.skeleton, new T.Matrix4());
-        sm.castShadow = k !== '_lining'; sm.frustumCulled = false;
+        sm.castShadow = k !== '_lining'; B3BODY.cullRound(sm);
         f.g.add(sm);
       }
     }
@@ -922,7 +927,7 @@ const BAT3D = (() => {
       for (const [k, m] of [['', mat('#f2f2f0', {roughness: 0.35, clearcoat: 0.5, clearcoatRoughness: 0.3})], ['_strap', mat('#24272d', {roughness: 0.85})]]) {
         const sm = new T.SkinnedMesh(B3BODY.fitGear(f, GEAR['arm_guard_' + side + k]), m);
         sm.bind(f.body.mesh.skeleton, new T.Matrix4());
-        sm.castShadow = true; sm.frustumCulled = false;
+        sm.castShadow = true; B3BODY.cullRound(sm);
         f.g.add(sm);
       }
     }
@@ -1212,6 +1217,11 @@ const BAT3D = (() => {
     return g;
   }
 
+  /* a phone starts on Fast graphics (Sharp is one tick away under ?): drawn as Sharp, at twice or three times the
+     pixels, with a second pass for the shadows and two more for the soft shading, a phone's graphics ran at a
+     fraction of the frame rate and the ball stuttered just when it had to be timed. A touch screen no wider than
+     600 px on its short side: phones, not tablets. */
+  const PHONE = (() => { try { return matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 600; } catch (e) { return false; } })();
   const GFX_KEY = 'bat3d.gfx', FXQ_KEY = 'bat3d.fxq', AID_KEY = 'bat3d.aid', NIGHT_KEY = 'bat3d.night', REPLAY_KEY = 'bat3d.replay', CAM_KEY = 'bat3d.cam';
   // the TV camera: high behind the bowler's arm, zoomed in (the broadcast view; Cricket 07's batting camera)
   const TV_POS = [0.7, 11, -BP.PITCH_LEN - 68], TV_LOOK = [0, 0.55, -2.6];
@@ -1223,6 +1233,24 @@ const BAT3D = (() => {
   const SHADOW_BOX = 22;                          // metres each side of the middle of the pitch the sun's shadows cover
   const inShadow = (x, z) => Math.abs(x) < SHADOW_BOX - 3 && Math.abs(z - BP.CENTRE_Z) < SHADOW_BOX - 3;
 
+  /* still meshes of one material (the creases, the floodlight poles and heads, the sight screen's frame) as one mesh:
+     one draw in place of up to 12, the same triangles where they were. Their geometries are indexed, with the same
+     attributes (position, normal, uv). */
+  function merged(meshes) {
+    const gs = meshes.map(m => { m.updateMatrix(); return m.geometry.clone().applyMatrix4(m.matrix); });
+    const out = new T.BufferGeometry(), idx = [];
+    let base = 0;
+    for (const g of gs) { for (const v of g.index.array) idx.push(v + base); base += g.attributes.position.count; }
+    for (const k of Object.keys(gs[0].attributes)) {
+      const n = gs[0].attributes[k].itemSize, a = new Float32Array(base * n);
+      let o = 0;
+      for (const g of gs) { a.set(g.attributes[k].array, o); o += g.attributes[k].array.length; }
+      out.setAttribute(k, new T.BufferAttribute(a, n));
+    }
+    out.setIndex(idx); out.computeBoundingSphere();
+    gs.forEach(g => g.dispose()); meshes.forEach(m => m.geometry.dispose());
+    return new T.Mesh(out, meshes[0].material);
+  }
   function build() {
     const wrap = document.createElement('div'); wrap.className = 'b3-wrap';
     wrap.innerHTML = `<canvas class="b3-canvas" aria-label="Batting view: swipe at the ball to play a shot"></canvas><div class="b3-vig"></div>
@@ -1235,7 +1263,7 @@ const BAT3D = (() => {
         <div class="b3-nets-ch" aria-hidden="true"><i class="b3-nets-win"></i><i class="b3-nets-mid"></i></div><div class="b3-nets-s"></div></div>
       <div class="b3-rp" hidden>REPLAY <small>tap to skip</small></div>
       <div class="b3-hint"></div>
-      <svg class="b3-sw" aria-hidden="true"><path/></svg>
+      <svg class="b3-sw" aria-hidden="true"><path class="b3-sw-g"/><path/></svg>
       <div class="b3-ctl"><button class="b3-loft" type="button" aria-pressed="false" title="Loft: hit it in the air (L)">Loft</button>
         <button class="b3-night" type="button" aria-pressed="false" title="Night: under the floodlights (N)"></button>
         <button class="b3-snd" type="button" aria-pressed="true" title="Sound and vibration (M)"></button>
@@ -1303,13 +1331,15 @@ const BAT3D = (() => {
     const pitch = new T.Mesh(new T.PlaneGeometry(3.05, 24), new T.MeshPhysicalMaterial({color: '#ffffff', map: pitchTex(), roughness: 0.9, metalness: 0, bumpScale: 1.2, ...GROUND, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1}));
     pitch.rotation.x = -Math.PI / 2; pitch.position.set(0, 0.003, BP.CENTRE_Z); pitch.receiveShadow = true; scene.add(pitch);
     const white = mat('#f4f4f0', {roughness: 0.9, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2});
-    const line = (w, d, x, z) => { const l = new T.Mesh(new T.PlaneGeometry(w, d), white); l.rotation.x = -Math.PI / 2; l.position.set(x, 0.006, z); l.receiveShadow = true; scene.add(l); };
+    const lines = [];
+    const line = (w, d, x, z) => { const l = new T.Mesh(new T.PlaneGeometry(w, d), white); l.rotation.x = -Math.PI / 2; l.position.set(x, 0.006, z); lines.push(l); };
     for (const z0 of [0, -BP.PITCH_LEN]) {
       const s = z0 === 0 ? 1 : -1;
       line(3.66, 0.05, 0, z0 - s * BP.CREASE); line(2.64, 0.05, 0, z0);       // popping and bowling creases
       for (const x of [-1.32, 1.32]) line(0.05, 2.44, x, z0);                 // return creases
       for (const x of [-0.89, 0.89]) line(0.04, 1.6, x, z0 - s * 0.6);        // the wide guidelines
     }
+    const creases = merged(lines); creases.receiveShadow = true; scene.add(creases);
     const rope = new T.Mesh(new T.TorusGeometry(BP.ROPE, 0.12, 8, 200), mat('#f3f3f3', {roughness: 0.6}));
     rope.rotation.x = Math.PI / 2; rope.position.set(0, 0.1, BP.CENTRE_Z); scene.add(rope);
     const bt = boardTex(); bt.wrapS = T.RepeatWrapping; bt.repeat.set(-14, 1);                // seen from inside: mirrored back
@@ -1336,12 +1366,12 @@ const BAT3D = (() => {
     // at night each tower is a light: the one behind the bowler's left casts the shadows (the sun's light, moved),
     // the other three fill without shadows, so a player has the soft shadows all round of a floodlit ground
     const glowM = new T.SpriteMaterial({map: glowTex(), blending: T.AdditiveBlending, depthWrite: false, fog: false, transparent: true});
-    const towers = [], fills = [], glows = [];
+    const towers = [], fills = [], glows = [], poles = [], heads = [];
     for (let k = 0; k < 4; k++) {
       const a = (45 + 90 * k) * D2R, rr = R + 56, x = Math.sin(a) * rr, z = BP.CENTRE_Z - Math.cos(a) * rr;
-      const pole = new T.Mesh(new T.CylinderGeometry(0.7, 1.1, 58, 10), steel); pole.position.set(x, 29, z); scene.add(pole);
+      const pole = new T.Mesh(new T.CylinderGeometry(0.7, 1.1, 58, 10), steel); pole.position.set(x, 29, z); poles.push(pole);
       const head = new T.Mesh(new T.BoxGeometry(12, 7, 0.8), lamp); head.position.set(x, 60, z);
-      head.lookAt(0, 10, BP.CENTRE_Z); scene.add(head);
+      head.lookAt(0, 10, BP.CENTRE_Z); heads.push(head);
       const gl = new T.Sprite(glowM); gl.scale.set(46, 46, 1); gl.position.copy(head.position).lerp(new T.Vector3(0, 10, BP.CENTRE_Z), 0.02);
       gl.visible = false; gl.renderOrder = 1; scene.add(gl); glows.push(gl);
       const dir = new T.Vector3(x, 60, z - BP.CENTRE_Z).normalize().multiplyScalar(90);
@@ -1351,6 +1381,7 @@ const BAT3D = (() => {
         scene.add(f, f.target); fills.push(f);
       }
     }
+    scene.add(merged(poles), merged(heads));
     // white ball: a dark sight screen, of ten hinged panels (seams, a faint sheen higher up) in a steel frame on
     // legs, so it reads as a structure and not as a hole in the stand
     const screenTex = canvasTex(512, 224, (c, w, h) => {
@@ -1363,9 +1394,9 @@ const BAT3D = (() => {
     const SZ = SCREEN.z, scrSteel = mat('#b9bfc8', {roughness: 0.45, metalness: 0.5});
     const screenM = new T.Mesh(new T.BoxGeometry(15, 6.5, 0.3), [scrSteel, scrSteel, scrSteel, scrSteel, mat('#ffffff', {roughness: 0.9, map: screenTex}), scrSteel]);
     screenM.position.set(0, 3.5, SZ); scene.add(screenM);
-    for (const [w, hgt, x, y] of [[15.6, 0.35, 0, 6.85], [15.6, 0.3, 0, 0.2], [0.35, 7, -7.65, 3.5], [0.35, 7, 7.65, 3.5]]) {
-      const m = new T.Mesh(new T.BoxGeometry(w, hgt, 0.35), scrSteel); m.position.set(x, y, SZ); scene.add(m);
-    }
+    scene.add(merged([[15.6, 0.35, 0, 6.85], [15.6, 0.3, 0, 0.2], [0.35, 7, -7.65, 3.5], [0.35, 7, 7.65, 3.5]].map(([w, hgt, x, y]) => {
+      const m = new T.Mesh(new T.BoxGeometry(w, hgt, 0.35), scrSteel); m.position.set(x, y, SZ); return m;
+    })));
     const near = stumpSet(0), far = stumpSet(-BP.PITCH_LEN); scene.add(near.g, far.g);
 
     const ballM = new T.Mesh(new T.SphereGeometry(BP.RADIUS * 1.9, 32, 20), new T.MeshStandardMaterial({color: '#ffffff', roughness: 0.35, emissive: '#2a2a2a'}));
@@ -1397,6 +1428,12 @@ const BAT3D = (() => {
     trG.setAttribute('uv', new T.BufferAttribute(trUV, 2));
     const trail = new T.Mesh(trG, new T.MeshBasicMaterial({map: trailTex(), vertexColors: true, transparent: true, depthWrite: false, fog: false, side: T.DoubleSide, toneMapped: false}));
     trail.frustumCulled = false; trail.visible = false; trail.renderOrder = 2; scene.add(trail);
+    // every player's blob shadow and floodlight shadows, drawn as two batches (shadowBatch)
+    const blobI = new T.InstancedMesh(geo('blob', () => new T.CircleGeometry(0.34, 20)),
+      MAT.blob || (MAT.blob = new T.MeshBasicMaterial({color: 0, transparent: true, opacity: 0.28, depthWrite: false})), SHADOW_MAX);
+    const floodI = new T.InstancedMesh(geo('flood', floodGeo), floodMat(), 3 * SHADOW_MAX);
+    for (const o of [blobI, floodI]) { o.count = 0; o.frustumCulled = false; scene.add(o); }
+    floodI.renderOrder = -1;
     // the ball-tracking replay after an lbw (hkStart): the ball's path and where it would have gone, the line of the
     // stumps down the pitch, marks where it pitched and hit him, the wicket zone
     const hkG = new T.Group(); hkG.visible = false; scene.add(hkG);
@@ -1416,8 +1453,8 @@ const BAT3D = (() => {
     const hkObj = {g: hkG, lane, zone, zoneEdge, pitchMk, impMk, ball: hkBall, pathM, predM, path: null, pred: null};
 
     const lit = {env, hemi, sky, skyD, stars, ground, boardM, lamp, stands: [[people, '#ffffff', '#5d6578'], [concrete, '#8d939c', '#3e434d'], [tierM, '#5c636e', '#2b2f37'], [roofM, '#e9ecef', '#4a505c']], glows, fills, sunDay: sun.position.clone(), flood: towers[3], towerXZ: towers.map(t => [t.x, t.z])};
-    S = {wrap, canvas, renderer, scene, camera, sun, lit, hkObj, night: lsGetN(NIGHT_KEY, 1) === 1, near, far, ballM, ballSh, puff, dust, aid, trail, trailPts: [], pitchM: pitch, scuffs: [], figs: {}, bat: null, raf: 0, last: 0, st: 'idle',
-      look: new T.Vector3(0, 0.8, -14), camPos: new T.Vector3(0, 2.3, 5.8), loft: lsGetN(LOFT_KEY, 0) === 1, hi: lsGetN(GFX_KEY, 1) === 1,
+    S = {wrap, canvas, renderer, scene, camera, sun, lit, hkObj, blobI, floodI, night: lsGetN(NIGHT_KEY, 1) === 1, near, far, ballM, ballSh, puff, dust, aid, trail, trailPts: [], pitchM: pitch, scuffs: [], figs: {}, bat: null, raf: 0, last: 0, st: 'idle',
+      look: new T.Vector3(0, 0.8, -14), camPos: new T.Vector3(0, 2.3, 5.8), loft: lsGetN(LOFT_KEY, 0) === 1, hi: lsGetN(GFX_KEY, PHONE ? 0 : 1) === 1,
       aidOn: lsGetN(AID_KEY, 0) === 1, fxQ: lsGetN(FXQ_KEY, 3), replayOn: lsGetN(REPLAY_KEY, 1) === 1, tv: lsGetN(CAM_KEY, 0) === 1};
     const ro = new ResizeObserver(() => resize()); ro.observe(wrap);
     // if the GPU drops the context anyway (a driver reset, a sleeping laptop), three.js rebuilds it when the browser
@@ -1429,11 +1466,11 @@ const BAT3D = (() => {
     applyNight();
     S.surf = loadSurfaces(renderer).then(applySurfaces);
   }
-  /* Sharp: shadows from the sun, the post-processing (fxBuild) and the screen's full pixel density (up to 2x; 1x at
-     the post-processing's levels 1 and 2: fxWatch); Fast: blob shadows, 1x, drawn straight to the screen */
+  /* Sharp: shadows from the sun, the post-processing (fxBuild) and, at its top level only, the screen's full pixel
+     density (up to 2x: fxWatch); Fast: blob shadows, 1x, drawn straight to the screen */
   function applyGfx() {
     if (S.hi && !S.fx && FX) S.fx = fxBuild();
-    S.renderer.setPixelRatio(S.hi && !(S.fx && (S.fxQ === 1 || S.fxQ === 2)) ? Math.min(devicePixelRatio || 1, 2) : 1);
+    S.renderer.setPixelRatio(S.hi && S.fx && S.fxQ >= 3 ? Math.min(devicePixelRatio || 1, 2) : 1);
     S.renderer.shadowMap.enabled = S.hi; S.sun.castShadow = S.hi;
     if (S.fx) { S.fx.composer.setPixelRatio(S.renderer.getPixelRatio()); S.fx.ao.enabled = S.fxQ >= 2; }
     S.scene.traverse(o => { if (o.material) o.material.needsUpdate = true; });
@@ -1503,27 +1540,41 @@ const BAT3D = (() => {
   }
   /* how much of it this computer can draw at its screen's refresh: 3 all of it, at the screen's full pixel density
      (up to 2x); 2 all of it at one pixel per CSS pixel (the edges still smooth: the 4x MSAA); 1 that without the
-     ambient occlusion; 0 none (drawn straight to the screen at full density, as before). On a laptop with built-in
-     graphics (measured: 2.25x screen) 3 runs at 30 frames a second and 2 at 60. It starts at 3 (or where
-     it was left), and while a ball is in play, if half the frames take longer than 22 ms (slower than about 45 a
-     second) over a second or so, it steps down one and remembers it for next time. Turning Sharp graphics off and
-     on again starts it at 3. */
+     ambient occlusion; 0 none, but the sun's shadows (drawn straight to the screen, 1x); below that, Fast. Each
+     step costs less than the one above (0 used to go back to the full density, four times the pixels of 1, and
+     stopped there: a phone that reached it stayed at its slowest). On a laptop with built-in graphics (measured:
+     2.25x screen) 3 runs at 30 frames a second and 2 at 60. It starts at 3 (or where it was left), and while a
+     ball is in play, if half the frames take longer than 22 ms (slower than about 45 a second) over about 40
+     frames, it steps down one and remembers it for next time; from 0 it turns Sharp graphics off. Turning Sharp
+     graphics on again starts it at 3. */
   function fxLevel(q) { S.fxQ = q; lsPut(FXQ_KEY, q); S.fxT = []; }
   function fxWatch(ms) {
-    if (!S.hi || !S.fx || !S.fxQ || (S.st !== 'runup' && S.st !== 'flight' && S.st !== 'post')) return;
+    if (!S.hi || !S.fx || (S.st !== 'runup' && S.st !== 'flight' && S.st !== 'post')) return;
     if (ms > 250) return;                                // a stall (a tab switch, a page script), not the drawing
     const T_ = S.fxT || (S.fxT = []);
     T_.push(ms);
-    if (T_.length < 60) return;
-    const med = [...T_].sort((a, b) => a - b)[30];
+    if (T_.length < 40) return;
+    const med = [...T_].sort((a, b) => a - b)[20];
     S.fxT = [];
-    if (med > 22) { fxLevel(S.fxQ - 1); applyGfx(); }
+    if (med <= 22) return;
+    if (S.fxQ > 0) fxLevel(S.fxQ - 1);
+    else {
+      S.hi = false; lsPut(GFX_KEY, 0);
+      const gx = S.wrap.querySelector('.b3-gfx input'); if (gx) gx.checked = false;
+    }
+    applyGfx();
   }
+  /* the buffers' sizes. At 2x pixel density the picture is already drawn at four pixels a screen pixel, so the
+     edges need less help and the soft shading less resolution: 2x MSAA in place of 4x, and the shading at a quarter
+     of the drawn size (still half the screen's own) in place of half. Measured in a phone's view at 2x: 11.1 ms a
+     frame became 8.6 ms on the test laptop's GPU, the pictures side by side alike. At 1x, as before. */
   function fxSize(w, h) {
-    const fx = S.fx, pr = S.renderer.getPixelRatio();
+    const fx = S.fx, pr = S.renderer.getPixelRatio(), dense = pr >= 1.5, n = dense ? 2 : 4;
+    for (const rt of [fx.composer.renderTarget1, fx.composer.renderTarget2]) if (rt.samples !== n) { rt.samples = n; rt.dispose(); }
     fx.composer.setPixelRatio(pr);
     fx.composer.setSize(w, h);
-    fx.ao.setSize(Math.max(1, Math.round(w * pr / 2)), Math.max(1, Math.round(h * pr / 2)));   // half resolution
+    const k = dense ? 4 : 2;
+    fx.ao.setSize(Math.max(1, Math.round(w * pr / k)), Math.max(1, Math.round(h * pr / k)));
   }
   function fxNight(n) {
     const {bloom, grade} = S.fx;
@@ -1588,6 +1639,8 @@ const BAT3D = (() => {
   async function warmUp() {
     const hint = S.wrap.querySelector('.b3-hint'), was = hint.textContent;
     hint.textContent = 'Getting the ground ready…';
+    // one figure's far bodies made now, so their shaders are compiled with the rest (not on the first far player)
+    for (const k in S.figs) { for (const lv of [2, 1, 0]) B3BODY.detail(S.figs[k], lv); break; }
     const hidden = [];
     S.scene.traverse(o => { if (!o.visible) { hidden.push(o); o.visible = true; } });
     const r = S.renderer, rt = r.getRenderTarget();
@@ -1674,10 +1727,45 @@ const BAT3D = (() => {
     if (k >= 1) { m.offset.y = 0; S.cheer = null; return; }
     m.offset.y = c.a * (1 - k) * Math.abs(Math.sin((performance.now() - c.t0) / 1000 * 2 * Math.PI * 2.6));
   }
+  /* how much of a body is drawn, by how tall (drawn pixels) he is on the screen (B3BODY.detail): all of it over
+     110 px, the far body under it, the far body in one piece under 45 px (where a part's picture is a few pixels:
+     its mean colour is what shows). Each change back up waits for 20% more, so one standing near a line does not
+     flicker between the two. */
+  const LEVEL_PX = [110, 45];
+  function details() {
+    const cam = S.camera, k = S.canvas.height / (2 * Math.tan(cam.fov * D2R / 2)), cp = cam.position;
+    for (const n in S.figs) {
+      const f = S.figs[n];
+      if (!f.body) continue;
+      const px = 1.8 * f.g.scale.y * k / Math.max(0.1, cp.distanceTo(f.g.position)), was = f.body.level || 0;
+      let lv = 0;
+      for (const lim of LEVEL_PX) if (px < lim * (lv < was ? 1.2 : 1)) lv++;
+      B3BODY.detail(f, lv);
+    }
+  }
+  /* The players' blob shadows and floodlight shadows (three each at night) were a mesh each, 4 draws a player, 56
+     in all for 112 triangles: the browser's cost of a draw, not the drawing, was what they cost. Each player keeps
+     his own (placed, turned and shown as before: blobs, floodShadows), out of the cameras' sight, and they are
+     drawn here as two batches of instances, the same picture in two draws. */
+  const SHADOW_MAX = 24, SHADOW_HIDE = 31;
+  function shadowBatch() {
+    const B = S.blobI, F = S.floodI;
+    let nb = 0, nf = 0;
+    for (const k in S.figs) {
+      const f = S.figs[k];
+      if (f.g.visible === false) continue;
+      if (f.blob && f.blob.visible && nb < SHADOW_MAX) { f.blob.updateWorldMatrix(false, false); B.setMatrixAt(nb++, f.blob.matrixWorld); }
+      for (const m of f.flood || []) if (m.visible && nf < 3 * SHADOW_MAX) { m.updateWorldMatrix(false, false); F.setMatrixAt(nf++, m.matrixWorld); }
+    }
+    B.count = nb; F.count = nf;
+    B.instanceMatrix.needsUpdate = F.instanceMatrix.needsUpdate = true;
+  }
   const render = () => {
     crowdStep();
     floodShadows();
+    details();
     for (const k in S.figs) B3BODY.wear(S.figs[k]);          // the bodies onto the posed joints
+    shadowBatch();
     if (S.hi && S.fx && S.fxQ > 0) S.fx.composer.render();
     else S.renderer.render(S.scene, S.camera);
   };
@@ -1690,7 +1778,11 @@ const BAT3D = (() => {
     if (S.bat) S.scene.remove(S.bat);
     if (S.nsBat) S.scene.remove(S.nsBat);
     S.figs = {};
-    const add = (k, f, x, z, face) => { f.g.position.set(x, 0, z); f.g.rotation.y = face; S.scene.add(f.g); S.figs[k] = f; return f; };
+    const add = (k, f, x, z, face) => {
+      f.g.position.set(x, 0, z); f.g.rotation.y = face; S.scene.add(f.g); S.figs[k] = f;
+      for (const o of [f.blob, ...(f.flood || [])]) if (o) o.layers.set(SHADOW_HIDE);   // drawn by shadowBatch
+      return f;
+    };
     const h = d.hand;
     const batCol = (typeof tcol === 'function' && tcol(q.team).c) || '#2f6fdf';
     const opp = (typeof CAP !== 'undefined' && (CAP.teams || []).find(t => t && t !== q.team)) || '';
@@ -1832,7 +1924,8 @@ const BAT3D = (() => {
     const P = S.swp.pts;
     P.push([x, y]);
     if (P.length > 24) P.shift();
-    sv.querySelector('path').setAttribute('d', P.length > 1 ? 'M' + P.map(p => p[0].toFixed(1) + ' ' + p[1].toFixed(1)).join(' L') : '');
+    const dd = P.length > 1 ? 'M' + P.map(p => p[0].toFixed(1) + ' ' + p[1].toFixed(1)).join(' L') : '';
+    for (const pa of sv.querySelectorAll('path')) pa.setAttribute('d', dd);
   }
   function swipeEnd() { S.swp = null; S.wrap.querySelector('.b3-sw').classList.add('off'); }
 

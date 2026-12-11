@@ -721,7 +721,7 @@ const B3BODY = (() => {
     if (S.has(id)) { const g = S.get(id); S.delete(id); S.set(id, g); return g; }
     const g = copy(keys);
     S.set(id, g);
-    if (S.size > 40) { const [old, og] = S.entries().next().value; S.delete(old); og.dispose(); }
+    if (S.size > 40) { const [old, og] = S.entries().next().value; S.delete(old); for (const k of ['low', 'flat']) if (og.userData[k]) og.userData[k].dispose(); og.dispose(); }
     return g;
   }
   /* a skinned piece of gear (b3gear.bin: the gloves, the arm guards) on this figure's body: each vertex moved by as
@@ -788,6 +788,131 @@ const B3BODY = (() => {
      shoe, eye, hand, brow, lash, hair: the shoes, eyes, brows, lashes and hair have their own, with their
      pictures, unless given); lk, the player's look (look), shapes the body. Returns the mesh, or null without a
      body file. */
+  /* A skinned body's own bounds are its bind pose's, which the posed bones leave behind, so three.js cannot cull it
+     by them: a fixed ball round the figure instead (its group's origin is at his feet; measured, no joint goes more
+     than 1.75 m from it standing; 2.5 m leaves room for a dive or a throw). With it, a player off the screen is not
+     drawn, and one outside the sun's shadow box casts no shadow, where before all fourteen were drawn every pass. */
+  function cullRound(mesh) {
+    mesh.boundingSphere = new T.Sphere(new T.Vector3(0, 0.9, 0), 2.5);
+    mesh.frustumCulled = true;
+    return mesh;
+  }
+  /* The far body: the same vertices (so every player's shaped copy can use it as it is), fewer triangles. The base
+     body's vertices are gathered into LOW_CELL cubes; each cube's vertex nearest its middle stands for all of it,
+     and the triangles left with three different corners are kept (each once), in their own parts; the eyes, brows
+     and lashes are left out. 31,677 triangles become about 6,600. A figure under LOW_PX pixels tall on the screen
+     wears it: there a cube is a pixel or two. Worked out once, from the base. */
+  const LOW_CELL = 0.025;
+  let LOW = null;
+  function lowIndex() {
+    if (LOW) return LOW;
+    const g = MODEL.geo, P = g.attributes.position.array, ix = g.index.array, n = P.length / 3, cell = new Int32Array(n);
+    const key = new Map(), sum = [];
+    for (let i = 0, o = 0; i < n; i++, o += 3) {
+      const k = Math.floor(P[o] / LOW_CELL) + ',' + Math.floor(P[o + 1] / LOW_CELL) + ',' + Math.floor(P[o + 2] / LOW_CELL);
+      let c = key.get(k);
+      if (c === undefined) { c = sum.length; key.set(k, c); sum.push([0, 0, 0, 0]); }
+      cell[i] = c;
+      const s = sum[c]; s[0] += P[o]; s[1] += P[o + 1]; s[2] += P[o + 2]; s[3]++;
+    }
+    const rep = new Int32Array(sum.length), best = new Float64Array(sum.length).fill(Infinity);
+    for (let i = 0, o = 0; i < n; i++, o += 3) {
+      const c = cell[i], s = sum[c];
+      const d = (P[o] - s[0] / s[3]) ** 2 + (P[o + 1] - s[1] / s[3]) ** 2 + (P[o + 2] - s[2] / s[3]) ** 2;
+      if (d < best[c]) { best[c] = d; rep[c] = i; }
+    }
+    const out = [], groups = [], seen = new Set(), drop = new Set(['eye', 'brow', 'lash']);
+    for (const gr of g.groups) {
+      if (drop.has(MODEL.regions[gr.materialIndex])) continue;
+      const start = out.length;
+      for (let t = gr.start; t < gr.start + gr.count; t += 3) {
+        const a = rep[cell[ix[t]]], b = rep[cell[ix[t + 1]]], c = rep[cell[ix[t + 2]]];
+        if (a === b || b === c || a === c) continue;
+        const k = a < b ? (b < c ? [a, b, c] : a < c ? [a, c, b] : [c, a, b]) : (a < c ? [b, a, c] : b < c ? [b, c, a] : [c, b, a]);
+        const id = k.join();
+        if (seen.has(id)) continue;
+        seen.add(id); out.push(a, b, c);
+      }
+      if (out.length > start) groups.push([start, out.length - start, gr.materialIndex]);
+    }
+    // each vertex's part, for the one-piece body (flatMat): the last part to use it
+    const reg = new Float32Array(n);
+    for (const [s0, c, r] of groups) for (let k = s0; k < s0 + c; k++) reg[out[k]] = r;
+    return (LOW = {index: new T.BufferAttribute(Uint16Array.from(out), 1), groups, reg: new T.BufferAttribute(reg, 1)});
+  }
+  /* a body's far copy: its own attributes (shared, not copied) with the far triangles; kept on the body. With flat,
+     the farthest copy: the same triangles in one piece (no parts), each vertex carrying its part's number (kReg) */
+  function lowOf(geo, flat) {
+    const key = flat ? 'flat' : 'low';
+    if (geo.userData[key]) return geo.userData[key];
+    const L = lowIndex(), g = new T.BufferGeometry();
+    for (const [k, a] of Object.entries(geo.attributes)) g.setAttribute(k, a);
+    g.setIndex(L.index);
+    if (flat) g.setAttribute('kReg', L.reg);
+    else for (const [s, c, m] of L.groups) g.addGroup(s, c, m);
+    g.boundingSphere = geo.boundingSphere ? geo.boundingSphere.clone() : null;
+    return (geo.userData[key] = g);
+  }
+  /* The farthest body is drawn in one go, not part by part: a figure a few dozen pixels tall was six draws (shirt,
+     trousers, skin, shoes, hands, hair), each costing the browser more than the drawing (about 25 us on the test
+     laptop, several times that on a phone). Each part takes the colour it shows from afar: its material's colour
+     times the mean of its picture (the body file's means, linear), the kit's folds' shade included. One program for
+     all of them; each figure its own colours. */
+  const FLAT_VS = ['attribute float kReg;\nuniform vec3 kCols[9];\nuniform float kSheen[9];\nvarying vec3 vKCol;\nvarying float vKSheen;\nvoid main() {\nvKCol = kCols[int(kReg + 0.5)];\nvKSheen = kSheen[int(kReg + 0.5)];'];
+  function flatMat(mats) {
+    const M = MODEL.mean || {}, tx = MODEL.tex, name = t => Object.keys(tx).find(k => tx[k] === t);
+    const skin = mats[MODEL.regions.indexOf('skin')];
+    const cols = mats.map((m, i) => {
+      const src = m && m.visible !== false ? m : skin;
+      const c = (src && src.color ? src.color.clone() : new T.Color(1, 1, 1));
+      const mean = src && src.map && M[name(src.map)];
+      if (mean) c.multiply(new T.Color(mean[0], mean[1], mean[2]));
+      const ao = src && src.aoMap && M[name(src.aoMap)];
+      if (ao) c.multiplyScalar(1 - (src.aoMapIntensity ?? 1) * (1 - (ao[0] + ao[1] + ao[2]) / 3));
+      return c;
+    });
+    while (cols.length < 9) cols.push(new T.Color());
+    // the cloth's sheen (bat3d.js: CLOTH), only where the material has it: without it the shirt read darker and
+    // more saturated than the textured one beside it (measured: sRGB 12,56,123 against 32,71,133)
+    const sheen = mats.map(m => (m && m.sheen) || 0);
+    while (sheen.length < 9) sheen.push(0);
+    const m = new T.MeshPhysicalMaterial({roughness: 0.75, metalness: 0, sheen: 1, sheenRoughness: 0.7, sheenColor: 0xffffff});
+    m.onBeforeCompile = sh => {
+      sh.uniforms.kCols = {value: cols}; sh.uniforms.kSheen = {value: sheen};
+      sh.vertexShader = sh.vertexShader.replace('void main() {', FLAT_VS[0]);
+      sh.fragmentShader = sh.fragmentShader.replace('void main() {', 'varying vec3 vKCol;\nvarying float vKSheen;\nvoid main() {')
+        .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb = vKCol;')
+        .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\nmaterial.sheenColor *= vKSheen;');
+    };
+    m.customProgramCacheKey = () => 'b3flat';
+    return m;
+  }
+  /* how much of the body is drawn (bat3d.js, each frame, by how tall he is on the screen): 0 all of it, 1 the far
+     body, 2 the far body in one piece. Each a skinned mesh on the same skeleton, made the first time it is needed
+     (after the figure is dressed, so it has his materials, the hair cut under his cap too); only one is drawn.
+     f.body.mesh stays the full body. */
+  const HIDE_LAYER = 31;
+  function detail(f, level) {
+    const bd = f.body;
+    if (!bd || bd.level === level) return;
+    bd.level = level; bd.far = level > 0;
+    const m = bd.mesh;
+    const make = (geo, mat) => { const o = new T.SkinnedMesh(geo, mat); o.bind(m.skeleton, m.bindMatrix); o.castShadow = m.castShadow; cullRound(o); m.parent.add(o); return o; };
+    if (level === 1) {
+      if (!bd.lo) bd.lo = make(lowOf(m.geometry), m.material);
+      bd.lo.material = m.material; bd.lo.geometry = lowOf(m.geometry);
+    }
+    if (level === 2) {
+      if (!bd.flat || bd.flatOf !== m.material) { if (bd.flat) bd.flat.removeFromParent(); bd.flat = make(lowOf(m.geometry, true), flatMat(m.material)); bd.flatOf = m.material; }
+      bd.flat.geometry = lowOf(m.geometry, true);
+    }
+    // the full body is put out of the cameras' sight (a layer none draws), not made invisible: the bones are its
+    // children, and with them what is on them (the cap, helmet or hat, the sunglasses), which an invisible parent
+    // would hide too
+    if (level === 0) m.layers.set(0); else m.layers.set(HIDE_LAYER);
+    if (bd.lo) bd.lo.visible = level === 1;
+    if (bd.flat) bd.flat.visible = level === 2;
+  }
   function dress(f, mats, lk) {
     if (!MODEL) return null;
     const bones = MODEL.bones.map(b => { const o = new T.Bone(); o.name = b.name; o.position.set(...b.t); o.quaternion.set(...b.r); return o; });
@@ -796,7 +921,7 @@ const B3BODY = (() => {
     const mesh = new T.SkinnedMesh(shape(lk && lk.keys), MODEL.regions.map(r => mats[r] || own[r] || mats.skin));
     bones.forEach((b, i) => { if (MODEL.bones[i].parent < 0) mesh.add(b); });
     mesh.bind(new T.Skeleton(bones, MODEL.ibm.map(m => m.clone())), new T.Matrix4());
-    mesh.castShadow = true; mesh.frustumCulled = false;
+    mesh.castShadow = true; cullRound(mesh);
     f.g.add(mesh);
     const jq = {}, jp = {};
     for (const j of JOINTS) { jq[j] = new T.Quaternion(); jp[j] = V(); }
@@ -944,6 +1069,6 @@ const B3BODY = (() => {
     }
   }
 
-  return {init, rig, ik2, solve, moves, hasMove, moveTime, moveRoot, bowlMove, bowlEvents, runupTime, play, grab, blend, stand, gait, bowl, bowlerAt, fitBowler, batter, throwArm, L, KIND, model, look, kit, dress, reshape, wear, grip, headGroup, capHair, headFit, stature, fitGear, undress};
+  return {init, rig, ik2, solve, moves, hasMove, moveTime, moveRoot, bowlMove, bowlEvents, runupTime, play, grab, blend, stand, gait, bowl, bowlerAt, fitBowler, batter, throwArm, L, KIND, model, look, kit, dress, reshape, wear, grip, headGroup, capHair, headFit, stature, fitGear, undress, cullRound, detail};
 })();
 if (typeof module !== 'undefined') module.exports = B3BODY;

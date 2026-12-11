@@ -1217,6 +1217,88 @@ while the ball was still in the air. Now each result has its moment (`P.sayT`):
 - There are no reviews.
 - A ball left alone is still unconditioned apart from lbw, so it can come out caught behind.
 
+### 9.17 From play: lag on a phone (2026-12-11)
+
+Reported: too laggy on a phone. Measured in a 375 x 812 phone view (2x screen) on the test laptop, the GPU's own time
+for one frame (`EXT_disjoint_timer_query_webgl2`):
+
+| | before | after |
+|---|---|---|
+| Sharp, level 3 (what a phone started on) | 18.6 ms | 11.3 ms |
+| Fast (what a phone starts on now) | 2.9 ms | 1.5 ms |
+
+So a phone went from 18.6 ms to 1.5 ms of this laptop's GPU, about 12 times less; a phone's GPU is several times
+slower than the laptop's, which is why Sharp at 2x ran far below the screen's rate. And every new ball stopped the
+page for about 2.3 s (on the laptop; longer on a phone) while the players were made: now about 50 ms. Causes and fixes:
+- **Phones started on Sharp at full density** (4x MSAA in a half-float buffer, ambient occlusion, bloom, 2048
+  shadows). A touch screen under 600 px on its short side now starts on Fast; Sharp is one tick under *?*.
+- **The step-down got stuck at its slowest.** Level 0 went back to the full pixel density (four times level 1's
+  pixels) with the sun's shadows, and the watcher stopped there (`!S.fxQ`). Each level now costs less than the one
+  above (0 is 1x), and from 0 it turns Sharp off. It decides on 40 frames, not 60.
+- **No player was ever culled.** The skinned bodies, gloves and arm guards had `frustumCulled = false` (their bind
+  pose bounds do not follow the bones), so all fourteen were drawn in every pass, the shadow pass too, on screen or
+  not. They now carry a 2.5 m ball round the figure (`cullRound`).
+- **Every player at full detail** (31,677 triangles), a fielder 40 m off as much as the batter. A far body
+  (`b3body.js`: `lowIndex`, `detail`): the base body's vertices gathered in 2.5 cm cubes, one vertex standing for
+  each, the triangles left kept, the eyes, brows and lashes dropped: about 6,600 triangles, over the same vertices,
+  so every player's shaped body uses it as it is (only a smaller index). A second skinned mesh on the same skeleton,
+  worn under 110 drawn pixels tall (back to the full one over 130). From behind the batter that is everyone but the
+  batter, the keeper and the slip; 345,000 triangles a frame become 185,000. Forced onto the batter close up it
+  still reads as him (no holes, no spikes).
+- **Making the players cost 2.3 s a ball.** `mat()` keyed its cache with `JSON.stringify`, which calls a texture's
+  own `toJSON` before the replacer sees it: the kit's normal map was encoded as a data URL (about 180 ms) for every
+  player, every ball, only to find a material already made. The key is now built by hand (`optKey`).
+- **The swipe streak's drop-shadow filter** was redrawn over the canvas on every finger move, while the shot is
+  timed: now a wider, fainter stroke under the line.
+
+Then a second round, at no visible cost (the same phone view; GPU timer, and the CPU's time to hand a frame to the
+GPU with the GPU drained first, old and new alternated):
+
+| | before | after |
+|---|---|---|
+| Sharp at 2x: GPU | 14.7 ms | 9.0 ms |
+| Sharp at 2x: CPU | 13.6 ms | 10.0 ms |
+| Fast: CPU (draws 164 to 142 in the TV view; more from behind the batter) | 5.5 ms | 5.0 ms |
+
+- **At 2x, 2x MSAA and the soft shading at a quarter of the drawn size** (`fxSize`), in place of 4x and a half:
+  the picture is already four pixels a screen pixel. 11.1 ms became 8.6 ms on its own.
+- **A bug from the first round: far players had lost their caps.** The cap, helmet, hat and sunglasses hang on the
+  body's bones, which are children of the full body; hiding that (`visible = false`) hid them too. The full body is
+  now put on a layer no camera draws (`HIDE_LAYER`), which leaves its children drawn.
+- **A third level, under 45 px tall: the far body in one piece** (`flatMat`). Six draws a player became one; each
+  part takes its colour from its material times its picture's mean (the body file's), with the cloth's sheen on the
+  shirt and trousers only. Close up (forced on at 400 px) it lacks the trims and the folds, as it should; its shirt
+  measured within a few levels of the textured one (sRGB 31,66,125 against 32,71,133). The shader is compiled in
+  the warm-up with the rest.
+- **The blob and floodlight shadows as two batches of instances** (`shadowBatch`): 4 meshes a player, 112 triangles
+  in all, were up to 56 draws; now 2. The same picture: 0 pixels differ.
+
+Per frame the CPU now mostly goes on handing the players' remaining draws to the GPU (about 25 us each on the
+laptop). Left: a pause of about 110 ms as a ball ends (the page redrawing the scoreboard, the players made again for
+the next ball), on a still screen; nothing stops the page while a ball is bowled, played or replayed.
+
+Then a third look, to see what was left (2026-12-11), measured over a whole ball stepped a frame at a time in the
+phone's view (Fast; laptop CPU, a phone's is some 3 to 5 times slower):
+
+| a frame's CPU | ms | the most removing it all could save |
+|---|---|---|
+| handing the draws to the GPU (about 140) | 2.8 | the players' 99 draws are most of it; merging each player's kit into his body is the one lever left, about 1 ms at best |
+| posing the players (`stand`, `gait`, the batter, the bowler) | 1.4 | posing far fielders at half the rate: 0.5 ms, and they would move at 30 a second |
+| skinning (`wear`) | 0.5 | |
+| the rest of the game | 1.0 | |
+| garbage: 60 KB a frame, a minor collection every 3 s or so | | about 1 ms once in 3 s |
+
+Between balls the view draws at 24 a second, only while it is on screen, and stops after 25 s; it was measured at
+0 frames once stopped. Two things were found and done:
+
+- **The server compressed nothing.** A first visit fetched 10.0 MB as it lies on disk (three.js 2.2 MB, the body
+  and kit models 4 MB). The page's files, the models and the JSON answers now go gzipped (`_gzip` in
+  server/core.py), the pictures and GPU textures as they are, already compressed: the same first visit measured
+  5.5 MB. Each file's gzip is made once and kept by its ETag; a browser that has it is told "not modified" as before;
+  a partial (206) answer is left alone. The bytes unpack to the file exactly (checked file by file).
+- **24 still meshes as 4** (`merged`): the 12 crease lines, the four floodlight poles and their four heads, the
+  sight screen's frame. Rendered both ways on one frame from three cameras: 0 bytes differ.
+
 ### 9.7 Open questions for the user
 
 1. ~~Go towards design C (step 5)?~~ Built (9.9). The engine change keeps its calibration exactly when the

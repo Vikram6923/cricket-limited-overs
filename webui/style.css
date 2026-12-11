@@ -1310,7 +1310,10 @@ body.b3-maxed{overflow:hidden}
 .b3-ctl .b3-cam.on{background:#3a2b4f;border-color:#c0a6e8}
 /* the finger's streak (bat3d.js: swipeDraw) */
 .b3-sw{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible}
-.b3-sw path{fill:none;stroke:rgba(255,255,255,.85);stroke-width:7;stroke-linecap:round;stroke-linejoin:round;filter:drop-shadow(0 0 6px rgba(120,200,255,.8))}
+/* the glow is a wider, fainter stroke under the line: a drop-shadow filter was redrawn over the 3D view on every
+   finger move, at the very moment the swipe is timed, and cost a phone frames */
+.b3-sw path{fill:none;stroke:rgba(255,255,255,.85);stroke-width:7;stroke-linecap:round;stroke-linejoin:round}
+.b3-sw path.b3-sw-g{stroke:rgba(120,200,255,.35);stroke-width:19}
 .b3-sw.off{opacity:0;transition:opacity .35s}
 /* the nets (bat3d.js): the bowler picker, the timing chart and the tally, top left (the words after a ball move down) */
 .b3-nets{position:absolute;left:8px;top:58px;width:min(330px,calc(100% - 16px));background:rgba(8,13,24,.78);border-radius:10px;padding:6px 8px;color:#dfe6ee;font-size:.74rem}

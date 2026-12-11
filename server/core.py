@@ -236,6 +236,57 @@ def _before():
 def _after(resp):
     if g.get("new_vid"):
         resp.set_cookie("vid", g.new_vid, max_age=400 * 86400, httponly=True, samesite="Lax", secure=request.is_secure)
+    return _gzip(resp)
+
+
+# Compression. Nothing in front of the server compressed anything: the 3D view's first load was 10 MB as it lies on
+# disk (three.js 2.2 MB of it, the body and kit models 4 MB), 5.7 MB gzipped. The page's files, the models and the
+# JSON answers go gzipped to a browser that asks for it; pictures and the GPU textures (PNG, JPEG, KTX2) are
+# compressed already and go as they are, as do partial (206) and small answers. A file's gzip is kept, by its ETag
+# (its name, time and size), so it is made once; and a browser that has it gets "not modified" as before.
+GZIP_TYPES = {"text/html", "text/css", "text/javascript", "application/javascript", "application/json",
+              "application/wasm", "application/octet-stream", "image/svg+xml", "image/vnd.radiance"}
+GZIP_MIN = 1024
+GZIP_SKIP = (".ktx2",)                        # GPU textures, compressed already (served as octet-stream)
+_GZ_CACHE: dict[str, bytes] = {}
+_GZ_LOCK = threading.Lock()
+
+
+def _gzip(resp):
+    import gzip
+    if (resp.status_code != 200 or resp.mimetype not in GZIP_TYPES or request.path.endswith(GZIP_SKIP) or "Content-Encoding" in resp.headers
+            or "gzip" not in request.headers.get("Accept-Encoding", "").lower()):
+        return resp
+    resp.vary.add("Accept-Encoding")
+    etag, weak = resp.get_etag()
+    if etag and request.if_none_match.contains(etag + "-gz"):    # the browser has this file's gzip already
+        resp.direct_passthrough = False
+        resp.set_data(b"")
+        resp.status_code = 304
+        resp.set_etag(etag + "-gz", weak)
+        for h in ("Content-Length", "Content-Type"):
+            resp.headers.pop(h, None)
+        return resp
+    resp.direct_passthrough = False
+    data = resp.get_data()
+    if len(data) < GZIP_MIN:
+        return resp
+    key = f"{etag}|{len(data)}" if etag else None
+    with _GZ_LOCK:
+        gz = _GZ_CACHE.get(key) if key else None
+    if gz is None:
+        gz = gzip.compress(data, 6)
+        if key:
+            with _GZ_LOCK:
+                if len(_GZ_CACHE) > 400:
+                    _GZ_CACHE.clear()
+                _GZ_CACHE[key] = gz
+    if len(gz) >= len(data):
+        return resp
+    resp.set_data(gz)
+    resp.headers["Content-Encoding"] = "gzip"
+    if etag:
+        resp.set_etag(etag + "-gz", weak)
     return resp
 
 
