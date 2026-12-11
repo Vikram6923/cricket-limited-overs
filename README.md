@@ -217,7 +217,8 @@ on a phone too. Modes:
     Bat, ball, stumps and crowd make sounds (made in the
     page, no sound files; M mutes), phones vibrate on contact, a good shot freezes for an instant, and after each
     ball you are told your timing in ms. *Measure my timing* under *?* sets the time offset for a laggy screen
-    by having you swipe to a beat (or set it by hand), *Show the pitching spot* helps a beginner read the length,
+    by having you swipe to a beat (or set it by hand); until then it allows for the screen's own delay, worked out
+    from how fast the view is drawing, so a slow phone's first match is fair too. *Show the pitching spot* helps a beginner read the length,
     and *Sharp graphics* there (on by default on a computer, off on a phone) can be turned off on a slow device. Sharp draws sun shadows and
     a TV-style finish: soft shade where things meet (ambient occlusion), a glow round the brightest lights,
     smooth edges and a colour grade, at full resolution. It watches its own frame rate while a ball is in play
@@ -230,7 +231,13 @@ on a phone too. Modes:
     it (webui/b3shots.js): forward and back-foot defence, the straight, cover, square and on drives, the flick,
     glance, late cut, cut, back-foot punch, pull, hook, sweep and slog sweep against spin, the lofted drives, the
     slog and the upper cut, each with its own bat path, follow-through and footwork (down on one knee for a sweep),
-    and named after the ball. Your swipe leaves a streak on the screen. ⛶ (or F) fills the screen (landscape on
+    and named after the ball. Behind you are the improvised strokes, riskier and each wanting its own ball: the
+    scoop over the keeper, the paddle sweep, the ramp over the slips, the reverse sweep, the helicopter to a yorker
+    and, with room made, the inside-out drive over cover. Your feet are yours if you want them: as the bowler runs
+    in, the pad on the left (or W, S, E, A, D) takes you forward, back, down the pitch (the earlier, the further, up
+    to 1.5 m: a spinner's length ball becomes a half-volley, but miss it and you can be stumped) or across to
+    either side; left alone, the length picks the foot. The arrows give eight directions (two together for a
+    diagonal, down for behind). Your swipe leaves a streak on the screen. ⛶ (or F) fills the screen (landscape on
     a phone) with the score at the top, and a tap between balls (or *▶ Bowl*) bowls the next one. *Level* (Easy,
     Normal, Hard) widens or narrows the timing window; 🎥 (or C) switches to the TV camera behind the bowler, with
     the swipe turned to match. Sixes, fours and wickets are replayed side-on in slow motion (a tap skips; it can be

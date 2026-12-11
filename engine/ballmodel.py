@@ -44,6 +44,12 @@ CONTACT_KIND = {                               # dismissal -> P(contact | dismis
     "stumped": {"miss": 1.0},
     "hit_wicket": {"middle": 1.0},
 }
+# Where the batter's feet were when he played it (webui/bat3d.js: his footwork): out of his ground down the pitch, in
+# it, or moved across to the off side or away to leg. Only a played ball says (None: the engine as fitted). A miss
+# down the pitch can be stumped four times as readily as the engine's average miss; one in his crease hardly ever
+# (an overbalance, a foot dragged); a miss after making room exposes the stumps (bowled half as often again).
+FEET = ("in", "out", "leg", "off")
+FEET_KIND = {"in": {"stumped": 0.2}, "out": {"stumped": 4.0}, "leg": {"stumped": 0.4, "bowled": 1.5}, "off": {"stumped": 0.4}}
 
 
 @dataclass(slots=True)
@@ -132,12 +138,12 @@ class BallModel:
     # ------------------------------------------------------------------ sampling
     def delivery(self, rng: random.Random, base: dict, striker, bowler, phase: str, bowl_type: str,
                  sit: dict = NO_SITUATION, free_hit: bool = False, contact: str | None = None,
-                 wide: bool | None = None, lbw: bool | None = None) -> Outcome:
+                 wide: bool | None = None, lbw: bool | None = None, feet: str | None = None) -> Outcome:
         """One ball. contact: where a played ball met the bat (CONTACTS), or None for the engine as fitted.
         wide: whether the ball the person faced in 3D was a wide (webui/bat3d.js draws it at p_wide below, so the
         rate is the engine's), or None to roll it here. lbw: False for a ball left alone that ball tracking would
-        not give out (it cannot be lbw: the wicket, if one falls, is another kind). The same random numbers are
-        drawn either way."""
+        not give out (it cannot be lbw: the wicket, if one falls, is another kind). feet: where the batter's feet were
+        (FEET), with a contact. The same random numbers are drawn either way."""
         w = base["wide"] * bowler.wide * sit.get("wide", 1.0)
         nb = base["noball"] * bowler.noball
         tot = 1.0 + w + nb
@@ -152,7 +158,7 @@ class BallModel:
             # no-ball: the batter plays it, can't be out except run out; one extra run; next ball is a free hit.
             # Byes and leg byes run off it count as well as the penalty run.
             probs = self.legal_probs(base, bat, bwl, striker.other_out, sit, "nb", phase)
-            o = self._legal(rng, probs, phase, bowl_type, self.no_ball.get(phase), contact, lbw)
+            o = self._legal(rng, probs, phase, bowl_type, self.no_ball.get(phase), contact, lbw, feet)
             o.legal = False
             if o.extra:
                 o.byes, o.bye_kind = o.extra_runs, o.extra
@@ -160,7 +166,7 @@ class BallModel:
             o.extra_runs = 1 + o.byes
             return o
         probs = self.legal_probs(base, bat, bwl, striker.other_out, sit, free_hit, phase)
-        return self._legal(rng, probs, phase, bowl_type, None, contact, lbw)
+        return self._legal(rng, probs, phase, bowl_type, None, contact, lbw, feet)
 
     @staticmethod
     def p_wide(base: dict, bowler, sit: dict = NO_SITUATION) -> float:
@@ -173,27 +179,30 @@ class BallModel:
         return self.b["dismissal"][phase].get(bowl_type) or self.b["dismissal"][phase]["unknown"]
 
     @staticmethod
-    def given(probs: dict, mix: dict, contact: str) -> tuple[dict, dict, float]:
+    def given(probs: dict, mix: dict, contact: str, feet: str | None = None) -> tuple[dict, dict, float]:
         """The ball's outcomes and the dismissal kinds given where it met the bat (Bayes, CONTACT_GIVEN), and
-        P(contact) for this ball as the engine has it. Keys keep their order, so a pick reads the same way."""
+        P(contact) for this ball as the engine has it. Keys keep their order, so a pick reads the same way.
+        feet (FEET): where his feet were, which makes a stumping (or a bowled) more or less likely (FEET_KIND)."""
         tot = sum(mix.values()) or 1.0                 # the shares as stored add up to 1 only to rounding
-        lik = {k: (sum(m * CONTACT_KIND.get(d, {}).get(contact, 0.0) for d, m in mix.items()) / tot if k == "W"
+        fk = FEET_KIND.get(feet, {})
+        ck = lambda d: CONTACT_KIND.get(d, {}).get(contact, 0.0) * fk.get(d, 1.0)  # noqa: E731
+        lik = {k: (sum(m * ck(d) for d, m in mix.items()) / tot if k == "W"
                    else CONTACT_GIVEN[k].get(contact, 0.0)) for k in probs}
         joint = {k: p * lik[k] for k, p in probs.items()}
         pc = sum(joint.values())
-        kinds = {d: m * CONTACT_KIND.get(d, {}).get(contact, 0.0) for d, m in mix.items()}
+        kinds = {d: m * ck(d) for d, m in mix.items()}
         sk = sum(kinds.values())
         return ({k: v / pc for k, v in joint.items()} if pc > 0 else probs,
                 {d: v / sk for d, v in kinds.items()} if sk > 0 else mix, pc)
 
     def _legal(self, rng: random.Random, probs: dict, phase: str, bowl_type: str, nb: dict | None = None,
-               contact: str | None = None, lbw: bool | None = None) -> Outcome:
+               contact: str | None = None, lbw: bool | None = None, feet: str | None = None) -> Outcome:
         mix = self.mix(phase, bowl_type)
         if lbw is False and mix.get("lbw"):
             mix = {d: (0.0 if d == "lbw" else m) for d, m in mix.items()}
         miss_share = 1.0
         if contact:
-            probs, mix, _ = self.given(probs, mix, contact)
+            probs, mix, _ = self.given(probs, mix, contact, feet)
             miss_share = CONTACT_GIVEN["0"]["miss"] + CONTACT_GIVEN["0"]["pad_out"]
         k = _pick(rng, probs)
         if k == "W":

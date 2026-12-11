@@ -1254,6 +1254,13 @@ svg.chart .dayline{stroke:var(--muted);stroke-dasharray:2 4;stroke-width:1;opaci
 .b3-fb .ok{color:#6fe3a5}.b3-fb .bad{color:#ff9a8a}.b3-fb .muted{color:#9aa7b8}
 .b3-hint{position:absolute;bottom:12px;left:12px;right:470px;font-size:.8rem;color:#fff;text-shadow:0 1px 3px rgba(0,0,0,.9);pointer-events:none}
 .b3-ctl{position:absolute;bottom:8px;right:8px;display:flex;gap:6px}
+.b3-feet{position:absolute;left:8px;top:50%;transform:translateY(-50%);display:grid;grid-template-columns:repeat(3,40px);grid-auto-rows:30px;gap:3px;opacity:.85}
+.b3-feet button{border-radius:8px;border:1px solid rgba(255,255,255,.45);background:rgba(8,13,24,.5);color:#fff;font-weight:650;font-size:.68rem;padding:0;touch-action:none}
+.b3-feet [data-f=out]{grid-column:2;grid-row:1}.b3-feet [data-f=L]{grid-column:1;grid-row:2}.b3-feet [data-f=front]{grid-column:2;grid-row:2}
+.b3-feet [data-f=R]{grid-column:3;grid-row:2}.b3-feet [data-f=back]{grid-column:2;grid-row:3}
+.b3-feet button.on{background:var(--green);border-color:var(--green);color:#04210f}
+.b3-feet.used button:not(.on){opacity:.45}
+.b3-trking .b3-feet,.b3-nofeet .b3-feet{display:none}
 .b3-ctl button{min-width:40px;height:36px;border-radius:99px;border:1px solid rgba(255,255,255,.45);background:rgba(8,13,24,.55);color:#fff;font-weight:650;padding:0 12px}
 .b3-ctl .b3-loft.on{background:var(--green);border-color:var(--green);color:#04210f}
 .b3-ctl .b3-night.on{background:#1c2a55;border-color:#8fa6e8}

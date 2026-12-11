@@ -54,6 +54,7 @@ def main() -> None:
     assert shot_of({"intent": "leave", "wide": True})["wide"] is True and "wide" not in shot_of({"intent": "leave", "wide": 1})
 
     contact_given()
+    feet_given()
     contact_matches()
     wides_follow()
 
@@ -143,6 +144,23 @@ class Contacts(Shots):
 
     def __init__(self, team, contact):
         super().__init__(team, {"intent": "ground", "q": 0.0, "contact": contact})
+
+
+def feet_given() -> None:
+    """Where his feet were (webui/bat3d.js: his footwork) on a missed ball: down the pitch, a stumping is far more
+    likely and the ball more often a wicket; in his crease, hardly ever stumped; with room made, bowled more. The
+    feet change only a miss (off the bat they say nothing), and the answer keeps them only with a contact."""
+    m = BallModel(json.loads((ROOT / "data" / "engine" / "basics_t20.json").read_text(encoding="utf-8")))
+    p = {"W": 0.05, "RO": 0.004, "6": 0.05, "4": 0.1, "0": 0.33, "1": 0.37, "2": 0.091, "3": 0.005}
+    mix = m.mix("middle", "spin")
+    base, inn, out, leg = (m.given(p, mix, "miss", f) for f in (None, "in", "out", "leg"))
+    assert out[0]["W"] > 1.4 * base[0]["W"] > 1.4 * inn[0]["W"], (base[0]["W"], inn[0]["W"], out[0]["W"])
+    assert out[1]["stumped"] > 0.5 > base[1]["stumped"] > inn[1]["stumped"], (out[1], base[1], inn[1])
+    assert leg[0]["W"] * leg[1]["bowled"] > 1.3 * inn[0]["W"] * inn[1]["bowled"]               # bowled more often
+    assert m.given(p, mix, "middle", "out") == m.given(p, mix, "middle")
+    assert shot_of({"intent": "loft", "q": 0.1, "contact": "miss", "feet": "out"})["feet"] == "out"
+    assert "feet" not in shot_of({"intent": "loft", "q": 0.1, "feet": "out"})                  # no contact: no feet
+    assert "feet" not in shot_of({"intent": "loft", "q": 0.1, "contact": "miss", "feet": "up"})  # junk
 
 
 def contact_matches() -> None:

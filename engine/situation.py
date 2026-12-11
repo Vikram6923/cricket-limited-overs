@@ -10,7 +10,7 @@ import math
 import json
 from functools import lru_cache
 
-from .ballmodel import CONTACTS
+from .ballmodel import CONTACTS, FEET
 from .data import DATA, FORMATS
 
 
@@ -65,6 +65,8 @@ def shot_of(ans) -> dict | None:
         out["contact"] = c                                               # be struck on the pad in line
     if ans.get("lbw") is False and out.get("contact") != "pad_out":     # ball tracking would not give it out
         out["lbw"] = False
+    if out.get("contact") and ans.get("feet") in FEET:                  # where his feet were (a stumping needs out)
+        out["feet"] = ans["feet"]
     if isinstance(ans.get("wide"), bool):                               # the 3D view's ball was (not) a wide
         out["wide"] = ans["wide"]
     try:

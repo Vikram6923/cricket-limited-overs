@@ -1299,6 +1299,66 @@ Between balls the view draws at 24 a second, only while it is on screen, and sto
 - **24 still meshes as 4** (`merged`): the 12 crease lines, the four floodlight poles and their four heads, the
   sight screen's frame. Rendered both ways on one frame from three cameras: 0 bytes differ.
 
+### 9.18 From play: footwork, and more strokes (2026-12-12)
+
+The person asked: footwork was chosen for them, the keyboard had three directions, there was no stepping out or
+moving across, and too few strokes (the upper cut existed; no scoop).
+
+- **Footwork** (bat3d.js: `setFeet`, `batMove`, `contactAt`). Once a ball, from the run-in until the ball is nearly
+  on him: forward, back, down the pitch, or 0.3 m across to either side. Left alone, the length picks the foot as
+  before. Down the pitch goes 0.5 m plus up to 1 m more for starting earlier (1.5 m from 0.75 s before contact);
+  started in the last 0.35 s it is only a stride forward. He goes in a chassé (front foot, back foot up behind it,
+  front foot again), done 0.12 s before contact; the figure goes with him, so the bat, the stroke and a run start
+  from where he is. The ball is met where his feet took him: down the pitch adv m further on, earlier (a 1.5 m
+  charge to a 148 km/h ball: 0.452 to 0.406 s), before the pitch has done much; across, the ball's line to him
+  moves 0.3 m, which changes what suits it. The quality takes the footwork's fit (`feetFit`): forward to a bouncer
+  -0.25, back to a yorker -0.35, down the pitch +0.12 to a spinner, -0.12 to a quick, -0.4 to a short one.
+- **The engine**: the shot says where his feet were (`feet`: in, out, leg, off; engine/ballmodel.py, FEET_KIND).
+  On a miss, a stumping is 4 times as likely as the engine's average miss down the pitch and 0.2 times in his
+  crease; with room made, bowled 1.5 times. A T20 spinner, middle overs: P(wicket | miss) 6.4% as fitted, 4.8% in
+  his crease, 12.0% down the pitch (two thirds of them stumped). Well down the pitch (1 m or more) he is not
+  given lbw.
+- **Strokes** (b3shots.js): the scoop, paddle sweep, ramp, reverse sweep, inside-out drive and helicopter, 23 in
+  all. The improvised ones (`hard`) are judged by how the ball suits them (`suit`: the scoop wants a full ball on
+  the stumps or legs, the ramp a short one on or outside off, the reverse sweep a spinner's), not by their direction
+  against the line, with a fifth less room in the timing. Their poses were looked at frame by frame.
+- **Keys**: the arrows give eight directions (the second key within 45 ms; the shot is timed from the first),
+  down being behind him; W, S, E, A and D the footwork. On a phone, a pad on the left of the view, shown until
+  the shot.
+
+Checked in the browser: a charge, a tap on the pad, the keys, each new stroke posed; the stroke and footwork tests
+(tests/test_ballphys.py) and the stumping odds (tests/test_shots.py: feet_given).
+
+### 9.19 The view's code: states, modules, and the screen's delay (2026-12-12)
+
+From the review of the 3D view (three points it made, done now):
+
+- **One table of states** (webui/b3flow.js). The view's nine states (idle, ready, runup, flight, wait, post,
+  replay, hold, track) are in one table: what each may go to, and what the person may do in it (shot, feet, next,
+  track, untrack, skip, camera). Every change of state goes through it (`S.flow.go`), and a move not in the table
+  is warned of and kept (`S.flow.bad`, `bat3dFlow()` under ?debug); the key, tap and swipe handlers ask it
+  (`S.flow.can`) instead of each keeping its own list of states, so a key pressed at the wrong moment does
+  nothing. Posing the players as they were at an earlier moment (the replay, the lbw's legs, a frame looked at)
+  sets the state only for the while (`asIf`), not as a move. Played through every state in the browser (a replay
+  and the tracking included): no move outside the table.
+- **The ball and its judging on their own** (webui/b3ball.js): the delivery, where his feet take the contact, the
+  shot's quality and timing (`judge`) and where the ball met the bat (`meet`), with no three.js and no page; the
+  level and the timing offset are given to it (`setTiming`). bat3d.js is 300 lines shorter. They are tested
+  directly now (tests/test_judge.py): the same question draws the same ball; a perfect shot 0.75, a window late
+  0.10, three windows late -0.55, 90 degrees across the line 0.40; Easy and Hard widen and narrow the window 1.5
+  and 0.7 times; the offset moves when 'on time' is; on time and straight, 98% of 60 balls middled, 2.5 windows
+  late all missed; charging a spinner meets it earlier and over a metre further up; the scoop judged by the ball,
+  not its line; and the states' table.
+  The rest of bat3d.js (the scene, the people, the play after the ball, the replay and tracking, the nets) shares
+  the one scene object throughout, so splitting it further would move code without making any of it testable; left
+  as it is.
+- **The screen's own delay.** A ball drawn at a frame's time reaches the eye a frame or two later. Until the person
+  sets the offset or measures it (*Measure my timing*), it is now 1.5 frames at the rate the view is really drawing
+  (the median of the last 60 frames, in play): 25 ms at 60 frames a second, 50 at 30, between 10 and 60 ms. So the
+  first match on a slow phone is as fair as on a fast laptop. The panel shows it as "(automatic)", and once set, a
+  *Back to automatic* button. A measured offset already holds this delay (the calibration's dot is drawn the same
+  way), so it replaces it rather than adding to it.
+
 ### 9.7 Open questions for the user
 
 1. ~~Go towards design C (step 5)?~~ Built (9.9). The engine change keeps its calibration exactly when the

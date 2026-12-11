@@ -270,7 +270,7 @@ class Innings(Scorebook):
                     sit = self.m.sit.with_shot(sit, shot_q(shot))
             o = self.m.model.delivery(self.m.rng, base, self.striker.p, bowler, ph, btype, sit, self.free_hit,
                                       shot.get("contact") if shot else None, shot.get("wide") if shot else None,
-                                      shot.get("lbw") if shot else None)
+                                      shot.get("lbw") if shot else None, shot.get("feet") if shot else None)
             wp0 = self.m.wp_batting(self)
             striker = self.striker.p
             if o.legal:                       # counted first so events carry the ball they happened on

@@ -237,6 +237,7 @@ if (process.argv[3]) {      // the tracking tables (hawkeye.js); without them ba
   eval(fs.readFileSync(process.argv[3], 'utf8') + ';globalThis.HAWK_DATA = HAWK_DATA;');
   eval(fs.readFileSync(process.argv[4], 'utf8') + ';globalThis.HK = HK;');
 } else globalThis.HK = {length: () => null};
+eval(fs.readFileSync(process.argv[2].replace(/bat3d\.js$/, 'b3ball.js'), 'utf8') + ';globalThis.B3BALL = B3BALL;');   // the ball and the judging (bat3d.js uses it)
 eval(fs.readFileSync(process.argv[2], 'utf8') + ';globalThis.BAT3D = BAT3D;');
 let s = 5; const R = () => { s = (s * 16807) % 2147483647; return s / 2147483647; };
 const G = () => Math.sqrt(-2 * Math.log(R())) * Math.cos(2 * Math.PI * R());
@@ -561,6 +562,7 @@ const [bpF, b3F, dataF, hkF, hlF] = process.argv.slice(1);
 eval(fs.readFileSync(bpF, 'utf8') + ';globalThis.BP = BP;');
 eval(fs.readFileSync(dataF, 'utf8') + ';globalThis.HAWK_DATA = HAWK_DATA;');
 eval(fs.readFileSync(hkF, 'utf8') + ';globalThis.HK = HK;');
+eval(fs.readFileSync(b3F.replace(/bat3d\.js$/, 'b3ball.js'), 'utf8') + ';globalThis.B3BALL = B3BALL;');
 eval(fs.readFileSync(b3F, 'utf8') + ';globalThis.BAT3D = BAT3D;');
 eval(fs.readFileSync(hlF, 'utf8') + ';globalThis.HL = HL;');
 const D = HAWK_DATA, out = {};
@@ -712,15 +714,22 @@ def twins():
 
 STROKES_JS = r"""
 const B = require(process.argv[1]);
-const c = (len, intent, angle, o = {}) => B.choose({len, spin: false, lineAtBat: 0.1, ...o}, {intent, angle});
+const c = (len, intent, angle, o = {}, feet) => B.choose({len, spin: false, lineAtBat: 0.1, ...o}, {intent, angle, feet});
 const out = {
+  // behind him, the improvised strokes; the feet pick the foot and open up strokes
+  behind: [c('full', 'ground', 175), c('good', 'loft', -165), c('short', 'loft', 140), c('short', 'loft', -160), c('full', 'ground', -155),
+           c('good', 'ground', 110, {spin: true}), c('good', 'ground', -140, {spin: true}), c('yorker', 'loft', -20), c('full', 'loft', 40, {}, 'leg')],
+  feet: [c('short', 'ground', 30, {}, 'front'), c('good', 'ground', 75, {}, 'back'), c('good', 'block', 0, {}, 'back'),
+         c('good', 'loft', -80, {spin: true}, 'out'), c('short', 'loft', 0, {}, 'out')],
+  suit: [B.suit({len: 'full', lineAtBat: 0}, 'scoop'), B.suit({len: 'full', lineAtBat: 0.4}, 'scoop'), B.suit({len: 'short', lineAtBat: 0.05}, 'ramp'),
+         B.suit({len: 'yorker', lineAtBat: 0.4}, 'helicopter'), B.suit({len: 'full', lineAtBat: 0}, 'cover')],
   block: [c('good', 'block', 0), c('short', 'block', 0)],
   short: [c('short', 'ground', 85), c('short', 'ground', -70), c('short', 'loft', -70), c('short', 'ground', 10), c('short', 'ground', 150)],
   full: [c('full', 'ground', 0), c('full', 'ground', 50), c('full', 'ground', -35, {lineAtBat: 0.1}), c('full', 'ground', -35, {lineAtBat: -0.1}),
          c('full', 'ground', -90), c('full', 'loft', 0), c('full', 'loft', -60), c('full', 'ground', -150)],
   spin: [c('good', 'ground', -80, {spin: true}), c('good', 'loft', -80, {spin: true})],
   leave: c('good', 'leave', 0),
-  ok: Object.values(B.S).every(s => s.name && s.hit.length === 3 && (s.fin === 'hold' || (s.fin.length === 2 && s.fin.every(k => k[0] > 0 && k[1].length === 3 && k[2].length === 3)))
+  ok: Object.values(B.S).every(s => s.name && s.hit.length === 3 && (s.fin === 'hold' || (s.fin.length >= 2 && s.fin.every((k, i) => k[0] > (i ? s.fin[i - 1][0] : 0) && k[1].length === 3 && k[2].length === 3)))
     && [s.top, s.via].every(k => k.length === 2 && k.every(v => v.length === 3)) && s.ds >= 0.15 && s.ds <= 0.4 && s.top[1][2] > 0),
 };
 console.log(JSON.stringify(out));
@@ -741,7 +750,11 @@ def page_strokes():
     assert r["short"] == ["cut", "pull", "hook", "punch", "glide"], r
     assert r["full"] == ["straight", "cover", "onDrive", "flick", "flick", "loftDrive", "slog", "glance"], r
     assert r["spin"] == ["sweep", "slogSweep"] and r["leave"] is None and r["ok"], r
-    print("strokes (page): cut, pull, drives, flick, sweep and defence chosen as they should be")
+    assert r["behind"] == ["scoop", "scoop", "ramp", "scoop", "paddle", "reverse", "paddle", "helicopter", "insideOut"], r
+    assert r["feet"] == ["cover", "cut", "backDef", "slog", "loftDrive"], r
+    s = r["suit"]
+    assert s[0] > 0.5 > -0.5 > s[1] and s[2] > 0.5 and s[3] < 0 and s[4] is None, s
+    print("strokes (page): cut, pull, drives, flick, sweep, defence, the improvised strokes and footwork chosen as they should be")
 
 
 def main() -> None:
