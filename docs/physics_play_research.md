@@ -1747,3 +1747,30 @@ GPU time a frame for the crowd's light (night, the bowler's view at the pane's s
 medians): Fast 2.74 ms old, 2.65 ms new; Sharp 14.58 ms old, 15.01 ms new, inside the several milliseconds Sharp
 swings by between rounds on this laptop. No errors, no bad state moves.
 
+### 9.33 The view's code: the painted textures and the bowling sums out of bat3d.js (2026-12-12)
+
+Planned at the bowling branch's merge (docs/bowling_progress.md, After the merge). bat3d.js went from 4,606 lines
+to 4,226; nothing it draws or does changed.
+
+- **webui/b3paint.js** (new, 385 lines): the painted textures, each a picture drawn on a canvas from a seed and its
+  arguments and handed to three.js, none touching the scene: the grass and the blades' bump, the pitch by its
+  character and wear (PITCH_LOOK), the day and night skies, a floodlight's glow, the struck ball's trail, the crowd,
+  the wall under the stands, the boundary boards, the ball's leather (BALL_KINDS), a shirt's name, number and badge,
+  the bat's stickers (BATS). Moved as they were. three.js comes from `B3PAINT.init(T)` as it does for b3body.js,
+  the anisotropy from `setAniso` once the renderer knows it. (Not named b3tex.js: webui/b3tex/ already holds the
+  compressed surface textures.)
+- **webui/b3ball.js** gains the bowling sums that were left in the view, beside the batting ones and bowlBall: the
+  release meter's timings and its error and word (`REL_LEAD`, `REL_W`, `REL_SPAN`, `relErr`, `relWord`), the
+  bowler's confidence after a ball (`confNext`) and its factor (`confK`), the scatter's k before the release
+  (`formK`), and the record the engine is told of a ball he bowled (`bowledRecord`: where it really pitched and
+  passed his stumps). The view keeps what shows them.
+- **tests/test_bowl3d.py** tests those directly: the tap on the mark is 0 windows, a window late 1; the words at
+  each error; a wicket after a perfect release +0.5, a six -0.3, a run out nothing, older balls fading x0.8,
+  capped at -1 and 1; confidence 1, 0, -1 give x0.9, x1, x1.1; formK is control x tiredness x confidence, the
+  control capped at 1.5; the record's length is where the ball pitched (the aim's for a full toss) and its line
+  where it passed the stumps, off side positive for a left-hander too.
+
+The rest of bat3d.js shares the one scene object and stays (9.19). Checked: run_all; in the browser, an over bowled
+by hand (the release words, the records sent, the confidence after each ball, the over's marks) and both views by
+day and night (every painted texture there), no errors, no bad state moves.
+

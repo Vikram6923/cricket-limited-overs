@@ -110,6 +110,36 @@ const B3BALL = (() => {
      NB_LATE times his no-ball rate a window, so a middling bowler bowls about the engine's rate (plan 4.3: never
      from a good release; judgement). */
   const STRAY = 2.0, NB_LATE = 20;
+  /* the release meter (the 3D view shows it): the mark is the front foot landing, REL_LEAD = 0.3 s before the ball is
+     let go (a quick's back foot to release is about 0.15-0.2 s and the front foot lands half way: Worthington et al.
+     2013; a round number for the eye). The window is REL_W = 0.12 s (x the level): on time is a quarter of it
+     (30 ms), its edge 120 ms; the meter shows REL_SPAN = 0.6 s. relErr: a tap at t s into a run-up of runup s, in
+     windows of w s (0 on the mark, -1 and 1 the window's edges), the release's error bowlBall takes as o.e. */
+  const REL_LEAD = 0.3, REL_W = 0.12, REL_SPAN = 0.6;
+  const relErr = (t, runup, w) => (t - (runup - REL_LEAD)) / w;
+  const relWord = e => (e === null || e === undefined ? 'No release' : Math.abs(e) <= 0.25 ? 'Perfect release'
+    : Math.abs(e) <= 1 ? `Good, ${e < 0 ? 'early' : 'late'}` : e < 0 ? 'Too early' : 'Too late');
+  /* his confidence (plan 4.6), -1 to 1, kept for him through the match: each ball moves it by his release (its
+     grade, -1 to 1, a fifth of it) and what came of it (a wicket up 0.3, a dot 0.1; a four down 0.2, a six or a
+     wide 0.3), the older balls fading (x0.8 a ball). Full confidence narrows his scatter to x0.9, none widens it to
+     x1.1 (as MLB The Show's pitcher's confidence; the size is judgement, small next to the release's 0.7-1.6).
+     confNext(old, rel, e): after a ball released with grade rel and result e (the engine's event); confK(c): the
+     scatter's factor for confidence c (bowlBall's o.conf); formK(q, c): the k his scatter has before the release,
+     control x tiredness x confidence (bowlBall multiplies the release's in). */
+  function confNext(old, rel, e) {
+    const res = e.wicket && e.wicket !== 'run_out' ? 0.3 : e.extra === 'w' ? -0.3 : e.runs >= 6 ? -0.3 : e.runs >= 4 ? -0.2 : !e.runs && !e.extra ? 0.1 : 0;
+    return clamp(0.8 * (old || 0) + 0.2 * (rel || 0) + res, -1, 1);
+  }
+  const confK = c => 1 - 0.1 * (c || 0);
+  const formK = (q, c) => clamp(q.bowler.control || 1, 0.6, 1.5) * tiredK(bowlerOf(q).spin, q.bowler.spell) * confK(c);
+  /* what the engine is told of a ball he bowled (bowled: bowlBall's; d: makeDelivery's from it): where it really
+     pitched (m from the batter's stumps) and passed his stumps (m, + off side), with the swing and turn, as the
+     view shows it; where the ball has no bounce (a full toss) or never reaches the stumps, the aim's. Speed in km/h. */
+  function bowledRecord(d, bowled) {
+    const st = d.stumpsAt || d.contact, r2 = v => Math.round(v * 1000) / 1000;
+    return {kind: bowled.kind, y: d.bounce && !d.ft ? r2(-d.bounce.p[2]) : bowled.y, line: st ? r2(st.p[0] * d.hand) : bowled.line,
+      speed: Math.round(d.speed * 36) / 10, q: bowled.q, nb: !!bowled.nb, spin: !!d.spin, aim: bowled.aim};
+  }
   function bowlBall(q, o) {
     const b = bowlerOf(q);
     const fmt = b.fmt;
@@ -455,6 +485,6 @@ const B3BALL = (() => {
 
   return {rng, U, pickW, clamp, lerp, angDist, D2R, LEVELS, LEAD, setTiming, groundOf, wearOf, makeDelivery, contactAt, feetFit, judge, meet,
     bowlerOf, BALLS, ballsFor, aimFor, releaseK, tiredK, bowlBall, ballSpeed, SD_LEN, SD_LINE, SPIN_LEN, STRAY,
-    MISS, TOE, swipeBall};                      // (the view's words and its beaten-ball pose read where a miss starts and the toe is)
+    MISS, TOE, swipeBall, REL_LEAD, REL_W, REL_SPAN, relErr, relWord, confNext, confK, formK, bowledRecord};                      // (the view's words and its beaten-ball pose read where a miss starts and the toe is)
 })();
 if (typeof module !== 'undefined') module.exports = B3BALL;

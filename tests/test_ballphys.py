@@ -238,6 +238,7 @@ if (process.argv[3]) {      // the tracking tables (hawkeye.js); without them ba
   eval(fs.readFileSync(process.argv[4], 'utf8') + ';globalThis.HK = HK;');
 } else globalThis.HK = {length: () => null};
 eval(fs.readFileSync(process.argv[2].replace(/bat3d\.js$/, 'b3ball.js'), 'utf8') + ';globalThis.B3BALL = B3BALL;');   // the ball and the judging (bat3d.js uses it)
+eval(fs.readFileSync(process.argv[2].replace(/bat3d\.js$/, 'b3paint.js'), 'utf8') + ';globalThis.B3PAINT = B3PAINT;');   // the painted textures (bat3d.js reads them)
 eval(fs.readFileSync(process.argv[2], 'utf8') + ';globalThis.BAT3D = BAT3D;');
 let s = 5; const R = () => { s = (s * 16807) % 2147483647; return s / 2147483647; };
 const G = () => Math.sqrt(-2 * Math.log(R())) * Math.cos(2 * Math.PI * R());
@@ -563,6 +564,7 @@ eval(fs.readFileSync(bpF, 'utf8') + ';globalThis.BP = BP;');
 eval(fs.readFileSync(dataF, 'utf8') + ';globalThis.HAWK_DATA = HAWK_DATA;');
 eval(fs.readFileSync(hkF, 'utf8') + ';globalThis.HK = HK;');
 eval(fs.readFileSync(b3F.replace(/bat3d\.js$/, 'b3ball.js'), 'utf8') + ';globalThis.B3BALL = B3BALL;');
+eval(fs.readFileSync(b3F.replace(/bat3d\.js$/, 'b3paint.js'), 'utf8') + ';globalThis.B3PAINT = B3PAINT;');   // the painted textures (bat3d.js reads them)
 eval(fs.readFileSync(b3F, 'utf8') + ';globalThis.BAT3D = BAT3D;');
 eval(fs.readFileSync(hlF, 'utf8') + ';globalThis.HL = HL;');
 const D = HAWK_DATA, out = {};

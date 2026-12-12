@@ -112,6 +112,23 @@ out.swipe = {good: SW(swipe(0.42)), yorker: SW(swipe(0.72)), bouncer: SW(swipe(0
   short: SW(swipe(0.05)), down: SW(swipe(-0.4))};
 const dd = B.makeDelivery(q(), B.bowlBall(q(), {kind: 'stock', aim: {y: 7, line: 0.1}, e: 0}));
 out.cpuSame = JSON.stringify(B3CPU.shotFor(dd, {runs: 4, n: 3}, q())) === JSON.stringify(B3CPU.shotFor(dd, {runs: 4, n: 3}, q()));
+// the release meter, the confidence and what the engine is told (moved from bat3d.js)
+out.rel = {mark: B.relErr(1.2, 1.5, 0.12), edge: B.relErr(1.2 + 0.12, 1.5, 0.12), early: B.relErr(1.2 - 0.24, 1.5, 0.12),
+  lead: B.REL_LEAD, w: B.REL_W, words: [0, 0.2, -0.6, 0.8, 1.5, -2, null].map(B.relWord)};
+const W = {wicket: {runs: 0, wicket: 'bowled'}, runOut: {runs: 1, wicket: 'run_out'}, dot: {runs: 0}, single: {runs: 1},
+  four: {runs: 4}, six: {runs: 6}, wide: {runs: 0, extra: 'w'}};
+out.conf = {wicket: B.confNext(0, 1, W.wicket), six: B.confNext(0, 0, W.six), top: B.confNext(1, 1, W.wicket),
+  runOut: B.confNext(0, 0, W.runOut), dot: B.confNext(0, 0, W.dot), fade: B.confNext(1, 0, W.single), four: B.confNext(0, 0, W.four),
+  wide: B.confNext(0, 0, W.wide), floor: B.confNext(-1, -1, W.six), k: [B.confK(1), B.confK(0), B.confK(-1)],
+  form: [B.formK(q(), 0), B.formK(q('right arm fast', 0, {control: 1.35, spell: 8}), 0.5),
+    1.35 * B.tiredK(false, 8) * B.confK(0.5), B.formK(q('right arm fast', 0, {control: 3}), 0)]};
+out.rec = [];
+for (const [k, y, line, hand] of [['stock', 7, 0.1, 'right'], ['stock', 7, 0.1, 'left'], ['yorker', 1.0, 0.0, 'right'], ['stock', -0.6, 0.1, 'right']]) {
+  const qq = q('right arm fast', 5, {hand}), ball = B.bowlBall(qq, {kind: k, aim: {y, line}, e: 0}), d = B.makeDelivery(qq, ball);
+  const r = B.bowledRecord(d, ball), st = d.stumpsAt || d.contact;
+  out.rec.push({r, ball: {y: ball.y, line: ball.line, kind: ball.kind, q: ball.q}, ft: !!d.ft, bounceY: d.bounce ? -d.bounce.p[2] : null,
+    stLine: st ? st.p[0] * d.hand : null, speed: d.speed * 3.6});
+}
 console.log(JSON.stringify(out));
 """
 
@@ -127,6 +144,7 @@ def main() -> None:
         print("skipped: no node")
         return
     o = run()
+    meter_and_record(o)
     n = o["neutral"]
     # a typical bowler, middling release: the research's 7 m +- 0.5 m (within the tracked good-length spread, 0.83 to
     # 0.88 m, which holds his changes of length too); across 0.12 m; most balls aimed at 7 m are a good length
@@ -219,6 +237,34 @@ def swipe_grades(w: dict) -> None:
     assert w["spin"]["kind"] == "offbreak" and abs(w["spin"]["aim"]["y"] - 4.62) < 0.3, w
     assert w["bouncerKept"]["kind"] == "bouncer", w
     assert not w["short"]["ok"] and not w["down"]["ok"], w
+
+
+def meter_and_record(o: dict) -> None:
+    """The release meter's error and word, the confidence after a ball, the scatter's k before the release, and the
+    record the engine is told (b3ball.js: relErr, relWord, confNext, confK, formK, bowledRecord)."""
+    r = o["rel"]
+    assert r["lead"] == 0.3 and r["w"] == 0.12
+    assert abs(r["mark"]) < 1e-9 and abs(r["edge"] - 1) < 1e-9 and abs(r["early"] + 2) < 1e-9, r
+    assert r["words"] == ["Perfect release", "Perfect release", "Good, early", "Good, late", "Too late", "Too early", "No release"], r
+    c = o["conf"]
+    assert abs(c["wicket"] - 0.5) < 1e-9 and abs(c["six"] + 0.3) < 1e-9 and c["top"] == 1 and c["floor"] == -1, c
+    assert c["runOut"] == 0 and abs(c["dot"] - 0.1) < 1e-9 and abs(c["fade"] - 0.8) < 1e-9, c   # a run out is not his; old balls fade
+    assert abs(c["four"] + 0.2) < 1e-9 and abs(c["wide"] + 0.3) < 1e-9, c
+    assert [round(x, 9) for x in c["k"]] == [0.9, 1, 1.1], c["k"]
+    f = c["form"]
+    assert abs(f[0] - 1) < 1e-9 and abs(f[1] - f[2]) < 1e-9 and abs(f[3] - 1.5) < 1e-9, f     # control capped at 1.5
+    for x in o["rec"]:
+        rec = x["r"]
+        assert set(rec) == {"kind", "y", "line", "speed", "q", "nb", "spin", "aim"}, rec
+        assert rec["kind"] == x["ball"]["kind"] and rec["q"] == x["ball"]["q"] and rec["spin"] is False, x
+        if x["ft"] or x["bounceY"] is None:
+            assert rec["y"] == x["ball"]["y"], x                                    # a full toss: the aim's length
+        else:
+            assert abs(rec["y"] - x["bounceY"]) < 0.001 and abs(rec["y"] - x["ball"]["y"]) < 0.05, x   # where it pitched
+        assert abs(rec["line"] - x["stLine"]) < 0.001, x                           # where it passed his stumps, + off side
+        assert abs(rec["speed"] - x["speed"]) < 0.051, x
+    lines = [x["r"]["line"] for x in o["rec"][:2]]
+    assert abs(lines[0] - lines[1]) < 0.08, lines                               # off side for a left-hander too
 
 
 def test_bowl3d():

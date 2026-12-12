@@ -109,7 +109,7 @@ there measured as broken or slow.
 | 11. Two players | done | c2bcde9 (engine), 35c4425 (page) | bowler in 3D, batter intent + guess (GUESS_G, neutral); test_multiplayer + two-tab browser check |
 | After: play, polish, extras, celebrations, rain, graphics | pending | | |
 
-## After the merge (decided 2026-12-12)
+## After the merge (decided 2026-12-12; done on branch bat3d-split, build log 9.33)
 
 A refactor of webui/bat3d.js (4,606 lines), on its own branch from main once this one is merged, not here:
 - the texture painters (grass, pitch, crowd, boards, wall, ball, bat: seed in, canvas out, no scene) into a
