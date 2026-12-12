@@ -1190,7 +1190,8 @@ const BAT3D = (() => {
     const lathe = (pts, m, segs = 120) => { const o = new T.Mesh(new T.LatheGeometry(pts.map(([x, y]) => new T.Vector2(x, y)), segs), m); o.position.z = BP.CENTRE_Z; scene.add(o); return o; };
     // (their own materials: at night the stands are darkened, the light falls on the field)
     const concrete = new T.MeshStandardMaterial({color: '#8d939c', side: T.DoubleSide, roughness: 0.9, metalness: 0});
-    const people = new T.MeshStandardMaterial({color: '#ffffff', map: crowdTex(), side: T.DoubleSide, roughness: 0.95, metalness: 0});
+    const ct = crowdTex();
+    const people = new T.MeshStandardMaterial({color: '#ffffff', map: ct, side: T.DoubleSide, roughness: 0.95, metalness: 0, emissive: '#ffffff', emissiveMap: ct, emissiveIntensity: 0});
     const wt = wallTex(); wt.wrapS = T.RepeatWrapping; wt.repeat.set(-Math.round(2 * Math.PI * (R + 0.5) / 32), 1);   // seen from inside: mirrored back
     const wallM = new T.MeshStandardMaterial({color: '#ffffff', map: wt, side: T.DoubleSide, roughness: 0.85, metalness: 0});
     lathe([[R + 0.5, 0], [R + 0.5, 2.2], [R + 2, 2.2]], wallM, 160);
@@ -1528,6 +1529,9 @@ const BAT3D = (() => {
     S.sun.color.set(n ? '#f1f5ff' : '#fff1d4'); S.sun.intensity = n ? 1.9 : 2.7; S.sun.position.copy(n ? L.flood : L.sunDay);
     for (const f of L.fills) f.intensity = n ? 0.85 : 0;
     L.lamp.emissiveIntensity = n ? 4 : 1.3; L.boardM.emissiveIntensity = n ? 0.85 : 0.25;
+    // the crowd under lights: the towers face the field, but the spill lights the stands a little. Lit only by the
+    // night's sky the people were a black band (a white shirt read 72 of 255): their own colours, a fifth as bright
+    L.stands[0][0].emissiveIntensity = n ? 0.22 : 0;
     for (const g of L.glows) g.visible = n;
     L.stars.visible = n;
     for (const [m, day, nt] of L.stands) m.color.set(n ? nt : day);
@@ -1690,7 +1694,8 @@ const BAT3D = (() => {
     const h = d.hand;
     // (bowling, the question is the fielding side's: its team bowls and the other bats)
     const mine = q.team, other = (typeof CAP !== 'undefined' && (CAP.teams || []).find(t => t && t !== q.team)) || '';
-    const batTeam = S.mode === 'bowl' ? other : mine, opp = S.mode === 'bowl' ? mine : other;
+    // (by the question's side, not the view's: the nets opened while bowling bat the match's striker, the other side's)
+    const fielding = q.side === 'bowl', batTeam = fielding ? other : mine, opp = fielding ? mine : other;
     const batCol = (typeof tcol === 'function' && batTeam && tcol(batTeam).c) || '#2f6fdf';
     const bowlCol = (typeof tcol === 'function' && opp && tcol(opp).c) || '#d6a640';
     // each side's kit: the team's colour, its accent on the trims, its own colour for the writing; the players'

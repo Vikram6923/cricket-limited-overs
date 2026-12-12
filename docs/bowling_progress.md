@@ -147,6 +147,8 @@ Overnight polish list (after steps 1-11):
   percentile while aiming, through a ball, and under the rain. A real phone is still to be tried.
 - [x] Graphics, a second pass (asked for on 2026-12-12): the wall under the stands textured, the white board that
   blew out at night recoloured, sun shadows by day in Fast; measured free (build log 9.31).
+- [x] Graphics, the batting view (2026-12-12): the nets opened while bowling now dress the sides right; the crowd
+  shows at night (build log 9.32).
 
 Done for the night (e9cdb89). If more time: frame-by-frame checks of more computer strokes from the bowler's camera,
 (the mixed-overs bound is decided: accepted, see Known problems).

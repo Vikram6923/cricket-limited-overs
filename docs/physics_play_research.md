@@ -1727,3 +1727,23 @@ Also seen: in a hidden browser pane, timers still run but animation frames come 
 automatic step-down (fxWatch) can take a test page down to Fast, remembered in the browser. That is the test
 setup, not a player's: a backgrounded tab gets no frames at all, and stalls over 250 ms are already ignored.
 
+### 9.32 Graphics: the batting view (2026-12-12)
+
+The batting view (from behind the batter, here in the nets) looked at in Sharp and Fast, day and night, at
+1024 x 700 and at 375 x 812, in a separate headless browser (the app's own pane was not drawing frames, so its
+screenshots were stale). Most of it held up: the pitch, the creases, the players, the sight screen, the boards and
+the new wall. Two things were wrong:
+
+- **The nets opened while bowling dressed the sides the wrong way round**: Warner batted in India's blue and the
+  fielders wore Australia's yellow. The kits followed the view's mode (bowling or batting), and the nets are a
+  batting view built on the bowling side's question. They now follow the question's side: the match's striker in
+  his own team's colours.
+- **At night the stands were a black band**: the towers face the field, and the crowd, lit only by the night sky,
+  read 72 of 255 even for a white shirt; the ground looked empty. The crowd now shows its own colours at a fifth of
+  their brightness (emissive 0.22 from the crowd's texture, at night only): a full, coloured stand, still darker
+  than the field, and under the glow's threshold.
+
+GPU time a frame for the crowd's light (night, the bowler's view at the pane's size, eight rounds alternated,
+medians): Fast 2.74 ms old, 2.65 ms new; Sharp 14.58 ms old, 15.01 ms new, inside the several milliseconds Sharp
+swings by between rounds on this laptop. No errors, no bad state moves.
+
