@@ -109,6 +109,15 @@ there measured as broken or slow.
 | 11. Two players | done | c2bcde9 (engine), 35c4425 (page) | bowler in 3D, batter intent + guess (GUESS_G, neutral); test_multiplayer + two-tab browser check |
 | After: play, polish, extras, celebrations, rain, graphics | pending | | |
 
+## After the merge (decided 2026-12-12)
+
+A refactor of webui/bat3d.js (4,606 lines), on its own branch from main once this one is merged, not here:
+- the texture painters (grass, pitch, crowd, boards, wall, ball, bat: seed in, canvas out, no scene) into a
+  module of their own;
+- the bowling sums (the aim, the cell a ball lands in, the over's marks) into b3ball.js beside the batting ones,
+  tested from Python as tests/test_judge.py does for batting.
+The rest shares the one scene object and stays (build log 9.19). Run all tests and check the view in the browser.
+
 ## Known problems
 
 - **The ODI fours rate is the closest to the honesty bound**: the full run after steps 10-11 (T20 22,054 balls, ODI
