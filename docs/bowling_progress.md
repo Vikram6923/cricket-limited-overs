@@ -145,6 +145,8 @@ Overnight polish list (after steps 1-11):
   graphics changes tonight: nothing measured as slow, and each change risks the phones. At 375x812 (this laptop's GPU, so an upper
   bound on a phone's smoothness, not a phone measurement) the bowling view held 16.7 ms median, 16.8 ms 95th
   percentile while aiming, through a ball, and under the rain. A real phone is still to be tried.
+- [x] Graphics, a second pass (asked for on 2026-12-12): the wall under the stands textured, the white board that
+  blew out at night recoloured, sun shadows by day in Fast; measured free (build log 9.31).
 
 Done for the night (e9cdb89). If more time: frame-by-frame checks of more computer strokes from the bowler's camera,
 (the mixed-overs bound is decided: accepted, see Known problems).

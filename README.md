@@ -300,7 +300,9 @@ on a phone too. Modes:
     Both see afterwards what was bowled and what was expected.
   - **Celebrations** in the 3D view: a wicket sends the fielders up and the batter off; a fifty or a hundred brings
     the bat up to the crowd; the winning runs, the last wicket or the last ball of a defence ends with the winners
-    cheering under their team's name. A rain break brings a shower over the ground before play goes on. T20s and ODIs, one person. See [docs/bowling_plan.md](docs/bowling_plan.md).
+    cheering under their team's name. A rain break brings a shower over the ground before play goes on.
+  - **The ground**: a painted wall with its rail and gates under the stands, boundary boards that stay readable
+    under lights, and sun shadows for every player by day, on phones' Fast graphics too. T20s and ODIs, one person. See [docs/bowling_plan.md](docs/bowling_plan.md).
   - **Opponent captains: Expert / Average / Easy.** Expert is the engine's own best calls. Weaker computer
     captains sometimes make another call (bowler, next batter, a swap in the XI, the toss, the Impact Player
     moment), the less costly ones more often, so their mistakes are plausible. Measured over 900 IPL 2024 games:

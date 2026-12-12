@@ -388,11 +388,42 @@ const BAT3D = (() => {
       speckle(g, w, h, 14, r);
     }, {repeat: [12, 1]});
   }
+  /* the wall under the stands, one 32 m stretch (repeated round the ground). The lathe's three points make the
+     texture's lower half the wall's face (2.2 m) and its upper half the walkway on top (1.5 m deep). The face:
+     painted panels 2 m wide with their seams, darker and scuffed at the foot, a steel rail along the top with its
+     posts, and a gate into the stand; the walkway: concrete with its joints, and the shade of the front row's step. */
+  function wallTex() {
+    return canvasTex(2048, 256, (g, w, h) => {
+      const r = rng('wall'), px = w / 32, top = h / 2;            // 64 px a metre round; the face is rows top..h
+      // the walkway
+      g.fillStyle = '#9a9fa6'; g.fillRect(0, 0, w, top);
+      g.fillStyle = 'rgba(0,0,0,0.10)'; for (let x = 0; x < w; x += px * 3) g.fillRect(x, 0, 2, top);
+      const sh = g.createLinearGradient(0, 0, 0, top * 0.5); sh.addColorStop(0, 'rgba(0,0,0,0.35)'); sh.addColorStop(1, 'rgba(0,0,0,0)');
+      g.fillStyle = sh; g.fillRect(0, 0, w, top * 0.5);
+      // the face: paint, darker towards the foot (splashes, the mower), the panels' seams
+      const fh = h - top, paint = g.createLinearGradient(0, top, 0, h);
+      paint.addColorStop(0, '#3c5f6b'); paint.addColorStop(0.75, '#34525d'); paint.addColorStop(1, '#2a3f46');
+      g.fillStyle = paint; g.fillRect(0, top, w, fh);
+      for (let x = 0; x < w; x += px * 2) { g.fillStyle = 'rgba(0,0,0,0.28)'; g.fillRect(x, top, 2, fh); g.fillStyle = 'rgba(255,255,255,0.06)'; g.fillRect(x + 2, top, 1, fh); }
+      for (let i = 0; i < 900; i++) { g.fillStyle = `rgba(20,30,25,${0.05 + r() * 0.08})`; g.fillRect(r() * w, h - r() * r() * fh * 0.5, 2 + r() * 4, 1 + r() * 2); }
+      // a gate (1.6 m wide, 1.9 m high): the dark way in, its frame
+      const gx = w * 0.62, gw = px * 1.6, gh = fh * 1.9 / 2.2;
+      g.fillStyle = '#9aa2a8'; g.fillRect(gx - 4, h - gh - 4, gw + 8, gh + 4);
+      const dark = g.createLinearGradient(0, h - gh, 0, h); dark.addColorStop(0, '#0f1416'); dark.addColorStop(1, '#1d2427');
+      g.fillStyle = dark; g.fillRect(gx, h - gh, gw, gh);
+      g.fillStyle = 'rgba(200,210,215,0.35)'; for (let x = gx + 6; x < gx + gw; x += 10) g.fillRect(x, h - gh, 2, gh);   // its bars
+      // the rail along the top (1.1 m above the walkway it guards is the walkway's; this is its foot and posts, seen
+      // from the field): a light band at the top of the face, posts every 2 m
+      g.fillStyle = '#c9ced3'; g.fillRect(0, top, w, 5); g.fillStyle = 'rgba(0,0,0,0.25)'; g.fillRect(0, top + 5, w, 2);
+      g.fillStyle = '#b9bfc5'; for (let x = px; x < w; x += px * 2) g.fillRect(x - 2, top, 4, fh * 0.18);
+      speckle(g, w, h, 10, r);
+    });
+  }
   /* the boundary boards: coloured panels with made-up words (no real sponsors) */
   function boardTex() {
     return canvasTex(1024, 64, (g, w, h) => {
       const panels = [['#0f3d91', '#fff', 'FOUR'], ['#f2c230', '#13213a', 'CRICKET'], ['#c62f3a', '#fff', 'SIX'], ['#13213a', '#9fe36a', 'LIMITED OVERS'],
-        ['#1f8a4c', '#fff', 'HOWZAT'], ['#ffffff', '#c62f3a', 'PLAY SHOTS']];
+        ['#1f8a4c', '#fff', 'HOWZAT'], ['#e2672b', '#fff', 'PLAY SHOTS']];   // (no white panel: lit at night, it went over the glow's threshold and blew out)
       const pw = w / panels.length;
       panels.forEach(([bg, fg, txt], i) => {
         g.fillStyle = bg; g.fillRect(i * pw, 0, pw, h);
@@ -856,16 +887,27 @@ const BAT3D = (() => {
       polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2}));
   }
   /* turn each player's floodlight shadows away from their towers (each frame at night: the players move and turn) */
+  /* by day, where the sun casts no real shadow (Fast graphics, and away from the pitch in Sharp: wherever a player
+     stands on his blob), the first of them is his sun shadow instead: away from the sun, as long as a 1.8 m man's
+     (1.8 / tan of the sun's height: 1.5 m), a little wider; one draw with the rest (shadowBatch), so free */
   function floodShadows() {
-    const on = S.night, tw = S.lit.towerXZ;
+    const on = S.night, tw = S.lit.towerXZ, sd = S.lit.sunDay;
+    const sx = sd.x, sz = sd.z - BP.CENTRE_Z, sunTh = Math.atan2(sx, sz), sunLen = 1.8 * Math.hypot(sx, sz) / sd.y;
+    S.floodI.material.opacity = on ? 0.45 : 0.75;    // (the sun's one shadow is darker than three floodlights' each)
     for (const k in S.figs) {
       const f = S.figs[k];
       if (!f.flood) continue;
-      const p = f.g.position;
+      const p = f.g.position, shown = f.g.visible !== false;
       for (let i = 0; i < 3; i++) {
         const m = f.flood[i];
-        m.visible = on && f.g.visible !== false;
+        if (!on) {                                    // by day: the sun's, on the first only
+          m.visible = i === 0 && shown && f.blob.visible;
+          if (m.visible) { m.rotation.y = sunTh - f.g.rotation.y; m.scale.set(1.15, 1, 1.35 * sunLen / 4); }   // (the strip fades out before its end: a third longer, to match Sharp's)
+          continue;
+        }
+        m.visible = shown;
         if (!m.visible) continue;
+        m.scale.set(1, 1, 1);
         const th = Math.atan2(p.x - tw[i][0], p.z - tw[i][1]);
         m.rotation.y = th + Math.PI - f.g.rotation.y;
       }
@@ -1149,7 +1191,9 @@ const BAT3D = (() => {
     // (their own materials: at night the stands are darkened, the light falls on the field)
     const concrete = new T.MeshStandardMaterial({color: '#8d939c', side: T.DoubleSide, roughness: 0.9, metalness: 0});
     const people = new T.MeshStandardMaterial({color: '#ffffff', map: crowdTex(), side: T.DoubleSide, roughness: 0.95, metalness: 0});
-    lathe([[R + 0.5, 0], [R + 0.5, 2.2], [R + 2, 2.2]], concrete);
+    const wt = wallTex(); wt.wrapS = T.RepeatWrapping; wt.repeat.set(-Math.round(2 * Math.PI * (R + 0.5) / 32), 1);   // seen from inside: mirrored back
+    const wallM = new T.MeshStandardMaterial({color: '#ffffff', map: wt, side: T.DoubleSide, roughness: 0.85, metalness: 0});
+    lathe([[R + 0.5, 0], [R + 0.5, 2.2], [R + 2, 2.2]], wallM, 160);
     lathe([[R + 2, 2.2], [R + 24, 12.5]], people);
     const tierM = new T.MeshStandardMaterial({color: '#5c636e', side: T.DoubleSide, roughness: 0.9, metalness: 0});
     lathe([[R + 24, 12.5], [R + 24, 15], [R + 25, 15]], tierM);
@@ -1265,7 +1309,7 @@ const BAT3D = (() => {
     hkG.add(lane, zone, zoneEdge, pitchMk, impMk, hkBall);
     const hkObj = {g: hkG, lane, zone, zoneEdge, pitchMk, impMk, ball: hkBall, pathM, predM, path: null, pred: null};
 
-    const lit = {env, hemi, sky, skyD, stars, ground, boardM, lamp, stands: [[people, '#ffffff', '#5d6578'], [concrete, '#8d939c', '#3e434d'], [tierM, '#5c636e', '#2b2f37'], [roofM, '#e9ecef', '#4a505c']], glows, fills, sunDay: sun.position.clone(), flood: towers[3], towerXZ: towers.map(t => [t.x, t.z])};
+    const lit = {env, hemi, sky, skyD, stars, ground, boardM, lamp, stands: [[people, '#ffffff', '#5d6578'], [wallM, '#ffffff', '#6a7280'], [concrete, '#8d939c', '#3e434d'], [tierM, '#5c636e', '#2b2f37'], [roofM, '#e9ecef', '#4a505c']], glows, fills, sunDay: sun.position.clone(), flood: towers[3], towerXZ: towers.map(t => [t.x, t.z])};
     S = {wrap, canvas, renderer, scene, camera, sun, lit, hkObj, blobI, floodI, night: lsGetN(NIGHT_KEY, 1) === 1, near, far, ballM, ballSh, puff, dust, aid, aimM, overG, trail, trailPts: [], pitchM: pitch, scuffs: [], figs: {}, bat: null, raf: 0, last: 0, st: 'idle',
       look: new T.Vector3(0, 0.8, -14), camPos: new T.Vector3(0, 2.3, 5.8), loft: lsGetN(LOFT_KEY, 0) === 1, hi: lsGetN(GFX_KEY, PHONE ? 0 : 1) === 1,
       aidOn: lsGetN(AID_KEY, 0) === 1, fxQ: lsGetN(FXQ_KEY, 3), replayOn: lsGetN(REPLAY_KEY, 1) === 1, tv: lsGetN(CAM_KEY, 0) === 1,

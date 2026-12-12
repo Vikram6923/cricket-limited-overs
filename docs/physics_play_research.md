@@ -1699,3 +1699,31 @@ and the buffer sent every frame: median 16.7 ms, 95th percentile 33.4 ms (droppe
 twice, 18 m apart, and the whole set slides down and wraps, so nothing is uploaded per frame: median 16.7 ms, 95th
 percentile 16.8 ms with rain against 16.9 ms without.
 
+### 9.31 Graphics: the wall under the stands, a board that blew out, sun shadows in Fast (2026-12-12)
+
+Looked at the view from the bowler's end, Sharp and Fast, day and night, at the pane's size and full screen; three
+things looked wrong:
+
+- **The "PLAY SHOTS" board blew out at night**: the only white panel of the boundary boards, lit (emissive 0.85)
+  and under the floodlights it went over the glow's threshold (1.3) and became a white blur with no words. It is
+  orange now, white letters, like the other panels.
+- **The wall under the stands was a flat grey band** (2.2 m high, all round the ground, in every view). It has a
+  texture now (`wallTex`, one 32 m stretch repeated): painted panels 2 m wide with their seams, darker and scuffed
+  at the foot, a steel rail with its posts along the top, a barred gate into the stand, and the concrete walkway
+  above with its joints and the front row's shade. Under lights it darkens with the stands.
+- **Players in Fast graphics (what phones start on) stood on round blobs only** by day, so they looked pasted on.
+  Each now has a sun shadow too: the floodlights' fading strip (already drawn as one batch with the blobs), turned
+  away from the sun and as long as a 1.8 m man's at its height (1.8 x 51 m / 62 m = 1.5 m, drawn a third longer
+  as the strip fades before its end), darker than a floodlight's (0.75 against 0.45). The same goes for players
+  away from the pitch in Sharp, where the sun's real shadows do not reach. Side by side with Sharp's real shadow
+  of the umpire, the two point the same way and reach about as far.
+
+GPU time a frame (`EXT_disjoint_timer_query_webgl2`, the bowler's view at the pane's size, 470 x 506, day; ten
+rounds each, old and new alternated in the same page by taking the wall's texture and the sun shadows off and on;
+medians): Fast 4.70 ms old, 4.27 ms new; Sharp 9.71 ms old, 9.27 ms new. Within this laptop's noise: no cost.
+Checked at 375 x 812 too (Fast); no errors, no bad state moves.
+
+Also seen: in a hidden browser pane, timers still run but animation frames come slowly or not at all, and the
+automatic step-down (fxWatch) can take a test page down to Fast, remembered in the browser. That is the test
+setup, not a player's: a backgrounded tab gets no frames at all, and stalls over 250 ms are already ignored.
+
