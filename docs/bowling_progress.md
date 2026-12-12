@@ -115,14 +115,12 @@ there measured as broken or slow.
   20,432) passed every rate inside 3 standard errors, but ODI fours sat at z -2.9 (-2.6 before step 10). Real
   bowling drawn ball by ball gets slightly fewer fours than the engine in ODIs; worth a look if it ever fails.
 
-- **For Vikram to decide: mixed overs beat the "no exploit" bound (found in step 10, not caused by it).** Section
-  9's bound is for one spot aimed every ball and holds (best: a good length at the stumps, 1.23x wickets). But three
-  good balls and a yorker at the stumps take 1.30x the engine's wickets in a T20 death over (0.98x runs) and 1.38x
-  in an ODI death over (0.85x runs): each yorker keeps its full first-ball factor, since REPEAT counts lengths, not
-  plans. Options: accept it (it is good death bowling, and real death specialists do take wickets faster); or shrink
-  the factors by how far the batter's recent cell mix is from the real one (a KL-style REPEAT), which would cap any
-  plan. I left the engine as it is (safest: no unreviewed change to the honesty model) and tested only that step 10
-  adds 1-3% to a plan.
+- **Mixed overs beat the "no exploit" bound: accepted (Vikram, 2026-12-12).** Section 9's bound is for one spot
+  aimed every ball and holds (best: a good length at the stumps, 1.23x wickets). Three good balls and a yorker at
+  the stumps take 1.30x the engine's wickets in a T20 death over (0.98x runs) and 1.38x in an ODI death over (0.85x
+  runs), since REPEAT counts lengths, not plans (true before step 10, which adds 1-3%). Decision: keep it, as good
+  death bowling that real death specialists also get wickets from. The engine is unchanged; a cap on plans (a
+  KL-style REPEAT over the batter's recent cell mix) stays an option if it ever plays as too easy.
 
 - The bowler's captured action (webui/b3bowl.json, git-ignored, from the motion-capture pack) is in neither this
   worktree nor the main checkout: he bowls with the built-in action. Build it with scripts/build_moves.py where the
@@ -149,4 +147,4 @@ Overnight polish list (after steps 1-11):
   percentile while aiming, through a ball, and under the rain. A real phone is still to be tried.
 
 Done for the night (e9cdb89). If more time: frame-by-frame checks of more computer strokes from the bowler's camera,
-and a decision on the mixed-overs bound (Known problems).
+(the mixed-overs bound is decided: accepted, see Known problems).
