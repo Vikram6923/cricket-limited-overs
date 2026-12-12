@@ -4,6 +4,7 @@
 """
 from __future__ import annotations
 
+import ast
 import json
 import struct
 import sys
@@ -14,7 +15,12 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "scripts"))
 
 from engine import skeleton as S  # noqa: E402
-from build_moves import LAYOUT  # noqa: E402
+
+# build_moves.py's LAYOUT, read from its source: importing the script needs numpy (for the motion capture), which
+# the app and CI do not install, and the constant itself is plain Python
+_SRC = (ROOT / "scripts" / "build_moves.py").read_text(encoding="utf-8")
+LAYOUT = next(ast.literal_eval(n.value) for n in ast.parse(_SRC).body
+              if isinstance(n, ast.Assign) and any(getattr(t, "id", None) == "LAYOUT" for t in n.targets))
 
 MODEL = ROOT / "webui" / "b3model.bin"
 BOWL = ROOT / "webui" / "b3bowl.json"                 # only where the bowling pack has been added (README)
