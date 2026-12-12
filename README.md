@@ -217,7 +217,8 @@ on a phone too. Modes:
     Bat, ball, stumps and crowd make sounds (made in the
     page, no sound files; M mutes), phones vibrate on contact, a good shot freezes for an instant, and after each
     ball you are told your timing in ms. *Measure my timing* under *?* sets the time offset for a laggy screen
-    by having you swipe to a beat (or set it by hand), *Show the pitching spot* helps a beginner read the length,
+    by having you swipe to a beat (or set it by hand); until then it allows for the screen's own delay, worked out
+    from how fast the view is drawing, so a slow phone's first match is fair too. *Show the pitching spot* helps a beginner read the length,
     and *Sharp graphics* there (on by default on a computer, off on a phone) can be turned off on a slow device. Sharp draws sun shadows and
     a TV-style finish: soft shade where things meet (ambient occlusion), a glow round the brightest lights,
     smooth edges and a colour grade, at full resolution. It watches its own frame rate while a ball is in play
@@ -230,7 +231,13 @@ on a phone too. Modes:
     it (webui/b3shots.js): forward and back-foot defence, the straight, cover, square and on drives, the flick,
     glance, late cut, cut, back-foot punch, pull, hook, sweep and slog sweep against spin, the lofted drives, the
     slog and the upper cut, each with its own bat path, follow-through and footwork (down on one knee for a sweep),
-    and named after the ball. Your swipe leaves a streak on the screen. ⛶ (or F) fills the screen (landscape on
+    and named after the ball. Behind you are the improvised strokes, riskier and each wanting its own ball: the
+    scoop over the keeper, the paddle sweep, the ramp over the slips, the reverse sweep, the helicopter to a yorker
+    and, with room made, the inside-out drive over cover. Your feet are yours if you want them: as the bowler runs
+    in, the pad on the left (or W, S, E, A, D) takes you forward, back, down the pitch (the earlier, the further, up
+    to 1.5 m: a spinner's length ball becomes a half-volley, but miss it and you can be stumped) or across to
+    either side; left alone, the length picks the foot. The arrows give eight directions (two together for a
+    diagonal, down for behind). Your swipe leaves a streak on the screen. ⛶ (or F) fills the screen (landscape on
     a phone) with the score at the top, and a tap between balls (or *▶ Bowl*) bowls the next one. *Level* (Easy,
     Normal, Hard) widens or narrows the timing window; 🎥 (or C) switches to the TV camera behind the bowler, with
     the swipe turned to match. Sixes, fours and wickets are replayed side-on in slow motion (a tap skips; it can be
@@ -267,6 +274,35 @@ on a phone too. Modes:
     Not yet in a Test or with two players. See
     [docs/physics_play_research.md](docs/physics_play_research.md) and
     [docs/engine_overnight.md](docs/engine_overnight.md) (how other cricket games do it).
+  - **Bowl yourself (3D bowling, a first version):** when your side bowls, the 🎯 *Bowl yourself* chip beside the
+    plan bars (off until you turn it on) puts you at the bowler's end. Drag on the pitch (or the arrow keys) to
+    put the marker where the ball should pitch: its colour and word say the length (yorker, full, good length,
+    short) and the line. Pick the ball (keys 1-6): a quick's stock ball, outswinger, inswinger, slower ball,
+    bouncer and yorker; a medium-pacer's cutters; a finger spinner's arm ball, top-spinner, flat and flighted ones;
+    a wrist spinner's googly and flipper. *▶ Bowl* (or Space) starts the run-up; tap (or Space) as the meter's dot
+    crosses its green mark, his front foot landing. On time the ball lands near the marker; off it, further away
+    (a bowler's control, from his real wides and economy, and a long spell widen it too); very late, his foot may
+    be over (a no-ball). Not tapping is a middling release; *Easy* has none. The engine still decides each ball:
+    where yours pitched and passed the stumps tilts the odds as it did for real bowlers who bowled there
+    (Hawk-Eye tracking: full and straight takes wickets and goes for runs, a good length outside off is hard to
+    score from), the umpire calls the wide from where it passed, and the same length over and over is read (a
+    yorker every ball loses its surprise). Bowled as real bowlers bowl, it gives the engine's own rates. The
+    computer's batter then plays the stroke that shows the result: a cover drive for four, a thin edge to the
+    keeper, beaten and bowled. The marks on the pitch are this over's balls (grey a dot, blue runs, green a
+    boundary, red a wicket). A pale band along the marker shows how far his balls spread (two in three land
+    inside it): wider for a wayward bowler, one tiring in a long spell, or one rattled after being hit; narrower for
+    a confident one after good balls. *Controls: Swipe* (in *?*), for experts: as he runs in, one swipe up the screen bowls it,
+    its length the length, where it ends the line, a bend the swing, a slow one the slower ball; a wobbly swipe is a
+    worse release. Batters remember the over: after two or three of the same length, the ball that changes it
+    beats the bat a little more often (bowled, lbw, caught behind); bowling the same ball over and over gains nothing.
+    In a two-player match the bowler can bowl in 3D too; the batter picks this ball's intent (Leave, Block, Ground,
+    Loft) and the length he expects. Read the bowler right and he is beaten less often; guess wrong and a little more.
+    Both see afterwards what was bowled and what was expected.
+  - **Celebrations** in the 3D view: a wicket sends the fielders up and the batter off; a fifty or a hundred brings
+    the bat up to the crowd; the winning runs, the last wicket or the last ball of a defence ends with the winners
+    cheering under their team's name. A rain break brings a shower over the ground before play goes on.
+  - **The ground**: a painted wall with its rail and gates under the stands, boundary boards that stay readable
+    under lights, and sun shadows for every player by day, on phones' Fast graphics too. At night the crowd shows under the lights. T20s and ODIs, one person. See [docs/bowling_plan.md](docs/bowling_plan.md).
   - **Opponent captains: Expert / Average / Easy.** Expert is the engine's own best calls. Weaker computer
     captains sometimes make another call (bowler, next batter, a swap in the XI, the toss, the Impact Player
     moment), the less costly ones more often, so their mistakes are plausible. Measured over 900 IPL 2024 games:
@@ -838,7 +874,9 @@ webui/             the page: index.html, style.css, one script per screen (base,
                    teams.js (team colours, badges); hawkeye.js (draws from the ball-tracking tables in
                    hawkeye_data.js: lengths, lines, speeds, wagon wheels); shotcharts.js (the match centre's wagon
                    wheel and pitch map, drawn from each innings' deliveries and the tracking tables); ballphys.js (ball flight, bounce, roll, pitches, running and
-                   fielding), bat3d.js (the 3D batting view, Play shots, its replays and nets),
+                   fielding), bat3d.js (the 3D batting view, Play shots, its replays and nets, and
+                   Bowl yourself), b3ball.js (its ball: from the bowler, or from where you aimed), b3cpu.js
+                   (the computer's batter when you bowl), b3flow.js (its states),
                    b3shots.js (its strokes: which one for a ball and a swipe, and its shape), b3body.js (its people: joints, IK, the
                    run cycle, the bowling action, the batter's stance and stride, and the skinned body from
                    b3model.bin) and b3sound.js (its sounds, made
@@ -906,6 +944,8 @@ tests/             engine, tournament, mode and server tests; run_all.py runs th
   and the computer franchises, then a league or a series
 - [x] Play shots, a first version: bat ball by ball in a 3D view by swipe, mouse or keys; the shot's intent and
       quality steer the engine, and the ball's flight shows its answer
+- [x] Bowl yourself, a first version: aim, pick the ball and time the release in 3D; where it pitched and
+      passed tilts the engine by the tracking data, honestly (docs/bowling_plan.md)
 - [ ] Play shots, better physics: the eight-step plan in section 9 of the research doc (steps 1 to 6: real swing
       ranges, spin, pitches and outfields, fielders and running, edges and misses from where the bat met the ball,
       and feel, done; 7, people in motion, a first version done (jointed figures moved by code); 8, lengths, lines,

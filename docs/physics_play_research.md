@@ -1299,6 +1299,283 @@ Between balls the view draws at 24 a second, only while it is on screen, and sto
 - **24 still meshes as 4** (`merged`): the 12 crease lines, the four floodlight poles and their four heads, the
   sight screen's frame. Rendered both ways on one frame from three cameras: 0 bytes differ.
 
+### 9.18 From play: footwork, and more strokes (2026-12-12)
+
+The person asked: footwork was chosen for them, the keyboard had three directions, there was no stepping out or
+moving across, and too few strokes (the upper cut existed; no scoop).
+
+- **Footwork** (bat3d.js: `setFeet`, `batMove`, `contactAt`). Once a ball, from the run-in until the ball is nearly
+  on him: forward, back, down the pitch, or 0.3 m across to either side. Left alone, the length picks the foot as
+  before. Down the pitch goes 0.5 m plus up to 1 m more for starting earlier (1.5 m from 0.75 s before contact);
+  started in the last 0.35 s it is only a stride forward. He goes in a chassé (front foot, back foot up behind it,
+  front foot again), done 0.12 s before contact; the figure goes with him, so the bat, the stroke and a run start
+  from where he is. The ball is met where his feet took him: down the pitch adv m further on, earlier (a 1.5 m
+  charge to a 148 km/h ball: 0.452 to 0.406 s), before the pitch has done much; across, the ball's line to him
+  moves 0.3 m, which changes what suits it. The quality takes the footwork's fit (`feetFit`): forward to a bouncer
+  -0.25, back to a yorker -0.35, down the pitch +0.12 to a spinner, -0.12 to a quick, -0.4 to a short one.
+- **The engine**: the shot says where his feet were (`feet`: in, out, leg, off; engine/ballmodel.py, FEET_KIND).
+  On a miss, a stumping is 4 times as likely as the engine's average miss down the pitch and 0.2 times in his
+  crease; with room made, bowled 1.5 times. A T20 spinner, middle overs: P(wicket | miss) 6.4% as fitted, 4.8% in
+  his crease, 12.0% down the pitch (two thirds of them stumped). Well down the pitch (1 m or more) he is not
+  given lbw.
+- **Strokes** (b3shots.js): the scoop, paddle sweep, ramp, reverse sweep, inside-out drive and helicopter, 23 in
+  all. The improvised ones (`hard`) are judged by how the ball suits them (`suit`: the scoop wants a full ball on
+  the stumps or legs, the ramp a short one on or outside off, the reverse sweep a spinner's), not by their direction
+  against the line, with a fifth less room in the timing. Their poses were looked at frame by frame.
+- **Keys**: the arrows give eight directions (the second key within 45 ms; the shot is timed from the first),
+  down being behind him; W, S, E, A and D the footwork. On a phone, a pad on the left of the view, shown until
+  the shot.
+
+Checked in the browser: a charge, a tap on the pad, the keys, each new stroke posed; the stroke and footwork tests
+(tests/test_ballphys.py) and the stumping odds (tests/test_shots.py: feet_given).
+
+### 9.19 The view's code: states, modules, and the screen's delay (2026-12-12)
+
+From the review of the 3D view (three points it made, done now):
+
+- **One table of states** (webui/b3flow.js). The view's nine states (idle, ready, runup, flight, wait, post,
+  replay, hold, track) are in one table: what each may go to, and what the person may do in it (shot, feet, next,
+  track, untrack, skip, camera). Every change of state goes through it (`S.flow.go`), and a move not in the table
+  is warned of and kept (`S.flow.bad`, `bat3dFlow()` under ?debug); the key, tap and swipe handlers ask it
+  (`S.flow.can`) instead of each keeping its own list of states, so a key pressed at the wrong moment does
+  nothing. Posing the players as they were at an earlier moment (the replay, the lbw's legs, a frame looked at)
+  sets the state only for the while (`asIf`), not as a move. Played through every state in the browser (a replay
+  and the tracking included): no move outside the table.
+- **The ball and its judging on their own** (webui/b3ball.js): the delivery, where his feet take the contact, the
+  shot's quality and timing (`judge`) and where the ball met the bat (`meet`), with no three.js and no page; the
+  level and the timing offset are given to it (`setTiming`). bat3d.js is 300 lines shorter. They are tested
+  directly now (tests/test_judge.py): the same question draws the same ball; a perfect shot 0.75, a window late
+  0.10, three windows late -0.55, 90 degrees across the line 0.40; Easy and Hard widen and narrow the window 1.5
+  and 0.7 times; the offset moves when 'on time' is; on time and straight, 98% of 60 balls middled, 2.5 windows
+  late all missed; charging a spinner meets it earlier and over a metre further up; the scoop judged by the ball,
+  not its line; and the states' table.
+  The rest of bat3d.js (the scene, the people, the play after the ball, the replay and tracking, the nets) shares
+  the one scene object throughout, so splitting it further would move code without making any of it testable; left
+  as it is.
+- **The screen's own delay.** A ball drawn at a frame's time reaches the eye a frame or two later. Until the person
+  sets the offset or measures it (*Measure my timing*), it is now 1.5 frames at the rate the view is really drawing
+  (the median of the last 60 frames, in play): 25 ms at 60 frames a second, 50 at 30, between 10 and 60 ms. So the
+  first match on a slow phone is as fair as on a fast laptop. The panel shows it as "(automatic)", and once set, a
+  *Back to automatic* button. A measured offset already holds this delay (the calibration's dot is drawn the same
+  way), so it replaces it rather than adding to it.
+
+### 9.20 Bowling, step 1: where the balls went for each outcome (2026-12-12)
+
+Bowling yourself (docs/bowling_plan.md) rolls the ball the person bowled by Bayes on where it pitched and passed,
+as batting rolls on where the ball met the bat. That needs, for each outcome, the share of its balls in each cell
+of length and line. scripts/build_hawkeye.py now writes it (data/engine/delivery_<fmt>.json, 20 KB each) from the
+same HawkeyeStats files, downloaded again (the raw files are not kept):
+
+- **Cells**: five lengths (a full toss, pitching under 0.25 m from the stumps; then the yorker, full, good and short
+  bands the 3D view already uses, scaled by the ball's speed) by five lines where it passed the stumps, off side +
+  for that batter: wide down leg (under -0.3 m), at the legs (-0.3 to -0.12), at the stumps (within 0.12: the
+  stumps are 0.23 m wide), the corridor (0.12 to 0.35) and wide of it. Coarse on purpose: the T20 file has 849
+  balls a pace bowler was bowled off, 34 to a cell.
+- **Outcomes**: 0, 1, 2 or 3, 4, 6, and the dismissals the bowler takes (bowled, lbw, caught, stumped), plus run
+  outs; by pace and spin, by phase and for all phases. A sparse cell is drawn towards the shares of all balls (50
+  pseudo-balls: no evidence, no tilt), and each phase towards all phases.
+- **Wides**: where wides and legal balls passed the stumps, 0.1 m bins from -1.6 to 1.6 m: the engine calls a wide
+  by Bayes from them and its own wide rate for the bowler.
+- **Spreads**: for each bowler with 300 tracked balls, a robust sd of where his balls pitched and passed (the
+  median bowler). T20 pace: length 2.46 m over all his balls, 0.88 m within the good length; line 0.32 m (0.31 on a
+  good length). Test pace: a median length of 7.21 m (the research's "7 m"), sd 1.72 m, 0.83 m on a good length.
+  The line's spread is mostly where the bowler chose to bowl (outside off, at the stumps), not his error.
+
+What the cells say, T20 pace (the factor P(cell | outcome) / P(cell), by length then by line):
+
+| | full toss | yorker | full | good | short | wide leg | legs | stumps | corridor | wide off |
+|---|---|---|---|---|---|---|---|---|---|---|
+| four | 1.40 | 0.79 | 1.27 | 0.88 | 0.98 | 1.28 | 0.95 | 0.75 | 0.82 | 1.32 |
+| bowled | 0.98 | 2.49 | 1.53 | 1.15 | 0.53 | 0.38 | 0.74 | 2.33 | 0.74 | 0.36 |
+| lbw | 1.35 | 1.93 | 1.49 | 1.35 | 0.43 | 0.17 | 1.15 | 2.87 | 0.34 | 0.17 |
+| caught | 1.00 | 0.40 | 1.01 | 0.96 | 1.09 | 1.23 | 0.90 | 0.76 | 0.97 | 1.21 |
+
+Bowled and lbw come at the stumps and full; catches from wide balls and short ones; fours off full tosses and
+width. The rebuilt webui/hawkeye_data.js is byte for byte the one committed, so the downloaded files are the same.
+
+### 9.21 Bowling, step 2: the engine rolls a ball the person bowled (2026-12-12)
+
+- **The answer** (engine/situation.py: `ball_of`): the kind of ball, where it pitched (y, m in front of the
+  stumps), where it passed (line), its speed, the release's grade, whether he overstepped, where he aimed. Unknown
+  kinds and non-numbers are refused, every number clamped, the record about 150 bytes.
+- **Bayes on the cell** (engine/ballmodel.py: `bowled`): the engine's odds for the ball (the plan bars at 5: the
+  ball is the plan), each outcome times P(cell | outcome) / P(cell), and the dismissal kinds the same way. Run outs
+  and hit wickets say nothing about the ball. Exact: over the cells the engine's own balls fall in, the outcomes
+  and kinds are the engine's to 1e-9 (every format, phase, pace and spin: tests/test_bowling.py).
+- **The wide** is called from where the ball passed: the engine's wide rate for the bowler as the prior, where
+  tracked wides and legal balls passed as the likelihood. On the stumps or in the corridor, never; 1.3 m outside
+  off, 30-60%; a metre down the leg side, 20-40% (tracked batters often moved across). The **no-ball** is his foot:
+  only when the page says he overstepped. The same random numbers per ball: with no tilt and the wide at the
+  engine's rate, a match bowled by hand is the engine's match, ball for ball.
+- **Repeated lengths** (`REPEAT`): the cells were measured at the rate real bowlers bowl them, and a yorker works
+  partly as a surprise. Aimed at the stumps with a typical bowler's scatter, a yorker every ball took 1.5 (T20) to 2
+  (ODI) times the wicket rate: the "yorker spam" the research warned of. So a length bowled to the same batter at
+  more than twice its share of real balls (his last 12 balls by hand, 4 pseudo-balls of the real mix) has what
+  helps the bowler raised to a power s = 2 x share / his rate: the first yorker has all its effect, the sixth in a
+  row a seventh; a seamer's good length every ball keeps 0.7 of its edge, a spinner's (60% of real spin) all of
+  it. What hurts the bowler is never shrunk.
+
+Measured (tests/test_bowling.py), aiming every ball at a spot for an over and a half with a typical scatter (0.55
+m along, 0.12 m across), the factor on wickets and on runs a ball against the engine's:
+
+| | most wickets (aim, factor) | fewest runs (aim, factor) | good length outside off: runs, against full there |
+|---|---|---|---|
+| T20 pace, powerplay | full at the stumps 1.09 | good outside off 0.86 | 0.86 against 1.14 |
+| T20 pace, death | full at the stumps 1.27 | short at the stumps 0.92 | 0.98 against 1.11 |
+| T20 spin, middle | good at the stumps 1.22 | good at the stumps 0.82 | 0.87 against 1.16 |
+| ODI pace, powerplay | full at the stumps 1.29 (and 1.35 the runs) | good outside off 0.73 | 0.74 against 1.29 |
+| ODI spin, middle | good at the stumps 1.15 | good at the stumps 0.74 | 0.84 against 1.17 |
+
+So the plan shows in the runs (a good length 10-40% cheaper than full), the wickets move less, and nothing beats
+the engine by more than 1.3 times. And whole matches with both sides bowling every ball by hand as real bowlers do
+(cells and wides drawn from the tables), against the plan bars, over 20,000 balls a format (`--full`; a third of
+it in the everyday run):
+
+| | runs a ball | wickets | dots | fours | sixes | wides |
+|---|---|---|---|---|---|---|
+| T20, 22,033 balls: engine / bowled (z) | 1.560 / 1.547 (-0.8) | 0.0513 / 0.0511 (-0.1) | 0.335 / 0.337 (0.5) | 0.129 / 0.128 (-0.5) | 0.082 / 0.081 (-0.4) | 0.034 / 0.033 (-0.7) |
+| ODI, 20,597 balls | 0.972 / 0.950 (-1.3) | 0.0280 / 0.0286 (0.4) | 0.501 / 0.508 (1.5) | 0.094 / 0.086 (-2.6) | 0.024 / 0.026 (1.0) | 0.025 / 0.025 (0.1) |
+
+All inside three standard errors. The ODI's fours are the nearest (2.6): bowled as the tracking has it, a little
+fewer than the engine's; not enough to call, and the runs a ball are within 1.3.
+
+### 9.22 Bowling, steps 3 and 4: the ball from the aim, and the computer's batter (2026-12-12)
+
+- **The ball** (webui/b3ball.js: `bowlBall`): from where he aimed, the ball he picked and his release. The scatter is
+  0.55 m along the pitch and 0.12 m across at k = 1 (the tracking's own spread of a bowler's good-length balls is
+  0.6-0.9 m, which holds his changes of length too), 0.7 of that along for a spinner; k = his control (from his
+  wide and economy ratings, 0.75-1.35) x the release x tiredness. The release: on time (a quarter of the window)
+  0.7, at the window's edge 1.0, no tap 1.0, two windows off 1.6. Now and then a ball gets away altogether (STRAY:
+  twice his wide rate x the release squared) and goes where real wides went. A no-ball only from a tap well late.
+  The speed is his own (hawkeye.js: bowlerSpeed), a slower ball about 15% off, a cutter 10%, the effort ball 3% on;
+  a spinner's flat one 8% quicker, flighted 8% slower. `makeDelivery(q, bowled)` then makes the 3D ball pitch and
+  pass the stumps where it was drawn, swinging, cutting and turning as the kind says.
+- **The batter** (webui/b3cpu.js: `shotFor`): the engine's outcome comes first; he plays the stroke that shows
+  it: a leave for a wide and for some dots outside off; for bowled a miss or an inside edge on (37%, the engine's
+  CONTACT_KIND share); for lbw a miss in front; caught behind a thin outside edge; caught in the field mostly a
+  mistimed loft, some edges; stumped a miss down the pitch; runs along the ground to where those runs go off that
+  length (the wagon wheel: HK.shotAngle), a six lofted, 12-14% of singles to fours off a thick edge. The stroke
+  is the batting view's own stroke book for that ball and direction; the swing time is in timing windows from
+  perfect, late for an outside edge, early for an inside one.
+
+Measured (tests/test_bowl3d.py, 6,000 balls a case): aimed at 7 m with a neutral release, lengths spread 0.546 m
+and lines 0.120 m, 97.7% of balls good length, 5.5% strays; on time 0.38 m, 3% strays; a missed release 0.87 m,
+15% strays, 7.9% no-balls (very late taps only). Speeds for a 142 km/h quick: slower ball 121, yorker 146; a finger
+spinner flat 103, stock 95, flighted 87. Swing 0.13 m both ways, cutters 0.54 m both ways, a leg-break turns
+3.0 degrees away and the googly 3.2 back. The batter: no back-foot stroke to a full ball, no drive to a short one,
+no middled lbw, a caught-behind always a thin outside edge, the dots a mix (left, blocked, beaten, edged), at least
+six different strokes for fours.
+
+### 9.23 Bowling, steps 5 to 7: the view from the bowler's end, the page, the over's marks (2026-12-12)
+
+- **The states** (b3flow.js): the same table; the view is batting or bowling (`S.mode`), and each action belongs to
+  one of them: shot and feet the batter's, aim (between balls) and release (in the run-up) the bowler's. Tested
+  in tests/test_judge.py: neither can do the other's.
+- **The camera**: first 9.5 m behind the bowler's stumps at 2.6 m, as a player would stand: the umpire and the
+  non-striker were a wall in front of the pitch and the marker, 25 px of ring 22 m away, was lost (screenshots).
+  Now 24 m back, 4.6 m up, a 16.5-degree lens (25 on a phone), a little to the far side from his run-up: as
+  television's end-on camera, nearer; the umpire and non-striker small, the bowler at his mark at the edge of the
+  picture, the whole pitch in the middle. After the hit it rises and turns to the ball. The marker is 0.9 m across
+  with a 2 m line along the pitch (the pitch is foreshortened about 1 in 9 from there), drawn without the tone
+  curve and fog, which had washed it out.
+- **The release**: the meter's mark is the front foot landing, 0.3 s before the ball leaves the hand; the
+  window 0.12 s. The ball is drawn at the release (so a tap after it counts as none) and sent at once with where
+  it really pitched and passed the stumps (after its swing and turn), so the engine's answer is usually back
+  before the batter must swing; while it is not, the ball slows as it comes, as the batting view slows at contact.
+- **The batter** gets his stroke from b3cpu.js when the answer comes, his feet moved if it says so (down the pitch,
+  back), the swing started (`S.ptrT`) a tenth of a second before it, and where it met the bat from the result.
+  The rest is the batting view's own: the field, the run, the replay, the umpire.
+- **The page**: the chip *Bowl yourself*, its own setting, off by default; the answer carries `{ball}`; the 3D
+  view shows the engine's ball before the page moves on, as for a played shot.
+- **The over's marks**: each ball's pitch spot, coloured by its result, shown while he aims (kept for the over).
+
+Checked in the browser (T20, India bowling, Bumrah and Pandya): three overs bowled by script with every ball, aims
+moved, releases on time, late and not at all: dots, singles, a four, sixes (replayed), every stroke fitting its
+result (cover drive, flick, late cut, lofted drive, forward defence), no bad state moves, no page errors; at
+375x812 the balls in two columns at the bottom left and Bowl at the bottom right, off the pitch. The bowler's
+captured action (b3bowl.json, from the motion-capture pack) is not in this checkout, so he bowls with the built-in
+one (as the batting view does here).
+
+Found on the way: since 62fdbea bat3d.js read `MISS` and `TOE` (where a miss starts, where the toe is), which only
+b3ball.js defines inside its own scope, so a missed ball threw in the view (`strike`: "TOE is not defined") as soon
+as it was posed: in the nets a swing well late, and every beaten ball when bowling. b3ball.js exports them now;
+checked in the nets (a late swing: a miss, no error) and in the bowling over.
+
+### 9.24 Bowling, step 8: his control, tiredness and confidence, shown (2026-12-12)
+
+The scatter's k before the release (his control x tiredness x confidence) is drawn on the pitch as a pale band
+along the marker, one standard deviation each way (two balls in three pitch inside it: Bumrah's +-0.4 m, a
+part-timer's +-0.7 m), and said under the aim: the spread, *fresh* or *tiring* (past three overs in a spell), and
+*confident* or *rattled*. Confidence (plan 4.6) runs from -1 to 1 for each bowler through the match: each ball adds
+a fifth of its release grade, and 0.3 for a wicket, 0.1 for a dot, -0.2 for a four, -0.3 for a six or a wide, the
+older balls fading by 0.8 a ball; full confidence narrows his scatter to x0.9, none widens it to x1.1 (small next
+to the release, 0.7-1.6). Tested (tests/test_bowl3d.py): a metronome's lengths spread less than an average
+bowler's and a wayward one's more; eight overs into a spell 1.15 times more; confident less than rattled, along
+and across.
+
+### 9.25 Bowling, step 9: swipe the ball (2026-12-12)
+
+The expert setting (plan 3.2; research: MLB's Pinpoint pitching, Big Hit Baseball's swipe curve), chosen under
+*Controls* in the ? panel. As he runs in, one swipe up the screen replaces the tap (b3ball.js: `swipeBall`, pure):
+its length on the screen is the length (a tenth of the height is too short to count; 0.12 a bouncer at 13.5 m,
+0.42 a seamer's 7 m, 0.72 a yorker at 0.7 m; a spinner's two thirds of that), where it ends across from where it
+began the line (a fifth of the height 0.4 m; the camera faces the batter, so the screen's right is a
+right-hander's leg side), a bend past 6% of its length the swing (bowed out to leg and back: the outswinger), a
+swipe over 0.45 s the slower ball. Its timing is where the finger lifts, against the same mark; its wobble (the
+turning a single bend does not need) adds up to 1.5 windows to the release's error. Tested: a straight swipe of
+0.42 is a stock ball at 7.0 m on the stumps with no penalty; 0.2 across is 0.4 m to leg (to off for a
+left-hander); bowed either way the two swings (reversed for a left-hander) with no penalty for a clean bend; a
+slow one the slower ball; a zigzag penalised; a bouncer or a spinner's ball keeps its kind; too short or downwards,
+no swipe. In the browser (scripted pointer events): a 0.6 swipe bowed to the right, lifted 0.07 s late, was an
+outswinger, full (3.5 m), "Good, late".
+
+### 9.26 Bowling, step 10: setting a batter up (2026-12-12)
+
+The batter remembers the over (engine/ballmodel.py, `setup_raw`, `setup_z`; engine/match.py keeps the over's
+cells by batter). A ball whose length differs from a run of two or more of the same length just bowled to him in
+this over (or lands two line bands from the run's line) makes what comes of beating the bat more likely: the dot
+(the play and miss) and bowled, lbw and caught behind, x1.06 after two of a kind, x1.12 after three or more
+(SETUP_G 0.12, judgement: no data measures it). Every factor is divided by its mean over real overs (six balls
+drawn from the tracking table's cells, a fixed seed; 1.011 to 1.016 by format, kind and phase), so over real
+bowling it averages 1 and the engine's rates stand; the balls that set nothing up lose that 1-1.5%.
+
+Measured (tests/test_bowling.py, `setting_up`): the mean over real overs on a fresh seed is within 0.004 of 1 for
+every format, kind and phase; a yorker at the death after three good balls takes 1.06 times the wickets of the same
+yorker first up, and more of them bowled, fewer caught in the field; a repeated length is never lifted. Planned
+overs, scored with and without the factor on the same balls: the gain is 1-3% (the most, two short and a full one
+in an ODI powerplay, 1.01 on wickets).
+
+Found on the way (not step 10's): the "no exploit" bound (section 9: one spot aimed every ball, under 1.3 times
+the engine's wickets) holds, but a mixed over does better than any single aim before setting up adds anything:
+three good balls and a yorker at the stumps takes 1.30 times the engine's wickets in a T20 death over (0.98 of its
+runs) and 1.38 times in an ODI death over (0.85 of its runs), against 1.23 for a good length every ball. Each
+yorker keeps its full first-ball factor because the REPEAT rule counts lengths, not plans. Left for a decision
+(docs/bowling_progress.md).
+
+### 9.27 Bowling, step 11: two players, one bowls in 3D, the other reads him (2026-12-12)
+
+In a two-player match (docs/multiplayer_design.md) the bowling seat may now *Bowl yourself* in 3D; the batting
+seat cannot face it in 3D, since both choose at once and the ball is not known until both have. Instead the batter
+chooses this ball's intent (Leave, Block, Ground, Loft: it sets the striker's bars for the ball, as a shot played in
+3D does) and, with an intent, the length he expects (Yorker, Full, Good, Short). The guessing game (engine/
+ballmodel.py GUESS_G 0.15, judgement): a right guess makes what comes of beating the bat (a dot, bowled, lbw, caught
+behind) 15% less likely; a wrong one more likely by 0.15 x p / (1 - p), p the guessed length's share of real balls,
+so any fixed guess averages 1 against real bowling (tested exactly over the cells, every format, kind, phase and
+guess) and only reading the bowler pays: right, 0.96 of the wickets with no guess; wrong, 1.03 (a T20 good length
+at the stumps, middle overs). The bowled ball waits for the batter's choice in slow motion, saying so, up to the
+shot clock or a minute (BAT3D.waitFor; alone it is 9 s). After the ball the batter's screen says what was bowled
+and whether he read it ("Bumrah bowled Bouncer, short length, 140 km/h · Warner expected short, read it"); the
+bowler's 3D result says what the batter expected ("He expected a good length: read it").
+
+Checked: tests/test_multiplayer.py (one side bowls every ball by hand, the other plays an intent and a guess: three
+T20s keep the laws, the balls and guesses are logged, the intents set the bars); in the browser, a room with the
+host on localhost and the guest on 127.0.0.1: the host bowled a stock ball, a yorker, a bouncer and an outswinger
+in 3D, each waiting 2-4 s for the guest; the guest's guesses and intents reached the log, the reveal showed on both
+sides; no errors, no bad states; the guest's rows at 375x812 sit above the action bar on one line each (the bars
+panel grows; the field keeps 327 px). Found on the way: the server must be restarted after an engine change (the
+first try ran the old shot_of, which dropped the guess). A hidden tab's 2D replay never lands, so a player's tab
+must be in front, as it would be.
+
 ### 9.7 Open questions for the user
 
 1. ~~Go towards design C (step 5)?~~ Built (9.9). The engine change keeps its calibration exactly when the
@@ -1378,3 +1655,95 @@ Between balls the view draws at 24 a second, only while it is on screen, and sto
   https://www.imperial.ac.uk/news/173488/imperial-research-designs-bowls-over-mcc/
 - People: https://quaternius.com/packs/universalanimationlibrary.html,
   https://quaternius.com/packs/universalanimationlibrary2.html, https://threejs.org/docs/pages/CCDIKSolver.html.md
+
+### 9.28 Bowling, the first polish pass: playing it (2026-12-12)
+
+A T20 chase bowled by script in the browser (every ball: random kinds, aims moved, releases near the mark):
+dots, singles, a two, a four (replayed), a wide left alone, and Head bowled playing a cover drive and missing;
+the wicket's replay and pause ran, the TV camera (C) worked in bowl mode, no errors, no bad state moves.
+
+A ball takes 5-12 s from Bowl to the next aim: run-up 1.5 s, flight 0.5-0.7 s, then the fielding and running
+("post") 1.7-7.8 s, the pause 1.1-1.2 s, and 6.5 s more for a boundary's replay. That is the batting view's own
+pace, but in bowl mode Space did not skip it: the bowling keys came first and had no skip, so only a tap on the
+view moved on. Space and Enter now skip as when batting (from the fielding to the next ball in 0.47 s, measured);
+How to bowl says so.
+
+### 9.29 Celebrations: a fifty, a hundred, the win (2026-12-12)
+
+Wickets already had theirs (wicketCheer: the bowler, keeper and close fielders up, the batter walking off). Now
+the 3D view (batting or bowling) also marks, from the question's state before the ball and the result
+(`celebOf`): the striker passing 50, 100, 150 or 200 (not if he was out on the ball), and the win: the chase
+reaching its target, the last wicket, or the last ball bowled short of it. In the pause after such a ball
+(`celebrate`, 3.0 s instead of 1.1; Space skips it): the word in gold ("FIFTY · WARNER", "AUSTRALIA WIN"), the
+crowd up, and the camera turning to the striker (or the bowler, for the fielding side's win). The striker raises
+his bat: at the crease the bat goes up and his hands, which hold it, follow; if he ran, his body goes up first and
+the bat with his hand. The other batter cheers a batting win; the bowler, the keeper and the fielders a bowling
+one, as for a wicket.
+
+Checked in the browser by giving the page's copy of the question a striker on 49 or 99, a target one run away, or
+one ball left 30 short (nothing sent to the server): "FIFTY · WARNER" and "HUNDRED · MARSH" (after a single, the
+bat at 1.97 m with his hand), "AUSTRALIA WIN" off a four (the bat at 1.95 m, the other batter's hands at 1.89 m),
+"INDIA WIN" (the bowler's hands at 2.04 m, the fielders' at 1.87-2.00 m); no errors, no bad state moves.
+
+### 9.30 Rain in the 3D view (2026-12-12)
+
+engine/rain.py decides when rain comes and what it costs (overs lost, DLS targets) and the page lists it ("☂ ...");
+the 3D view showed nothing. Now, when the match's rain list has grown since the last ball, the next ball opens
+under a shower: about 1,600 streaks falling at 9 m/s (light rain's drops, 2-4 mm, fall at 8-9 m/s: Gunn and Kinzer
+1949) in a 40 m box that moves with the camera, the light 30% greyer (tone-mapping exposure), "RAIN" over the
+ground, fading in over 0.8 s and clearing over 1.2 s, 5 s in all; then play. bat3dRain(text) shows it from the
+console (?debug).
+
+Frame time (rAF intervals, 2-2.5 s windows, this laptop, two runs each): first version, the drops moved on the CPU
+and the buffer sent every frame: median 16.7 ms, 95th percentile 33.4 ms (dropped frames). Now the drops are drawn
+twice, 18 m apart, and the whole set slides down and wraps, so nothing is uploaded per frame: median 16.7 ms, 95th
+percentile 16.8 ms with rain against 16.9 ms without.
+
+### 9.31 Graphics: the wall under the stands, a board that blew out, sun shadows in Fast (2026-12-12)
+
+Looked at the view from the bowler's end, Sharp and Fast, day and night, at the pane's size and full screen; three
+things looked wrong:
+
+- **The "PLAY SHOTS" board blew out at night**: the only white panel of the boundary boards, lit (emissive 0.85)
+  and under the floodlights it went over the glow's threshold (1.3) and became a white blur with no words. It is
+  orange now, white letters, like the other panels.
+- **The wall under the stands was a flat grey band** (2.2 m high, all round the ground, in every view). It has a
+  texture now (`wallTex`, one 32 m stretch repeated): painted panels 2 m wide with their seams, darker and scuffed
+  at the foot, a steel rail with its posts along the top, a barred gate into the stand, and the concrete walkway
+  above with its joints and the front row's shade. Under lights it darkens with the stands.
+- **Players in Fast graphics (what phones start on) stood on round blobs only** by day, so they looked pasted on.
+  Each now has a sun shadow too: the floodlights' fading strip (already drawn as one batch with the blobs), turned
+  away from the sun and as long as a 1.8 m man's at its height (1.8 x 51 m / 62 m = 1.5 m, drawn a third longer
+  as the strip fades before its end), darker than a floodlight's (0.75 against 0.45). The same goes for players
+  away from the pitch in Sharp, where the sun's real shadows do not reach. Side by side with Sharp's real shadow
+  of the umpire, the two point the same way and reach about as far.
+
+GPU time a frame (`EXT_disjoint_timer_query_webgl2`, the bowler's view at the pane's size, 470 x 506, day; ten
+rounds each, old and new alternated in the same page by taking the wall's texture and the sun shadows off and on;
+medians): Fast 4.70 ms old, 4.27 ms new; Sharp 9.71 ms old, 9.27 ms new. Within this laptop's noise: no cost.
+Checked at 375 x 812 too (Fast); no errors, no bad state moves.
+
+Also seen: in a hidden browser pane, timers still run but animation frames come slowly or not at all, and the
+automatic step-down (fxWatch) can take a test page down to Fast, remembered in the browser. That is the test
+setup, not a player's: a backgrounded tab gets no frames at all, and stalls over 250 ms are already ignored.
+
+### 9.32 Graphics: the batting view (2026-12-12)
+
+The batting view (from behind the batter, here in the nets) looked at in Sharp and Fast, day and night, at
+1024 x 700 and at 375 x 812, in a separate headless browser (the app's own pane was not drawing frames, so its
+screenshots were stale). Most of it held up: the pitch, the creases, the players, the sight screen, the boards and
+the new wall. Two things were wrong:
+
+- **The nets opened while bowling dressed the sides the wrong way round**: Warner batted in India's blue and the
+  fielders wore Australia's yellow. The kits followed the view's mode (bowling or batting), and the nets are a
+  batting view built on the bowling side's question. They now follow the question's side: the match's striker in
+  his own team's colours.
+- **At night the stands were a black band**: the towers face the field, and the crowd, lit only by the night sky,
+  read 72 of 255 even for a white shirt; the ground looked empty. The crowd now shows its own colours at a fifth of
+  their brightness (emissive 0.22 from the crowd's texture, at night only): a full, coloured stand, still darker
+  than the field, and under the glow's threshold.
+
+GPU time a frame for the crowd's light (night, the bowler's view at the pane's size, eight rounds alternated,
+medians): Fast 2.74 ms old, 2.65 ms new; Sharp 14.58 ms old, 15.01 ms new, inside the several milliseconds Sharp
+swings by between rounds on this laptop. No errors, no bad state moves.
+

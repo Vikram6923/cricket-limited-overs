@@ -10,7 +10,7 @@ import math
 import json
 from functools import lru_cache
 
-from .ballmodel import CONTACTS
+from .ballmodel import CONTACTS, FEET
 from .data import DATA, FORMATS
 
 
@@ -41,6 +41,7 @@ NORMAL_BARS = 5   # the middle of the 9-bar dials: the engine's own intent (what
 # CONTACT_GIVEN). Then the ball is rolled given that, and q counts only off the middle: an edge or a miss is
 # already the bad part of a poor shot.
 SHOT_BARS = {"leave": 1, "block": 2, "ground": 5, "loft": 8}
+GUESSES = ("yorker", "full", "good", "short")      # the lengths a batter can say he expects (two players, step 11)
 SHOT_SLOPES = {"wkt": -0.9, "four": 0.6, "six": 0.6, "runs": 0.3, "dot": -0.35}
 
 
@@ -65,14 +66,52 @@ def shot_of(ans) -> dict | None:
         out["contact"] = c                                               # be struck on the pad in line
     if ans.get("lbw") is False and out.get("contact") != "pad_out":     # ball tracking would not give it out
         out["lbw"] = False
+    if out.get("contact") and ans.get("feet") in FEET:                  # where his feet were (a stumping needs out)
+        out["feet"] = ans["feet"]
     if isinstance(ans.get("wide"), bool):                               # the 3D view's ball was (not) a wide
         out["wide"] = ans["wide"]
+    if ans.get("guess") in GUESSES:                  # two players: the length the batter expects (ballmodel GUESS_G)
+        out["guess"] = ans["guess"]
     try:
         a = float(ans.get("angle"))
         if math.isfinite(a):
             out["angle"] = round(((a + 180.0) % 360.0) - 180.0, 1)   # degrees, 0 = straight, + = off side
     except (TypeError, ValueError):
         pass
+    return out
+
+
+# A ball the person bowled (webui/bat3d.js, docs/bowling_plan.md 4.1): what he bowled, where it pitched (y, metres
+# in front of the batter's stumps; under 0.25 a full toss), where it passed the stumps (line, + to the batter's off
+# side), its speed (km/h), how well he let it go (q), whether he overstepped (nb) and where he aimed. The engine
+# rolls it given where it went (engine/ballmodel.py: bowled); none of the numbers is trusted.
+BALL_KINDS = ("stock", "outswing", "inswing", "offcut", "legcut", "slower", "bouncer", "yorker", "offbreak",
+              "legbreak", "arm", "googly", "top", "flipper", "doosra", "carrom", "flat", "flight")
+
+
+def _num(v, lo: float, hi: float, nd: int = 3) -> float | None:
+    try:
+        x = float(v)
+    except (TypeError, ValueError):
+        return None
+    return round(min(hi, max(lo, x)), nd) if math.isfinite(x) else None
+
+
+def ball_of(ans) -> dict | None:
+    """A bowled ball from an answer ({"kind", "y", "line", "speed", ...}), checked and clamped; None if absent or
+    malformed. Only what the engine and the record need is kept."""
+    if not isinstance(ans, dict) or ans.get("kind") not in BALL_KINDS:
+        return None
+    y, line, speed = _num(ans.get("y"), -3.0, 25.0), _num(ans.get("line"), -2.0, 2.0), _num(ans.get("speed"), 40, 170, 1)
+    if y is None or line is None or speed is None:
+        return None
+    out = {"kind": ans["kind"], "y": y, "line": line, "speed": speed, "q": _num(ans.get("q"), -1.0, 1.0) or 0.0,
+           "nb": ans.get("nb") is True, "spin": ans.get("spin") is True}
+    aim = ans.get("aim")
+    if isinstance(aim, dict):
+        ay, al = _num(aim.get("y"), -3.0, 25.0), _num(aim.get("line"), -2.0, 2.0)
+        if ay is not None and al is not None:
+            out["aim"] = {"y": ay, "line": al}
     return out
 
 

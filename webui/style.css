@@ -1118,6 +1118,7 @@ body.detail-full .bug.live{grid-template-rows:44px 12px 16px}
   .cl-cards .fs{font-size:.66rem}
   .cl-act kbd{display:none}
   .cl-bars{height:96px;flex:0 0 auto}
+  .cl-bars:has(.mp-play){height:auto}       /* two players, batting: the intent and guess rows below the bars */
   .cl-act .btn{height:48px}
   .cl-act{height:70px;flex:0 0 auto;margin:4px -14px 0;padding:8px 12px calc(10px + env(safe-area-inset-bottom));background:rgba(6,10,18,.94);border-top:1px solid var(--border)}
   .xi-compact{columns:1}
@@ -1254,6 +1255,13 @@ svg.chart .dayline{stroke:var(--muted);stroke-dasharray:2 4;stroke-width:1;opaci
 .b3-fb .ok{color:#6fe3a5}.b3-fb .bad{color:#ff9a8a}.b3-fb .muted{color:#9aa7b8}
 .b3-hint{position:absolute;bottom:12px;left:12px;right:470px;font-size:.8rem;color:#fff;text-shadow:0 1px 3px rgba(0,0,0,.9);pointer-events:none}
 .b3-ctl{position:absolute;bottom:8px;right:8px;display:flex;gap:6px}
+.b3-feet{position:absolute;left:8px;top:50%;transform:translateY(-50%);display:grid;grid-template-columns:repeat(3,40px);grid-auto-rows:30px;gap:3px;opacity:.85}
+.b3-feet button{border-radius:8px;border:1px solid rgba(255,255,255,.45);background:rgba(8,13,24,.5);color:#fff;font-weight:650;font-size:.68rem;padding:0;touch-action:none}
+.b3-feet [data-f=out]{grid-column:2;grid-row:1}.b3-feet [data-f=L]{grid-column:1;grid-row:2}.b3-feet [data-f=front]{grid-column:2;grid-row:2}
+.b3-feet [data-f=R]{grid-column:3;grid-row:2}.b3-feet [data-f=back]{grid-column:2;grid-row:3}
+.b3-feet button.on{background:var(--green);border-color:var(--green);color:#04210f}
+.b3-feet.used button:not(.on){opacity:.45}
+.b3-trking .b3-feet,.b3-nofeet .b3-feet{display:none}
 .b3-ctl button{min-width:40px;height:36px;border-radius:99px;border:1px solid rgba(255,255,255,.45);background:rgba(8,13,24,.55);color:#fff;font-weight:650;padding:0 12px}
 .b3-ctl .b3-loft.on{background:var(--green);border-color:var(--green);color:#04210f}
 .b3-ctl .b3-night.on{background:#1c2a55;border-color:#8fa6e8}
@@ -1292,15 +1300,38 @@ body.b3-maxed{overflow:hidden}
 .b3-go{position:absolute;left:50%;bottom:58px;transform:translateX(-50%);border:0;border-radius:99px;padding:10px 22px;font-weight:750;font-size:1rem;
   background:rgba(46,232,138,.92);color:#04210f;box-shadow:0 4px 16px rgba(0,0,0,.4);animation:b3pulse 1.6s ease-in-out infinite}
 @keyframes b3pulse{50%{transform:translateX(-50%) scale(1.06)}}
+/* bowling (bat3d.js: bowlUI): the balls he has, the words for his aim, the release meter; the batter's own controls go */
+.b3-bowl{position:absolute;left:8px;top:50%;transform:translateY(-50%);display:flex;flex-direction:column;align-items:flex-start;gap:6px;max-width:46%}
+.b3-kinds{display:flex;flex-direction:column;gap:4px;align-items:stretch}
+.b3-kinds button{border-radius:99px;border:1px solid rgba(255,255,255,.4);background:rgba(8,13,24,.62);color:#fff;font-weight:650;font-size:.78rem;padding:5px 10px;cursor:pointer}
+.b3-kinds button small{opacity:.6;margin-right:4px;font-size:.68rem}
+.b3-kinds button.on{background:#ffd84a;border-color:#ffd84a;color:#1d1600}
+.b3-aimw{white-space:nowrap;background:rgba(8,13,24,.62);color:#e8edf3;border-radius:8px;padding:3px 10px;font-size:.82rem}
+.b3-rel{position:absolute;left:50%;bottom:64px;transform:translateX(-50%);width:min(320px,70%);height:16px;border-radius:99px;background:rgba(8,13,24,.7);border:1px solid rgba(255,255,255,.35)}
+.b3-rel i{position:absolute;top:0;bottom:0}
+.b3-rel-win{background:rgba(46,232,138,.45);border-radius:4px}.b3-rel-mid{background:rgba(46,232,138,.95)}
+.b3-rel-dot{width:12px;height:12px;top:1px!important;margin-left:-6px;border-radius:50%;background:#fff;box-shadow:0 0 6px rgba(255,255,255,.8)}
+.b3-rel-w{position:absolute;left:0;right:0;bottom:20px;text-align:center;font-weight:750;font-size:.9rem;color:#fff;text-shadow:0 1px 3px #000}
+.b3-rel.done .b3-rel-dot{background:#ffd84a}
+.b3-bowl[hidden],.b3-rel[hidden]{display:none}
+.b3-bowling .b3-loft,.b3-bowling .b3-feet,.b3-bowling .b3-howbat,.b3-wrap:not(.b3-bowling) .b3-howbowl{display:none}
+/* (bowling: the Bowl button in the corner, off the middle of the pitch where the marker is) */
+.b3-bowling .b3-go{left:auto;right:12px;bottom:64px;transform:none;animation:b3pulse2 1.6s ease-in-out infinite}
+@keyframes b3pulse2{50%{transform:scale(1.06)}}
+/* a phone: the help panel says how to bowl, so the hint goes; the balls smaller; the aim's words at the top */
+@container b3 (max-width:820px){.b3-bowling .b3-hint{display:none}}
+@container b3 (max-width:520px){.b3-kinds button{font-size:.7rem;padding:3px 8px}
+  .b3-bowl{top:auto;bottom:62px;transform:none;max-width:60%}.b3-kinds{display:grid;grid-template-columns:1fr 1fr}.b3-aimw{font-size:.75rem}
+  .b3-bowling .b3-go{bottom:64px}}
 .b3-trk{position:absolute;right:12px;top:44px;z-index:3;border:1px solid rgba(255,255,255,.35);border-radius:99px;padding:7px 14px;font-weight:650;font-size:.85rem;
   background:rgba(12,16,24,.72);color:#e8edf3;cursor:pointer}
 .b3-trk:hover{background:rgba(30,38,52,.85)}
 .b3-trking .b3-nets,.b3-trking .b3-hint,.b3-trking .b3-flash{display:none}
 .b3-hk small{font-weight:600;opacity:.75;margin-left:6px}
-.b3-level{display:flex;align-items:center;gap:6px;margin-top:10px}
-.b3-level span{margin-right:4px}
-.b3-level button{border:1px solid var(--border2);background:transparent;color:inherit;border-radius:99px;padding:3px 12px;font-size:.8rem}
-.b3-level button.on{background:var(--green);border-color:var(--green);color:#04210f;font-weight:700}
+.b3-level,.b3-ctlset{display:flex;align-items:center;gap:6px;margin-top:10px}
+.b3-level span,.b3-ctlset span{margin-right:4px}
+.b3-ctlset button,.b3-level button{border:1px solid var(--border2);background:transparent;color:inherit;border-radius:99px;padding:3px 12px;font-size:.8rem}
+.b3-ctlset button.on,.b3-level button.on{background:var(--green);border-color:var(--green);color:#04210f;font-weight:700}
 .b3-fb .b3-stroke{color:#fff;font-weight:700}
 /* the replay (bat3d.js: rpStart) */
 .b3-rp{position:absolute;top:10px;left:50%;transform:translateX(-50%);padding:4px 12px;border-radius:6px;background:rgba(200,30,40,.88);color:#fff;
@@ -1414,4 +1445,15 @@ body.b3-maxed{overflow:hidden}
   .lk-sl>input{height:30px}
   .lk-row select,.lk-row input[type=text],.lk-row input[type=number]{min-height:40px}
   .lk-sw button{width:34px;height:34px}
+}
+
+/* two players, batting: this ball's intent and the length expected (captain.js mpPlayHTML) */
+.mp-play{display:flex;align-items:center;gap:5px;margin-top:8px;flex-wrap:wrap}
+.mp-play span{font-size:.8rem;color:var(--muted);min-width:68px}
+.mp-play button{border:1px solid var(--border2);background:transparent;color:inherit;border-radius:99px;padding:3px 10px;font-size:.8rem}
+.mp-play button.on{background:var(--green);border-color:var(--green);color:#04210f;font-weight:700}
+@media (max-width:760px){
+  .mp-play{flex-wrap:nowrap;overflow-x:auto;margin-top:4px;gap:4px;scrollbar-width:none}
+  .mp-play span{min-width:56px;font-size:.72rem}
+  .mp-play button{padding:2px 8px;font-size:.74rem;flex:0 0 auto}
 }

@@ -76,28 +76,68 @@ const B3SHOT = (() => {
     upper:    {name: 'Upper cut',
       top: [[-0.05, 0.32, 1.34], [-0.4, 0.5, 0.75]], via: [[0, 0.08, 0.04], [-0.2, 0.9, 0.2]], ds: 0.24, foot: 'back', hit: [0.2, 0.75, 0.25], fin: [[0.12, [0.06, 0.6, 1.5], [-0.4, 0.6, 0.65]], [0.4, [-0.05, 0.5, 1.6], [-0.7, 0.3, 0.65]]],
       feet: {back: [0.04, 0.2]}},
+    // the improvised strokes (T20): each wants its own ball (suit, below) and is riskier than a stroke in the book
+    scoop:    {name: 'Scoop', hard: true,
+      top: [[0.02, 0.22, 1.12], [-0.3, 0.3, 0.9]], via: [[0.06, 0.02, -0.08], [0.55, 0.12, -0.8]], ds: 0.18, hit: [0.9, 0.05, -0.42], kneel: true,
+      fin: [[0.12, [0.3, 0.02, 0.95], [0.45, 0, 0.9]], [0.42, [0.12, -0.04, 1.12], [-0.25, -0.1, 0.96]]],
+      feet: {front: [0.18, 0.1], back: [-0.1, 0.06]}},
+    ramp:     {name: 'Ramp over the slips', hard: true, foot: 'back',
+      top: [[0, 0.3, 1.3], [-0.3, 0.45, 0.85]], via: [[0.02, 0.06, 0.08], [0.05, 0.6, 0.8]], ds: 0.18, hit: [0.25, 0.55, 0.8],
+      fin: [[0.14, [0.06, 0.34, 1.48], [-0.2, 0.55, 0.82]], [0.42, [0, 0.28, 1.42], [-0.35, 0.45, 0.82]]],
+      feet: {back: [0.04, 0.1]}},
+    paddle:   {name: 'Paddle sweep', hard: true,
+      top: [[0, 0.32, 0.98], [-0.3, 0.6, 0.55]], via: [[0.02, 0.06, 0], [0.15, 0.7, -0.3]], ds: 0.22, hit: [0.28, 0.5, -0.82], kneel: true,
+      fin: [[0.14, [0.22, -0.04, 0.56], [0.1, -0.5, -0.85]], [0.42, [0.16, -0.08, 0.62], [0.05, -0.55, -0.83]]],
+      feet: {front: [0.22, 0.14], back: [-0.12, 0.08]}},
+    reverse:  {name: 'Reverse sweep', hard: true,
+      top: [[0, -0.05, 1.02], [-0.3, -0.65, 0.6]], via: [[0.02, -0.08, 0], [0.2, -0.85, 0.3]], ds: 0.28, hit: [0.55, -0.82, -0.15], kneel: true,
+      fin: [[0.12, [0.25, 0.26, 0.62], [-0.2, 0.95, 0.1]], [0.42, [0.05, 0.36, 0.78], [-0.7, 0.6, 0.25]]],
+      feet: {front: [0.22, 0.12], back: [-0.12, 0.08]}},
+    insideOut: {name: 'Inside-out over cover',
+      top: [[-0.1, 0.3, 1.36], [-0.55, 0.45, 0.7]], via: [[-0.12, 0.06, -0.07], [-0.8, 0.5, -0.15]], ds: 0.34, hit: [0.02, 0.32, -0.95],
+      fin: [[0.12, [0.42, 0.5, 1.3], [0.45, 0.55, 0.7]], [0.42, [0.05, 0.1, 1.7], [-0.6, -0.2, 0.75]]],
+      feet: {front: [0.03, 0.16]}},
+    helicopter: {name: 'Helicopter shot',
+      top: [[-0.1, 0.28, 1.36], [-0.55, 0.42, 0.72]], via: [[-0.12, 0, -0.07], [-0.9, 0.25, -0.2]], ds: 0.24, hit: [-0.1, -0.35, -0.93],
+      fin: [[0.12, [0.4, -0.15, 1.25], [0.2, -0.9, 0.4]], [0.3, [0.05, -0.35, 1.62], [-0.6, -0.6, 0.5]], [0.55, [-0.1, -0.25, 1.55], [-0.3, 0.6, 0.75]]],
+      feet: {front: [-0.04, -0.06]}},
   };
 
   /* the stroke for a ball and a swipe. d: the delivery (len: yorker / full / good / short, spin, lineAtBat: off side
-     + in metres, ft: a full toss); sh: {intent: block / ground / loft, angle: degrees from straight, + to the off
-     side for this batter}. Leaves have no stroke. */
+     + in metres, from where he is once his feet have moved, ft: a full toss); sh: {intent: block / ground / loft,
+     angle: degrees from straight, + to the off side for this batter, feet: the footwork he chose, if any: 'front',
+     'back', 'out' (down the pitch), 'leg' (backed away to leg, making room) or 'off' (across to the off side)}.
+     Without a choice the length picks the foot: back to a short one, forward otherwise. Leaves have no stroke. */
   function choose(d, sh) {
     if (!sh || sh.intent === 'leave') return null;
-    const short = d.len === 'short' && !d.ft, a = sh.angle || 0, loft = sh.intent === 'loft';
-    if (sh.intent === 'block') return short ? 'backDef' : 'fwdDef';
-    if (short) {
-      if (a > 125) return 'glide';
+    const fw = sh.feet || null, a = sh.angle || 0, loft = sh.intent === 'loft', A = Math.abs(a);
+    const back = fw === 'back' || (d.len === 'short' && !d.ft && fw !== 'front' && fw !== 'out');
+    if (sh.intent === 'block') return back ? 'backDef' : 'fwdDef';
+    if (back) {
+      if (loft && A >= 150) return a > 0 ? 'ramp' : 'scoop';
+      if (a > 125) return loft ? 'ramp' : 'glide';
       if (a > 55) return loft ? 'upper' : 'cut';
       if (a < -125) return 'glance';
       if (a < -25) return loft ? 'hook' : 'pull';
       return loft ? (a < 0 ? 'hook' : 'loftDrive') : 'punch';
     }
-    // a spinner's ball, pitched up or on a length, played square or fine on the leg side: swept
-    if (d.spin && !d.ft && (d.len === 'good' || d.len === 'full') && a < -55) return loft ? 'slogSweep' : 'sweep';
+    if (A >= 160) return 'scoop';                                       // over the keeper's head
+    const sweepable = (d.len === 'good' || d.len === 'full') && !d.ft;
+    // a spinner's ball, pitched up or on a length: swept square or fine on the leg side, reversed behind point
+    if (d.spin && sweepable && fw !== 'out') {
+      if (a < -150) return loft ? 'scoop' : 'paddle';
+      if (a < -125) return 'paddle';
+      if (a < -55) return loft ? 'slogSweep' : 'sweep';
+      if (a > 95) return 'reverse';
+    }
     if (a > 125) return 'glide';
+    if (a < -150) return loft ? 'scoop' : 'paddle';
     if (a < -125) return 'glance';
     if (loft) {
+      // a yorker or a full toss at his feet whipped over midwicket or long on, wrists rolling
+      if ((d.len === 'yorker' || d.ft) && a < 15 && a > -70) return 'helicopter';
       if (a < -30) return 'slog';
+      if (a > 15 && fw === 'leg') return 'insideOut';
       if (a > 30) return 'loftCover';
       return 'loftDrive';
     }
@@ -107,6 +147,25 @@ const B3SHOT = (() => {
     if (a >= -50) return (d.lineAtBat || 0) < -0.02 ? 'flick' : 'onDrive';
     return 'flick';
   }
-  return {S, choose};
+
+  /* how well a ball suits an improvised stroke, -1 to 1 (null: a stroke in the book, judged by its direction against
+     the ball's line as usual). Each wants its ball: the scoop and the paddle a full one on the stumps or legs (not
+     wide of off, where the bat cannot get under it), the ramp a short one on or outside off, the reverse sweep a
+     spinner's on the stumps or outside off, the inside-out drive room made or a ball at the body, the helicopter
+     a yorker on the stumps or legs. Their own direction is theirs: a scoop goes fine, wherever the ball was. */
+  function suit(d, stroke, sh) {
+    const lo = d.lineAtBat || 0, len = d.len, fw = (sh && sh.feet) || null;
+    const ramp = (x, a, b) => Math.max(-1, Math.min(1, (x - a) / (b - a) * 2 - 1));     // -1 at a, +1 at b
+    switch (stroke) {
+      case 'scoop': return Math.min(ramp(-lo, -0.3, 0.05), len === 'short' ? -0.4 : len === 'good' ? 0.4 : 1) + (d.spin ? -0.2 : 0);
+      case 'paddle': return Math.min(ramp(-lo, -0.25, 0.1), len === 'short' ? -0.6 : 1);
+      case 'ramp': return Math.min(ramp(lo, -0.2, 0.1), len === 'short' ? 1 : len === 'good' ? 0 : -0.8);
+      case 'reverse': return Math.min(ramp(lo, -0.25, 0.05), d.spin ? 1 : 0) + (fw === 'off' ? 0.1 : 0);
+      case 'insideOut': return Math.min(1, ramp(-lo, -0.15, 0.15) + (fw === 'leg' ? 0.5 : 0));
+      case 'helicopter': return Math.min(ramp(-lo, -0.2, 0.1), len === 'yorker' || d.ft ? 1 : len === 'full' ? 0.3 : -0.6);
+      default: return null;
+    }
+  }
+  return {S, choose, suit};
 })();
 if (typeof module !== 'undefined') module.exports = B3SHOT;
