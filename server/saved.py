@@ -33,10 +33,19 @@ def api_save():
     return jsonify(saved=saved_runs())
 
 
+def _saved_dir(d: dict) -> Path:
+    """The saved run a request wants to change. _run_dir also finds the last results (no id) and a career's
+    seasons, which are to be read, never renamed or deleted here."""
+    run = str(d.get("id") or "")
+    if not run or run.startswith("career/"):
+        abort(app.make_response((jsonify(error="Choose a saved run."), 400)))
+    return _run_dir(run)
+
+
 @app.post("/api/saved/rename")
 def api_saved_rename():
     d = request.get_json(force=True)
-    src = _run_dir(d.get("id") or "")
+    src = _saved_dir(d)
     m = _run_meta(src)
     m["name"] = " ".join(str(d.get("name") or "").split())[:80] or m["name"]
     (src / "meta.json").write_text(json.dumps(m), encoding="utf-8")
@@ -45,7 +54,7 @@ def api_saved_rename():
 
 @app.post("/api/saved/delete")
 def api_saved_delete():
-    shutil.rmtree(_run_dir(request.get_json(force=True).get("id") or ""))
+    shutil.rmtree(_saved_dir(request.get_json(force=True)))
     return jsonify(saved=saved_runs())
 
 

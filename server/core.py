@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import hmac
+import ipaddress
 import json
 import os
 import random
@@ -28,6 +29,7 @@ import webbrowser
 from collections import Counter
 from functools import lru_cache
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from flask import Flask, Response, abort, g, jsonify, request, send_from_directory
 
@@ -208,8 +210,38 @@ def V() -> Visitor:
     return g.get("visitor") or LOCAL
 
 
+def _own_host(host: str) -> bool:
+    """Is this how someone reaches a server on their own computer or Wi-Fi: localhost, an IP address, or a name of
+    the local network (no dot, or .local)? Anything else is another site's name pointed at this computer."""
+    name = (urlsplit(f"//{host}").hostname or "").rstrip(".")
+    try:
+        ipaddress.ip_address(name)
+        return True
+    except ValueError:
+        return bool(name) and ("." not in name or name.endswith((".localhost", ".local")))
+
+
+def _foreign_request() -> str | None:
+    """Why this request is refused, or None. Any web page can make the browser send requests here, and nothing but
+    the browser's own headers tells them from the app's: a request that changes something must come from the app's
+    own page. Programs (tests, curl) send neither header and are let through."""
+    if not app.config.get("MULTI") and not _own_host(request.host):
+        return "Open the simulator by localhost or this computer's address."
+    if request.method in ("GET", "HEAD", "OPTIONS"):
+        return None
+    site = request.headers.get("Sec-Fetch-Site")      # browsers send it over HTTPS and to localhost
+    origin = request.headers.get("Origin")
+    if site:
+        own = site in ("same-origin", "none")
+    else:                                             # plain HTTP on the Wi-Fi: the page's address must be ours
+        own = origin is None or urlsplit(origin).netloc.lower() == request.host.lower()
+    return None if own else "This request came from another website."
+
+
 @app.before_request
 def _before():
+    if why := _foreign_request():
+        return jsonify(error=why), 403
     pw = app.config.get("PASSWORD")
     if pw:                                 # one shared password (any user name), so strangers and bots stay out
         a = request.authorization
@@ -643,7 +675,47 @@ def careers_list() -> list[dict]:
     return sorted(out, key=lambda r: -r["updated"])
 
 
+def career_running(cid: str | None, v: Visitor | None = None) -> bool:
+    """Is a season of this career being played? It ends by saving the career it started with, so a change made
+    meanwhile would be undone. Ask with LOCK held: api_run starts a season under it."""
+    job = (v or V()).job
+    return bool(job and job.status == "running" and job.career and job.career == _safe(cid or ""))
+
+
 # ------------------------------------------------------------------------------------------------ where runs are kept
+
+def _retry(fn, tries: int = 20) -> None:
+    """fn(), again for about two seconds while Windows refuses because a file in the folder is being read."""
+    for i in range(tries):
+        try:
+            return fn()
+        except PermissionError:
+            if i == tries - 1:
+                raise
+            time.sleep(0.1)
+
+
+def replace_dir(dst: Path, write) -> None:
+    """Replace the folder dst with what write(folder) makes: written in full beside it first, then swapped in, so
+    that a failure leaves the old results as they were."""
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    tag = secrets.token_hex(4)
+    new, old = (dst.with_name(f".{dst.name}-{tag}.{k}") for k in ("new", "old"))
+    try:
+        write(new)
+        had = dst.exists()
+        if had:
+            _retry(lambda: dst.rename(old))
+        try:
+            _retry(lambda: new.rename(dst))
+        except OSError:
+            if had:
+                _retry(lambda: old.rename(dst))
+            raise
+    finally:
+        shutil.rmtree(new, ignore_errors=True)
+    shutil.rmtree(old, ignore_errors=True)
+
 
 def _run_dir(run: str | None) -> Path:
     """The last run, a saved one (by folder name) or a career's season ("career/<id>/<season>")."""

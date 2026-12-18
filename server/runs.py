@@ -23,6 +23,7 @@ class Job:
         self.controllers: dict | None = None    # two players: team name -> WaitingController (see ROOMS)
         self.winners: list = []                 # winner of each finished match (None: tie / no result)
         self.room: dict | None = None           # two players: the room the match belongs to
+        self.career: str | None = None          # a career's season: the career's folder name (career_running)
 
     def to_dict(self) -> dict:
         d = {"status": self.status, "title": self.title, "done": self.done, "total": self.total,
@@ -233,18 +234,14 @@ def _run(job: Job, params: dict, v: Visitor) -> None:
             raise Stopped()
         dests = [v] if job.room is None else _room_visitors(job.room)
         for i, dv in enumerate(dests):         # two players: everyone in the room sees these results
-            if dv.last.exists():
-                shutil.rmtree(dv.last)
             if i == 0:
-                save(res, dv.last)
+                replace_dir(dv.last, lambda d: save(res, d))
             else:
-                shutil.copytree(dests[0].last, dv.last)
+                replace_dir(dv.last, lambda d: shutil.copytree(dests[0].last, d))
         if params["mode"] == "career":           # into the career: its season folder, history and statistics
             label = _safe(car.season_label)
             d = v.careers / params["career"] / "seasons" / label
-            if d.exists():
-                shutil.rmtree(d)
-            shutil.copytree(v.last, d)
+            replace_dir(d, lambda new: shutil.copytree(v.last, new))
             car.record(res, run=f"career/{params['career']}/{label}")
             ipl = getattr(car, "ipl", None) and car.ipl_label()
             if ipl:                              # the IPL alongside a state career: auction and season, unwatched
@@ -257,9 +254,7 @@ def _run(job: Job, params: dict, v: Visitor) -> None:
                     r2["career"] = {"id": params["career"], "name": car.name, "season": f"IPL {ipl}"}
                     _augment(r2)
                     d2 = v.careers / params["career"] / "seasons" / folder
-                    if d2.exists():
-                        shutil.rmtree(d2)
-                    save(r2, d2)
+                    replace_dir(d2, lambda new: save(r2, new))
             car.advance()
             save_career(params["career"], car, v)
         job.status = "done"
@@ -639,6 +634,8 @@ def api_run():
                 return jsonify(error="Choose a team from this run to captain."), 400
             title += f" - you captain {cap}"
         job = v.job = Job(title, total)
+        if p.get("mode") == "career":
+            job.career = _safe(p.get("career"))
         if cap:
             manual = set(p["manual"]) & set(KINDS) if isinstance(p.get("manual"), list) else set(DEFAULT_KINDS)
             job.controller = WaitingController(cap, manual)

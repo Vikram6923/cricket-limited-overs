@@ -10,6 +10,9 @@ def _career_reply(cid: str, c: Career | None = None):
     return jsonify(id=cid, state=c.state(), careers=careers_list())
 
 
+SEASON_ON = "A season of this career is being played. Let it finish, or stop it, first."
+
+
 def _busy() -> bool:
     return V().busy()
 
@@ -57,17 +60,27 @@ def api_career():
 @app.post("/api/career/rename")
 def api_career_rename():
     d = request.get_json(force=True)
-    c = load_career(d.get("id"))
-    c.name = " ".join(str(d.get("name") or "").split())[:80] or c.name
-    save_career(d["id"], c)
+    with LOCK:
+        if career_running(d.get("id")):
+            return jsonify(error=SEASON_ON), 409
+        try:
+            c = load_career(d.get("id"))
+        except FileNotFoundError:
+            return jsonify(error="Unknown career."), 404
+        c.name = " ".join(str(d.get("name") or "").split())[:80] or c.name
+        save_career(d["id"], c)
     return _career_reply(d["id"], c)
 
 
 @app.post("/api/career/delete")
 def api_career_delete():
-    p = _career_path(request.get_json(force=True).get("id"))
-    if p.exists():
-        shutil.rmtree(p.parent)
+    cid = request.get_json(force=True).get("id")
+    with LOCK:
+        if career_running(cid):
+            return jsonify(error=SEASON_ON), 409
+        p = _career_path(cid)
+        if p.exists():
+            shutil.rmtree(p.parent)
     return jsonify(careers=careers_list())
 
 

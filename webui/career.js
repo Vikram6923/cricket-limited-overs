@@ -62,7 +62,8 @@ function drawCareers() {
     el.querySelector('[data-a="open"]').onclick = () => openCareer(id);
     el.querySelector('[data-a="delete"]').onclick = async () => {
       if (!confirm(`Delete the career “${c.name}” and all its seasons? This cannot be undone.`)) return;
-      META.careers = (await api('/api/career/delete', {id})).careers; drawCareers();
+      try { META.careers = (await api('/api/career/delete', {id})).careers; drawCareers(); }
+      catch (e) { toast(e.message, true); }         // a season of it is being played
     };
   });
 }
