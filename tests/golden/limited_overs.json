@@ -7,10 +7,10 @@
    "India T20 2024 won by 4 wickets (1 ball left) | 180/5, 183/6",
    "India T20 2024 won by 6 wickets (48 balls left) | 108/10, 112/4",
    "India T20 2024 won by 5 wickets (10 balls left) | 174/7, 176/5",
-   "Australia T20 2024 won by 6 wickets (7 balls left) | 145/9, 147/4",
+   "Australia T20 2024 won by 6 wickets (7 balls left) | 145/9, 146/4",
    "Australia T20 2024 won by 7 wickets (1 ball left) | 219/7, 222/3"
   ],
-  "sha256": "4cd3df1db6a502998e2847e379cf24c03ba888b47016f410231fca4393e104e8"
+  "sha256": "b9eed8476710d8612eb1c098bec3b63b4e74ce4005b63cc8f6f9e9419c977590"
  },
  "t20i_squads_venue": {
   "results": [
@@ -42,7 +42,7 @@
  },
  "t20i_rain": {
   "results": [
-   "England T20 2024 won by 4 wickets (11 balls left) | 127/9, 129/6",
+   "England T20 2024 won by 4 wickets (11 balls left) | 127/9, 128/6",
    "No result | 164/8, 13/0",
    "India T20 2024 won by 9 wickets (20 balls left) | 171/5, 175/1",
    "India T20 2024 won by 113 runs | 237/5, 124/10",
@@ -51,7 +51,7 @@
    "India T20 2024 won by 8 wickets (61 balls left) | 94/10, 95/2",
    "England T20 2024 won by 8 wickets (66 balls left) | 80/10, 85/2"
   ],
-  "sha256": "173d429dd3da7accd76e741d16336829f5d6ddfe3fb522f77395489081387951"
+  "sha256": "e046b4013db95fd7887eefa974b19fb6d8949ad64c9bf4b43d365b2ea42df0e7"
  },
  "odi_rain": {
   "results": [

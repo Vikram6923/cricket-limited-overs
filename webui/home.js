@@ -53,7 +53,7 @@ function drawHero() {
     <span class="qh-nm">${esc(pickName(tt[i], names))}</span></button>`;
   $('hero').innerHTML = `<p class="qh-tag">Captain a real ${fmtLabel(fmt)} side, ${test ? 'over by over, for five days' : 'ball by ball'}.</p>
     <div class="qh-vs">${side(0)}<span class="qh-v">v</span>${side(1)}</div>
-    <div class="seg qh-fmt" id="h-fmt">${HERO_FMTS.map(f => `<button data-f="${f}" class="${fmt === f ? 'on' : ''}">${fmtLabel(f)}</button>`).join('')}</div>
+    <div class="seg qh-fmt" id="h-fmt">${HERO_FMTS.map(f => `<button data-f="${f}" aria-pressed="${fmt === f}" class="${fmt === f ? 'on' : ''}">${fmtLabel(f)}</button>`).join('')}</div>
     <button class="btn go big qh-play" id="h-play">&#9654;&nbsp; Play</button>
     <button class="lnk qh-sim" id="h-sim">Just simulate the result &rsaquo;</button>
     <div class="err" id="h-err"></div>`;
@@ -88,14 +88,35 @@ function teamSheet(side) {
 }
 /* elements lent to a sheet (data-home = the id of the element they live in) go back before it changes */
 function sheetRescue() { document.querySelectorAll('#bsheet-in [data-home]').forEach(n => $(n.dataset.home).appendChild(n)); }
+let sheetOpener;
+const sheetControls = () => [...$('bsheet').querySelectorAll('button:not(:disabled),a[href],input:not(:disabled),select:not(:disabled),textarea,[tabindex="0"]')]
+  .filter(b => b.getClientRects().length && b.tabIndex >= 0);
 function openSheet(html) {
+  if (!sheetOpen()) sheetOpener = document.activeElement;
+  $('bsheet').inert = false;
+  for (const el of document.querySelectorAll('body > header, body > main, #tabbar')) el.inert = true;
   if (typeof coachHide === 'function') coachHide(false);
   sheetRescue();
   $('bsheet-in').innerHTML = html; $('bsheet').scrollTop = 0;
   $('bsheet').classList.add('on'); $('sheet-dim').classList.add('on');
+  queueMicrotask(() => {
+    if (!sheetOpen()) return;
+    $('bsheet').setAttribute('aria-label', $('bsheet-in').querySelector('h2,h3')?.textContent || 'Match options');
+    (sheetControls()[0] || $('bsheet')).focus({preventScroll: true});
+  });
 }
 function closeSheet() {
-  if (!$('bsheet')) return;
+  if (!$('bsheet') || !sheetOpen()) return;
+  for (const el of document.querySelectorAll('body > header, body > main, #tabbar')) el.inert = false;
+  $('bsheet').inert = true;
+  const opener = sheetOpener;
+  sheetOpener = null;
+  queueMicrotask(() => {
+    if (sheetOpen()) return;
+    const target = opener?.isConnected && opener !== document.body && opener.offsetWidth && !opener.disabled ? opener : $('cap-main');
+    if (target === $('cap-main') && (target.disabled || CAP.qid === 'sent')) CAP.focusDecision = true;
+    else target.focus({preventScroll: true});
+  });
   $('bsheet').classList.remove('on'); $('sheet-dim').classList.remove('on');
   sheetRescue();
   if (typeof CAP !== 'undefined') CAP.sheetKind = null;
@@ -134,7 +155,7 @@ function openPre() {
   Object.assign(PRE, {on: false, call: null, xi: false, phase: ''});
   setDisplayTeams(tt);
   $('pre-teams').innerHTML = `${badge(tt[0], 'lg')}<span class="qh-v">v</span>${badge(tt[1], 'lg')}`;
-  $('pre-line').innerHTML = `<b>${esc(dn(tt[0]))}</b> v <b>${esc(dn(tt[1]))}</b> · ${fmtLabel(fmt)}${fmt === 'test' ? ', five days' : ''} · ${esc(compName(fmt, cond.comp))} ${cond.year}`;
+  $('pre-line').innerHTML = `<b>${esc(dn(tt[0]))} (you)</b> v <b>${esc(dn(tt[1]))}</b> · ${fmtLabel(fmt)}${fmt === 'test' ? ', five days' : ''} · ${esc(compName(fmt, cond.comp))} ${cond.year}`;
   const kb = document.querySelector('#pre-len [data-l="key"]'), ab = document.querySelector('#pre-len [data-l="all"]');
   kb.title = fmt === 'test' ? 'You stop at the start of an innings and of a session, after a wicket, for the new ball and in the last hour'
     : 'You play the first over, the over after a wicket and the last 3 overs';
@@ -159,6 +180,7 @@ function preButtons() {
   $('pre-b').querySelectorAll('button').forEach(b => b.onclick = () => preCall(b.dataset.call));
 }
 async function preCall(call) {
+  if ($('c-fmt').value !== 'test' && (b3Pref() || b3BowlPref())) BAT3D.prepare();
   LIVE_AWAY = false;
   Object.assign(PRE, {call, phase: 'wait', t0: Date.now()});
   $('pre-b').innerHTML = ''; $('pre-q').textContent = ''; $('pre-err').textContent = '';
@@ -291,12 +313,40 @@ function syncSum() {
   if ($('su-sum').textContent !== v) $('su-sum').textContent = v;
 }
 
+// Only squad selection needs cross-format estimates. A team edit can replace
+// META.teams during this request, so never overwrite a newer list.
+let estimating = null, estimated = null;
+async function loadRosterEstimates() {
+  const teams = META.teams;
+  if (teams === estimated || teams === estimating) return;
+  estimating = teams;
+  try {
+    const full = await api('/api/teams?estimates=1');
+    if (META.teams !== teams) return;
+    META.teams = estimated = full;
+    showRoster('s-t1', 's-r1');
+    showRoster('s-t2', 's-r2');
+  } catch (err) {
+    if (META.teams === teams) toast('Rating estimates unavailable. Reopen setup to retry.', true);
+  } finally {
+    if (estimating === teams) estimating = null;
+  }
+}
 async function init() {
-  META = await api('/api/meta');
+  META = await api('/api/meta?quick=1');
   setLeagueInfo(META.league_info);
   drawModeTiles(); drawDoors();
   $('sheet-dim').onclick = closeSheet;
-  document.addEventListener('keydown', e => { if (e.key === 'Escape') closeSheet(); });
+  document.addEventListener('keydown', e => {
+    if (!sheetOpen()) return;
+    if (e.key === 'Escape') { e.preventDefault(); closeSheet(); }
+    if (e.key !== 'Tab') return;
+    const controls = sheetControls(), i = controls.indexOf(document.activeElement);
+    if (i < 0 || (e.shiftKey ? i === 0 : i === controls.length - 1)) {
+      e.preventDefault();
+      (controls[e.shiftKey ? controls.length - 1 : 0] || $('bsheet')).focus();
+    }
+  });
   document.querySelectorAll('.mode').forEach(b => b.onclick = () => setMode(b.dataset.mode));
   document.addEventListener('click', e => {
     const n = e.target.closest('[data-nav]'); if (n) { e.preventDefault(); navTo(n.dataset.nav); }

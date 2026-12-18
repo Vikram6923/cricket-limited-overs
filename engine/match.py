@@ -18,6 +18,7 @@ from . import captain, conditions
 from .ballmodel import BallModel
 from .data import FORMATS, Player, baseline, basics, phase_at, player
 from .stand_in import estimate_info
+from .ballmodel import winning_delivery
 from .scorebook import BatInns, BowlFig, Scorebook, dismissal_text, take_seen  # noqa: F401  (re-exported)
 from .situation import NORMAL_BARS, SHOT_BARS, Situation, ball_of, bat_quality, depth_table, shot_of, shot_q
 from .look import look
@@ -300,6 +301,8 @@ class Innings(Scorebook):
                                       shot.get("contact") if shot else None, shot.get("wide") if shot else None,
                                       shot.get("lbw") if shot else None, shot.get("feet") if shot else None,
                                       self.hand_ball(bowled, bowler, ph, shot.get("guess") if shot else None))
+            if self.target is not None:
+                o = winning_delivery(o, self.target - self.runs)
             wp0 = self.m.wp_batting(self)
             striker = self.striker.p
             if o.legal:                       # counted first so events carry the ball they happened on
@@ -772,7 +775,7 @@ class Match:
             if inn.target is None and not inn.super_over:
                 proj = round(inn.runs + sit.par_runs(inn.legal + inn.offset(), inn.wkts) * inn.par_k())
             items.append((team, "ball", {
-                "since": self.since(team, inn),
+                "since": self.since(team, inn), "delivery_n": len(inn.ball_log),
                 "side": "bat" if batting else "bowl", "phase": ph, "over": inn.legal // 6 + 1,
                 "ball": inn.legal % 6 + 1,
                 "this_over": list(seq), "free_hit": inn.free_hit, "projected": proj,

@@ -143,6 +143,22 @@ class Outcome:
     bye_kind: str = ""          # "b" | "lb" for those
 
 
+def winning_delivery(o: Outcome, needed: int) -> Outcome:
+    """End play at the winning penalty or completed run, before scoring or replay logging."""
+    if o.bat_runs + o.extra_runs < needed:
+        return o
+    penalty = int(o.extra in ("w", "nb"))
+    if penalty == needed:
+        return Outcome(legal=False, faced=o.faced, extra=o.extra, extra_runs=1)
+    if not o.ran:  # boundary allowance stands in full
+        return o
+    runs = needed - penalty
+    if o.bat_runs:
+        return Outcome(o.legal, o.faced, bat_runs=runs, extra=o.extra, extra_runs=penalty, ran=runs)
+    return Outcome(o.legal, o.faced, extra=o.extra, extra_runs=needed, ran=runs,
+                   byes=runs if o.byes else 0, bye_kind=o.bye_kind)
+
+
 def _pick(rng: random.Random, dist: dict) -> str:
     u = rng.random()
     acc = 0.0
@@ -230,8 +246,8 @@ class BallModel:
         u = rng.random()
         no_ball = None
         if ball is not None:                 # bowled by hand: the wide by where it went, the no-ball by his foot
-            wide = u < self.wide_given(ball, w / (1.0 + w))
-            no_ball = ball["nb"] and not wide
+            no_ball = ball["nb"]  # an overstep takes precedence over a wide line
+            wide = not no_ball and u < self.wide_given(ball, w / (1.0 + w))
         if wide is False and no_ball is None:   # decided in 3D: not a wide; a no-ball keeps its own rate
             w, tot = 0.0, 1.0 + nb
         if wide or (wide is None and u < w / tot):

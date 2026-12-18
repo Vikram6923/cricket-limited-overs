@@ -337,7 +337,8 @@ def api_meta():
                         for k, c in first_class.competitions().items()],
         "years": {f: [history.first_year(f), history.last_year(f)] for f in FMTS},
         "test_hosts": sorted(test_grounds()),          # nations with Test grounds (a series' host)
-        "teams": with_estimates(load_teams()), "has_results": (V().last / "summary.json").exists(), "saved": saved_runs(),
+        "teams": load_teams() if request.args.get("quick") == "1" else with_estimates(load_teams()),
+        "has_results": (V().last / "summary.json").exists(), "saved": saved_runs(),
         "careers": careers_list(),
         "test_career": {"years": test_career.start_years(),
                         "nations": {str(y): test_career.nations_in(y) for y in test_career.start_years()}},
@@ -413,7 +414,8 @@ def api_nations():
 
 @app.get("/api/teams")
 def api_teams():
-    return jsonify(load_teams())
+    teams = load_teams()
+    return jsonify(with_estimates(teams) if request.args.get("estimates") == "1" else teams)
 
 
 @app.post("/api/team")
@@ -427,21 +429,28 @@ def api_team_save():
         return jsonify(error="A team needs 11 to 15 players."), 400
     if len({p["id"] for p in ps}) != len(ps):
         return jsonify(error="A player is in the team twice."), 400
-    teams = [t for t in load_teams() if t["name"] != (d.get("replace") or name)]
-    if any(t["name"] == name for t in teams):
-        return jsonify(error=f"There is already a team called {name!r}."), 400
-    if (cap := _limit("teams")) and len(teams) >= cap:
-        return jsonify(error=f"You can keep up to {cap} teams here: delete one first."), 400
-    teams.append({"name": name, "players": [{"id": p["id"], "name": p["name"]} for p in ps]})
-    save_teams(teams)
+    with V().teams_lock:
+        teams = load_teams()
+        original = d.get("replace")
+        if original:
+            if not any(t["name"] == original for t in teams):
+                return jsonify(error="The original team no longer exists. Reload your teams."), 409
+            teams = [t for t in teams if t["name"] != original]
+        if any(t["name"] == name for t in teams):
+            return jsonify(error=f"There is already a team called {name!r}."), 400
+        if (cap := _limit("teams")) and len(teams) >= cap:
+            return jsonify(error=f"You can keep up to {cap} teams here: delete one first."), 400
+        teams.append({"name": name, "players": [{"id": p["id"], "name": p["name"]} for p in ps]})
+        save_teams(teams)
     return jsonify(teams=teams)
 
 
 @app.post("/api/team/delete")
 def api_team_delete():
     name = request.get_json(force=True).get("name")
-    teams = [t for t in load_teams() if t["name"] != name]
-    save_teams(teams)
+    with V().teams_lock:
+        teams = [t for t in load_teams() if t["name"] != name]
+        save_teams(teams)
     return jsonify(teams=teams)
 
 

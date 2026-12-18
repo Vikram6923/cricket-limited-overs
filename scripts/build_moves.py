@@ -65,6 +65,11 @@ SH = {"L": np.array([0.2, 0.48, 0.0]), "R": np.array([-0.2, 0.48, 0.0])}   # the
 # last frame (he ends standing), 'low' under the lower ankle most of the time (a run))
 MOVES = {
     "getup": ("140_01", 1.9, 4.6, "head", "last"),        # face down after a dive, up on his feet
+    # Trim the standing lead-in and the walk after stopping. The runtime
+    # subtracts the horizontal root so the game's intercept remains authoritative.
+    "fieldStart": ("127_04", 2.3, 3.4, "face", "low"),
+    "fieldRun": ("127_07", 0, 1.16, "face", "low"),
+    "fieldStop": ("127_05", 0.4, 1.5, "face", "low"),
 }
 # a frame: pelvis 3 + 4, spine 4, head 4, then per side (L, R): ankle 3, foot 4, knee 3; then per side: hand 3,
 # elbow 3 (both in the chest's frame)
@@ -243,7 +248,7 @@ def write(path: Path, moves: dict, note: str, fps: int) -> None:
 def main() -> None:
     moves = {}
     for name, (cid, t0, t1, heading, floor) in MOVES.items():
-        F, meta = frames(cid, t0, t1, heading, floor)
+        F, meta = frames(cid, t0, t1, heading, floor, hold=name.startswith("field"))
         moves[name] = {**meta, "n": len(F), "f": [round(float(x), 3) for x in F.reshape(-1)]}
         print(f"{name}: {cid} {t0}-{t1} s, {len(F)} frames")
     write(OUT, moves, "made by scripts/build_moves.py from CMU motion capture (mocap.cs.cmu.edu); see the README's Credits", FPS)

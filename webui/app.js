@@ -49,4 +49,15 @@ document.addEventListener('mouseout', e => {
 });
 document.addEventListener('scroll', () => hidePop(true), true);
 
-init().catch(e => { document.body.innerHTML = `<div style="padding:30px;color:#f85149">Could not start the UI: ${esc(e.message)}</div>`; });
+async function startUI() {
+  try {
+    await init();
+  } catch (err) {
+    $('hero').innerHTML = `<div class="boot-state" role="alert"><strong>Could not load teams</strong><span>${esc(err.message)}</span><button class="btn go">Retry</button></div>`;
+    $('hero').querySelector('button').onclick = () => {
+      $('hero').innerHTML = '<div class="boot-state" role="status">Loading teams…</div>';
+      startUI();
+    };
+  }
+}
+startUI();

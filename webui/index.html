@@ -6,6 +6,7 @@
 <title>Limited Overs · Cricket Simulator</title>
 <meta name="theme-color" content="#060a12">
 <link rel="stylesheet" href="/ui/style.css">
+<link rel="stylesheet" href="/ui/play.css">
 </head>
 <body>
 <header class="top">
@@ -471,7 +472,7 @@
 
   <!-- home: quick match, jump back in, every mode -->
   <section class="view on" id="v-home"><div class="wrap home2">
-    <div class="qh" id="hero"></div>
+    <div class="qh" id="hero"><div class="boot-state" role="status"><strong>Loading teams…</strong><span>Preparing match conditions</span></div></div>
     <div id="home-cont"></div>
     <div class="doors" id="home-doors"></div>
     <div class="full-only"><div class="sec-h"><h2>All modes</h2></div>
@@ -495,7 +496,7 @@
       <div class="pre-line" id="pre-line"></div>
     </div>
     <div class="pre-row"><span id="pre-xi-t">Your XI: suggested <b class="ok">&#10003;</b></span><button class="btn sec sm" id="pre-xi">Change XI</button></div>
-    <div class="pre-row"><span>Length</span><div class="seg" id="pre-len"><button data-l="key" title="You play the first over, the over after a wicket and the last 3 overs">Key moments</button><button data-l="all">Every ball</button></div></div>
+    <div class="pre-row"><span>How often you play</span><div class="seg" id="pre-len"><button data-l="key" title="You play the first over, the over after a wicket and the last 3 overs">Key moments</button><button data-l="all">Every ball</button></div></div><p id="pre-help" class="muted small"></p>
     <div class="card pre-toss">
       <div class="coin" id="pre-coin">H</div>
       <div class="pre-q" id="pre-q">Call the toss</div>
@@ -545,6 +546,7 @@
       <div class="cl-side">
         <div class="cl-over"><span class="lb">This over</span><span class="cl-chips" id="cap-over"></span></div>
         <div class="cl-cards" id="cap-cards"></div>
+        <div id="cap-last" hidden role="status" aria-atomic="true"></div>
         <div class="cl-bars" id="cap-bars"></div>
         <div class="cl-act" id="cap-act">
           <button class="btn go" id="cap-main">&#9654;&nbsp; Next ball <kbd class="full-only">Space</kbd></button>
@@ -762,9 +764,9 @@
   <button data-nav="builder"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M17 8v6M14 11h6"/></svg>Teams</button>
   <button data-nav="saved"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6 3h12v18l-6-4-6 4z"/></svg>Saved</button>
 </nav>
-<div class="toast" id="toast"></div>
+<div class="toast" id="toast" role="status"></div>
 <div class="sheet-dim" id="sheet-dim"></div>
-<div class="bsheet" id="bsheet"><div class="grab"></div><div id="bsheet-in"></div></div>
+<div class="bsheet" id="bsheet" inert role="dialog" aria-modal="true" aria-label="Match options" tabindex="-1"><div class="grab"></div><div id="bsheet-in"></div></div>
 <div id="popover"></div>
 <div class="coach" id="coach" role="dialog" aria-live="polite" hidden></div>
 <script src="/ui/teams.js"></script>

@@ -90,7 +90,7 @@ class WaitingController(Controller):
         self.pending: dict | None = None
         self.clock = dict(clock or {})         # kind -> seconds to answer (None / missing = no limit)
         self._n = 0
-        self._event = threading.Event()
+        self._condition = threading.Condition()
         self._reply = None
         self._cancelled = False
 
@@ -99,43 +99,50 @@ class WaitingController(Controller):
         return self.wait()
 
     def post(self, question: dict) -> None:
-        self._n += 1
-        self._reply = None
-        self._event.clear()
-        secs = self.clock.get(question.get("kind"))
-        self._deadline = time.time() + secs if secs else None
-        self.pending = {"id": self._n, **question, "context": dict(self.context),
-                        "seconds": secs or None, "deadline": self._deadline}
+        with self._condition:
+            if self._cancelled:
+                raise Cancelled()
+            self._n += 1
+            self._reply = None
+            secs = self.clock.get(question.get("kind"))
+            self._deadline = time.time() + secs if secs else None
+            self.pending = {"id": self._n, **question, "context": dict(self.context),
+                            "seconds": secs or None, "deadline": self._deadline}
 
     def wait(self):
-        while not self._event.wait(0.25 if not self._deadline else
-                                   max(0.005, min(0.25, self._deadline - time.time()))):
+        with self._condition:
+            while self.pending is not None:
+                left = self._deadline - time.time() if self._deadline else None
+                if left is not None and left <= 0:
+                    self.pending = None
+                    break
+                self._condition.wait(left)
             if self._cancelled:
-                self.pending = None
                 raise Cancelled()
-            if self._deadline and time.time() > self._deadline:    # out of time: the computer's choice
-                self.pending = None
-                return None
-        self.pending = None
-        return self._reply
+            return self._reply
 
     def answer(self, qid: int, choice=None, auto: dict | None = None, skip: str | None = None) -> bool:
         """Reply to question `qid`: the choice (None = the computer's), decision kinds to hand to / take back from
         the computer ({kind: True = computer}), and a skip ("innings", "match", "all")."""
-        q = self.pending
-        if not q or q["id"] != qid:
-            return False
-        for k, v in (auto or {}).items():
-            if k in KINDS:
-                (self.manual_kinds.discard if v else self.manual_kinds.add)(k)
-        s = self.skip
-        if q.get("kind") == "result" and s and s["scope"] != "all" and s["match"] == q.get("match_key"):
-            self.skip = None               # that match is over: the skip no longer applies (nor is it reported)
-        if skip in ("innings", "match", "all"):
-            self.skip = {"scope": skip, "match": q.get("match_key"), "innings": q.get("innings")}
-        self._reply = choice
-        self._event.set()
-        return True
+        with self._condition:
+            q = self.pending
+            if not q or q["id"] != qid or (self._deadline and time.time() >= self._deadline):
+                return False
+            for k, v in (auto or {}).items():
+                if k in KINDS:
+                    (self.manual_kinds.discard if v else self.manual_kinds.add)(k)
+            s = self.skip
+            if q.get("kind") == "result" and s and s["scope"] != "all" and s["match"] == q.get("match_key"):
+                self.skip = None               # that match is over: the skip no longer applies (nor is it reported)
+            if skip in ("innings", "match", "all"):
+                self.skip = {"scope": skip, "match": q.get("match_key"), "innings": q.get("innings")}
+            self._reply = choice
+            self.pending = None
+            self._condition.notify_all()
+            return True
 
     def cancel(self) -> None:
-        self._cancelled = True
+        with self._condition:
+            self._cancelled = True
+            self.pending = None
+            self._condition.notify_all()

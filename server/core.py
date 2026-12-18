@@ -164,6 +164,7 @@ class Visitor:
 
     def __init__(self, vid: str, root: Path | None = None):
         self.id, self.root = vid, root
+        self.teams_lock = threading.RLock()
         self.job: Job | None = None
         self.draft: Draft | None = None     # the draft in progress (or just finished, waiting for its league)
         self.auction: Auction | None = None  # the auction in progress (or just finished, waiting for its league)
@@ -378,7 +379,12 @@ def load_teams(v: Visitor | None = None) -> list[dict]:
     """A person's saved teams. The file starts as a copy of the default teams; default teams added to the
     program later (the Test sides) are added to it once. teams_seen.json beside it lists the defaults already
     offered, so a default the person deleted stays deleted."""
-    p = (v or V()).teams_file
+    v = v or V()
+    with v.teams_lock:
+        return _read_teams(v.teams_file)
+
+
+def _read_teams(p: Path) -> list[dict]:
     if not p.exists():
         p.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(TEAMS_DEFAULT, p)

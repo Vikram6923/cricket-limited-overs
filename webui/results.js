@@ -3,16 +3,25 @@
 
 /* ───────────────────────── results ───────────────────────── */
 let R = null, CUR_MATCH = 0;
-const MCACHE = {};
+let MCACHE = {}, resultRequest = 0;
 let R_RUN = '';                        // '' = the last run, else the saved run's id
 const runQ = () => R_RUN ? '?run=' + encodeURIComponent(R_RUN) : '';
 async function showResults(run) {
   clearTimeout(POLL_T);
-  R_RUN = typeof run === 'string' ? run : '';
-  try { R = await api('/api/results' + runQ()); } catch (e) { toast(e.message, true); showView('v-home'); return; }
+  const request = ++resultRequest;
+  const id = typeof run === 'string' ? run : '';
+  try {
+    const result = await api('/api/results' + (id ? '?run=' + encodeURIComponent(id) : ''));
+    if (request !== resultRequest) return;
+    R = result;
+    R_RUN = id;
+  } catch (e) {
+    if (request === resultRequest) { toast(e.message, true); showView('v-home'); }
+    return;
+  }
   if (R.captaincy_by) R.captaincy = (mpOn() && MP.team && R.captaincy_by[MP.team]) || null;   // two players: your own report
   $('r-mp').style.display = mpOn() && R.mode === 'mp' && !R_RUN ? '' : 'none';
-  for (const k in MCACHE) delete MCACHE[k];
+  MCACHE = {};
   showView('v-results');
   $('last-btn').style.display = '';
   const fmt = fmtLabel(R.format), tests = R.format === 'test';
@@ -248,9 +257,21 @@ async function showMatch(i) {
   const f = M[i];
   $('m-sel').value = i; $('m-prev').disabled = i === 0; $('m-next').disabled = i === M.length - 1;
   $('m-body').innerHTML = '<div class="muted">Loading…</div>';
-  if (!MCACHE[f.match_no]) MCACHE[f.match_no] = api('/api/match/' + f.match_no + runQ());
-  const d = await MCACHE[f.match_no];
-  if (CUR_MATCH !== i) return;
+  const cache = MCACHE;
+  const current = () => cache === MCACHE && CUR_MATCH === i;
+  const pending = cache[f.match_no] ??= api('/api/match/' + f.match_no + runQ());
+  let d;
+  try {
+    d = await pending;
+  } catch (e) {
+    if (cache[f.match_no] === pending) delete cache[f.match_no];
+    if (!current()) return;
+    const body = $('m-body');
+    body.innerHTML = `<p role="alert">Could not load the scorecard. ${esc(e.message)}</p><button class="btn sec">Retry</button>`;
+    body.querySelector('button').onclick = () => showMatch(i);
+    return;
+  }
+  if (!current()) return;
   MC = {c: d.card, d, f, inn: 0};
   drawMatchCentre();
 }

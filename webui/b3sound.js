@@ -8,7 +8,28 @@
 
 const SND = (() => {
   const KEY = 'bat3d.sound';
-  let ctx = null, out = null, noise = null, amb = null;
+  let ctx = null, out = null, noise = null, amb = null, master = null, bed = null;
+  let level = 90;
+  try {
+    const saved = Number(localStorage.getItem(KEY + '.volume') ?? 90);
+    if (saved >= 0 && saved <= 100) level = saved;
+  } catch (e) { /* private window */ }
+  function mix() {
+    if (master) master.gain.setTargetAtTime(on ? level / 100 : 0, ctx.currentTime, .012);
+  }
+  function setVolume(n) {
+    if (!Number.isFinite(n)) return;
+    level = Math.min(100, Math.max(0, n));
+    mix();
+    try { localStorage.setItem(KEY + '.volume', level); } catch (e) { /* private window */ }
+  }
+  function duck() {
+    if (!bed) return;
+    const now = ctx.currentTime;
+    bed.cancelScheduledValues(now);
+    bed.setTargetAtTime(.013, now, .005);
+    bed.setTargetAtTime(.045, now + .14, .12);
+  }
   let on = (() => { try { return localStorage.getItem(KEY) !== '0'; } catch (e) { return true; } })();
 
   function init() {
@@ -18,8 +39,8 @@ const SND = (() => {
     try { ctx = new AC(); } catch (e) { return null; }
     out = ctx.createDynamicsCompressor();                // keeps a six's crack and the crowd from clipping
     out.threshold.value = -10; out.ratio.value = 4;
-    const g = ctx.createGain(); g.gain.value = 0.9;
-    out.connect(g); g.connect(ctx.destination);
+    master = ctx.createGain(); master.gain.value = level / 100;
+    out.connect(master); master.connect(ctx.destination);
     noise = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
     const d = noise.getChannelData(0);
     let s = 12345;                                       // the same noise every time
@@ -70,6 +91,7 @@ const SND = (() => {
     vibrate(kind === 'middle' ? 28 : kind === 'block' ? 16 : kind === 'edge' ? 10 : 0);
     if (!ready()) return;
     const t = ctx.currentTime + 0.005, p = Math.max(0.2, Math.min(1, power));
+    duck();
     const tune = 0.97 + 0.06 * Math.random();              // no two bats (nor two hits) quite the same
     if (kind === 'middle') {
       burst(t, 'bandpass', 1900 + 900 * p, 0.9, 0.55 + 0.35 * p, 0.0005, 0.0025);     // the contact click
@@ -108,6 +130,7 @@ const SND = (() => {
   }
   /* the stumps hit: wood on wood, and the bails */
   function stumps() {
+    duck();
     vibrate([40, 50, 40]);
     if (!ready()) return;
     const t = ctx.currentTime + 0.005;
@@ -133,11 +156,11 @@ const SND = (() => {
   }
   /* the murmur of a crowd under everything while the view is up */
   function ambient(play) {
-    if (!play) { if (amb) { try { amb.stop(); } catch (e) { /* stopped */ } amb = null; } return; }
+    if (!play) { bed = null; if (amb) { try { amb.stop(); } catch (e) { /* stopped */ } amb = null; } return; }
     if (amb || !ready()) return;
     const src = ctx.createBufferSource(); src.buffer = noise; src.loop = true;
     const fl = ctx.createBiquadFilter(); fl.type = 'lowpass'; fl.frequency.value = 550;
-    const g = ctx.createGain(); g.gain.value = 0.045;
+    const g = ctx.createGain(); bed = g.gain; bed.value = 0.045;
     src.connect(fl); fl.connect(g); g.connect(out); src.start(); amb = src;
   }
   function vibrate(p) {
@@ -147,8 +170,9 @@ const SND = (() => {
   }
   function set(v) {
     on = !!v;
+    mix();
     try { localStorage.setItem(KEY, on ? '1' : '0'); } catch (e) { /* private window */ }
     if (!on) ambient(false); else wake();
   }
-  return {wake, bat, bounce, step, stumps, crowd, ambient, set, isOn: () => on};
+  return {wake, bat, bounce, step, stumps, crowd, ambient, set, setVolume, volume: () => level, isOn: () => on};
 })();

@@ -175,7 +175,10 @@ const B3BODY = (() => {
     }
     for (const [s] of SIDES) {
       const hand = f.spine.localToWorld(vec('h' + s).clone()), elbow = f.spine.localToWorld(vec('e' + s).clone());
-      if (reach && reach.k === s && reach.w > 0) hand.lerp(reach.to, reach.w);
+      if (reach && reach.k === s && reach.w > 0) {
+        if (reach.offset) hand.addScaledVector(reach.offset, reach.w);
+        else hand.lerp(reach.to, reach.w);
+      }
       mid.copy(f['sh' + s].getWorldPosition(V())).add(hand).multiplyScalar(0.5);
       ik2(f['sh' + s], f['el' + s], hand, pole.copy(elbow).sub(mid), L.upper, L.fore);
     }
@@ -202,6 +205,37 @@ const B3BODY = (() => {
       if (j === 'pelvis') o.position.copy(par.worldToLocal(from.p.clone().lerp(now.p, w)));
       o.updateMatrixWorld(true);
     }
+  }
+
+  // Root travel belongs to the intercept planner. Layer the three CMU
+  // actions in that moving frame and leave the final reach to the caller.
+  // Absolute distance and time keep the strides identical on replay seeks.
+  function fieldRun(f, elapsed, distance, remaining, stopping) {
+    if (!MOVES.fieldStart || !MOVES.fieldRun || !MOVES.fieldStop) return false;
+    const sample = (key, t) => play(f, key, t, null, moveRoot(key, t));
+    const mix = (key, t, w) => {
+      if (w <= 0) return;
+      if (w < 1) f.fieldPose = grab(f, f.fieldPose);
+      sample(key, t);
+      if (w < 1) blend(f, f.fieldPose, w);
+    };
+    // The first strides build up to a running cycle. Cross-fade overlapping
+    // parts of the two recorded strides at the seam of each loop.
+    const sprint = smooth((distance - 1.05) / 1.05);
+    if (sprint < 1) sample('fieldStart', Math.min(1.06, 0.12 + elapsed * 1.42));
+    if (sprint > 0) {
+      const period = 19 / 30, phase = ((distance - 1.05) / 3.65 % 1) * period;
+      const start = 0.1, overlap = 0.15;
+      if (sprint < 1) f.startPose = grab(f, f.startPose);
+      sample('fieldRun', start + phase);
+      if (phase < overlap) mix('fieldRun', start + phase + period, 1 - smooth(phase / overlap));
+      if (sprint < 1) blend(f, f.startPose, sprint);
+    }
+    if (stopping) {
+      const brake = smooth((0.49 - remaining) / 0.23) * smooth(elapsed / 0.2);
+      mix('fieldStop', 0.64 - remaining, brake);
+    }
+    return true;
   }
 
   /* standing: crouch 0 (upright) to 1 (the keeper's squat), feet spread, hands: side, ready, up, front, keeper, kfront,
@@ -310,7 +344,12 @@ const B3BODY = (() => {
       const fz = f[D.arm > 0 ? 'ankleL' : 'ankleR'].getWorldPosition(V()).z, back = Math.max(0, fz - (D.crease + 0.02));
       D.z0 -= back; D.hand.z -= back;
     }
+    // Correct only the residual fitting error. Pulling the hand towards a
+    // stationary point here used to cancel nearly all its release velocity.
+    D.releaseOffset = V(0, D.rel.y - p.y, 0);
     D.fit = false; f.ftStart = false;
+    bowl(f, 0, D, 0);
+    D.hand.copy(hand());
   }
   /* the captured action for this bowler (b3bowl.json): by arm, pace or spin, and the kind of each */
   function bowlMove(D) {
@@ -318,10 +357,14 @@ const B3BODY = (() => {
     return MOVES[name] && MOVES[name].rel !== undefined ? name : null;
   }
   /* the captured action's moments (b3bowl.json's ev: scripts/build_moves.py), in seconds from the release: the back
-     foot and the front foot landing in the delivery stride; null for the coded action or a file without them */
+     foot and the front foot landing in the delivery stride. The procedural action has its own contact times. */
   function bowlEvents(D) {
     const M = MOVES[D.move === undefined ? bowlMove(D) : D.move];
-    return M && M.ev && M.rel !== undefined ? {bfc: M.ev.bfc - M.rel, ffc: M.ev.ffc - M.rel} : null;
+    if (!M) {
+      const K = KIND[D.spin ? 'spin' : 'pace'];
+      return {bfc: K.tBF, ffc: K.tFF};
+    }
+    return M.ev && M.rel !== undefined ? {bfc: M.ev.bfc - M.rel, ffc: M.ev.ffc - M.rel} : null;
   }
   /* the captured action at tau from the release: the move's own run-up, played so that its pelvis is at (x0, z0) at
      the release. After it the bowler turns off the pitch, his heading easing round by `veer` (the way his hips
@@ -363,12 +406,12 @@ const B3BODY = (() => {
     g.position.set(wx, 0, wz);                        // the figure's place: under his hips
     const bk = D.arm > 0 ? 'R' : 'L';
     // the hand meets the ball's first point at the release (the move's hand is the actor's, on our arm)
-    const w = D.fit ? 0 : clamp(1 - Math.abs(tau) / 0.05, 0, 1);
-    play(f, name, M.rel + tc, {k: bk, to: D.hand || D.rel, w}, p);
+    const reach = D.fit ? null : {k: bk, offset: D.releaseOffset, w: smooth(1 - Math.abs(tau) / 0.08)};
+    play(f, name, M.rel + tc, reach, p);
     if (run < FROM_STAND) {                          // from standing at his mark into the run
       stand(f, {look: V(0, 0.8, 0)});
       const st = grab(f, f.leadIn || (f.leadIn = {q: {}, p: V()}));
-      play(f, name, M.rel + tc, {k: bk, to: D.hand || D.rel, w}, p);
+      play(f, name, M.rel + tc, reach, p);
       blend(f, st, smooth(run / FROM_STAND));
     }
     if (tau > end) {                                  // standing, once the move is over
@@ -387,10 +430,13 @@ const B3BODY = (() => {
     g.position.set(at.x, 0, at.z);
     g.rotation.set(0, 0, 0);
     const look = V(0, 0.8, 0);
-    if (tau < K.tB) {
+    let approach;
+    if (tau < K.tB + 0.11) {
       const k = D.runup ? clamp((tau + D.runup) / 0.4, 0, 1) : 1;     // from standing at his mark
       if (k <= 0) { f.ph = 0; stand(f, {look}); } else gait(f, dt, at.v * k, {lean: 0.05 * k, look});
-      return;
+      if (tau < K.tB) return;
+      approach = grab(f, f.approach);
+      f.approach = approach;
     }
     // where the feet land (world z): the front foot just behind the hips at the release (the hand is let go about
     // half a metre in front of it, so the heel is behind the popping crease), the back foot a stride behind
@@ -403,10 +449,11 @@ const B3BODY = (() => {
       const k = (tau - K.tB) / (K.tBF - K.tB), e = smooth(k);
       P.hip = V(0, 0.88 + K.rise * Math.sin(Math.PI * k), 0);
       yaw = -arm * 1.25 * e; twist = -arm * 0.25 * e; lean = lerp(0.12, -0.2, e);
-      P['foot' + fk] = V(sf * 0.1, L.ankle + 0.1 + 0.32 * Math.sin(Math.PI * Math.min(1, k * 1.3)), 0.22);
+      P['foot' + fk] = V(sf * 0.1, L.ankle + 0.1 + 0.32 * smooth(k), 0.22);
+      P['fyaw' + fk] = -arm * 0.9 * e;
       const land = toL(at.x + sb * 0.05 * s, L.ankle, bfW);
       P['foot' + bk] = V(sb * 0.1, L.ankle + 0.12 * Math.sin(Math.PI * k), -0.12).lerp(land, smooth((k - 0.55) / 0.45));
-      P['fyaw' + bk] = yaw;
+      P['fyaw' + bk] = -arm * 1.3 * e;
       th = lerp(0.35, thB, e);
       front = V(sf * 0.45, lerp(0.2, 0.85, e), lerp(0.25, 0.05, e));
     } else if (tau < 0.2) {                              // the delivery stride, the release, the first step after it
@@ -427,16 +474,33 @@ const B3BODY = (() => {
       roll = -arm * 0.22 * Math.sin(Math.PI * clamp(k, 0, 1.4) / 1.4);
       P.hip = V(0, 0, 0);
       // the hips drop into the stride; as the front foot comes down the back heel lifts and the toe drags
-      P.hip.y = Math.max(0.78, Math.min(0.9, maxHip(P.hip, yaw, {[bk]: kf < 0.6 ? P['foot' + bk] : null, [fk]: kf >= 1 ? P['foot' + fk] : null})));
+      const support = Math.max(0.78, Math.min(0.9, maxHip(P.hip, yaw, {[bk]: P['foot' + bk]})));
+      const planted = Math.max(0.78, Math.min(0.9, maxHip(P.hip, yaw, {[fk]: P['foot' + fk]})));
+      P.hip.y = lerp(lerp(0.88, support, smooth(kf * 4)), planted, smooth((kf - 0.55) / 0.45));
       // the arm: coiled at the back foot landing, then hurried over to the release (it speeds up), then through
-      th = tau < 0 ? thB + (K.thR - thB) * smooth(k) ** 1.6 : K.thR + 2.2 * (1 - (1 - Math.min(1, tau / 0.3)) ** 2);
+      // Match angular velocity across release. A pace arm accelerates
+      // through the top faster than a spinner's shorter action.
+      const power = D.spin ? 2 : 3;
+      const tangent = -K.tBF * 2.2 * power / 0.3;
+      th = tau < 0 ? thB + (K.thR - thB) * smooth(k) + tangent * k * k * (k - 1)
+        : K.thR + 2.2 * (1 - (1 - tau / 0.3) ** power);
       front = tau < 0 ? V(sf * 0.45, 0.85, 0.05).lerp(V(sf * 0.28, 0.0, -0.12), smooth(k * 1.1)) : V(sf * 0.28, 0.0, -0.12);
     } else {                                             // running on, slowing, peeling away
-      if (!f.ftStart) { f.ftStart = true; f.ph = arm > 0 ? 0.5 : 0; }
+      // Reconstruct the last delivery pose also on replay seeks and dropped
+      // frames. Keep its planted feet fixed while weight passes to the jog.
+      let finish;
+      if (tau < 0.36) {
+        bowl(f, 0.2 - 1e-7, D, 0);
+        finish = grab(f, f.finish);
+        f.finish = finish;
+        g.position.set(at.x, 0, at.z);
+      }
+      f.ph = (arm > 0 ? 0.5 : 0) + 0.8 * (tau - 0.2) +
+        0.185 * K.vA * 0.5 * (tau - 0.2) * (1 - (tau + 0.2) / (2 * FT));
       g.rotation.y = Math.atan2(D.veer * 0.45, 1) * (1 - smooth((tau - 1.3) / 0.6));
       // the momentum carries him on bent forward over the front leg, straightening up as he slows
       const lean2 = lerp(0.75, 0, smooth((tau - 0.2) / 1.4));
-      if (at.v > 0.35) gait(f, dt, at.v, {lean: lean2, look});
+      if (at.v > 0.35) gait(f, 0, at.v, {lean: lean2, look});
       else stand(f, {look, lean: 0.08});
       const wA = 1 - smooth((tau - 0.75) / 0.35);       // the arm finishes across the body, then swings again
       if (wA > 0) {
@@ -446,6 +510,7 @@ const B3BODY = (() => {
         ik2(f['sh' + bk], f['el' + bk], h, V(sb, 0, 0).applyQuaternion(g.quaternion), L.upper, L.fore);
         g.updateMatrixWorld(true);
       }
+      if (finish) blend(f, finish, smooth((tau - 0.2) / 0.16));
       return;
     }
     P.yaw = yaw; P.twist = twist; P.lean = lean; P.roll = roll;
@@ -456,11 +521,12 @@ const B3BODY = (() => {
     const across = tau > 0 ? arm * 0.6 * smooth(tau / 0.3) : 0;
     P['hand' + bk] = fig => {
       let h = fig['sh' + bk].getWorldPosition(V()).addScaledVector(armDir(th, across), ARM * s * 0.97);
-      if (!D.fit) h = h.lerp(D.rel, clamp(1 - Math.abs(tau) / 0.06, 0, 1));
+      if (!D.fit && D.releaseOffset) h.addScaledVector(D.releaseOffset, smooth(1 - Math.abs(tau) / 0.08));
       return h;
     };
     P['pole' + bk] = V(sb, -0.2, 0.2);
     solve(f, P);
+    if (approach) blend(f, approach, smooth((tau - K.tB) / 0.11));
   }
 
   /* the batter: hands on the handle (top and bottom, world), the ankles (front and back, world, with their yaw in
@@ -1069,6 +1135,6 @@ const B3BODY = (() => {
     }
   }
 
-  return {init, rig, ik2, solve, moves, hasMove, moveTime, moveRoot, bowlMove, bowlEvents, runupTime, play, grab, blend, stand, gait, bowl, bowlerAt, fitBowler, batter, throwArm, L, KIND, model, look, kit, dress, reshape, wear, grip, headGroup, capHair, headFit, stature, fitGear, undress, cullRound, detail};
+  return {init, rig, ik2, solve, moves, hasMove, moveTime, moveRoot, bowlMove, bowlEvents, runupTime, play, grab, blend, stand, gait, fieldRun, bowl, bowlerAt, fitBowler, batter, throwArm, L, KIND, model, look, kit, dress, reshape, wear, grip, headGroup, capHair, headFit, stature, fitGear, undress, cullRound, detail};
 })();
 if (typeof module !== 'undefined') module.exports = B3BODY;

@@ -162,7 +162,7 @@ class _Runner:
             for f in futures:               # a cancelled run (on_match raised): drop the matches not started
                 f.cancel()
 
-    def play(self, a: dict, b: dict, stage: str, knockout: bool = False) -> dict:
+    def play(self, a: dict, b: dict, stage: str, knockout: bool = False, higher: str | None = None) -> dict:
         no = len(self.cards) + 1
         venue = self.venue_for(a["name"], knockout)
         for ctl in self.control.values():
@@ -170,22 +170,25 @@ class _Runner:
         card = simulate_match(a, b, fmt=self.fmt, comp=self.comp, year=self.year, venue=venue,
                               seed=_seed(self.seed, no), rain_on=self.rain, control=self.control,
                               skill=self.skill)
+        if knockout:
+            winner = higher or a["name"]
+            loser = b["name"] if winner == a["name"] else a["name"]
         if knockout and card["result"]["type"] == "no_result":
-            # reserve day; if that is washed out too, the higher-placed side (named first) goes through
+            # reserve day; if that is washed out too, the higher-placed side goes through
             card = simulate_match(a, b, fmt=self.fmt, comp=self.comp, year=self.year, venue=venue,
                                   seed=_seed(self.seed, no) + 7919, rain_on=self.rain, control=self.control,
                               skill=self.skill)
             card["rain"] = ["Washed out; played on the reserve day."] + card["rain"]
             if card["result"]["type"] == "no_result":
-                card["result"] = {"type": "no_result", "winner": a["name"], "loser": b["name"], "by": "no_result",
-                                  "text": f"No result (reserve day washed out too) - {a['name']} go through "
+                card["result"] = {"type": "no_result", "winner": winner, "loser": loser, "by": "no_result",
+                                  "text": f"No result (reserve day washed out too) - {winner} go through "
                                           "as the higher-placed side"}
         if knockout and not card["result"].get("winner"):
             # a knockout needs a winner: a tie that no super over settled (a DLS tie when rain ended the chase)
-            # sends the higher-placed side (named first) through, as a washed-out reserve day does
+            # sends the higher-placed side through, as a washed-out reserve day does
             r = card["result"]
-            card["result"] = {**r, "winner": a["name"], "loser": b["name"], "by": "tie",
-                              "text": f"{r['text']} - {a['name']} go through as the higher-placed side"}
+            card["result"] = {**r, "winner": winner, "loser": loser, "by": "tie",
+                              "text": f"{r['text']} - {winner} go through as the higher-placed side"}
         card["match_no"], card["stage"], card["knockout"] = no, stage, knockout
         self.cards.append(card)
         if self.on_match:
@@ -589,8 +592,12 @@ def _knockouts(run: "_Runner", by_name: dict, tables: dict, labels: list[str], k
     def name(stage: str) -> str:
         return f"{prefix} {stage[0].lower()}{stage[1:]}" if prefix else stage
 
+    # Bracket order determines the fixture, qualification rank resolves an undecided match.
+    rank = {}
+
     def ko_match(t1: str, t2: str, stage: str) -> tuple[str, str]:
-        c = run.play(by_name[t1], by_name[t2], name(stage), knockout=True)
+        higher = min((t1, t2), key=rank.__getitem__)
+        c = run.play(by_name[t1], by_name[t2], name(stage), knockout=True, higher=higher)
         w, l = c["result"]["winner"], c["result"]["loser"]
         ko.append({"stage": name(stage), "match_no": c["match_no"], "teams": [t1, t2], "winner": w,
                    "result": c["result"]["text"]})
@@ -607,7 +614,9 @@ def _knockouts(run: "_Runner", by_name: dict, tables: dict, labels: list[str], k
         raise ValueError("IPL-style playoffs need a single league")
     per = _per_group(advance, need, len(labels))
 
-    if knockout in ("final", "semis", "ipl"):           # the original brackets, unchanged
+    seeds = _seeded(tables, labels, per)
+    if knockout in ("final", "semis", "ipl"):
+        rank = {t: i for i, (t, _) in enumerate(seeds)}
         q = {label: [r["team"] for r in tables[label][:k]] for label, k in zip(labels, per)}
         if knockout == "final":
             f1, f2 = (q[labels[0]][0], q[labels[0]][1]) if len(labels) == 1 else (q[labels[0]][0], q[labels[1]][0])
@@ -636,7 +645,6 @@ def _knockouts(run: "_Runner", by_name: dict, tables: dict, labels: list[str], k
             out["champion"], out["runner_up"] = ko_match(w_q1, w_q2, "Final")
         return out
 
-    seeds = _seeded(tables, labels, per)
     plate_seeds = [(t, "Plate") for t in extra]
     if knockout in ("qf", "pre_qf"):
         if knockout == "qf":
@@ -682,6 +690,8 @@ def _knockouts(run: "_Runner", by_name: dict, tables: dict, labels: list[str], k
     _round_robin(run, by_name, sl_labels, sl_lists, 1, lambda label: label)
     sl_tables = _tables(run.cards[start:], sl_labels, sl_lists, win_points, run.table)
     out["super_league"] = sl_tables
+    sl_seeds = _seeded(sl_tables, sl_labels, [2, 2])
+    rank = {t: i for i, (t, _) in enumerate(sl_seeds)}
     A, B = (sl_tables[x] for x in sl_labels)
     if knockout == "super_league":
         a, b = A[0], B[0]

@@ -26,6 +26,7 @@ function showView(id) {
     'v-builder': 'builder', 'v-career': 'careers', 'v-captain': 'live', 'v-running': 'live', 'v-mp': 'live', 'v-door': 'home', 'v-pre': 'home'}[id] || '';
   document.querySelectorAll('[data-nav]').forEach(b => { if (b.closest('#nav,#tabbar')) b.classList.toggle('on', b.dataset.nav === nav); });
   document.body.dataset.view = id;
+  if (id === 'v-setup' && META) loadRosterEstimates();
   if (id === 'v-home' && META && (!was || was.id !== id)) { drawHero(); drawHomeCont(); }
   if (typeof tipSoon === 'function') tipSoon(id, !was || was.id !== id);     // this screen's first-visit tips (tips.js)
 }
@@ -64,12 +65,17 @@ const LEN_KEY = 'lo.len';
 const capLen = () => lsGet(LEN_KEY) === 'all' ? 'all' : 'key';
 function setLen(v) {
   lsSet(LEN_KEY, v === 'all' ? 'all' : 'key');
-  document.querySelectorAll('#pre-len button').forEach(b => b.classList.toggle('on', b.dataset.l === capLen()));
+  document.querySelectorAll('#pre-len button').forEach(b => {
+    const on = b.dataset.l === capLen();
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-pressed', on);
+    if (on) $('pre-help').textContent = b.title || (b.textContent === 'Every over' ? 'Set your plan before each over.' : 'Choose how to play every delivery.');
+  });
 }
 function setDetail(d) {
   d = d === 'full' ? 'full' : 'simple';
   document.body.classList.toggle('detail-full', d === 'full'); document.body.classList.toggle('detail-simple', d !== 'full');
-  document.querySelectorAll('#detail-sw button').forEach(b => b.classList.toggle('on', b.dataset.d === d));
+  document.querySelectorAll('#detail-sw button').forEach(b => { b.classList.toggle('on', b.dataset.d === d); b.setAttribute('aria-pressed', b.dataset.d === d); });
   lsSet(DETAIL_KEY, d);
 }
 function initDetail() {
@@ -117,7 +123,7 @@ function renderTable(el) {
   let h = '<table><thead><tr>';
   cols.forEach(c => {
     const arrow = s && s.k === c.k ? (s.dir > 0 ? ' ▲' : ' ▼') : '';
-    h += `<th class="${c.nosort ? '' : 'sortable'} ${c.num ? 'num' : ''}" data-k="${c.k}">${esc(c.label)}${arrow}</th>`;
+    h += `<th class="${c.nosort ? '' : 'sortable'} ${c.num ? 'num' : ''}" data-k="${c.k}" ${arrow ? 'aria-sort="' + (s.dir > 0 ? 'ascending' : 'descending') + '"' : ''}>${c.nosort ? esc(c.label) : '<button class="sort-col">' + esc(c.label) + arrow + '</button>'}</th>`;
   });
   h += '</tr></thead><tbody>';
   rows.forEach((r, i) => {
@@ -132,9 +138,18 @@ function renderTable(el) {
     const k = th.dataset.k, c = cols.find(c => c.k === k);
     el._sort = el._sort && el._sort.k === k ? {k, dir: -el._sort.dir} : {k, dir: c.num ? -1 : 1};
     renderTable(el);
+    el.querySelector('th[data-k="' + CSS.escape(k) + '"] button')?.focus({preventScroll: true});
   });
   if (opt.onRow || opt.onClick) el.querySelectorAll('tbody tr[data-i]').forEach(tr => {
     const r = rows[+tr.dataset.i];
+    if (opt.onRow) {
+      const open = document.createElement('button');
+      open.className = 'row-open';
+      open.textContent = 'Open';
+      open.setAttribute('aria-label', 'Open ' + tr.innerText.trim());
+      open.onclick = () => opt.onRow(r);
+      tr.cells[0].append(' ', open);
+    }
     if (opt.onRow) tr.onclick = e => { if (!e.target.closest('button') && !e.target.closest('[data-match]')) opt.onRow(r); };
     tr.querySelectorAll('button[data-act]').forEach(b => b.onclick = () => opt.onClick(r, b.dataset.act));
   });

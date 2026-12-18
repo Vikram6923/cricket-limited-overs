@@ -32,13 +32,45 @@ function drawMatchCentre() {
       <span>${esc(f.stage)}</span>`}${c.venue ? `<span>Venue <b>${esc(c.venue)}</b></span>` : ''}
       <span>Toss <b>${esc(dn(c.toss.winner))}</b>, chose to ${esc(c.toss.decision)}</span><span>Pitch <b>${esc(cond.report || '–')}</b></span>${test ? testHeroLine(c) : ''}
       ${(c.rain || []).map(t => `<span>&#9730; ${esc(t)}</span>`).join('')}</div></div>
-    <div class="subtabs" id="mc-tabs">${tabs.map(([k, l]) => `<button data-t="${k}" class="${k === MC_TAB ? 'on' : ''}">${l}</button>`).join('')}</div>
-    <div id="mc-pane"></div>`;
-  $('mc-tabs').querySelectorAll('button').forEach(b => b.onclick = () => { MC_TAB = b.dataset.t; drawMatchCentre(); });
+    <div class="subtabs" id="mc-tabs" role="tablist" aria-label="Match details">${tabs.map(([k, l]) => `<button role="tab" aria-controls="mc-pane" aria-selected="${k === MC_TAB}" tabindex="${k === MC_TAB ? 0 : -1}" id="mc-tab-${k}" data-t="${k}" class="${k === MC_TAB ? 'on' : ''}">${l}</button>`).join('')}</div>
+    <div id="mc-pane" role="tabpanel" tabindex="0" aria-labelledby="mc-tab-${MC_TAB}"></div>`;
+  const strip = $('mc-tabs'), items = [...strip.querySelectorAll('button')];
+  const active = items.find(b => b.dataset.t === MC_TAB);
+  strip.scrollLeft = active.offsetLeft - items[0].offsetLeft - (strip.clientWidth - active.offsetWidth) / 2;
+  items.forEach((b, i) => {
+    b.onclick = () => {
+      MC_TAB = b.dataset.t;
+      drawMatchCentre();
+      $('mc-tab-' + MC_TAB).focus({preventScroll: true});
+    };
+    b.onkeydown = e => {
+      const n = {ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: items.length - 1}[e.key];
+      if (n === undefined) return;
+      e.preventDefault(); e.stopPropagation();
+      items[(n + items.length) % items.length].click();
+    };
+  });
+  function paneAfterSwitch() {
+    const selected = $('mc-pane').querySelector('[data-inn][aria-pressed=true]');
+    selected?.focus({preventScroll: true});
+    selected?.scrollIntoView({block: 'nearest', inline: 'nearest'});
+  }
   const pane = $('mc-pane');
   if (MC_TAB === 'sum') { pane.innerHTML = mcSummary();
     pane.querySelectorAll('[data-more]').forEach(b => b.onclick = () => { const r = b.previousElementSibling; r.hidden = !r.hidden; b.textContent = r.hidden ? 'Read more' : 'Show less'; }); }
-  else if (MC_TAB === 'sc') { pane.innerHTML = mcScorecard(); pane.querySelectorAll('[data-inn]').forEach(b => b.onclick = () => { MC.inn = +b.dataset.inn; drawMatchCentre(); }); }
+  else if (MC_TAB === 'sc') {
+    pane.innerHTML = mcScorecard();
+    const buttons = [...pane.querySelectorAll('[data-inn]')];
+    buttons.forEach((b, i) => {
+      b.onclick = () => { MC.inn = +b.dataset.inn; drawMatchCentre(); paneAfterSwitch(); };
+      b.onkeydown = e => {
+        const step = {ArrowLeft:-1, ArrowRight:1}[e.key];
+        if (!step) return;
+        e.preventDefault(); e.stopPropagation();
+        buttons[(i + step + buttons.length) % buttons.length].click();
+      };
+    });
+  }
   else if (MC_TAB === 'bb') pane.innerHTML = mcOvers();
   else if (MC_TAB === 'ch') { pane.innerHTML = (test ? testChartsHTML(c) : chartsHTML(c)) + SC.html(c, test ? null : c.innings.slice(0, 2)); SC.bind(pane, c, test ? null : c.innings.slice(0, 2)); }
   else pane.innerHTML = `<div class="card pad">${callsHTML(c)}</div>`;
@@ -138,7 +170,7 @@ function mcScorecard() {
   const dnb = inn.batting.filter(b => !b.batted).map(b => esc(b.name));
   const bestW = Math.max(0, ...inn.bowling.map(b => b.wickets));
   const ov = oversNum(inn.overs), rr = ov ? (inn.runs / ov).toFixed(2) : '–';
-  const sw = all.map((i, n) => `<button class="${n === k ? 'on' : ''}" data-inn="${n}" style="${tStyle(i.team)}">${badge(i.team, 'sm')}<span>${n >= c.innings.length ? 'Super over' : isTest(c) ? innTag(c, i) : esc(dn(i.team))}</span>
+  const sw = all.map((i, n) => `<button class="${n === k ? 'on' : ''}" data-inn="${n}" aria-pressed="${n === k}" style="${tStyle(i.team)}">${badge(i.team, 'sm')}<span>${n >= c.innings.length ? 'Super over' : isTest(c) ? innTag(c, i) : esc(dn(i.team))}</span>
     <span class="s">${isTest(c) ? innScore(i) : `${i.runs}/${i.wickets}`}</span><span class="small">(${esc(i.overs)})</span></button>`).join('');
   return `<div class="inn-switch">${sw}</div>
     <div class="card"><div class="tblwrap"><table class="sctbl"><tr><th class="l">Batter</th><th class="l hide-s"></th><th>R</th><th>B</th><th class="hide-s">4s</th><th class="hide-s">6s</th><th>SR</th></tr>

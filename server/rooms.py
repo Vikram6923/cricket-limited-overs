@@ -745,8 +745,8 @@ def api_mp_control():
             return jsonify(error="The other player is still here."), 409
         c = r["job"].controllers[r["names"][1 - i]]
         c.manual_kinds = set()
-        if c.pending:
-            c.answer(c.pending["id"], None)
+        if pending := c.pending:
+            c.answer(pending["id"], None)
     else:
         c = r["job"].controllers[r["names"][i]]
         c.skip = None

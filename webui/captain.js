@@ -55,6 +55,10 @@ function capRender(st) {
   if (q.id === CAP.answered && Date.now() - CAP.answeredAt < 10000) return;   // a poll that left before our answer got there
                                               // (ids start again in a new match, hence the time limit)
   if (b3Intercept(st, q)) return;
+  CAP.preparing = null;
+  $('hl-box').classList.remove('preparing');
+  if (q.kind !== 'ball' || !b3On(q)) $('cap-last').hidden = true;
+  if (q.kind === 'toss' || q.kind === 'xi') BAT3D.unmount();
   const prev = CAP.q;
   CAP.qid = q.id; CAP.q = q; CAP.manual = cap.manual; CAP.auto = {};
   CAP.land = null;                            // a replay still playing from the last question must not land on this one
@@ -195,9 +199,16 @@ function cardsHTML(q) {
 
 /* the action bar: the main button (Next ball, or reopen the open question) and Sim over */
 function btns(disabled) { $('cap-act').querySelectorAll('button').forEach(b => { if (b.id !== 'cap-more-btn') b.disabled = disabled; }); }
+function focusDecision() {
+  const main = $('cap-main');
+  if (!CAP.focusDecision || main.disabled || !main.offsetWidth || sheetOpen()) return;
+  CAP.focusDecision = false;
+  if (document.activeElement === document.body || document.activeElement.closest('#bsheet')) main.focus({preventScroll:true});
+}
 function actMain(label, fn, sim) {
   const m = $('cap-main');
   m.innerHTML = label; m.onclick = fn; m.disabled = !fn;
+  if (fn) queueMicrotask(focusDecision);
   $('cap-over-btn').style.display = sim ? '' : 'none'; $('cap-over-btn').disabled = !sim;
 }
 /* a message where the question would be (waiting for the other player, playing on) */
@@ -250,8 +261,20 @@ if (typeof HL !== 'undefined' && HL.watch) HL.watch(seenNote);
 if (typeof BAT3D !== 'undefined' && BAT3D.watch) BAT3D.watch(seenNote);
 async function capSend(choice, extra = {}) {
   const mp = mpOn();
+  if (CAP.qid === 'sent' || CAP.submitting === CAP.q) return;
+  const question = CAP.submitting = CAP.q;
+  if (CAP.preparing || (question.kind === 'ball' && !CAP.b3 && b3On(question))) {
+    CAP.preparing = null;
+    $('hl-box').classList.remove('preparing');
+    BAT3D.unmount();
+  }
   // the match's own balls go with the answer; another match's, or any once this one is over (its result), on their own
-  if (SEEN_BUF.length) await seenFlush(CAP.q && CAP.q.kind !== 'result' ? CAP.q.match_key : null);
+  try {
+    if (SEEN_BUF.length) await seenFlush(question.kind !== 'result' ? question.match_key : null);
+  } finally {
+    if (CAP.submitting === question) CAP.submitting = null;
+  }
+  if (CAP.q !== question) return;
   if (SEEN_BUF.length && choice && typeof choice === 'object' && !Array.isArray(choice)) choice = {...choice, seen: SEEN_BUF.splice(0, 200)};
   if (CAP.land) { HL.stop(); CAP.land = null; liveState(CAP.q); }   // pressed during the replay: the ball lands at once
   CAP.keys = null; CAP.qid = 'sent'; CAP.sentAt = Date.now();
@@ -497,8 +520,8 @@ const BAT_WORD = {1: 'Block', 2: 'Defend', 3: 'Careful', 4: 'Steady', 5: 'Normal
 const BOWL_WORD = {1: 'Contain', 2: 'Very tight', 3: 'Tight', 4: 'Steady', 5: 'Normal', 6: 'Probing', 7: 'Attack',
   8: 'Very attacking', 9: 'All-out attack'};
 function barsHTML(key, val, words) {
-  return `<div class="cbars" data-key="${esc(key)}" role="radiogroup">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map(i =>
-    `<button class="${i === val ? 'on' : i < val ? 'lit' : ''} ${i === 5 ? 'mid' : ''}" data-v="${i}" title="${i}: ${words[i]}" aria-label="${words[i]}"
+  return `<div class="cbars" data-key="${esc(key)}" role="radiogroup" aria-label="${words === BAT_WORD ? 'Batting approach' : 'Bowling plan'}">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map(i =>
+    `<button class="${i === val ? 'on' : i < val ? 'lit' : ''} ${i === 5 ? 'mid' : ''}" data-v="${i}" role="radio" tabindex="${i === val ? 0 : -1}" aria-checked="${i === val}" title="${i}: ${words[i]}" aria-label="${words[i]}"
       style="--bc:hsl(${215 - (i - 1) * 27},85%,${i === 5 ? 60 : 56}%)"><i style="height:${30 + i * 7.5}%"></i><small class="full-only">${i}</small></button>`).join('')}</div>`;
 }
 function qBall(q) {
@@ -510,19 +533,19 @@ function qBall(q) {
   const test = q.unit === 'over';              // a Test: the bars are set before an over
   const send = (until, more) => { CAP.keys = null; HL.stop(); capSend({...(bat ? {bat: CAP.vals} : {bowl: CAP.vals}), until, ...(bat && q.tail ? {farm: !!q.tail.on} : {}), ...(bat ? mpShot() : {}), ...(more || {})}); };
   const until = capLen() === 'key' ? 'key' : test ? 'over' : 'ball';     // Key moments: the engine plays on between them
-  const next = () => (b3On(q) ? b3Ball(q, until) : send(until));
+  const next = () => { if (!CAP.preparing) b3On(q) ? b3Ball(q, until) : send(until); };
   CAP.send = send;
   BAT3D.onNext(next);                          // a tap on the 3D view between balls bowls the next one
-  if (b3On(q)) b3Ready(q);
   actMain(test ? MAIN_OVER : MAIN_LABEL.ball, next, true);
   btns(false);
+  if (b3On(q)) b3Ready(q);
   $('cap-over-btn').textContent = test ? 'Sim session' : 'Sim over';
   $('cap-over-btn').onclick = () => send(test ? 'session' : 'over');
   $('cap-sim-day').onclick = () => { closeSheet(); send('day'); };
   if (test) drawBars();                        // with the Declare / Change bowler chip wired to this question
   $('cap-sim-wkt').onclick = () => { closeSheet(); send('wicket'); };
   CAP.keys = e => {
-    if (/INPUT|SELECT|TEXTAREA/.test(e.target.tagName) || sheetOpen()) return;
+    if (/INPUT|SELECT|TEXTAREA|BUTTON|A/.test(e.target.tagName) || sheetOpen()) return;
     if (/^[1-9]$/.test(e.key)) setBars(+e.key);
     else if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); next(); }
   };
@@ -574,7 +597,15 @@ function drawBars() {
         : `<button class="b3-tog ${b3PrefOf(q) ? 'on' : ''}" id="cap-b3" aria-pressed="${b3PrefOf(q)}" title="Bowl each ball yourself in 3D: aim, pick the ball, time the release">&#127919; Bowl yourself</button>`) : ''}
       <span class="word"><small class="full-only">${v} · </small>${words[v]}</span></div>${barsHTML(who.id, v, words)}${bat && mpOn() && CAP.view !== 'ns' ? mpPlayHTML() : ''}`;
   if (bat && mpOn()) mpPlayWire();
-  $('cap-bars').querySelectorAll('.cbars button').forEach(b => b.onclick = () => setBars(+b.dataset.v));
+  $('cap-bars').querySelectorAll('.cbars button').forEach(b => {
+    b.onclick = () => setBars(+b.dataset.v);
+    b.onkeydown = e => {
+      const step = {ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1}[e.key];
+      if (!step) return;
+      e.preventDefault(); e.stopPropagation();
+      setBars((+b.dataset.v + 8 + step) % 9 + 1);
+    };
+  });
   const strip = $('cap-bars').querySelector('.bh-chips');
   if (strip) {                                // chips cut off on a phone: fade the edge until scrolled to the end
     const fade = () => strip.classList.toggle('more', strip.scrollLeft + strip.clientWidth < strip.scrollWidth - 1);
@@ -594,10 +625,13 @@ function setBars(v) {
   const q = CAP.q;
   if (!q || q.kind !== 'ball') return;
   const who = q.side === 'bat' ? (CAP.view === 'ns' ? q.non_striker : q.striker) : q.bowler;
+  const tabbing = document.activeElement.closest('.cbars');
   CAP.vals[who.id] = v;
   drawBars();
+  if (tabbing) $('cap-bars').querySelector('[aria-checked=true]')?.focus({preventScroll: true});
 }
 document.addEventListener('keydown', e => {
+  if (sheetOpen() || e.defaultPrevented || (e.target.closest('button') && ['Enter', ' '].includes(e.key) && !BAT3D.busy())) return;
   if (BAT3D.onKey(e)) { e.preventDefault(); return; }
   if (CAP.keys) CAP.keys(e);
 });
@@ -621,30 +655,94 @@ const b3PrefOf = q => (q && q.side === 'bowl' ? b3BowlPref() : b3Pref());
 const b3Can = q => !!q && q.kind === 'ball' && (q.side === 'bowl' || (q.side === 'bat' && !mpOn())) && q.unit !== 'over' && BAT3D.supported();
 const b3On = q => b3Can(q) && b3PrefOf(q);
 function b3Toggle(q) {
+  if (CAP.b3 || CAP.qid !== q.id) return;
+  const enable = !b3On(q);
   B3_FAILED = false;
-  if (q.side === 'bowl') lsSet(B3B_KEY, b3BowlPref() ? '0' : '1');
-  else lsSet(B3_KEY, b3Pref() ? '0' : '1');
+  if (q.side === 'bowl') lsSet(B3B_KEY, enable ? '1' : '0');
+  else lsSet(B3_KEY, enable ? '1' : '0');
   drawBars();
+  $('cap-b3')?.focus({preventScroll:true});
   if (b3On(q)) b3Ready(q);
-  else { BAT3D.unmount(); HL.idle($('hl-box'), nextBall(q)); }
+  else {
+    CAP.preparing = null;
+    BAT3D.unmount();
+    $('cap-last').hidden = true;
+    $('cap-main').innerHTML = MAIN_LABEL.ball;
+    $('cap-main').disabled = false;
+    $('hl-box').classList.remove('preparing');
+    HL.idle($('hl-box'), nextBall(q));
+  }
+}
+// A lost canvas cannot accept a release or shot. Retain any submitted answer
+// and let the next poll render it once, without asking the player to resubmit.
+function pitchLost() {
+  const q = CAP.q, pending = CAP.b3;
+  B3_FAILED = true;
+  CAP.b3 = CAP.preparing = null;
+  const box = $('hl-box');
+  box.classList.remove('preparing');
+  BAT3D.unmount();
+  toast('3D interrupted. Continue in 2D or switch 3D back on.', true);
+  if (pending?.next) { capRender(pending.next); return; }
+  if (q?.kind === 'ball' && CAP.qid === q.id && pending?.st !== 'wait') {
+    HL.idle(box, nextBall(q)); qBall(q);
+  }
 }
 function b3Ready(q) {
-  BAT3D.ready($('hl-box'), q).catch(err => {
+  const box = $('hl-box'), main = $('cap-main');
+  const ticket = CAP.preparing = {};
+  box.addEventListener('pitchlost', pitchLost);
+  if (!box.querySelector('.b3-wrap')) box.classList.add('preparing');
+  main.disabled = true;
+  main.textContent = 'Preparing…';
+  const toggle = $('cap-b3'), original = toggle?.innerHTML;
+  if (toggle) toggle.textContent = 'Use 2D';
+  BAT3D.ready(box, q).then(() => {
+    if (CAP.preparing !== ticket || CAP.q !== q) return;
+    main.textContent = q.side === 'bowl' ? 'Start run-up' : 'Face ball';
+    BAT3D.onReview(last => {
+      const el = $('cap-last');
+      el.hidden = !last;
+      el.textContent = last ? (last.over - 1) + '.' + last.ball + '  ·  ' + Math.round(last.speed) + ' km/h  ·  ' + last.verdict : '';
+    });
+  }).catch(err => {
+    if (CAP.preparing !== ticket || CAP.q !== q) return;
+    main.innerHTML = MAIN_LABEL.ball;
+    BAT3D.unmount();
     B3_FAILED = true; toast((q.side === 'bowl' ? 'Bowl yourself' : 'Play shots') + ' needs 3D: ' + err.message, true);
-    drawBars(); HL.idle($('hl-box'), nextBall(q));
+    drawBars(); HL.idle(box, nextBall(q));
+  }).finally(() => {
+    if (CAP.preparing !== ticket) return;
+    CAP.preparing = null;
+    box.classList.remove('preparing');
+    if (toggle) toggle.innerHTML = original;
+    if (CAP.q === q) { main.disabled = false; focusDecision(); }
   });
 }
 /* bowl the ball in 3D; the shot is sent the moment it is played, while the ball is still on its way */
 function b3Ball(q, until) {
-  if (CAP.b3) return;
+  if (CAP.b3 || CAP.q !== q || CAP.qid !== q.id) return;
   CAP.keys = null; btns(true); coachHide(true);
-  CAP.b3 = {q, st: 'bowl'};
-  BAT3D.onAbort(() => { CAP.b3 = null; mpOn() ? mpPoll() : poll(); });
+  const pending = CAP.b3 = {q, st: 'bowl'};
+  BAT3D.onAbort(() => {
+    if (CAP.b3?.q !== q) return;
+    CAP.b3 = null; CAP.qid = null;
+    BAT3D.unmount();
+    mpOn() ? mpPoll() : poll();
+  });
   // two players: the ball waits for the batter's choice (up to his shot clock, or a minute)
   if (mpOn()) BAT3D.waitFor(MP.deadline ? Math.max(9000, MP.deadline - Date.now() + 3000) : 60000, 'Waiting for the batter to choose…');
   // (bowling it himself, what is sent is his ball: where it pitched and passed, as the view drew it)
-  BAT3D.bowl($('hl-box'), q, a => { if (CAP.b3) CAP.b3.st = 'wait'; CAP.send(until, q.side === 'bowl' ? {ball: a} : {shot: a}); })
-    .catch(err => { CAP.b3 = null; toast(err.message, true); btns(false); });
+  BAT3D.bowl($('hl-box'), q, a => {
+    if (CAP.b3 !== pending || CAP.q !== q) return;
+    pending.st = 'wait';
+    CAP.send(until, q.side === 'bowl' ? {ball: a} : {shot: a});
+  }).catch(err => {
+    if (CAP.b3 !== pending) return;
+    CAP.b3 = null;
+    toast(err.message, true);
+    btns(false);
+  });
 }
 /* the status after a played shot: the 3D view shows the person's ball first (it leaves the 2D replay), then the
    screen moves on with the newest status. True while it is showing. A poll already on its way when the shot was
@@ -653,10 +751,21 @@ function b3Ball(q, until) {
 function b3Intercept(st, q) {
   const b = CAP.b3;
   if (!b) return false;
-  if (q.id === b.q.id) return true;
-  if (b.st === 'show') { b.next = st; return true; }
-  if (b.st !== 'wait') return false;
-  const ev = (q.since || []).find(e => e.shot || e.bowled);
+  if (q.id <= b.q.id) return true;
+  if (q.match_key !== b.q.match_key) {
+    CAP.b3 = null; BAT3D.unmount();
+    return false;
+  }
+  if (b.st === 'show') {
+    if (q.id >= b.next.captain.pending.id) b.next = st;
+    return true;
+  }
+  if (b.st !== 'wait') {
+    CAP.b3 = null;
+    BAT3D.unmount();
+    return false;
+  }
+  const ev = (q.since || []).find(e => e.innings === b.q.state.innings && e.n === b.q.delivery_n && (e.shot || e.bowled));
   if (!ev) { CAP.b3 = null; BAT3D.unmount(); return false; }
   b.st = 'show'; b.next = st;
   BAT3D.result(ev, () => {

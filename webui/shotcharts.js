@@ -198,8 +198,10 @@ const SC = (() => {
     const hb = bs.filter(b => sel.hive < 0 || b.bi === sel.hive);
     const pbS = pb.filter(b => b.spd), avgS = pbS.length ? pbS.reduce((a, b) => a + b.spd, 0) / pbS.length : 0;
     const watched = bs.filter(b => b.src).length, played = bs.filter(b => b.src === '3d').length;
-    const innSw = inns.length > 1 ? `<div class="sc-inns">${inns.map((i, j) => `<button data-sc-inn="${j}" class="${j === k ? 'on' : ''}">${label(i)}</button>`).join('')}</div>` : '';
-    return `<div class="sc-wrap" id="sc-wrap">${innSw}<div class="chart-grid">
+    const innSw = inns.length > 1 ? `<div class="sc-inns">${inns.map((i, j) => `<button data-sc-inn="${j}" aria-pressed="${j === k}" class="${j === k ? 'on' : ''}">${label(i)}</button>`).join('')}</div>` : '';
+    return `<div class="sc-wrap" id="sc-wrap">${innSw}
+      <p class="muted small sc-note">${played} from 3D play · ${watched - played} from highlights · ${bs.length - watched} reconstructed</p>
+      <div class="chart-grid">
       <div class="chart-box"><div class="sc-head"><h4>Wagon wheel</h4><select data-sc="bat" aria-label="Batter">${opt(-1, sel.bat, 'All batters')}${batters.map(([i, b]) => opt(i, sel.bat, `${b.name} ${b.runs}${b.out ? '' : '*'}`)).join('')}</select></div>
         ${wheelSVG(wb)}${wheelStats(wb)}</div>
       <div class="chart-box"><div class="sc-head"><h4>Pitch map</h4><select data-sc="bowl" aria-label="Bowler">${opt(-1, sel.bowl, 'All bowlers')}${bowlers.map(([i, b]) => opt(i, sel.bowl, `${b.name} ${b.wickets}-${b.runs}`)).join('')}</select></div>
@@ -207,13 +209,18 @@ const SC = (() => {
       <div class="chart-box"><div class="sc-head"><h4>Beehive</h4><select data-sc="hive" aria-label="Batter">${opt(-1, sel.hive, 'All batters')}${batters.map(([i, b]) => opt(i, sel.hive, `${b.name} ${b.runs}${b.out ? '' : '*'}`)).join('')}</select></div>
         ${hiveSVG(hb)}${hiveStats(hb)}</div>
       <div class="chart-box"><div class="sc-head"><h4>Pace</h4></div>${paceSVG(bs, bowlers)}</div></div>
-      <p class="muted small sc-note">${watched ? `${watched} of these balls are shown as you watched them${played ? ` (${played} played by you in 3D)` : ''}. ` : ''}Where ${watched ? 'the other balls' : 'each ball'} pitched, how fast and high it came and where each shot went is drawn from real ball-tracking figures for the runs and wickets the engine decided, the same way as the highlights: realistic, not measured.</p></div>`;
+      <p class="muted small sc-note">Played deliveries use the flight shown in the match. Reconstructed flights and shot directions use tracking statistics for each scored outcome.</p></div>`;
   }
   /* wire the switches once the section is on the page */
   function bind(root, c, inns) {
     const box = root.querySelector('#sc-wrap');
     if (!box) return;
-    const redraw = () => { box.outerHTML = html(c, inns); bind(root, c, inns); };
+    const redraw = () => {
+      const field = document.activeElement?.dataset.sc;
+      box.outerHTML = html(c, inns); bind(root, c, inns);
+      const selector = field ? '[data-sc="' + field + '"]' : '[data-sc-inn][aria-pressed=true]';
+      root.querySelector(selector)?.focus({preventScroll:true});
+    };
     box.querySelectorAll('[data-sc-inn]').forEach(b => b.onclick = () => { sel.inn = +b.dataset.scInn; sel.bat = sel.bowl = sel.hive = -1; redraw(); });
     box.querySelectorAll('select[data-sc]').forEach(s => s.onchange = () => { sel[s.dataset.sc] = +s.value; redraw(); });
   }

@@ -664,7 +664,10 @@ save(res, "results/my_cup")
   by the ICC method (a side bowled out is charged its full quota of overs; super
   overs don't count; in a DLS match the side batting first is credited with the par score in the chase's overs;
   no-results earn a point each and are left out). With `rain=True`, knockouts get a reserve day, after which the
-  higher-placed side goes through.
+  higher-placed side goes through. "Higher-placed" is the side's qualifying rank, not the order the two sides are
+  named in, so a tied or washed-out final goes to the side that finished higher in the league.
+- **Winning runs:** a chase ends at the winning run, as the Laws say (Law 16.6): a two off the last ball when one
+  is needed counts one, a boundary counts in full, and a wide or no-ball that settles it ends it with its penalty run.
 - **Records:** highest and lowest totals, top scores, best figures, fastest 50s and 100s, biggest and narrowest wins,
   super overs.
 - **MVP rankings:**
@@ -820,6 +823,9 @@ python tests/test_state_career.py      # state career: promotion, relegation, sq
 python tests/test_selection.py         # also test_history.py, test_draft.py
 python tests/test_shots.py             # shots played in 3D: intent sets the bars, quality moves the odds, contact (middle/edge/miss) conditions the ball; calibration kept
 python tests/test_ballphys.py          # the 3D view's ball physics against published numbers (swing, bounce, spin, pitches, running), where the bat met the ball, its people (IK, no skating feet, the bowler's release) and the tracking tables (lengths, speeds, wagon wheel) and the strokes picked for a ball and a swipe; matches the page's copy
+python tests/test_regressions.py       # the winning run, no-ball before wide, knockout tie-breaks, team saves, one answer per question
+python tests/test_live_play.py         # the live 3D screen without a GPU: ball numbering, timing taps, quality steps, quick start
+python tests/test_animation.py         # 3D poses: the bat meets the ball, the bowler's release, fielders' runs and pickups
 ```
 
 Optional checks: `python scripts/validate_ratings.py` (out-of-sample test of the ratings) and

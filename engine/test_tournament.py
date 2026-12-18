@@ -14,7 +14,7 @@ engine/test_match.py. What a Test competition does differently:
   share of the points played for won, then wins, then the runs-per-wicket ratio (runs a wicket made over runs a
   wicket conceded), which stands where the net run rate stands in limited overs;
 - a knockout needs a winner: a drawn (or tied) knockout Test goes to the side that led on first innings when
-  both first innings were finished, otherwise to the higher-placed side (named first). The real World Test
+  both first innings were finished, otherwise to the higher-placed side. The real World Test
   Championship shares its title after a drawn final; here the final follows the same rule as any knockout.
 """
 from __future__ import annotations
@@ -128,7 +128,7 @@ class TestRunner(_Runner):
         self.hosted[home["name"]] += 1
         return pool[k % len(pool)], nation
 
-    def play(self, a: dict, b: dict, stage: str, knockout: bool = False) -> dict:
+    def play(self, a: dict, b: dict, stage: str, knockout: bool = False, higher: str | None = None) -> dict:
         for sp in (a, b):
             if "nation" not in sp:
                 sp["nation"] = nation_of(sp)
@@ -142,7 +142,7 @@ class TestRunner(_Runner):
         if knockout and not card["result"].get("winner"):
             r = card["result"]
             lead = first_innings_lead(card)
-            w = lead or a["name"]
+            w = lead or higher or a["name"]
             why = "on first-innings lead" if lead else "as the higher-placed side"
             card["result"] = {**r, "winner": w, "loser": b["name"] if w == a["name"] else a["name"], "by": r["type"],
                               "text": f"{r['text']} - {w} go through {why}"}

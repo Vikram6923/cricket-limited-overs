@@ -23,6 +23,7 @@ from .ballmodel import NO_SITUATION, BallModel
 from .captain import choose_keeper
 from .data import FORMATS, Player, baseline, basics, player
 from .match import Team
+from .ballmodel import winning_delivery
 from .scorebook import BatInns, Scorebook
 from .test_situation import TestSituation, tail_role, tail_table
 
@@ -258,6 +259,8 @@ class TestInnings(Scorebook):
             if desk:                                  # a person's bars (5 and 5: nothing changes)
                 mult = sit.with_bars(mult, *desk.bars_for(self, bowler))
             o = m.model.delivery(m.rng, base, self.striker.p, bowler, PHASE, btype, mult, False)
+            if self.target is not None:
+                o = winning_delivery(o, self.target - self.runs)
             if desk:
                 desk.ball(self, bowler, o, seq)
             if o.legal:

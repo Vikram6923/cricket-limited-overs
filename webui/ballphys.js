@@ -51,7 +51,9 @@ const BP = (() => {
     let dt = DT;                                          // shorter for the one step after a bounce (below)
     const w = opt.spin ? [...opt.spin] : null;
     const sample = ev => { const s = {t, p: [...p], v: [...v], ev, bounces}; if (w) s.w = [...w]; return s; };
-    const out = [sample(null)];
+    // Trial angles in deliver() need just the first impact, never an entire flight.
+    const probe = opt.firstBounceOnly;
+    const out = probe ? null : [sample(null)];
     while (t < maxT) {
       const sp = Math.hypot(v[0], v[1], v[2]);
       if (rolling) {
@@ -96,9 +98,14 @@ const BP = (() => {
         ev = bounces === 1 ? 'bounce' : 'bounce2';
         if (opt.roll !== false && v[1] < 0.8) { rolling = true; v[1] = 0; }
       } else {
-        p = [p[0] + v[0] * dt, p[1] + v[1] * dt, p[2] + v[2] * dt];
+        p[0] += v[0] * dt; p[1] += v[1] * dt; p[2] += v[2] * dt;
         t += dt;
         dt = DT;
+      }
+      if (probe) {
+        if (ev) return sample(ev);
+        if (p[2] > 3) return null;
+        continue;
       }
       const s = sample(ev);
       out.push(s);
@@ -150,7 +157,8 @@ const BP = (() => {
     const opt = (stop) => ({cs: d.cs, spin: d.w, turn: d.turn, e: d.e, mu: d.mu, roll: false, stop});
     const vel = (el, az) => [d.speed * Math.cos(el) * Math.sin(az), d.speed * Math.sin(el), d.speed * Math.cos(el) * Math.cos(az)];
     const run = (el, az) => fly(p0, vel(el, az), opt(s => s.p[2] > 3 || s.bounces >= 2));
-    const toBounce = (el, az) => { const p = fly(p0, vel(el, az), opt(s => s.bounces >= 1 || s.p[2] > 3)); const b = p[p.length - 1]; return b.ev === 'bounce' ? b : null; };
+    const trial = {...opt(null), firstBounceOnly: true};
+    const toBounce = (el, az) => fly(p0, vel(el, az), trial);
     const search = (az, lo, hi, n) => {
       let el = 0, b = null;
       for (let i = 0; i < n; i++) {
