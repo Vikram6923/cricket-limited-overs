@@ -1,5 +1,7 @@
 # Making the 3D cricket players feel real
 
+> This review records the baseline before the fixes. See [validation results](animation_validation.md) for the current measurements and remaining limitations.
+
 **Recommendation** — Keep the current Three.js rig. Start with three moments a player can judge immediately, even on a phone. A middled drive must visibly meet the bat. The bowler's hand must travel through release. A diving fielder must actually reach the ball before getting up. Fix those before spending time on a larger animation library.
 
 This is a review of the current working tree. No match logic or animation code was changed. The [offline measurement script](../scripts/audit_animation.mjs) runs the existing pose functions against the supplied gear. The numbers describe controlled examples, not the frequency of problems in matches.

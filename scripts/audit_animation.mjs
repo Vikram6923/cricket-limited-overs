@@ -8,7 +8,7 @@ import * as T from '../webui/vendor/three/three.module.js';
 
 const read = file => fs.readFileSync(new URL('../webui/' + file, import.meta.url), 'utf8');
 const context = vm.createContext({location:{search:''}, console, TextDecoder});
-for (const file of ['ballphys', 'hawkeye_data', 'hawkeye', 'b3shots', 'b3ball', 'b3paint', 'b3body', 'b3flow'])
+for (const file of ['ballphys', 'hawkeye_data', 'hawkeye', 'b3shots', 'b3capture', 'b3ball', 'b3paint', 'b3body', 'b3flow'])
   vm.runInContext(read(file + '.js'), context, {filename:file + '.js'});
 // Expose the internal pose routines only in this in-memory copy.
 const src = read('bat3d.js');

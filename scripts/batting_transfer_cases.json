@@ -1,0 +1,19 @@
+{
+  "backDef": [6,"block",0],
+  "onDrive": [9,"ground",-22],
+  "flick": [2,"ground",-56],
+  "glide": [63,"ground",132],
+  "punch": [10,"ground",8],
+  "sweep": [2,"ground",-78,true],
+  "slogSweep": [11,"loft",-78,true],
+  "loftDrive": [7,"loft",0],
+  "loftCover": [9,"loft",38],
+  "slog": [24,"loft",-58],
+  "upper": [5,"loft",76],
+  "scoop": [2,"loft",-168],
+  "ramp": [6,"loft",146],
+  "paddle": [7,"ground",-155,true],
+  "reverse": [1,"ground",109,true],
+  "insideOut": [2,"loft",48,false,"leg"],
+  "helicopter": [15,"loft",-24]
+}

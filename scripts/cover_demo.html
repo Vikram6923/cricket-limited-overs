@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cover drive • Movement study</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#091622;color:#eef4f9;font:16px system-ui,sans-serif}
+main{max-width:1180px;margin:auto;padding:2vw}header,nav,section{display:flex;align-items:center;gap:12px;flex-wrap:wrap}h1{font-size:clamp(21px,3vw,34px);letter-spacing:-.04em;margin:0 auto 0 0}
+#time{font:600 16px monospace;color:#89e6cb}article{position:relative;margin:16px 0;background:#123}
+canvas{display:block;width:100%}article:after,article:before{content:'';position:absolute;inset:0 auto 0 33.33%;background:#091622;width:3px}article:after{left:66.67%}
+b{position:absolute;top:3%;left:2%;padding:.5em .9em;background:#102037ed;border-radius:6px;font-size:clamp(10px,1.4vw,17px)}
+b+b{left:35%;color:#ffd389}b+b+b{left:68%;color:#95f4d2}button,select{cursor:pointer;color:inherit;background:#1b3248;border:1px solid #354f68;border-radius:7px;padding:9px 14px;font:inherit}button:hover,select:hover{background:#30516b}#play{min-width:85px;color:#06231f;background:#83e3c7;font-weight:bold}
+input{width:100%;accent-color:#81e2c6;cursor:pointer;margin:0}section{justify-content:space-between;margin:8px 0 17px}
+section button{font-size:14px;border:0;padding:6px}footer{margin-top:19px;color:#afc2d4;line-height:1.65;font-size:14px}a{color:#98e6d6}
+</style>
+<main><header><h1>Cover drive</h1><span id="time"></span></header>
+<article><canvas width="1920" height="640"></canvas><b>Existing replay</b><b>Hand traced</b><b>Markerless</b></article>
+<input type="range" id="seek" min="-760" max="480" value="0" aria-label="Milliseconds from impact">
+<section><button data-ms="-760">Stance</button><button data-ms="-200">Backlift</button><button data-ms="-120">Plant</button><button data-ms="0">Contact</button><button data-ms="240">Finish</button></section>
+<nav><button id="play">Pause</button><button id="prev" aria-label="Previous frame">−1 frame</button><button id="next" aria-label="Next frame">+1 frame</button>
+<select id="speed" aria-label="Speed"><option value=".125">⅛ speed</option><option selected value=".25">¼ speed</option><option value=".5">½ speed</option><option value="1">Full speed</option></select>
+<select id="view" aria-label="Camera"><option value="0">Side view</option><option value="1">Off side</option><option value="2">Bowler’s end</option><option value="3">Reverse</option></select></nav>
+<footer>All three use the same delivery and impact. The middle and right panels use the same 25 fps footage. MediaPipe detected the batter in 31 of 32 frames. Frame 60 is interpolated. Depth, hidden joints and blade rotation are estimated. The short exit path illustrates the shot direction.<br>
+Motion study adapted from <a href="https://commons.wikimedia.org/wiki/File:Aythorpe_Roding_CC_v_Terling_CC,_Essex,_England_Video_2_batsman_hits_cover_drives.webm">Acabashi’s first cover drive, Aythorpe Roding v Terling</a> under <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>. The adapted track carries the same licence.</footer></main>
+<script type="module">/* demo */</script></html>

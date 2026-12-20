@@ -592,9 +592,37 @@ const B3BODY = (() => {
     }
     const P = {hip, yaw, twist, lean, roll, footL: feet.L, footR: feet.R, look: o.look,
       ['fyaw' + fk]: o.yawFront ?? 0.5, ['fyaw' + bk]: o.yawBack ?? 0, ['fpitch' + bk]: backPitch, ['hand' + fk]: o.top, ['hand' + bk]: o.bot};
+    if(o.capture && o.capture.rise){
+      P.lean=lerp(P.lean,.38,o.capture.rise);
+    }
+    if(o.capture && o.capture.back){
+      P.hip.x+=(fk==='L'?1:-1)*.14*o.capture.back;
+    }
+    if(o.capture && o.capture.across){
+      // Keep the head on the front shoulder as a high ball passes the body.
+      const side = fk==='L'?1:-1, w = o.capture.across;
+      P.yaw = lerp(yaw,side*.34,w);
+      P.twist = lerp(twist,side*.32,w);
+      const high = clamp((hands.y-1.16)/.19,0,1);
+      P.hip.x += side * w * (high*.09 - .052);
+      P.roll = lerp(roll,-side*(.16+.12*high),w);
+      P.lean = lerp(lean,-.08+.12*high,w);
+    }
     const st = fk === 'L' ? 1 : -1;
     P['pole' + fk + 's'] = V(st * 1, -0.7, 0.1);
     P['pole' + bk + 's'] = V(-st * 0.6, -0.8, -0.4).lerp(V(-st * 0.2, -1, 0.5), kn);
+    if (o.capture && o.capture.amount > 0) {
+      const {row, amount} = o.capture;
+      // Transfer the measured turn and elbow bend in the spine's frame.
+      // The contact solver retains control as the hands approach impact.
+      P.yaw = lerp(P.yaw, row[6] * st, 0.38 * amount);
+      P.twist = lerp(P.twist, (row[7] - row[6]) * st, 0.38 * amount);
+      for (const [side, j] of [[fk, 8], [bk, 11]]) {
+        const pole = V(row[j] * st, row[j+1] - L.shY, row[j+2])
+          .applyAxisAngle(V(0, 1, 0), -st * row[7]);
+        P['pole' + side + 's'].lerp(pole.normalize(), 0.42 * amount);
+      }
+    }
     solve(f, P);
   }
 

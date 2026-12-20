@@ -483,7 +483,7 @@ const B3BALL = (() => {
     return {cls, edge, thick: au < THIN, u, v, uT, uA, uM, moved};
   }
 
-  return {rng, U, pickW, clamp, lerp, angDist, D2R, LEVELS, LEAD, setTiming, groundOf, wearOf, makeDelivery, contactAt, feetFit, judge, meet,
+  return {rng, U, pickW, clamp, lerp, angDist, D2R, LEVELS, LEAD, SHUFFLE, setTiming, groundOf, wearOf, makeDelivery, contactAt, feetFit, judge, meet,
     bowlerOf, BALLS, ballsFor, aimFor, releaseK, tiredK, bowlBall, ballSpeed, SD_LEN, SD_LINE, SPIN_LEN, STRAY,
     MISS, TOE, swipeBall, REL_LEAD, REL_W, REL_SPAN, relErr, relWord, confNext, confK, formK, bowledRecord};                      // (the view's words and its beaten-ball pose read where a miss starts and the toe is)
 })();

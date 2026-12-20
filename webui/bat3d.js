@@ -2990,8 +2990,33 @@ const BAT3D = (() => {
      international batters: docs/batting_strokes.md); it goes up as the ball is let go and is at the top 0.3 s later */
   const LIFT = [[0, 0.3, 1.12], [-0.55, 0.45, 0.7]];
   const batL2W = v => new T.Vector3(v[1] * S.d.hand, v[2], -v[0]);
-  const liftT = t => clamp(0.4 + t * 2, 0.4, 1);
+  // Wait for the delivery before completing the pickup. The player's choice
+  // is unknown until the swipe, so every live shot starts from the same guard.
+  const captures = () => typeof B3CAPTURE !== 'undefined' && !S.disableCapture;
+  const liftT = t => captures() && S.d && S.d.tc > 0
+    ? 0.4 + 0.6 * clamp(t / Math.max(0.16, S.d.tc - 0.16), 0, 1)
+    : clamp(0.4 + t * 2, 0.4, 1);
+  function captureFrame(clip, seconds) {
+    const f = clamp(clip.event + clip.fps * seconds, 0, clip.frames.length - 1);
+    const i = Math.floor(f), a = clip.frames[i], b = clip.frames[Math.ceil(f)];
+    const row = a.map((v, j) => lerp(v, b[j], f - i));
+    const world = j => new T.Vector3(row[j+2] * S.d.hand, row[j+1], -row[j]);
+    return {row, grip: world(0), d: world(3).normalize()};
+  }
+  function captureTurn(a, b, w) {
+    const q = new T.Quaternion().setFromUnitVectors(a, b);
+    return a.clone().applyQuaternion(new T.Quaternion().slerp(q, w)).normalize();
+  }
   function liftAt(lift) {
+    if (captures()) {
+      const u = clamp((lift - 0.4) / 0.6, 0, 1);
+      const frame = captureFrame(B3CAPTURE.cover, -0.68 + 0.52 * u);
+      const w = clamp(lift / 0.4, 0, 1);
+      const p = rest().add(new T.Vector3(-0.02 * S.d.hand, -0.19, 0));
+      const target = rest().add(new T.Vector3(0.05 * S.d.hand * u,
+        clamp(frame.grip.y - 0.94, -0.08, 0.12), -0.48 * (frame.row[0] - 0.26)));
+      return {p: p.lerp(target, w), d: captureTurn(new T.Vector3(0, -1, 0), frame.d, w)};
+    }
     const top = S.figs.bat.g.position.clone().setY(0).add(batL2W(LIFT[0]));
     return {p: rest().lerp(top, lift), d: new T.Vector3(0, -1, 0.1).lerp(batL2W(LIFT[1]).normalize(), lift).normalize()};
   }
@@ -3002,6 +3027,22 @@ const BAT3D = (() => {
   const PRE = [[0, 0.26, 1.0], [-0.85, 0.4, -0.1]];
   function preAt(t) {
     const g = liftAt(liftT(t)), tp = S.ptrT;
+    if (captures() && B3CAPTURE.pull && S.d && !S.rp && S.d.len === 'short') {
+      const k = clamp((t - S.d.tc + .32) / .23, 0, 1);
+      const u = k*k*(3-2*k);
+      g.d.copy(captureTurn(g.d, new T.Vector3(.76*S.d.hand,.42,.49).normalize(),u));
+      const wide = clamp((S.d.contact.p[0]*S.d.hand-.14)/.16,0,1);
+      g.p.lerp(rest().add(new T.Vector3((-.1+.34*wide)*S.d.hand,.14,.25)),u);
+    } else if (captures() && S.d && !S.rp && t > S.d.tc - 0.16) {
+      const u = clamp((t - S.d.tc + 0.16) / 0.16, 0, 1);
+      const load = captureFrame(B3CAPTURE.cover, -0.16 + 0.12 * u);
+      g.d.copy(load.d);
+      g.p.z -= 0.22 * u * u;
+    }
+    if (captures() && S.d && S.d.spin && S.d.lineAtBat > .20) {
+      const u=clamp((t-S.d.tc+.33)/.22,0,1);
+      g.d.copy(captureTurn(g.d,new T.Vector3(.98*S.d.hand,-.14,-.12).normalize(),u*u*(3-2*u)));
+    }
     if (S.rp || tp == null || !S.d) return g;
     const sm = x => { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); };
     const w = 0.55 * sm((t - tp) / 0.12) * sm((t - (S.d.tc - 0.3)) / 0.12);
@@ -3018,22 +3059,47 @@ const BAT3D = (() => {
   }
   /* the batter relaxes once the stroke is over and he is not running: the bat comes down in front of him, toe to the
      turf, and he stands up out of his stride (S.relax, 0 to 1, set by batPose) */
-  function setBat(pos, dirv) {
+  function setBat(pos, dirv, capture) {
     const feet = batFeet();
+    if (capture) {
+      if (capture.rear) feet.backFoot.addScaledVector(capture.rear,capture.step);
+      // Leave space for the blade just outside the front pad.
+      const {advance, release, pad} = capture;
+      if(capture.plant){
+        const shifted=capture.plant.clone().sub(feet.frontFoot).setY(0).multiplyScalar(capture.step);
+        feet.backFoot.addScaledVector(shifted,S.relax);
+        feet.frontFoot.x=lerp(feet.frontFoot.x,capture.plant.x,capture.step);
+        feet.frontFoot.z=lerp(feet.frontFoot.z,capture.plant.z,capture.step);
+      }
+      feet.frontFoot.x -= S.d.hand * pad * advance;
+      feet.yawFront += S.d.hand * advance * 0.4;
+      feet.lean *= 1 - release;
+      feet.weight -= release * 0.16;
+      feet.crouch -= release * 0.06;
+    }
     if (S.relax > 0) {
       const h = S.d.hand, w = S.relax;
       // in front of where his feet are (from where he stood at the crease, a long stride put it in his hips), the
       // hands coming round in front of him, not across through him
       const base = feet.frontFoot.clone().lerp(feet.backFoot, 0.5).setY(0), mid = base.clone();
       pos = pos.clone().lerp(base.add(new T.Vector3(0.24 * h, 0.84, -0.3)), w);
+      if (capture && capture.transfer) {
+        pos.x += .16*h*w;
+        if (capture.low) pos.z -= .26*Math.sin(Math.PI*w);
+      }
       const r = new T.Vector3(pos.x - mid.x, 0, pos.z - mid.z), rl = r.length(), rmin = 0.36 * Math.min(1, 3 * w);
       if (rl < rmin && rl > 1e-4) { pos.x = mid.x + r.x * rmin / rl; pos.z = mid.z + r.z * rmin / rl; }
-      dirv = dirv.clone().normalize().lerp(new T.Vector3(0.08 * h, -1, -0.2).normalize(), w).normalize();
+      const lowered = new T.Vector3(0.08 * h, -1, -0.2).normalize();
+      if(capture && capture.low){
+        const mid=new T.Vector3(.24*h,0,-1).normalize();
+        dirv=captureTurn(captureTurn(dirv,mid,w),captureTurn(mid,lowered,w),w);
+      } else dirv = capture ? captureTurn(dirv.clone().normalize(),lowered,w) :
+        dirv.clone().normalize().lerp(lowered,w).normalize();
     }
     let dn = dirv.clone().normalize();
     const look = S.outLook || (S.ballM.visible ? S.ballM.position : S.figs.bowl.g.position.clone().setY(1.9));
     const body = (p, d, room) => B3BODY.batter(S.figs.bat, {top: p.clone().addScaledVector(d, -0.03), bot: p.clone().addScaledVector(d, 0.09), dir: d,
-      front: S.d.hand > 0 ? 'L' : 'R', look, room, ...feet});
+      front: S.d.hand > 0 ? 'L' : 'R', look, room, capture, ...feet});
     // the blade kept out of his body: posed, the blade is checked against his legs (padded), hips and trunk, and where
     // it would pass through them it is turned about the hands just far enough to clear (it grows and goes smoothly,
     // so the bat brushes past the pad instead of through it). Then he is posed again round the turned bat.
@@ -3077,6 +3143,24 @@ const BAT3D = (() => {
         const w = u * u * (3 - 2 * u);
         c.pos.lerp(pos, w); c.dn.lerp(dn, w).normalize();
         body(c.pos, c.dn, lerp(S.roomW, hit.room, w));
+      }
+    }
+    if (capture && capture.amount > 0 && (!hit || capture.transfer || Math.abs(now-S.tcEff) > .095)) {
+      // Keep both gloves on one rigid handle at full extension.
+      const f=S.figs.bat, front=S.d.hand>0?'L':'R';
+      for (let i=0;i<(capture.transfer?12:6);i++) {
+        let changed=false;
+        for (const side of ['L','R']) {
+          const delta=f['sh'+side].getWorldPosition(new T.Vector3()).sub(c.pos)
+            .addScaledVector(c.dn,side===front?.03:-.09);
+          const reach=B3BODY.L.upper+B3BODY.L.fore-.002;
+          if (delta.length()>reach) {
+            c.pos.addScaledVector(delta,1-reach/delta.length());
+            changed=true;
+          }
+        }
+        if (!changed) break;
+        body(c.pos,c.dn,S.roomW);
       }
     }
     S.batPen = c.pen; S.batTurn = c.turn;
@@ -3160,7 +3244,7 @@ const BAT3D = (() => {
       o.front.set(0, 0.07 * (bump(k, 0, 0.4) + bump(k, 0.6, 1)), -fw.adv * (0.55 * sm(k / 0.4) + 0.45 * sm((k - 0.6) / 0.4)));
       o.back.set(0, 0.06 * bump(k, 0.3, 0.7), -fw.adv * sm((k - 0.3) / 0.4));
     } else if (fw.kind === 'leg' || fw.kind === 'off') {
-      const k = (t - fw.t0 - 0.03) / 0.25, x = (fw.kind === 'off' ? 1 : -1) * h * SHUFFLE;
+      const k = (t - fw.t0 - 0.03) / 0.25, x = (fw.kind === 'off' ? 1 : -1) * h * B3BALL.SHUFFLE;
       o.back.set(x * sm(k / 0.6), 0.05 * bump(k, 0, 0.6), 0);
       o.front.set(x * sm((k - 0.3) / 0.7), 0.05 * bump(k, 0.3, 1), 0);
     }
@@ -3245,6 +3329,287 @@ const BAT3D = (() => {
     }
     return {frontFoot: front, backFoot: back, yawFront, yawBack, weight, crouch, kneel, lean};
   }
+  // The data contains right-handed grip, torso and elbow tracks. Keep the
+  // actual delivery's solved strike, pad placement and movement of the crease
+  // origin. No inference or network access during a ball.
+  // Each derivative reuses one recording, with a different strike and finish.
+  const motionSource = {
+    backDef:'fwdDef', onDrive:'straight', flick:'glance', glide:'cut',
+    punch:'straight', sweep:'pull', slogSweep:'hook', loftDrive:'straight',
+    loftCover:'cover', slog:'pull', upper:'cut', scoop:'glance', ramp:'cut',
+    paddle:'glance', reverse:'cut', insideOut:'cover', helicopter:'hook'
+  };
+  // Contact windows in metres, mirrored into the batter's coordinates.
+  // Each row is [intent, minimum line, maximum line, low, high].
+  const windows = {
+    backDef: ['block',.16,.47,.8,1.24],
+    punch: ['ground',.20,.47,.7,.99],
+    glide: ['ground',.10,.29,.76,.85],
+    upper: ['loft',.23,.32,1.16,1.28],
+    ramp: ['loft',.21,.30,1.08,1.16],
+    sweep: ['ground',-.35,-.03,.24,.38],
+    slogSweep: ['loft',-.19,-.05,.43,.51],
+    slog: ['loft',-.27,-.02,.26,.8],
+    scoop: ['loft',-.39,-.20,.28,.36],
+    reverse: ['ground',.25,.38,.39,.44],
+    paddle: ['ground',.035,.16,.38,.435],
+    insideOut: ['loft',-.29,.2,.2,.595],
+    helicopter: ['loft',-.08,.06,.65,.75]
+  };
+  function captureFor(sh) {
+    if (!captures()) return null;
+    const inside = sh.stroke === 'insideOut' && sh.fw && sh.fw.kind === 'leg';
+    if (sh.fw && !inside) return null;
+    if (sh.intent === 'leave') return canWithdraw() ? B3CAPTURE.leave : null;
+    if (sh.contact !== 'middle') return null;
+    const [x, y, z] = S.contact.p, line = x * S.d.hand;
+    const limits = windows[sh.stroke];
+    if (limits) {
+      const [intent,left,right,low,high] = limits;
+      if (S.disableTransfers || sh.intent !== intent || line < left || line > right || y < low || y > high) return null;
+      const back = ['backDef','punch','glide','upper','ramp'].includes(sh.stroke);
+      if (back ? fwdOf(S.d) || z < -.9 || z > -.72 :
+          sh.stroke === 'helicopter' ? z < -1.5 || z > -1.3 :
+          !fwdOf(S.d) || z < -2 || z > -1.62) return null;
+      if (sh.stroke === 'insideOut' && !inside) return null;
+      if (sh.stroke === 'reverse' && !(S.d.spin && S.d.lineAtBat > .20)) return null;
+      return B3CAPTURE[motionSource[sh.stroke]] || null;
+    }
+    if (!S.disableTransfers && fwdOf(S.d) && z >= -2 && z < -1.62 &&
+        y >= .23 && y <= .55 && Math.abs(line) <= .43 &&
+        ((sh.intent === 'ground' && ['onDrive','flick'].includes(sh.stroke)) ||
+         (sh.intent === 'loft' && ['loftDrive','loftCover'].includes(sh.stroke))))
+      return B3CAPTURE[motionSource[sh.stroke]] || null;
+    if (!B3CAPTURE[sh.stroke]) return null;
+    if (sh.stroke === 'pull' || sh.stroke === 'hook') {
+      const hook = sh.stroke === 'hook';
+      return sh.intent === (hook ? 'loft' : 'ground') && !fwdOf(S.d) &&
+        y >= (hook ? 1.1 : .92) && y <= (hook ? 1.62 : 1.32) &&
+        line >= -.10 && line <= .14 ? B3CAPTURE[sh.stroke] : null;
+    }
+    if (sh.stroke === 'cut') return sh.intent === 'ground' && line >= .32 && line <= .65 &&
+      fwdOf(S.d) && z < -1.62 && y >= .5 && y <= .85 ? B3CAPTURE.cut : null;
+    if (!fwdOf(S.d) || (sh.intent !== 'ground' && sh.intent !== 'block')) return null;
+    if (sh.stroke === 'square' || sh.stroke === 'straight')
+      return sh.intent === 'ground' && z < -1.62 && z >= -2.05 && y >= .19 && y <= .58 &&
+        line > -.18 && line < .35 ? B3CAPTURE[sh.stroke] : null;
+    if (z > -1.62 || z < -2.05 || y < 0.12 || y > (sh.stroke === 'cover' ? 0.59 : 0.49)) return null;
+    if (line < -0.40 || line > 0.42 || (sh.stroke === 'glance' && line > -0.1)) return null;
+    return B3CAPTURE[sh.stroke];
+  }
+  function canWithdraw() {
+    return captures() && B3CAPTURE.leave && !S.fw && S.d.contact && S.d.contact.p[2]<-1.5 &&
+      S.d.contact.p[0] * S.d.hand > .32;
+  }
+  function capturedLeave(t) {
+    // No input is a leave only after the delivery passes. Use the same
+    // withdrawal before and after that event, relative to the ball clock.
+    const dt = t - S.d.tc, start = S.rp ? -.58 : -.08;
+    const from = preAt(Math.min(t, S.d.tc + start));
+    if (dt <= start) { setBat(from.p, from.d); return; }
+    const clip = B3CAPTURE.leave, frame = captureFrame(clip, dt);
+    const u = clamp((dt-start)/(S.rp ? .32 : .12),0,1), w = u*u*(3-2*u);
+    const p = rest().add(new T.Vector3(-.06*S.d.hand, .27, .08));
+    p.addScaledVector(frame.grip.sub(captureFrame(clip,0).grip), .5);
+    const dir = frame.d.clone();
+    dir.x = S.d.hand * clamp(dir.x*S.d.hand, .08, .32);
+    dir.z = Math.max(.68,dir.z);
+    setBat(from.p.lerp(p,w),captureTurn(from.d,dir.normalize(),w),
+      {row:frame.row,amount:w*(1-S.relax),pad:0,advance:0,release:0});
+  }
+  function capturedStroke(clip, t, hit) {
+    const dt = t - S.tcEff, sh = S.shot;
+    const smooth = x => { x = clamp(x, 0, 1); return x*x*(3-2*x); };
+    const start = S.rp ? S.tcEff - 0.68 : sh.t;
+    const pre = preAt(Math.min(t, start));
+    if (t < start) { setBat(pre.p, pre.d); return; }
+    const frame = captureFrame(clip, dt), at = captureFrame(clip, 0);
+    const across = sh.stroke === 'pull' || sh.stroke === 'hook';
+    const cutting = sh.stroke === 'cut';
+    const base = S.figs.bat.g.position.clone().setY(0), h = S.d.hand;
+    // Keep the observed follow-through relative to the moving hips. The
+    // camera sees little depth in the compact defence and the glance.
+    const grip = g => {
+      const p = g.grip.clone();
+      p.x = h * clamp(0.26 + 0.58 * p.x * h, 0.29, 0.64);
+      p.y = clamp(p.y + 0.065, 0.88, 1.86);
+      p.z = clamp(p.z, -0.88, 0.06);
+      return p.add(base);
+    };
+    const lock = 1 - smooth(Math.abs(dt) / (dt < 0 ? 0.165 : 0.22));
+    const p = grip(frame);
+    if (dt < 0 && ['cover','straight','square','onDrive','loftCover','loftDrive','insideOut'].includes(sh.stroke)) {
+      p.x += h * .15;
+      p.z = sh.stroke==='straight' ? Math.min(p.z + .16, base.z - .13) : p.z + .16;
+      p.y -= .05;
+      if(sh.stroke==='square') p.y -= .10;
+    }
+    if (across) {
+      p.z = base.z + clamp(frame.grip.z+.10,.06,.16);
+      p.x += h*.06;
+      p.y = clamp(frame.grip.y + .16,1.08,1.24);
+    }
+    // Follow a wide stride with the hands on the off side. Otherwise the
+    // backlift can brush the torso before the strike correction takes over.
+    if (dt < 0) p.x += h * clamp((h * S.contact.p[0] - .12) * .55, 0, .15);
+    p.lerp(hit.at, lock);
+    const dir = captureTurn(frame.d, hit.dir, 1 - smooth(Math.abs(dt) / (sh.stroke==='hook' ? .19 : .11)));
+    const progress = clamp((t - start) / Math.max(0.001, Math.min(0.22, S.tcEff - start)),0,1);
+    const enter = (across || cutting) && !S.rp ? progress : smooth(progress);
+    const weight = dt >= 0 ? 1 : enter;
+    if (dt > 0) {
+      // Retarget the release of the hands relative to the planted lead boot.
+      // A camera-space grip can otherwise pass through the face on a long
+      // stride, or outrun the arms when the front foot is on the leg side.
+      const finish = batFeet().frontFoot.clone();
+      const delta = frame.grip.clone().sub(at.grip);
+      if (across) {
+        // Resolve the hidden depth through the turn. Carry the hands across
+        // the chest on a radius rather than cutting through the torso.
+        const u = smooth(dt/.32), hook = sh.stroke === 'hook';
+        const angle = u * (hook ? 2.26 : 2.05);
+        const reach = base.clone().add(new T.Vector3(h*.42*Math.cos(angle),
+          clamp(hit.at.y + .48*delta.y,1.03,1.5),-.52*Math.sin(angle)));
+        p.copy(hit.at).lerp(reach,smooth(dt/.13));
+        const arc = ((hook ? 4.12 : 3.84) - (hook ? 1.32 : 1.04)*smooth((dt-.46)/.32))*u;
+        const swept = new T.Vector3(h*Math.cos(arc),clamp(.5*frame.d.y,-.24,.58)+u*(hook?.52:.06),-Math.sin(arc));
+        dir.copy(captureTurn(hit.dir,swept.normalize(),smooth(dt/.1)));
+      } else if (sh.intent === 'block') {
+        p.copy(hit.at).addScaledVector(delta, 0.12);
+        dir.copy(hit.dir);
+      } else {
+        finish.x += h * ((cutting ? .40 : .25) + 0.25 * clamp(h * delta.x, -0.2, 0.25));
+        finish.z += clamp(delta.z * 0.32, -0.12, 0.12) - 0.22;
+        finish.y = clamp(hit.at.y + 0.68 * delta.y, 0.85, 1.49);
+        if (sh.stroke==='straight') finish.y = Math.min(finish.y,1.36);
+        if (sh.intent==='loft') {
+          const lift = smooth(dt/.32);
+          finish.y = lerp(finish.y,1.46,lift);
+          finish.z += .09 + .04*lift;
+          finish.x -= .045*h*lift;
+          dir.copy(captureTurn(dir,new T.Vector3(-.35*h,.93,-.15).normalize(),lift));
+        }
+        p.copy(hit.at).lerp(finish, smooth(dt / 0.13));
+      }
+    }
+    const row = frame.row;
+    const block = sh.intent === 'block';
+    // padFix was computed for a different path. Account for its lateral
+    // contribution once, so a wide stride cannot drag a knee across the bat.
+    const pad = (sh.padFix ? h * sh.padFix.front.x : 0) +
+      (cutting ? .32 : sh.stroke==='square' ? .32 : block ? 0.18 : 0.155);
+    const release = block ? 0 : smooth(dt / 0.14) * (1 - S.relax);
+    const step = S.rp ? Math.min(sh.t, S.tcEff - 0.42) : sh.t;
+    const advance = across || (cutting && !fwdOf(S.d)) ? 0 :
+      smooth((t - step) / Math.max(0.04, S.tcEff-step)) * (1 - S.relax);
+    const amount = weight * (1 - lock) * (1 - S.relax);
+    if ((across || cutting) && dt<0 && !S.rp) dir.copy(hit.dir);
+    setBat(pre.p.lerp(p, weight), captureTurn(pre.d, dir, weight),
+      {row, amount, release, pad, advance, across:across ? (1-smooth((Math.abs(dt)-.03)/.095))*weight : 0});
+  }
+  // Retarget the measured grip excursion around the actual strike. The
+  // finish is expressed relative to the contact, in the batter's frame.
+  const finishes = {
+    //              hand displacement      blade direction       duration
+    backDef:   [[0,-.05,-.05], null, .22],
+    glide:     [[.08,-.08,.04], [.93,-.28,.20], .28],
+    punch:     [[.06,-.06,-.23], [.5,-.6,-.6], .28],
+    upper:     [[.12,.27,-.04], [.52,.81,.3], .32],
+    ramp:      [[.06,.18,.05], [.72,.66,-.19], .26],
+    sweep:     [[-.12,.16,-.14], [-.94,.15,-.32], .35],
+    slogSweep: [[-.12,.42,-.14], [-.81,.58,-.1], .38],
+    slog:      [[-.12,.28,-.08], [-.8,.58,-.1], .38],
+    reverse:   [[.12,.25,-.12], [.96,.2,-.25], .34],
+    paddle:    [[-.08,.02,-.08], [-.33,-.65,-.68], .26],
+    scoop:     [[.02,.4,-.04], [.18,.86,-.48], .32],
+    insideOut: [[.12,.46,-.02], [.3,.94,-.2], .38],
+    helicopter:[[.04,.21,-.1], [-.56,.82,-.25], .44]
+  };
+  const plantOffsets = {
+    insideOut:[-.26,0,.04], helicopter:[-.59,0,.05],
+    reverse:[-.39,0,.20], scoop:[-.36,0,-.14]
+  };
+  function transferStroke(clip,t,hit) {
+    const key=S.shot.stroke, h=S.d.hand, dt=t-S.tcEff;
+    const [offset,axis,duration]=finishes[key];
+    const v=([x,y,z])=>new T.Vector3(h*x,y,z);
+    const smooth=x=>{x=clamp(x,0,1);return x*x*(3-2*x)};
+    const start=S.rp ? S.tcEff-.55 : S.shot.t;
+    batPlace(t);
+    const pre=preAt(Math.min(t,start));
+    if(t<start){setBat(pre.p,pre.d);return}
+    const short=!fwdOf(S.d), kneel=B3SHOT.S[key].kneel;
+    const enter=clamp((t-start)/Math.max(.01,S.tcEff-start),0,1);
+    const w=(1-S.relax)*(S.rp?smooth((t-start)/.22):smooth(enter));
+    const rise=key==='paddle'?w*.85:
+      key==='scoop'?w*smooth(dt/.15):key==='slogSweep'?w*smooth((dt+.22)/.2):0;
+    if(key==='reverse' && S.rp){
+      const load=smooth((t-start)/.26);
+      pre.d.copy(captureTurn(pre.d,v([.98,-.14,-.12]).normalize(),load));
+    }
+    if(short && S.rp){
+      const load=smooth((t-start)/.26);
+      pre.p.lerp(rest().add(v([.25,.14,.25])),load);
+      pre.d.copy(captureTurn(pre.d,v([.76,.42,.49]).normalize(),load));
+    }
+    const frame=captureFrame(clip,dt<0?dt:.4*dt/duration);
+    const delta=frame.grip.sub(captureFrame(clip,0).grip).clampLength(0,.48);
+    const swing=S.rp ? smooth(1+dt/.26) : enter;
+    const follow=smooth(dt/duration);
+    const p=pre.p.lerp(hit.at,swing);
+    let dir=captureTurn(pre.d,hit.dir,swing);
+    if(dt<0 && key==='reverse'){
+      const mid=v([.35,-.3,-1]).normalize();
+      dir=captureTurn(captureTurn(pre.d,mid,swing),captureTurn(mid,hit.dir,swing),swing);
+    }
+    const wrap=['sweep','slogSweep','slog','reverse','helicopter','scoop','insideOut'].includes(key);
+    if(dt>0){
+      p.addScaledVector(v(offset),follow);
+      if(axis){
+        const mid=v(key==='helicopter'?[.72,.12,-1.2]:[0,key==='scoop'?.25:0,-1]).normalize();
+        dir=wrap ? captureTurn(captureTurn(hit.dir,mid,follow),captureTurn(mid,v(axis).normalize(),follow),follow)
+          : captureTurn(hit.dir,v(axis).normalize(),follow);
+      }
+    }
+    const amount=w*smooth(Math.abs(dt)/.16);
+    p.addScaledVector(delta,.18*amount);
+    // Put the lead ankle beside the grip on low shots. Each offset is
+    // measured in metres from the solved strike, mirrored by v().
+    const placement = plantOffsets[key] || (kneel && [-.26,0,-.14]);
+    const plant = placement ? hit.at.clone().add(v(placement)) : null;
+    const step = S.rp ? smooth((dt+.42)/.35) : smooth(enter);
+    const low=kneel||key==='slog'||key==='helicopter';
+    if(low && dt>0){
+      const out=smooth(dt/.18);
+      p.z-=.21*out;
+      if(key==='scoop')p.x+=h*.27*out;
+      if(key==='helicopter')p.x+=h*.06*out;
+      if(key==='slogSweep')p.z-=.12*out;
+      if(key==='paddle')p.x-=.22*h*out;
+      p.y-=.07*out;
+    }
+    if (dt < 0) {
+      if (kneel) {
+        const width = key==='scoop' ? .5 : key==='slogSweep' ? .39 :
+          key==='reverse' ? (S.rp ? .49 : 0) : .32;
+        p.x += width*h*amount;
+      }
+      if (key==='helicopter') p.x += .22*h*Math.sin(Math.PI*swing);
+      if (key==='reverse') p.y -= .19*amount;
+    }
+    if(key==='reverse'||key==='scoop'){
+      p.y=Math.max(p.y,.04-.75*dir.y);
+      p.z-=(key==='reverse'?.16:.12)*Math.sin(Math.PI*swing);
+    }
+    // The ramp needs space on the off side. Replace the generic pad
+    // correction, which can change sides as the timing offset changes.
+    const rear = key==='ramp' ? v([-.17,0,-.08]).sub(S.shot.padFix.back) : null;
+    let back = short ? w : 0;
+    if (key==='ramp') back *= .36+.53*smooth(dt/.08);
+    if (key==='glide') back *= .83-.21*smooth(1-Math.abs(dt)/.04);
+    setBat(p,dir,{row:frame.row,amount,advance:0,pad:0,release:0,
+      rear,back,plant,step,low,rise,transfer:true});
+  }
   function batPose() {
     const d = S.d, sh = S.shot;
     S.relax = 0;
@@ -3260,13 +3625,21 @@ const BAT3D = (() => {
       pose(lerp(0.1 * tap, 0.4, k * k * (3 - 2 * k)));
       return;
     }
-    if (!sh && S.st === 'flight') { const g = preAt(S.simT); setBat(g.p, g.d); return; }
+    if (!sh && S.st === 'flight') {
+      if (S.ptrT == null && canWithdraw()) { capturedLeave(S.simT); return; }
+      const g = preAt(S.simT); setBat(g.p, g.d); return;
+    }
     if (!sh) { pose(0.4); return; }
     const u = BP.dir(sh.angle, d.hand), h = d.hand;
     const t = (S.st === 'post' || S.st === 'hold') ? S.tcEff + S.postT : S.simT;
     const after = (S.st === 'post' || S.st === 'hold') && !S.batRun;   // relaxing from rs s after contact, over 0.7 s
     const relaxFrom = rs => { if (after) { const r = clamp((S.postT - rs) / 0.7, 0, 1); S.relax = r * r * (3 - 2 * r); } };
-    if (sh.intent === 'leave') { relaxFrom(0.5); setBat(rest().add(new T.Vector3(0, 0.25, 0.05)), new T.Vector3(0, 0.9, 0.35)); return; }
+    if (sh.intent === 'leave') {
+      relaxFrom(0.5);
+      if (canWithdraw()) capturedLeave(t);
+      else setBat(rest().add(new T.Vector3(0, 0.25, 0.05)), new T.Vector3(0, 0.9, 0.35));
+      return;
+    }
     // the stroke (b3shots.js): the blade's direction at contact, then its follow-through, in the batter's frame
     const st = B3SHOT.S[sh.stroke], base = S.figs.bat.g.position.clone().setY(0);
     const L2W = v => new T.Vector3(v[1] * h, v[2], -v[0]), LP = v => base.clone().add(L2W(v));
@@ -3278,6 +3651,13 @@ const BAT3D = (() => {
     const hit = strike(sh, dir0);
     if (st && !sh.padFix) sh.padFix = padFix(sh, hit.at, hit.dir);
     const at = hit.at, down = hit.dir, tc = S.tcEff;
+    const clip = captureFor(sh);
+    if (clip) {
+      relaxFrom(0.53);
+      if (finishes[sh.stroke]) transferStroke(clip, t, hit);
+      else capturedStroke(clip, t, hit);
+      return;
+    }
     // the swing arrives when the ball does (a late swipe is a hurried one; meet() has judged it). The stroke's
     // downswing takes ds s (0.3 for a pull or a drive); live, he picks the stroke only at the swipe, 0.08 s before
     // contact, so the bat comes down from his backlift in that time, through the stroke's mid-swing. A replay knows

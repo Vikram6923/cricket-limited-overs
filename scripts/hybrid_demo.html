@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Batting lab • Hybrid motion</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#081622;color:#eef4f9;font:16px system-ui,sans-serif}
+main{max-width:1150px;margin:auto;padding:2vw}header,nav,section{display:flex;align-items:center;gap:10px;flex-wrap:wrap}h1{font-size:clamp(20px,3vw,30px);letter-spacing:-.04em;margin:0 auto 0 0}
+#time{font:600 15px monospace;color:#89e6cb;min-width:75px}article{position:relative;margin:16px 0;background:#123}
+canvas{display:block;width:100%}article:after{content:'';position:absolute;inset:0 auto 0 50%;background:#091622;width:3px}
+b{position:absolute;top:3%;left:2%;padding:.5em .9em;background:#102037ed;border-radius:6px;font-size:clamp(10px,1.4vw,17px)}
+b+b{left:52%;color:#95f4d2}button,select{cursor:pointer;color:inherit;background:#1b3248;border:1px solid #354f68;border-radius:7px;padding:9px 14px;font:inherit}button:hover,select:hover{background:#30516b}#play{min-width:85px;color:#06231f;background:#83e3c7;font-weight:bold}
+input{width:100%;accent-color:#81e2c6;cursor:pointer;margin:0}section{justify-content:space-between;margin:8px 0 17px}
+section button{font-size:14px;border:0;padding:6px}footer{margin-top:19px;color:#afc2d4;line-height:1.65;font-size:14px}a{color:#98e6d6}
+</style>
+<main><header><h1>Batting lab</h1><select id="clip" aria-label="Footage"><option value="drive2">Second cover drive</option><option value="pull1">Left-handed pull 1</option><option value="pull2">Left-handed pull 2</option></select><span id="time"></span></header>
+<article><canvas width="1280" height="640"></canvas><b>Existing replay</b><b>Hybrid motion</b></article>
+<input type="range" id="seek" min="-760" max="480" value="0" aria-label="Milliseconds from impact">
+<section><button data-ms="-760">Stance</button><button data-ms="-200">Backlift</button><button data-ms="-120">Plant</button><button data-ms="0">Contact</button><button data-ms="240">Finish</button></section>
+<nav><button id="play">Pause</button><button id="prev" aria-label="Previous frame">−1 frame</button><button id="next" aria-label="Next frame">+1 frame</button>
+<select id="speed" aria-label="Speed"><option value=".125">⅛ speed</option><option selected value=".25">¼ speed</option><option value=".5">½ speed</option><option value="1">Full speed</option></select>
+<select id="view" aria-label="Camera"><option value="0">Side view</option><option value="1">Off side</option><option value="2">Bowler’s end</option><option value="3">Reverse</option></select></nav>
+<footer>Both panels share a delivery and contact point. The hybrid uses measured movement, estimated depth and a constrained swing. The keeper obscures both pull finishes, so their recovery is generated. The outgoing ball illustrates the aim.<br>
+Motion adapted from Acabashi’s <a href="https://commons.wikimedia.org/wiki/File:Aythorpe_Roding_CC_v_Terling_CC,_Essex,_England_Video_2_batsman_hits_cover_drives.webm">cover drive</a> and North London v Acton
+<a href="https://commons.wikimedia.org/wiki/File:North_London_CC_v_Acton_CC_at_Crouch_End,_Haringey,_London,_England_Video_1.webm">first pull</a> and
+<a href="https://commons.wikimedia.org/wiki/File:North_London_CC_v_Acton_CC_at_Crouch_End,_Haringey,_London,_England_Video_2.webm">second pull</a>. Adapted tracks licensed under <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>.</footer></main>
+<script type="module">/* demo */</script></html>

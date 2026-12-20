@@ -1,5 +1,7 @@
 # Sourcing believable cricket movement
 
+> The local fielding clips and bowling pack have since been integrated. See [validation results](animation_validation.md) for the tested coverage and the left-arm medium substitution.
+
 **Decision** — Spend $0 first. Use the movement data already in this checkout to improve how a fielder brakes. For specialist actions, compare a real cricket performance with the existing animation before paying for a library. Keep control of the bat, ball, hands, feet and event timing in the game.
 
 [Open the offline side-by-side movement study](motion_comparison.html) · [Read the contact and timing measurements](animation_realism_review.md)

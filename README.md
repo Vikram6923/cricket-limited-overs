@@ -1008,6 +1008,13 @@ tests/             engine, tournament, mode and server tests; run_all.py runs th
   dives, get-ups, throws and catches. CMU places no restrictions on it. The data used in this project was
   obtained from mocap.cs.cmu.edu. The database was created with funding from NSF EIA-0196217. The clips and what
   each is used for are listed in `scripts/fetch_mocap.py`; the raw files stay in `data/raw/mocap/` (git-ignored).
+- **Batting strokes: club-cricket videos by [Acabashi](https://commons.wikimedia.org/wiki/User:Acabashi)** on
+  Wikimedia Commons ([CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)). Nine strokes (cover drive,
+  leg glance, forward defence, straight drive, square drive, cut, pull, hook and the leave) were tracked from nine
+  of these videos with RTMW3D-X, then filtered and fitted to the game's batter by `scripts/build_batting_capture.py`.
+  The other strokes are adapted from those nine. Each clip's source video is listed in `webui/b3capture.js`.
+  Because the motion is derived from CC BY-SA footage, **`webui/b3capture.js` is licensed CC BY-SA 4.0, not MIT.**
+  The videos themselves stay in `data/raw/mocap/` (git-ignored). Thanks to Acabashi for releasing them.
 - **Bowling actions: "Cricket Bowling Animations"** by Hamza Khan, a free pack on the Unity Asset Store (eight
   actions: fast, medium, finger and wrist spin, both arms). The Asset Store's licence lets a game ship it but not
   a public repository, so it is not in this one: add it to your own Unity account, download it in the Unity
@@ -1022,6 +1029,6 @@ tests/             engine, tournament, mode and server tests; run_all.py runs th
   `scripts/build_hawkeye.py`: length, line and speed mixes and wagon wheels); the per-ball files are downloaded
   into `data/raw/hawkeye/`, which git ignores, and are never published.
 
-Code licence: [MIT](LICENSE). Data keeps the licences of its sources above.
+Code licence: [MIT](LICENSE), except `webui/b3capture.js` (CC BY-SA 4.0, see above). Data keeps the licences of its sources above.
 
 This is a fan project. It is not affiliated with the ICC, any board, league or team.

@@ -10,6 +10,14 @@ ROOT = Path(__file__).resolve().parents[1]
 
 @unittest.skipUnless(shutil.which("node"), "requires Node")
 class AnimationTests(unittest.TestCase):
+    def test_batting_captures(self):
+        subprocess.run(["node", "scripts/build_cover_demo.mjs", "--phase2", "--check"],
+                       cwd=ROOT, check=True)
+        subprocess.run(["node", "scripts/build_cover_demo.mjs", "--phase3", "--check"],
+                       cwd=ROOT, check=True)
+        subprocess.run(["node", "scripts/build_cover_demo.mjs", "--transfers", "--check"],
+                       cwd=ROOT, check=True)
+
     @classmethod
     def setUpClass(cls):
         cls.report = json.loads(subprocess.check_output(
