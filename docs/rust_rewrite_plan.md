@@ -5,7 +5,7 @@ without Python. **Python stays the reference.** The Rust engine must play the sa
 seed, ball by ball, so `tests/test_golden.py` keeps guarding both and every difference can be traced to a ball.
 
 Status: **approved on 2026-12-21, in the recommended order: phases 0-6, then 9, then 7 and 8** (decisions in
-section 9). **Phase 0 done** (build log in section 10); next: phase 1, the RNG port.
+section 9). **Phases 0 and 1 done** (build log in section 10); next: phase 2, data loading.
 Branch `rust-rewrite` (worktree `.claude/worktrees/rust-rewrite`, made from `main` at 9f04dd0).
 
 Everything below marked *measured* was measured on this laptop on 2026-12-21 (Python 3.10.11, Windows 11; timings
@@ -491,3 +491,35 @@ Studio (and Xcode on a Mac for iOS) — not needed until then.
 - `rust/target/` is git-ignored; `rust/Cargo.lock` is committed (the workspace builds a binary).
 - Check: `cargo build`, `cargo test` (1 test), `cargo fmt --check` and `cargo clippy --all-targets -- -D warnings`
   all pass. The Python side is untouched (no file in `engine/`, `tests/` or `data/` changed).
+
+### Phase 1: Python's random and number rules (2026-12-21)
+
+- `rust/cricket-core/src/pyrand.rs`: `PyRandom`, CPython 3.10's Mersenne Twister and seeding (ints of any size by
+  their 32-bit words, str seeds through SHA-512), `random`, `getrandbits` (k <= 64), `_randbelow`, `randrange`
+  (one, two and three arguments), `randint`, `choice`, `shuffle`, `choices` (with and without weights, and
+  `cum_weights`), `uniform`, `gauss` (with its kept second value). Each object counts its `random()` and
+  `getrandbits()` calls (`draws()`), as the trace tool will count them in Python. Python's exceptions are errors
+  (`RandError`).
+- `src/py.rs`: `round(x)`, `round(x, n)` (n >= 0; the engine uses 0 to 6), `//` and `%` on ints and floats,
+  `bisect_left` / `bisect_right`, `sum` (3.10: left to right), `max` / `min` with a key (first of equals), `crc32`.
+- `src/pymath.rs`: exp, log, log1p, pow, sin, cos, sqrt in one place. Feature `libm` (default: the `libm` crate on
+  every target) or `sysmath` (the system library, as Python; `cargo test -p cricket-core --no-default-features
+  --features sysmath`). Crates added: `sha2`, `crc32fast`, `libm`.
+- `scripts/rust_vectors.py` writes `rust/cricket-core/tests/data/pyrandom.tsv` (1,345 seeds: ints 0-199, -1 to -50,
+  2**31 to 2**100 and -(2**70), crc32 seeds of the engine's streams (`xi`, `loose`, `react`, `rain`, `spin`,
+  `test-captain`, `test-injury`, tournament and era seeds), the auction's str seeds, an empty and a non-ASCII str;
+  5,000 calls each in about the engine's mix) and `pynumbers.tsv` (10 million `round(x, n)` and `round(x)` incl.
+  exact ties, 1 million int and float `//` and `%` pairs with negatives, 100,000 sums, 20,000 crc32). The results
+  are hashed (SHA-256 of their bytes), so the files are small (318 KB); the script takes about 5 minutes.
+- Check, `rust/cricket-core/tests/pyrandom.rs`: **every result matches Python bit for bit**: 1,345 seeds, 11,363,130
+  results from 13,768,006 draws; all 10 million roundings, the divisions, sums and crc32s. First try, no fixes
+  needed. `cargo test` takes about 20 s for this test (the test profile is optimised, overflow checks on).
+- **gauss and the maths library** (open question 6), measured on all 605,274 gauss() values (`PYRANDOM_GAUSS_DUMP`
+  test, values from `python scripts/rust_vectors.py --dump-gauss DIR`): with `sysmath` on Windows all are
+  Python's bit for bit; with `libm` 598,090 (98.8%) are, 5,358 (0.9%) are one ulp apart, 938 two, and 1,288 further
+  (up to 1,000 ulps or more, values near zero where an ulp is tiny). The random stream itself never depends on
+  this (gauss always draws two numbers per pair). So: **phase 3 compares with `sysmath`** (bit-identical floats to
+  Python on Windows), and the `libm` build is compared on whole-number facts. Which one the apps ship with stays
+  open question 6.
+- Not done: Python 3.12's compensated `sum` (no 3.12 here; 3.10 and 3.11 are installed), `round` with negative
+  ndigits (unused), `getrandbits` above 64 bits (unused).

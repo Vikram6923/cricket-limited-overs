@@ -11,3 +11,6 @@ publish = false
 
 [profile.release]
 debug = 1          # symbols for profiling; no effect on speed
+
+[profile.test]
+opt-level = 2      # the Python vector tests make 14 million draws; overflow checks stay on

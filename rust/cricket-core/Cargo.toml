@@ -6,4 +6,14 @@ edition.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[features]
+# The maths library (src/pymath.rs): `libm` (the default, the same on every target) or `sysmath`, the system's, as
+# Python uses it (build with --no-default-features --features sysmath).
+default = ["libm"]
+libm = ["dep:libm"]
+sysmath = []
+
 [dependencies]
+crc32fast = "1"
+libm = { version = "0.2", optional = true }
+sha2 = "0.10"

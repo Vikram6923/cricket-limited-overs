@@ -8,6 +8,10 @@
 //! file or network I/O, keeps no clock, starts no threads and prints nothing, so the same code runs natively, in
 //! WebAssembly and inside phone apps.
 
+pub mod py;
+pub mod pymath;
+pub mod pyrand;
+
 /// The commit of `main` whose Python engine this crate matches (`rust/SYNCED_WITH`; section 6 of the plan).
 pub const SYNCED_WITH: &str = include_str!("../../SYNCED_WITH");
 
