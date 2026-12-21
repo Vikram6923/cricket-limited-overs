@@ -24,6 +24,8 @@
 //!                                    "answers": [{"choice", "auto", "skip"}, ..]}; out, one JSON line a question as
 //!                                    it is asked ({"context", "q"}), answered in order (the computer's choice when
 //!                                    the answers run out), then {"reports", "result"} (scripts/rust_captain.py compares)
+//!     cricket app [--data DIR]       the web pages' server calls: one JSON message a line on stdin, its answer at once
+//!                                    on stdout (cricket-app/src/shelf.rs; scripts/rust_app.py compares with Flask)
 //!     cricket history [--data DIR]   historical teams: one JSON line a call on stdin, {"fmt", "nation", "y1",
 //!                                    "y2", "size", "name", "years_mode"} for a team, or without "nation" for the
 //!                                    nations of the period; one JSON line out ({"error": ...} if Python raises)
@@ -46,7 +48,7 @@ use std::process::ExitCode;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Instant;
 
-const USAGE: &str = "usage: cricket version | players [--data DIR] | load [--data DIR] [--repeat N] [--tsv] | play [--data DIR] [--trace FILE] [--time] | series [--data DIR] | tournament [--data DIR] | captain [--data DIR] | history [--data DIR] | render | run CONFIG [--seed N] [--data DIR] [--json]";
+const USAGE: &str = "usage: cricket version | players [--data DIR] | load [--data DIR] [--repeat N] [--tsv] | play [--data DIR] [--trace FILE] [--time] | series [--data DIR] | tournament [--data DIR] | captain [--data DIR] | app [--data DIR] | history [--data DIR] | render | run CONFIG [--seed N] [--data DIR] [--json]";
 
 // ------------------------------------------------------------------------------------------------ heap counter
 
@@ -385,6 +387,20 @@ fn captain(dir: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// `app`: the server calls of the web pages, a message a line.
+fn app(dir: &Path) -> Result<(), String> {
+    let data = Box::leak(Box::new(Data::new(DirSource(dir.to_path_buf()))));
+    let mut app = cricket_app::Counter::new(data);
+    let mut out = std::io::stdout().lock();
+    for line in std::io::stdin().lock().lines() {
+        let answer = app.message(&line.map_err(|e| e.to_string())?);
+        writeln!(out, "{answer}")
+            .and_then(|()| out.flush())
+            .map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
 /// `history`: historical teams and the nations of a period (engine/history.py).
 fn history(dir: &Path) -> Result<(), String> {
     use cricket_core::history::{IntlYears, MIN_PLAYERS, SQUAD_SIZE};
@@ -482,6 +498,7 @@ fn main() -> ExitCode {
         Some("series") => data_dir(&args).and_then(|d| competition(&d, tournament::play_series)),
         Some("tournament") => data_dir(&args).and_then(|d| competition(&d, tournament::play_tournament)),
         Some("captain") => data_dir(&args).and_then(|d| captain(&d)),
+        Some("app") => data_dir(&args).and_then(|d| app(&d)),
         Some("run") => data_dir(&args).and_then(|d| run_config(&d, &args)),
         Some("render") => render(),
         Some("history") => data_dir(&args).and_then(|d| history(&d)),

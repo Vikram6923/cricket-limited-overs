@@ -36,9 +36,22 @@ const MODES = {
   builder: {t: 'Team builder', s: 'Pick 11–15 from about 6,500 rated players', g: 'Tools', c: '#3d8bff'},
   saved: {t: 'Saved', s: 'Seasons and series you kept', g: 'Tools', c: '#8d9bb5'}};
 const modeIcon = (m, cls = '') => `<span class="mic ${cls}" style="--mc:${MODES[m].c}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICON[m]}</svg></span>`;
+/* the app with no server (webui/offline) lists the modes it has in META.modes; the server has them all */
+const hasMode = k => !META.modes || META.modes.includes(k);
+function limitModes() {
+  if (!META.modes) return;
+  const plain = s => s.replace(', ODI or Test', ' or ODI').replace(/[:,] Tests too|: T20 or ODI$/, '');
+  Object.values(MODES).forEach(m => m.s = plain(m.s));
+  Object.keys(DOOR_LINE).forEach(k => DOOR_LINE[k] = plain(DOOR_LINE[k]));
+  if (!META.formats.test) $('c-fmt').querySelector('option[value="test"]').remove();
+  if (!hasMode('career')) {
+    document.querySelectorAll('[data-nav="careers"]').forEach(b => b.remove());
+    [...DOORS, ...Object.values(MODES)].forEach(x => ['t', 'g'].forEach(k => { if (/^Seasons (&|and) careers$/.test(x[k])) x[k] = 'Seasons'; }));
+  }
+}
 function drawModeTiles() {
   const groups = {};
-  Object.entries(MODES).forEach(([k, m]) => (groups[m.g] = groups[m.g] || []).push(k));
+  Object.entries(MODES).filter(([k]) => hasMode(k)).forEach(([k, m]) => (groups[m.g] = groups[m.g] || []).push(k));
   $('home-modes').innerHTML = Object.entries(groups).map(([g, ks]) => `<div class="grp"><div class="kicker">${esc(g)}</div>${ks.map(k =>
     `<button class="card tile mode ${MODES[k].feat ? 'feat' : ''}" data-mode="${k}">${modeIcon(k)}<div><b>${esc(MODES[k].t)}</b><span>${esc(MODES[k].s)}</span></div></button>`).join('')}</div>`).join('');
 }
@@ -53,7 +66,7 @@ function drawHero() {
     <span class="qh-nm">${esc(pickName(tt[i], names))}</span></button>`;
   $('hero').innerHTML = `<p class="qh-tag">Captain a real ${fmtLabel(fmt)} side, ${test ? 'over by over, for five days' : 'ball by ball'}.</p>
     <div class="qh-vs">${side(0)}<span class="qh-v">v</span>${side(1)}</div>
-    <div class="seg qh-fmt" id="h-fmt">${HERO_FMTS.map(f => `<button data-f="${f}" aria-pressed="${fmt === f}" class="${fmt === f ? 'on' : ''}">${fmtLabel(f)}</button>`).join('')}</div>
+    <div class="seg qh-fmt" id="h-fmt">${HERO_FMTS.filter(f => META.formats[f]).map(f => `<button data-f="${f}" aria-pressed="${fmt === f}" class="${fmt === f ? 'on' : ''}">${fmtLabel(f)}</button>`).join('')}</div>
     <button class="btn go big qh-play" id="h-play">&#9654;&nbsp; Play</button>
     <button class="lnk qh-sim" id="h-sim">Just simulate the result &rsaquo;</button>
     <div class="err" id="h-err"></div>`;
@@ -246,15 +259,15 @@ const DOOR_LINE = {league: 'Any season of 11 leagues, real squads.', career: 'Ru
   wtc: 'Series home and away, then a final.',
   classic: 'Great sides from any era, Tests too.', classic_t: 'Eras meet in one tournament.', builder: 'Make and save your own XI.'};
 function drawDoors() {
-  $('home-doors').innerHTML = DOORS.map((d, i) => `<button class="card door" data-door="${i}">${modeIcon(d.ic)}
+  $('home-doors').innerHTML = DOORS.map((d, i) => !d.modes.some(hasMode) ? '' : `<button class="card door" data-door="${i}">${modeIcon(d.ic)}
     <b>${esc(d.t)}${d.s ? `<span> ${esc(d.s)}</span>` : ''}</b></button>`).join('');
   $('home-doors').querySelectorAll('.door').forEach(b => b.onclick = () => openDoor(+b.dataset.door));
 }
 function openDoor(i) {
-  const d = DOORS[i];
-  if (d.modes.length === 1) return setMode(d.modes[0]);
+  const d = DOORS[i], modes = d.modes.filter(hasMode);
+  if (modes.length === 1) return setMode(modes[0]);
   $('door-title').textContent = d.t;
-  $('door-list').innerHTML = d.modes.map(k => `<button class="card tile mode" data-mode="${k}">${modeIcon(k)}<div><b>${esc(MODES[k].t)}</b><span>${esc(DOOR_LINE[k])}</span></div></button>`).join('');
+  $('door-list').innerHTML = modes.map(k => `<button class="card tile mode" data-mode="${k}">${modeIcon(k)}<div><b>${esc(MODES[k].t)}</b><span>${esc(DOOR_LINE[k])}</span></div></button>`).join('');
   $('door-list').querySelectorAll('.mode').forEach(b => b.onclick = () => setMode(b.dataset.mode));
   showView('v-door');
 }
@@ -335,7 +348,7 @@ async function loadRosterEstimates() {
 async function init() {
   META = await api('/api/meta?quick=1');
   setLeagueInfo(META.league_info);
-  drawModeTiles(); drawDoors();
+  limitModes(); drawModeTiles(); drawDoors();
   $('sheet-dim').onclick = closeSheet;
   document.addEventListener('keydown', e => {
     if (!sheetOpen()) return;

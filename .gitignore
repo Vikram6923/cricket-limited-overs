@@ -40,3 +40,6 @@ webui/b3bowl.json
 
 # Rust build output (rust/, docs/rust_rewrite_plan.md)
 rust/target/
+
+# The website without a server (scripts/build_web.py)
+dist/

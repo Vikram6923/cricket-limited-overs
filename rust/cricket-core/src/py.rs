@@ -78,6 +78,24 @@ pub fn min2(a: f64, b: f64) -> f64 {
     if b < a { b } else { a }
 }
 
+/// `repr` of a text.
+pub fn repr(s: &str) -> String {
+    let quote = if s.contains('\'') && !s.contains('"') {
+        '"'
+    } else {
+        '\''
+    };
+    let mut out = String::from(quote);
+    for c in s.chars() {
+        if c == quote || c == '\\' {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+    out.push(quote);
+    out
+}
+
 /// `bisect.bisect_right(a, x, lo, hi)`: the first index in [lo, hi) whose item is > x (hi if none).
 pub fn bisect_right(a: &[f64], x: f64, lo: usize, hi: usize) -> usize {
     let (mut lo, mut hi) = (lo, hi);

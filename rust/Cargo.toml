@@ -1,6 +1,6 @@
 # The Rust port of the match engine (docs/rust_rewrite_plan.md). Python in engine/ stays the reference.
 [workspace]
-members = ["cricket-core", "cricket-cli"]
+members = ["cricket-core", "cricket-app", "cricket-cli", "cricket-wasm"]
 resolver = "3"
 
 [workspace.package]
@@ -14,3 +14,12 @@ debug = 1          # symbols for profiling; no effect on speed
 
 [profile.test]
 opt-level = 2      # the Python vector tests make 14 million draws; overflow checks stay on
+
+# The browser's build (scripts/build_web.py): speed first, without symbols.
+[profile.web]
+inherits = "release"
+debug = 0
+strip = true
+lto = true
+codegen-units = 1
+panic = "abort"

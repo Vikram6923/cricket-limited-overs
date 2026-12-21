@@ -866,6 +866,22 @@ they differ, `python tests/test_golden_rust.py` checks the Rust build against th
 the pure-Rust `libm` maths library by default (the same results on every device); `cargo test -p cricket-core
 --no-default-features --features sysmath` uses the system's, as Python does.
 
+### The website without a server (phase 9)
+
+T20 and ODI matches, series, tournaments, league seasons, the Mushtaq Ali Trophy and the classic modes, played or
+captained, run in the browser alone; teams, results and the match that is on are kept there. Tests, careers, drafts,
+auctions and two players still need the Python server.
+
+```
+rustup target add wasm32-unknown-unknown      once
+python scripts/build_web.py                   writes dist/web: serve that folder from a site's root
+python -m http.server 8077 -d dist/web        to try it: http://localhost:8077
+```
+
+Without the WebAssembly target, `python scripts/build_web.py --no-wasm` and `python scripts/offline_bridge.py` try the
+same pages with the engine as a process on this computer. `python scripts/rust_app.py` compares every answer the pages
+get with the Python server's.
+
 ## Project layout
 
 ```
@@ -935,7 +951,8 @@ tests/             engine, tournament, mode and server tests; run_all.py runs th
 rust/              the Rust port of the engine, in progress (see "Rust port" above): cricket-core (the engine;
                    pyrand.rs = Python's random, py.rs = Python's number rules, data.rs = ratings and
                    data.player, tables.rs = the engine tables, match.rs and the modules it uses = a
-                   limited-overs match, control.rs + decisions.rs = a person captaining), cricket-cli (the `cricket` command),
+                   limited-overs match, control.rs + decisions.rs = a person captaining), cricket-app (the server's calls for a page
+                   without one), cricket-wasm (that for a web worker), cricket-cli (the `cricket` command),
                    SYNCED_WITH (the main commit it matches)
 ```
 

@@ -291,6 +291,15 @@ impl<'d, T> Run<'d, T> {
         self.desk.lock().context.clone()
     }
 
+    /// The decisions that are the person's now, sorted, and the scope of a skip under way, for the captain of `team`
+    /// (`Controller.manual_kinds`, `Controller.skip`).
+    pub fn captain(&self, team: &str) -> Option<(Vec<String>, Option<String>)> {
+        let d = self.desk.lock();
+        let c = d.controllers.get(team)?;
+        let kinds = c.manual_kinds.iter().cloned().collect();
+        Some((kinds, c.skip.as_ref().map(|s| s.scope.clone())))
+    }
+
     /// The scorecard of the match just finished, while its result waits (`Controller.last_card`).
     pub fn last_card(&self) -> Option<Value> {
         self.desk.lock().last_card.clone()

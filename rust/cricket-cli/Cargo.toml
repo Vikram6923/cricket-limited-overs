@@ -11,5 +11,6 @@ name = "cricket"
 path = "src/main.rs"
 
 [dependencies]
+cricket-app = { path = "../cricket-app" }
 cricket-core = { path = "../cricket-core" }
 serde_json = "1"

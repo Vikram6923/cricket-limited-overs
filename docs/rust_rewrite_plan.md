@@ -5,8 +5,9 @@ without Python. **Python stays the reference.** The Rust engine must play the sa
 seed, ball by ball, so `tests/test_golden.py` keeps guarding both and every difference can be traced to a ball.
 
 Status: **approved on 2026-12-21, in the recommended order: phases 0-6, then 9, then 7 and 8** (decisions in
-section 9). **Phases 0-6 done: all 63 golden matches, whole competitions and captained matches identical** (build
-log in section 10); next: phase 9, the browser.
+section 9). **Phases 0-6 done: all 63 golden matches, whole competitions and captained matches identical. Phase 9
+written and tried in a browser with the Python server stopped, all but the WebAssembly build itself** (build log in
+section 10): that needs `rustup target add wasm32-unknown-unknown`.
 Branch `rust-rewrite` (worktree `.claude/worktrees/rust-rewrite`, made from `main` at 9f04dd0).
 
 Everything below marked *measured* was measured on this laptop on 2026-12-21 (Python 3.10.11, Windows 11; timings
@@ -256,7 +257,8 @@ rust/
     src/data.rs ...          one Rust module per Python module, same names
   cricket-cli/               reads a JSON spec, plays a match / series / tournament, prints the card JSON;
                              --trace writes the per-ball trace (section 4); "bench" and "load" subcommands
-  cricket-wasm/              later (phase 9): wasm-bindgen wrapper
+  cricket-app/               the pages' `/api/...` calls answered without a server (phase 9)
+  cricket-wasm/              cricket-app for a web worker: a C interface, no wasm-bindgen (phase 9)
 ```
 
 Dependencies kept small: `serde`, `serde_json` (`preserve_order`, `float_roundtrip`), `indexmap`, `sha2`,
@@ -478,6 +480,19 @@ Studio (and Xcode on a Mac for iOS) — not needed until then.
   captained limited-overs app on the web and phones), then 7 (Test matches) and 8 (auction, draft, careers).
   Open questions 2-10 in section 7 are still open; each is settled before the phase that needs it (2, 3, 7, 8
   before phase 9; 4, 5, 6 before phase 3a; 9 after phase 4; 10 at the go / no-go).
+- 2026-12-22 (overnight run, where I was told to choose and write it down; **all open to change**):
+  - 2, iOS: nothing decided or needed yet. The website and an Android shell come first; both use `dist/web` as it is.
+  - 3, the phone shell: a WebView around `dist/web` (Capacitor), so `cricket-wasm` and no UniFFI.
+  - 4, two engines: `main` stayed at 9f04dd0 for the whole run; later engine commits are ported after it
+    (section 6).
+  - 5, the reference Python: 3.10, which made the golden file.
+  - 6, floats: `libm` everywhere; the `sysmath` build only for comparing with Python.
+  - 7, what stays on the server: rooms for two players, and until phases 7 and 8 Tests, drafts, auctions, careers and
+    first-class seasons. Saved runs, teams and the run that is on are kept on the device.
+  - 8, the data's terms: **not settled.** Read Cricsheet's and Wikipedia's (CC BY-SA) terms before publishing a
+    build: `dist/web/data` holds figures from both.
+  - 9, the fits: stay in Python.
+  - 10: settled by phase 3a (identical).
 
 ---
 
@@ -748,7 +763,7 @@ Studio (and Xcode on a Mac for iOS) — not needed until then.
   match of a competition, for a progress bar. Questions both sides answer at the same moment come together.
 - `decisions.rs`: the captaincy half of `match.py`: the toss, the XI, each over's bowler, the next batter, the Impact
   Player, the result pause, ball by ball with key moments, the ball log for the replay, the captaincy log.
-- `look.rs`: what a player looks like in the 3D view (the player creator's checks and saving go with phase 9).
+- `look.rs`: what a player looks like in the 3D view (the player creator's checks and saving came with phase 9).
 - `ballmodel.rs`: a ball played by hand (contact, feet, wide, lbw) and one bowled by hand (length, line, repeats,
   set-ups, guesses). `situation.rs`: the aggression dials and shots. `judge.rs`: `season_report`.
 - Left out on purpose: the shot clock (time is the host's: it answers for a slow player) and Tests (phase 7).
@@ -767,3 +782,42 @@ Studio (and Xcode on a Mac for iOS) — not needed until then.
   - All 63 golden matches still identical with both maths builds. `cargo test` 27 tests; fmt and clippy clean.
   - Being an `async fn` costs nothing measurable: 6-17 times as fast as Python, as in phase 4.
 
+### Phase 9: the pages without a server (2026-12-22, overnight run)
+
+**Done and tried in a browser, except the WebAssembly build:** the `wasm32-unknown-unknown` target is not installed
+and nothing was to be downloaded. The same Rust code was run as a process on this computer in its place
+(`scripts/offline_bridge.py`). Still to do once the target is there: build it, and measure its speed, size and load
+time, in Chrome on a phone too.
+
+- `cricket-app`: `server/core.py`, `runs.py` and `saved.py` for limited overs. `App::handle(method, url, body)` gives
+  a status and a JSON text; `App::work` takes the run on by one match or question, so stop and status get through.
+  Modes: match or series, tournament, league season (T20 or ODI), Mushtaq Ali Trophy, classic series and tournament,
+  team builder, player creator, saved runs. `/api/meta` lists them in "modes"; any other call says it needs the Python
+  server.
+- The clock, random seeds and files are the `Host`'s. `shelf.rs` is a host behind one function, JSON text in and out,
+  that lists what changed for the outside to store; long texts (scorecards) are asked for when needed, so they do not
+  fill the memory.
+- **A run survives a closed tab or a killed app** (the Python server cannot do that): its call and the answers so far
+  are kept, and played again on opening. A run of another engine version is dropped.
+- `cricket-wasm`: three exported functions and three imported ones, so `cargo build` is all it needs. Its interface is
+  tested natively.
+- `webui/offline/`: `page.js` sends the pages' `/api/` calls to `worker.js`, which has the engine (`engine.js`) and
+  keeps files in IndexedDB. The rest of `webui/` is the same for both; `home.js` leaves out the modes, formats and
+  buttons that `META.modes` does not have.
+- `scripts/build_web.py` writes `dist/web` (not in git), to be served from a site's root. The data is what the engine
+  reads and no more: 40 files, 28.0 MB, 5.5 MB gzipped (*measured*; the same files whole are 56.4 MB).
+- Checks, *measured*:
+  - `scripts/rust_app.py`: the same calls to Flask and to `cricket app`. 13 cases (the catalogue, the player creator, own
+    teams, 30 refused set-ups, saved runs, series, tournaments, seasons, a cup, captained runs with invalid answers, the
+    Rust side stopped and started again half-way): every status and answer equal, 8,681 calls with 6 seeds, 2,269 of
+    them with the slimmed data of `dist/web`.
+  - In the built-in browser, no Python engine or Flask running: a simulated T20, saving it, an MLC season (34 matches,
+    2-3 s), classic series and team builder screens, a captained match reloaded after 9 decisions (it went on at the
+    10th), the toss, overs in the 3D view, and a player's look set and still there after a reload. The Flask site with the
+    changed `home.js` has all its modes, as before.
+  - `cargo test` 33 tests, fmt and clippy clean, 63 golden matches with both maths builds, and
+    `tests/test_offline_web.py`: the worker in Node, a crash of the engine included (an error, a new engine, nothing
+    kept is lost). The project's Python tests:
+    all 42 scripts pass.
+- Not done: working offline on a website after the first visit (a service worker; a phone shell has the files anyway);
+  a progress display while the data loads; serving from a folder that is not the site's root (the pages use `/ui/...`).

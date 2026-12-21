@@ -1,0 +1,423 @@
+"""The web pages' server calls, Flask v Rust (rust/cricket-app, `cricket app`): the same calls in the same order to
+both, and every status and every answer must be the same. Captained runs are answered by the made-up people of
+scripts/rust_captain.py. Half-way through the captained ones the Rust side is stopped and started again from what it
+kept, as when a browser tab is closed.
+
+    python scripts/rust_app.py [--cli PATH] [--procs 3] [--only NAME] [--n 1] [--data DIR]
+
+Give it a build with the system's maths, as Python's (scripts/rust_captain.py says how). Not compared: times, and what
+the app says about the modes it does not have (its own answers are checked in rust/cricket-app/tests).
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import random
+import subprocess
+import sys
+import tempfile
+import time
+from concurrent.futures import ProcessPoolExecutor
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "scripts"))
+
+from rust_captain import EXE, Person, where  # noqa: E402
+
+
+class Flask:
+    """The real server, its files in a temporary folder."""
+
+    def __init__(self, folder: Path):
+        import web_ui
+        from engine import look
+        from server import core
+        core.TEAMS, core.LAST, core.SAVED = folder / "teams.json", folder / "last", folder / "saved"
+        look.STORE = folder / "looks.json"                 # never the real one
+        look._stored.cache_clear()
+        core.CAREERS, core.AUCTION_LAST = folder / "careers", folder / "auction_last.json"
+        web_ui.app.testing = False
+        self.me = core.LOCAL
+        self.me.job = None
+        self.c = web_ui.app.test_client()
+
+    def call(self, url: str, body=None) -> tuple:
+        r = self.c.get(url) if body is None else self.c.post(url, json=body)
+        return r.status_code, r.get_json(silent=True)
+
+    def settle(self) -> dict:
+        while True:
+            st = self.call("/api/status")[1]
+            if st["status"] != "running" or (st.get("captain") or {}).get("pending"):
+                return st
+            time.sleep(0.002)
+
+
+class Rust:
+    """`cricket app`, with what it asks to keep in a dict."""
+
+    def __init__(self, exe: str, data: str):
+        self.exe, self.data, self.kept, self.p = exe, data, {}, None
+        self.start()
+
+    def start(self):
+        if self.p:
+            self.p.stdin.close()
+            self.p.wait()
+        self.p = subprocess.Popen([self.exe, "app", "--data", self.data], stdin=subprocess.PIPE,
+                                  stdout=subprocess.PIPE, text=True, encoding="utf-8")
+        small = {k: t for k, t in self.kept.items() if "/" not in k or k.endswith("/meta.json")}
+        self.send(op="start", keys=list(self.kept), texts=small)
+
+    def send(self, **m) -> dict:
+        m |= {"now": time.time(), "tz": 330, "seed": 5}
+        self.p.stdin.write(json.dumps(m) + "\n")
+        self.p.stdin.flush()
+        r = json.loads(self.p.stdout.readline())
+        for what, a, b in ((*c, None)[:3] for c in r["changes"]):
+            if what == "put":
+                self.kept[a] = b
+            elif what == "remove":
+                self.kept = {k: t for k, t in self.kept.items() if not k.startswith(a)}
+            else:
+                self.kept |= {b + k[len(a):]: t for k, t in self.kept.items() if k.startswith(a)}
+        self.more = r["more"]
+        return r
+
+    def call(self, url: str, body=None) -> tuple:
+        while True:
+            r = self.send(op="call", method="GET" if body is None else "POST", url=url, body=json.dumps(body))
+            if r["status"]:
+                return r["status"], json.loads(r["body"])
+            self.send(op="text", key=r["body"], text=self.kept[r["body"]])
+
+    def settle(self) -> dict:
+        while self.more:
+            self.send(op="work")
+        return self.call("/api/status")[1]
+
+
+def drop(v, *keys):
+    return {k: x for k, x in v.items() if k not in keys} if isinstance(v, dict) else v
+
+
+def tidy(url: str, body):
+    """An answer without what is not compared."""
+    if url.startswith("/api/meta"):
+        body = drop(body, "test_hosts", "first_class", "careers", "test_career", "modes")
+        body["formats"] = drop(body["formats"], "test")
+        body["years"] = drop(body["years"], "test")
+        body["domestic"] = [drop(c, "career_seasons") for c in body["domestic"]]
+        for s in body["saved"]:
+            del s["saved"]
+        for t in body["teams"]:
+            for p in t["players"]:
+                for k in ("est", "est_with"):
+                    if k in p and not (kept := drop(p.pop(k), "test")) == {}:
+                        p[k] = kept
+        if body["job"]:
+            body["job"] = drop(body["job"], "elapsed", "detail")
+    elif url.startswith("/api/teams"):
+        for t in body:
+            for p in t["players"]:
+                for k in ("est", "est_with"):
+                    if k in p and not (kept := drop(p.pop(k), "test")) == {}:
+                        p[k] = kept
+    elif url.startswith("/api/status"):
+        body = drop(body, "elapsed", "detail")
+    elif url.startswith("/api/saved") and isinstance(body, (dict, list)):
+        for s in body if isinstance(body, list) else body.get("saved", []):
+            del s["saved"]
+    return body
+
+
+def same(v):
+    """As both send it: keys sorted (what order they are written in does not reach the pages)."""
+    return json.loads(json.dumps(v, sort_keys=True))
+
+
+class Pair:
+    def __init__(self, exe: str, data: str, folder: Path):
+        self.py, self.rs, self.calls = Flask(folder), Rust(exe, data), 0
+
+    def call(self, url: str, body=None):
+        a, b = self.py.call(url, body), self.rs.call(url, body)
+        self.calls += 1
+        self.check(url, a, b)
+        return a[1]
+
+    def restart(self):
+        """The Rust side stopped and started again. A finished run is then only its results (Flask's job: the same)."""
+        self.rs.start()
+        if self.py.me.job and self.py.me.job.status != "running":
+            self.py.me.job = None
+
+    def check(self, what, a, b):
+        if a[0] == 404 and a[1] is None:                       # Flask's own page for "not found"
+            a = (404, b[1])
+        w = where(same([a[0], tidy(what, a[1])]), same([b[0], tidy(what, b[1])]))
+        assert not w, f"{what}: {w}"
+
+    def settle(self) -> dict:
+        a, b = self.py.settle(), self.rs.settle()
+        self.calls += 1
+        self.check("/api/status", (200, a), (200, b))
+        return a
+
+    def play(self, body: dict, style: str = "wild", seed: int = 0, restart: int = 0) -> dict:
+        """A run to its end, answering what is asked; the Rust side starts again after `restart` answers."""
+        self.call("/api/run", body)
+        st, n = self.settle(), 0
+        who = Person((st.get("captain") or {}).get("team"), [], [], seed, style)
+        r = random.Random(seed)
+        while st["status"] == "running":
+            q = st["captain"]["pending"]
+            n += 1
+            if n == restart:
+                self.restart()
+                self.check("/api/status", (200, st), (200, self.rs.settle()))
+            if q["kind"] == "result":
+                card = self.call("/api/captain/card")["card"]
+                self.call("/api/seen", seen_of(card, r))
+            a = json.loads(json.dumps(getattr(who, style)(q)))
+            self.call("/api/decide", {"id": q["id"], "auto": {}, "choice": None, **a})
+            if r.random() < 0.02:
+                self.call("/api/decide", {"id": q["id"], "choice": None})
+            st = self.settle()
+        if st["status"] == "done":
+            self.results("")
+        return st
+
+    def results(self, run: str):
+        s = self.call("/api/results" + (f"?run={run}" if run else ""))
+        ns = [f["match_no"] for f in s["fixtures"]] if s and "fixtures" in s else []
+        for n in ns if len(ns) < 12 else ns[:3] + ns[-5:]:
+            self.call(f"/api/match/{n}" + (f"?run={run}" if run else ""))
+
+
+def seen_of(card: dict, r: random.Random) -> dict:
+    """What someone saw of the card's last balls."""
+    inn = card["innings"][-1]
+    n = len(inn["deliveries"])
+    seen = [{"src": "3d", "inn": inn["number"], "n": i, "bat": inn["deliveries"][i]["batter_id"], "ang": r.uniform(-90, 90),
+             "len": 4.2, "line": 0.1, "spd": 131, "word": "good"} for i in range(max(0, n - 3), n)
+            if "batter_id" in inn["deliveries"][i]]
+    return {"key": f"{card['seed']}|{'|'.join(card['teams'])}", "seen": seen}
+
+
+# ------------------------------------------------------------------------------------------------ what is called
+
+T20 = {"fmt": "t20", "comp": "t20i_full", "year": 2024, "opponents": "expert"}
+ODI = {"fmt": "odi", "comp": "odi_full", "year": 2023}
+IND, AUS, ENG, PAK = (f"{n} T20 2024" for n in ("India", "Australia", "England", "Pakistan"))
+ALL = ["toss", "xi", "bowler", "batter", "impact", "result", "ball"]
+OLD = [{"nation": n, "y1": a, "y2": b} for n, a, b in (("India", 2007, 2011), ("Australia", 2006, 2010),
+                                                       ("Sri Lanka", 2009, 2014), ("West Indies", 2012, 2016))]
+
+
+def catalogue(x: Pair, seed: int):
+    x.call("/api/meta?quick=1")
+    x.call("/api/meta")
+    x.call("/api/teams?estimates=1")
+    for f in ("t20", "odi"):
+        x.call(f"/api/players?fmt={f}")
+        for y1, y2 in ((1900, 2100), (2007, 2011), (2015, 2015), (1996, 1999), (2030, 2031)):
+            x.call(f"/api/nations?fmt={f}&y1={y1}&y2={y2}")
+    x.call("/api/nations?fmt=t20&y1=x")
+    x.call("/api/status")
+    x.call("/api/captain/card")
+    x.call("/api/results")
+    x.call("/api/match/1")
+    x.call("/api/stop", {})
+    x.call("/api/decide", {"id": 1})
+    x.call("/api/seen", {"key": "", "seen": []})
+
+
+def teams(x: Pair, seed: int):
+    saved = x.call("/api/teams")
+    ps = [p for t in saved[:3] for p in t["players"][:5]]
+    for body in ({"name": " ", "players": ps[:11]}, {"name": "Mine", "players": ps[:10]},
+                 {"name": "Mine", "players": ps[:11] + ps[:1]}, {"name": " Mine ", "players": ps[:11]},
+                 {"name": "Mine", "players": ps[:12]}, {"name": "It's", "players": ps[:12]},
+                 {"name": "It's", "players": ps[:12]}, {"name": "Ours", "players": ps[:15], "replace": "Mine"},
+                 {"name": "Ours", "players": ps[:15], "replace": "Nobody"}):
+        x.call("/api/team", body)
+    x.call("/api/team/delete", {"name": saved[1]["name"]})
+    x.restart()
+    x.call("/api/teams?estimates=1")
+    x.play({**T20, "mode": "series", "team1": "Ours", "team2": "It's", "matches": 1, "seed": "7"})
+    x.play({**ODI, "mode": "series", "team1": "Ours", "team2": "It's", "matches": 1, "seed": "7"})
+
+
+def refusals(x: Pair, seed: int):
+    odi = [t["name"] for t in x.call("/api/teams") if " ODI " in t["name"]]
+    s = {**T20, "mode": "series", "seed": "1"}
+    t = {**T20, "mode": "tournament", "seed": "1"}
+    old = {"nation": "India", "y1": 2007, "y2": 2011}
+    for body in ({**s}, {**s, "team1": IND, "team2": "Nobody"}, {**s, "team1": IND, "team2": IND},
+                 {**s, "team1": IND, "team2": odi[1], "matches": 1}, {**s, "team1": IND, "team2": AUS, "matches": 11},
+                 {**s, "team1": IND, "team2": {**old, "y1": "x"}}, {**s, "team1": IND, "team2": {**old, "y1": 2012}},
+                 {**s, "team1": IND, "team2": {**old, "y1": 1950}}, {**s, "team1": IND, "team2": {**old, "nation": "Peru"}},
+                 {**s, "team1": old, "team2": old}, {**s, "team1": IND, "team2": AUS, "captain_i": "5"},
+                 {**s, "team1": IND, "team2": AUS, "captain_i": "x"},
+                 {**ODI, "mode": "series", "seed": "1", "team1": PAK, "team2": odi[0], "matches": 1},
+                 {**t, "teams": [IND]}, {**t, "teams": [IND, AUS]}, {**t, "teams": [IND, AUS], "knockout": "cup"},
+                 {**t, "teams": [IND, AUS, ENG, PAK], "groups": 2, "knockout": "ipl"},
+                 {**t, "teams": [IND, AUS, ENG], "groups": 2, "knockout": "final"},
+                 {**t, "teams": [IND, AUS, ENG, PAK], "groups": 4, "knockout": "final"},
+                 {**t, "teams": [IND, AUS, ENG, PAK], "groups": 4}, {**t, "teams": [IND, AUS, ENG, PAK], "groups": 3},
+                 {**t, "teams": [IND, AUS, ENG, PAK], "rounds": 5}, {**t, "teams": [IND, AUS, ENG], "knockout": "qf"},
+                 {"mode": "league", "league": "nope"}, {"mode": "league", "league": "ipl", "season": "1999"},
+                 {"mode": "league", "league": "ipl", "captain": "Nowhere"}, {"mode": "domestic", "season": "1999"},
+                 {"mode": "domestic", "captain": "Nowhere"}, {"mode": "domestic", "cup": "nope"},
+                 {"fmt": "t20"}):
+        x.call("/api/run", body)
+        x.settle()
+    x.call("/api/saved", {"name": "x"})
+    x.call("/api/saved/delete", {"id": ""})
+    x.call("/api/saved/rename", {"id": "x", "name": "y"})
+
+
+def saved(x: Pair, seed: int):
+    x.play({**T20, "mode": "series", "team1": IND, "team2": AUS, "matches": 2, "seed": "3"})
+    for name in ("  ", "First  run: *2*", "First run 2", "Second"):
+        x.call("/api/saved", {"name": name})
+    x.play({**T20, "mode": "tournament", "teams": [ENG, PAK, AUS], "knockout": "final", "seed": "4"})
+    x.call("/api/saved", {"name": "..."})
+    x.results("First run 2")
+    x.results("Nothing")
+    x.call("/api/saved/rename", {"id": "Second", "name": "The  second"})
+    x.call("/api/saved/rename", {"id": "Second", "name": " "})
+    x.call("/api/saved/delete", {"id": "First run 2"})
+    x.call("/api/saved/delete", {"id": "First run 2"})
+    x.restart()
+    x.call("/api/saved")
+    x.call("/api/meta?quick=1")
+    x.results("Second")
+
+
+def series(x: Pair, seed: int):
+    odi = [t["name"] for t in x.call("/api/teams") if " ODI " in t["name"]]
+    x.play({**T20, "mode": "series", "team1": IND, "team2": AUS, "matches": 3, "seed": str(seed), "rain": True})
+    x.play({**ODI, "mode": "series", "team1": odi[0], "team2": odi[1], "matches": 2, "seed": str(seed),
+            "venues": ["Lord's", "Melbourne Cricket Ground"]})
+    x.play({**ODI, "mode": "series", "team1": OLD[0], "team2": OLD[1], "matches": 2, "seed": str(seed), "years_mode": "only"})
+    x.play({**T20, "mode": "series", "team1": OLD[0], "team2": IND, "matches": 1, "seed": str(seed), "squad_size": ""})
+
+
+def tournaments(x: Pair, seed: int):
+    x.play({**T20, "mode": "tournament", "teams": [IND, AUS, ENG, PAK], "groups": 2, "knockout": "final", "seed": str(seed)})
+    x.play({**T20, "mode": "tournament", "teams": OLD, "knockout": "ipl", "seed": str(seed), "squad_size": 15,
+            "year": 2011, "comp": "t20i"})
+
+
+def league(x: Pair, seed: int):
+    x.play({"mode": "league", "league": "sat", "season": None, "fmt": None, "seed": str(seed)})
+
+
+def league_odi(x: Pair, seed: int):
+    x.play({"mode": "league", "league": "mlc", "season": "2024", "fmt": "odi", "seed": str(seed), "rain": True})
+
+
+def cup(x: Pair, seed: int):
+    x.play({"mode": "domestic", "season": "2021-22", "seed": str(seed)})
+
+
+def captain(x: Pair, seed: int):
+    x.play({**T20, "mode": "series", "team1": IND, "team2": AUS, "matches": 2, "seed": str(seed), "captain_i": "0",
+            "manual": ALL}, seed=seed, restart=150)
+    x.play({**ODI, "mode": "series", "team1": OLD[0], "team2": OLD[1], "matches": 1, "seed": str(seed), "captain_i": 1,
+            "manual": ["bowler", "batter", "nonsense"], "opponents": "average"}, seed=seed, restart=20)
+
+
+def captain_league(x: Pair, seed: int):
+    x.play({"mode": "league", "league": "ilt", "season": None, "seed": str(seed), "opponents": "easy",
+            "captain": x.call("/api/meta?quick=1")["leagues"][5]["seasons"][0]["teams"][0]["name"]},
+           seed=seed, restart=40)
+
+
+def captain_cup(x: Pair, seed: int):
+    x.play({**T20, "mode": "tournament", "teams": [IND, AUS, ENG, PAK], "knockout": "semis", "seed": str(seed),
+            "captain_i": "2", "manual": ["result", "toss", "impact", "xi"], "opponents": "average"}, seed=seed, restart=3)
+    x.call("/api/run", {**T20, "mode": "series", "team1": IND, "team2": AUS, "matches": 2, "seed": 1, "captain_i": "0"})
+    x.settle()
+    x.call("/api/run", {**T20, "mode": "series", "team1": IND, "team2": AUS})
+    x.call("/api/stop", {})
+    x.settle()
+    x.call("/api/meta?quick=1")
+
+
+def looks(x: Pair, seed: int):
+    """The player creator: made and set looks, wrong values, and a captained match that shows them."""
+    r = random.Random(seed)
+    ids = [p["id"] for t in x.call("/api/teams") for p in t["players"]]
+    odd = [None, True, False, 0, 1, -3, 0.4567, 1.0, 2.5, "", "x", [], {}, "#A1b2C3", "#12345g", "std", "left", 1000, 75, "bowl_L_fast"]
+    o = x.call(f"/api/look/{ids[0]}")["options"]
+    parts = {k: list(o[k]) + ["else"] for k in ("keys", "bones", "gear")} | {"kit": ["number", "name", "else"]}
+    for pid in r.sample(ids, 60) + ["nobody", "a%20b+c"]:
+        x.call(f"/api/look/{pid}?fmt={r.choice(['t20', 'odi'])}")
+        for _ in range(6):
+            rec = {k: r.choice(odd) for k in ("skin", "hair", "height", "beard", "shades", "bat_style", "bowl_action", "v", "else")
+                   if r.random() < 0.12}
+            for k, names in parts.items():
+                if r.random() < 0.3:
+                    good = {"keys": r.uniform(-2, 2), "bones": r.uniform(0.8, 1.2), "gear": "std", "kit": r.randint(0, 99)}[k]
+                    rec[k] = {n: good if r.random() < 0.9 else r.choice(odd) for n in r.sample(names, 2)}
+            if not any(isinstance(v, (list, dict)) for k in ("gear", "kit") for v in rec.get(k, {}).values()):    # (Flask: an error page)
+                x.call(f"/api/look/{pid}", {"look": rec})
+        if r.random() < 0.3:
+            x.call(f"/api/look/{pid}/reset", {})
+        x.call(f"/api/look/{pid}")
+    for rec in (None, [], "x", {}):
+        x.call(f"/api/look/{ids[0]}", {"look": rec})
+    x.restart()
+    x.play({**T20, "mode": "series", "team1": IND, "team2": AUS, "matches": 1, "seed": str(seed), "captain_i": "0",
+            "manual": ["ball"]}, seed=seed, restart=9)
+    for pid in ids[:80]:
+        x.call(f"/api/look/{pid}")
+
+
+CASES = [catalogue, looks, teams, refusals, saved, series, tournaments, league, league_odi, cup, captain, captain_league,
+         captain_cup]
+
+
+def one(job) -> tuple:
+    exe, data, name, seed = job
+    t = time.time()
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as d:
+        x = Pair(exe, data, Path(d))
+        try:
+            next(c for c in CASES if c.__name__ == name)(x, seed)
+            bad = ""
+        except Exception as e:  # noqa: BLE001 - reported
+            bad = f"{type(e).__name__}: {str(e)[:600]}"
+        x.rs.p.kill()
+    return name, seed, x.calls, bad, time.time() - t
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--cli", default=str(EXE))
+    ap.add_argument("--data", default=str(ROOT / "data"), help="the Rust side's data (dist/web/data: the web build's)")
+    ap.add_argument("--procs", type=int, default=3)
+    ap.add_argument("--n", type=int, default=1, help="seeds a case")
+    ap.add_argument("--from", dest="start", type=int, default=1)
+    ap.add_argument("--only")
+    o = ap.parse_args()
+    t = time.time()
+    jobs = [(str(Path(o.cli).resolve()), o.data, c.__name__, s) for c in CASES if not o.only or o.only in c.__name__
+            for s in range(o.start, o.start + o.n)]
+    calls = bad = 0
+    with ProcessPoolExecutor(o.procs) as ex:
+        for name, seed, n, b, secs in ex.map(one, jobs):
+            calls += n
+            bad += bool(b)
+            print(f"{name:15} seed {seed}: {n:5} calls {secs:5.0f} s  {b or 'identical'}", flush=True)
+    print(f"{len(jobs) - bad} of {len(jobs)} cases identical, {calls} calls compared; {time.time() - t:.0f} s")
+    return 1 if bad else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

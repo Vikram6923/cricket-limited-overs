@@ -1,0 +1,122 @@
+"""The simulator as a website with no server behind it (docs/rust_rewrite_plan.md, phase 9): the pages, the engine as
+WebAssembly and the data it reads, in one folder any static host or phone shell can serve from its root.
+
+    python scripts/build_web.py [--out dist/web] [--no-wasm]
+
+    index.html, ui/        webui/, with webui/offline/page.js first: /api/ calls go to the engine in a web worker
+    cricket.wasm           rust/cricket-wasm (needs: rustup target add wasm32-unknown-unknown)
+    data/                  what the engine reads of data/, without the fields it does not; files.json: what is fetched
+                           at the start
+
+--no-wasm: only the pages and data, to try them with scripts/offline_bridge.py.
+"""
+from __future__ import annotations
+
+import argparse
+import gzip
+import json
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+FMTS = ("t20", "odi")
+WHOLE = ("league_seasons.json", "domestic_seasons.json", "home_grounds.json", "teams_default.json")
+STYLE = ("matches", "runs", "bat_avg", "balls", "wkts", "bowl_avg")
+
+
+def career(r: dict) -> dict:
+    """What the engine reads of a player's raw figures: his places in the order, and a year's matches, balls bowled,
+    places and teams."""
+    years = {y: {k: v for k, v in (("m", x.get("m")), ("pos", x.get("pos")), ("teams", x.get("teams")),
+                                   ("bowl", {"balls": x["bowl"]["balls"]} if (x.get("bowl") or {}).get("balls") else None))
+                 if v is not None} for y, x in (r.get("by_year") or {}).items()}
+    return {k: v for k, v in (("positions", r.get("positions")), ("by_year", years)) if v}
+
+
+def styles(r: dict) -> dict:
+    return {c: {k: r[c][k] for k in STYLE if r[c].get(k) is not None} for c in ("first_class", "list_a") if r.get(c)}
+
+
+def slim(name: str, d):
+    if name.startswith("raw_stats/players_"):
+        return {p: career(r) for p, r in d.items()}
+    if name == "raw_stats/styles.json":
+        return {p: s for p, r in d.items() if (s := styles(r))}
+    if name == "raw_stats/pre2002_players.json":
+        return {p: {k: r.get(k) for k in ("nation", "first", "last", "matches")} for p, r in d.items()}
+    return d
+
+
+def data_files() -> list[str]:
+    """The data files T20s and ODIs read. Tests are in it for a player who has played nothing else (an estimate)."""
+    out = [*WHOLE, "ratings_test.json", "raw_stats/styles.json", "raw_stats/pre2002_players.json",
+           "engine/basics_test.json", "raw_stats/players_t20_league.json"]
+    for f in FMTS:
+        out += [f"ratings_{f}.json", f"ratings_{f}_years.json", f"raw_stats/players_{f}.json"]
+        out += [f"engine/{p.name}" for p in sorted((ROOT / "data" / "engine").glob(f"*_{f}.json"))
+                if not p.name.startswith(("auction_", "career_"))]
+    return out
+
+
+def write_data(out: Path) -> None:
+    files = data_files()
+    raw = zipped = 0
+    for name in files:
+        d = json.loads((ROOT / "data" / name).read_text(encoding="utf-8"))
+        b = json.dumps(slim(name, d), ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        p = out / name
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_bytes(b)
+        raw, zipped = raw + len(b), zipped + len(gzip.compress(b, 6))
+    (out / "files.json").write_text(json.dumps(files), encoding="utf-8")
+    print(f"data: {len(files)} files, {raw / 1e6:.1f} MB ({zipped / 1e6:.1f} MB gzipped)")
+
+
+def write_pages(out: Path) -> None:
+    shutil.copytree(ROOT / "webui", out / "ui", ignore=shutil.ignore_patterns("index.html"))
+    page = (ROOT / "webui" / "index.html").read_text(encoding="utf-8")
+    first = '<script src="/ui/teams.js"></script>'
+    if page.count(first) != 1:
+        raise SystemExit("webui/index.html: the first script has changed; update scripts/build_web.py")
+    page = page.replace(first, '<script src="/ui/offline/page.js"></script>\n' + first)
+    (out / "index.html").write_text(page, encoding="utf-8", newline="\n")
+
+
+def write_wasm(out: Path) -> bool:
+    cargo = shutil.which("cargo") or str(Path.home() / ".cargo" / "bin" / ("cargo.exe" if os.name == "nt" else "cargo"))
+    r = subprocess.run([cargo, "build", "-p", "cricket-wasm", "--lib", "--profile", "web", "--target",
+                        "wasm32-unknown-unknown"], cwd=ROOT / "rust")
+    if r.returncode:
+        print("\nThe WebAssembly build failed. If the target is missing: rustup target add wasm32-unknown-unknown")
+        return False
+    built = ROOT / "rust" / "target" / "wasm32-unknown-unknown" / "web" / "cricket_wasm.wasm"
+    shutil.copyfile(built, out / "cricket.wasm")
+    b = built.read_bytes()
+    print(f"cricket.wasm: {len(b) / 1e6:.2f} MB ({len(gzip.compress(b, 6)) / 1e6:.2f} MB gzipped)")
+    return True
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--out", default=str(ROOT / "dist" / "web"))
+    ap.add_argument("--no-wasm", action="store_true")
+    o = ap.parse_args()
+    out = Path(o.out)
+    if out.exists() and any(out.iterdir()):
+        if not (out / "data" / "files.json").exists():
+            raise SystemExit(f"{out} is not a build of this script's: give an empty folder")
+        shutil.rmtree(out)
+    out.mkdir(parents=True, exist_ok=True)
+    write_data(out / "data")
+    write_pages(out)
+    if not o.no_wasm and not write_wasm(out):
+        return 1
+    print(f"written to {out}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,6 +1,6 @@
 //! Port of engine/look.py: what a player looks like in the 3D view, a small record made from his id (and nation), the
-//! same every match. Looks someone has set (data/looks.json) win over the made ones. The player creator's side
-//! (`options`, `clean`, `save`) is not here.
+//! same every match. Looks someone has set (data/looks.json) win over the made ones; `options` and `clean` are for the
+//! player creator, and keeping what it sets is the caller's (`Data::set_looks`).
 
 use crate::data::{Data, Fmt, Player};
 use crate::py;
@@ -13,24 +13,73 @@ const SKINS: [&str; 6] = ["#f1c7a5", "#e0ac85", "#c68c63", "#a96f4a", "#8a5536",
 const HAIR_DARK: [&str; 5] = ["#141110", "#1c1612", "#241a13", "#2e2117", "#3b2a1c"];
 const HAIR_LIGHT: [&str; 4] = ["#57402b", "#6b4a2b", "#8a6a42", "#a8875a"];
 
-/// `GEAR`: the variants of each part, with how often a made record has each.
-const GEAR: [(&str, &[(&str, f64)]); 6] = [
-    ("helmet", &[("std", 0.7), ("black", 0.3)]),
+/// A variant of a part: its name, what it is, how often a made record has it.
+type Variant = (&'static str, &'static str, f64);
+
+/// `GEAR`: each part and its variants.
+const GEAR: [(&str, &[Variant]); 6] = [
+    (
+        "helmet",
+        &[("std", "a steel grille", 0.7), ("black", "a black grille", 0.3)],
+    ),
     (
         "bat",
         &[
-            ("std", 0.3),
-            ("navy", 0.15),
-            ("green", 0.15),
-            ("red", 0.15),
-            ("gold", 0.15),
-            ("plain", 0.1),
+            ("std", "black and red stickers, a black grip", 0.3),
+            ("navy", "navy and gold, a navy grip", 0.15),
+            ("green", "green and lime, a dark green grip", 0.15),
+            ("red", "red and black, a red grip", 0.15),
+            ("gold", "black and gold, a charcoal grip", 0.15),
+            ("plain", "bare willow and a maker's band, a cream grip", 0.1),
         ],
     ),
-    ("gloves", &[("std", 0.6), ("black", 0.25), ("white", 0.15)]),
-    ("pads", &[("std", 0.6), ("black", 0.25), ("team", 0.15)]),
-    ("arm_guard", &[("none", 0.75), ("std", 0.25)]),
-    ("blade", &[("std", 0.4), ("low", 0.2), ("high", 0.2), ("classic", 0.2)]),
+    (
+        "gloves",
+        &[
+            ("std", "the cuff in the side's colour, a white band", 0.6),
+            ("black", "a black cuff", 0.25),
+            ("white", "a white cuff, the band in the side's colour", 0.15),
+        ],
+    ),
+    (
+        "pads",
+        &[
+            ("std", "grey straps", 0.6),
+            ("black", "black straps", 0.25),
+            ("team", "straps in the side's colour", 0.15),
+        ],
+    ),
+    (
+        "arm_guard",
+        &[("none", "none", 0.75), ("std", "a guard on the front forearm", 0.25)],
+    ),
+    (
+        "blade",
+        &[
+            ("std", "a low-to-mid middle and big edges", 0.4),
+            ("low", "a low middle, for driving", 0.2),
+            ("high", "a high middle, for back-foot play", 0.2),
+            ("classic", "thinner edges, an older shape", 0.2),
+        ],
+    ),
+];
+
+/// `BONES`: the lowest, the highest, what it is.
+const BONES: [(&str, f64, f64, &str); 2] = [
+    ("clavicle", 0.92, 1.08, "the shoulders' width"),
+    ("Head", 0.94, 1.06, "the head's size"),
+];
+const BUILD: [&str; 4] = ["muscle", "heavy", "slim", "old"];
+const ANCESTRY: [&str; 3] = ["african", "asian", "caucasian"];
+const ACTIONS: [&str; 8] = [
+    "bowl_R_fast",
+    "bowl_R_medium",
+    "bowl_R_off",
+    "bowl_R_leg",
+    "bowl_L_fast",
+    "bowl_L_medium",
+    "bowl_L_orthodox",
+    "bowl_L_wrist",
 ];
 
 const MIXED: [f64; 6] = [1.0 / 6.0; 6];
@@ -163,7 +212,7 @@ fn bowl_action(p: &Player) -> Value {
 }
 
 /// `made`: the record made from his id and nation.
-fn made(data: &Data, p: &Player) -> Map<String, Value> {
+pub fn made(data: &Data, p: &Player) -> Map<String, Value> {
     let mut r = rng("look", &p.id);
     let (nat, intl) = nation(data, &p.id);
     let mut w = region_weights(region_of(&nat));
@@ -231,7 +280,7 @@ fn gear(pid: &str) -> Value {
     let m: Map<String, Value> = GEAR
         .iter()
         .map(|(part, ids)| {
-            let w: Vec<f64> = ids.iter().map(|x| x.1).collect();
+            let w: Vec<f64> = ids.iter().map(|x| x.2).collect();
             let i = r.choices_weighted(&w, 1).expect("weights")[0];
             (part.to_string(), ids[i].0.into())
         })
@@ -255,6 +304,151 @@ fn bones(p: &Player) -> Value {
 fn kit(p: &Player) -> Value {
     let n = rng("kit", &p.id).randint(1, 99).expect("a number");
     json!({"number": n, "name": p.name.split_whitespace().last().unwrap_or("")})
+}
+
+const NONE: Value = Value::Null;
+
+/// `key_range`
+fn key_range(k: &str) -> (f64, f64) {
+    if FACE.contains(&k) { (-1.0, 1.0) } else { (0.0, 1.0) }
+}
+
+/// `KEYS`
+fn keys() -> impl Iterator<Item = &'static str> {
+    BUILD.into_iter().chain(ANCESTRY).chain(FACE).chain(HEADS)
+}
+
+/// `options`: everything a player creator offers, with its range.
+pub fn options() -> Value {
+    let ranges: Map<String, Value> = keys().map(|k| (k.into(), json!(key_range(k)))).collect();
+    let bones: Map<String, Value> = BONES.iter().map(|b| (b.0.into(), json!([b.1, b.2, b.3]))).collect();
+    let gear: Map<String, Value> = GEAR
+        .iter()
+        .map(|(part, ids)| {
+            let ids: Map<String, Value> = ids.iter().map(|x| (x.0.into(), x.1.into())).collect();
+            (part.to_string(), ids.into())
+        })
+        .collect();
+    let hair = [&HAIR_DARK[..], &HAIR_LIGHT[..]].concat();
+    json!({"v": VERSION, "skins": SKINS, "hair": hair, "height": [1.55, 2.05],
+        "keys": ranges, "build": BUILD, "ancestry": ANCESTRY, "face": FACE, "heads": HEADS, "bones": bones,
+        "gear": gear, "bat_style": ["right", "left"], "bowl_action": ACTIONS})
+}
+
+/// `clean`'s `num`: held to its range and rounded.
+fn held(v: &Value, lo: f64, hi: f64, what: &str) -> Result<f64, String> {
+    let x = v.as_f64().ok_or_else(|| format!("{what} is a number"))?;
+    Ok(py::round(py::min2(hi, py::max2(lo, x)), 3))
+}
+
+/// `str(v)` of a text, number, true, false or null.
+fn py_text(v: &Value) -> String {
+    match v {
+        Value::String(s) => s.clone(),
+        Value::Null => "None".into(),
+        Value::Bool(true) => "True".into(),
+        Value::Bool(false) => "False".into(),
+        v => v.to_string(),
+    }
+}
+
+/// `clean`: a record from a player creator, checked field by field: what is unknown is dropped, numbers are held to
+/// their ranges; an error for a field that is there but wrong.
+pub fn clean(rec: &Value) -> Result<Map<String, Value>, String> {
+    let rec = rec.as_object().ok_or("a record is an object")?;
+    let part = |k: &str| rec.get(k).and_then(Value::as_object);
+    let mut out = Map::new();
+    for k in ["skin", "hair"] {
+        let Some(v) = rec.get(k) else { continue };
+        let hex = |s: &&str| s.len() == 7 && s.starts_with('#') && s[1..].bytes().all(|c| c.is_ascii_hexdigit());
+        match v.as_str().filter(hex) {
+            Some(s) => out.insert(k.into(), s.to_lowercase().into()),
+            None => return Err(format!("{k} is a colour like #a1b2c3")),
+        };
+    }
+    if let Some(v) = rec.get("height") {
+        out.insert("height".into(), held(v, 1.55, 2.05, "height")?.into());
+    }
+    if let Some(v) = rec.get("beard") {
+        // (Python's limits are whole numbers here, and one of them is what a value at or past it becomes)
+        let x = held(v, 0.0, 1.0, "beard")?;
+        let whole = v.as_f64().is_some_and(|x| x <= 0.0 || x >= 1.0);
+        out.insert("beard".into(), if whole { (x as i64).into() } else { x.into() });
+    }
+    if let Some(v) = rec.get("shades") {
+        let empty = [
+            json!(false),
+            json!(0),
+            json!(0.0),
+            json!(-0.0),
+            json!(""),
+            json!([]),
+            json!({}),
+            NONE,
+        ];
+        out.insert("shades".into(), (!empty.contains(v)).into());
+    }
+    if let Some(m) = part("keys") {
+        let mut own = Map::new();
+        for (k, v) in m.iter().filter(|(k, _)| keys().any(|x| x == *k)) {
+            let (lo, hi) = key_range(k);
+            own.insert(k.clone(), held(v, lo, hi, k)?.into());
+        }
+        out.insert("keys".into(), own.into());
+    }
+    if let Some(m) = part("bones") {
+        let mut own = Map::new();
+        for (k, v) in m {
+            if let Some(b) = BONES.iter().find(|b| b.0 == k) {
+                own.insert(k.clone(), held(v, b.1, b.2, k)?.into());
+            }
+        }
+        out.insert("bones".into(), own.into());
+    }
+    if let Some(m) = part("gear") {
+        let mut own = Map::new();
+        for (k, v) in m {
+            let Some((_, ids)) = GEAR.iter().find(|g| g.0 == k) else {
+                continue;
+            };
+            if !ids.iter().any(|x| *v == x.0) {
+                let v = v.as_str().map_or_else(|| py_text(v), py::repr);
+                return Err(format!("no {k} called {v}"));
+            }
+            own.insert(k.clone(), v.clone());
+        }
+        out.insert("gear".into(), own.into());
+    }
+    if let Some(m) = part("kit") {
+        let mut own = Map::new();
+        if let Some(n) = m.get("number") {
+            if !n.as_i64().is_some_and(|n| (0..=999).contains(&n)) {
+                return Err("the shirt number is a whole number from 0 to 999".into());
+            }
+            own.insert("number".into(), n.clone());
+        }
+        if let Some(n) = m.get("name") {
+            let name = py_text(n).trim().to_string();
+            if name.chars().count() > 14 {
+                return Err("the name on the back is at most 14 letters".into());
+            }
+            own.insert("name".into(), name.into());
+        }
+        out.insert("kit".into(), own.into());
+    }
+    if let Some(v) = rec.get("bat_style") {
+        if v != "right" && v != "left" {
+            return Err("bat_style is right or left".into());
+        }
+        out.insert("bat_style".into(), v.clone());
+    }
+    if let Some(v) = rec.get("bowl_action") {
+        if !v.is_null() && !ACTIONS.iter().any(|a| v == a) {
+            return Err("no such bowling action".into());
+        }
+        out.insert("bowl_action".into(), v.clone());
+    }
+    Ok(out)
 }
 
 /// `look`: his record: what has been set for him on top of the made one.

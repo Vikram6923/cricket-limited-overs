@@ -332,6 +332,9 @@ pub struct Rec {
     pub keeper: Option<bool>,
     #[serde(default)]
     pub estimated_from: Option<String>,
+    /// an estimate's domestic record that also informed it: "first_class", "list_a"
+    #[serde(skip)]
+    pub estimated_with: Option<&'static str>,
     #[serde(default)]
     pub bat: Option<Side>,
     #[serde(default)]
@@ -503,7 +506,7 @@ pub struct Data {
     source: Box<dyn Source>,
     fmts: [PerFmt; 3],
     styles: OnceLock<HashMap<String, Styles>>,
-    looks: OnceLock<Value>,
+    looks: Mutex<Option<Arc<Value>>>,
     pub(crate) tables: crate::tables::TableCache,
     pub(crate) mappings: Memo<(Fmt, Fmt), Arc<stand_in::Mapping>>,
     pub(crate) records: Memo<(Fmt, String), Option<Arc<Rec>>>,
@@ -517,7 +520,7 @@ impl Data {
             source: Box::new(source),
             fmts: Default::default(),
             styles: OnceLock::new(),
-            looks: OnceLock::new(),
+            looks: Mutex::default(),
             tables: Default::default(),
             mappings: Mutex::default(),
             records: Mutex::default(),
@@ -584,9 +587,15 @@ impl Data {
     }
 
     /// data/looks.json: the looks someone has set, by player id (engine/look.py `_stored`).
-    pub(crate) fn looks(&self) -> &Value {
-        self.looks
-            .get_or_init(|| self.parse_optional("looks.json").ok().flatten().unwrap_or(Value::Null))
+    pub fn looks(&self) -> Arc<Value> {
+        let mut looks = self.looks.lock().expect("looks");
+        let read = || Arc::new(self.parse_optional("looks.json").ok().flatten().unwrap_or(Value::Null));
+        looks.get_or_insert_with(read).clone()
+    }
+
+    /// The looks from now on, in place of the file's (a player creator's save).
+    pub fn set_looks(&self, looks: Value) {
+        *self.looks.lock().expect("looks") = Some(Arc::new(looks));
     }
 
     /// `basics(fmt)`: data/engine/basics_<fmt>.json.

@@ -1,0 +1,199 @@
+//! What scripts/rust_app.py cannot compare with the Python server: the modes there are not, the kept files, a run that
+//! goes on after the app was closed, and the clock.
+
+use cricket_app::{Counter, Host, Shelf};
+use cricket_core::data::{Data, Source};
+use serde_json::{Value, json};
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
+
+struct Dir(PathBuf);
+
+impl Source for Dir {
+    fn read(&self, path: &str) -> Option<Vec<u8>> {
+        std::fs::read(self.0.join(path)).ok()
+    }
+}
+
+fn data() -> &'static Data {
+    static D: OnceLock<Data> = OnceLock::new();
+    D.get_or_init(|| Data::new(Dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data"))))
+}
+
+/// A browser: the engine's counter and what it was told to keep.
+struct Browser {
+    app: Counter,
+    kept: BTreeMap<String, String>,
+    more: bool,
+}
+
+impl Browser {
+    fn open(kept: BTreeMap<String, String>) -> Browser {
+        let mut b = Browser {
+            app: Counter::new(data()),
+            kept,
+            more: false,
+        };
+        let small = b.kept.iter().filter(|(k, _)| cricket_app::small(k));
+        let texts: serde_json::Map<String, Value> = small.map(|(k, t)| (k.clone(), t.clone().into())).collect();
+        let keys: Vec<&String> = b.kept.keys().collect();
+        let m = json!({"op": "start", "keys": keys, "texts": texts});
+        b.send(m);
+        b
+    }
+
+    fn send(&mut self, mut m: Value) -> Value {
+        (m["now"], m["tz"], m["seed"]) = (1_766_360_000.5.into(), 330.into(), 77.into());
+        let r: Value = serde_json::from_str(&self.app.message(&m.to_string())).unwrap();
+        for c in r["changes"].as_array().unwrap() {
+            let s = |i: usize| c[i].as_str().unwrap().to_string();
+            match c[0].as_str().unwrap() {
+                "put" => {
+                    self.kept.insert(s(1), s(2));
+                }
+                "remove" => self.kept.retain(|k, _| !k.starts_with(&s(1))),
+                _ => {
+                    let from = self.kept.clone().into_iter().filter(|(k, _)| k.starts_with(&s(1)));
+                    self.kept.extend(from.map(|(k, t)| (s(2) + &k[s(1).len()..], t)));
+                }
+            }
+        }
+        self.more = r["more"] == true;
+        r
+    }
+
+    fn call(&mut self, url: &str, body: Option<Value>) -> (i64, Value) {
+        let method = if body.is_some() { "POST" } else { "GET" };
+        let text = body.map(|b| b.to_string()).unwrap_or_default();
+        loop {
+            let r = self.send(json!({"op": "call", "method": method, "url": url, "body": text}));
+            let body = r["body"].as_str().unwrap();
+            if r["status"] != 0 {
+                return (r["status"].as_i64().unwrap(), serde_json::from_str(body).unwrap());
+            }
+            let text = self.kept[body].clone();
+            self.send(json!({"op": "text", "key": body, "text": text}));
+        }
+    }
+
+    fn settle(&mut self) -> Value {
+        while self.more {
+            self.send(json!({"op": "work"}));
+        }
+        self.call("/api/status", None).1
+    }
+
+    /// Answer the open questions as the computer would, n of them at most.
+    fn answer(&mut self, n: usize) -> Value {
+        let mut st = self.settle();
+        for _ in 0..n {
+            let id = st["captain"]["pending"]["id"].clone();
+            if id.is_null() {
+                break;
+            }
+            assert_eq!(self.call("/api/decide", Some(json!({"id": id}))).0, 200);
+            st = self.settle();
+        }
+        st
+    }
+}
+
+fn series() -> Value {
+    json!({"mode": "series", "fmt": "t20", "comp": "t20i_full", "year": 2024, "team1": "India T20 2024",
+           "team2": "Australia T20 2024", "matches": 2, "seed": "4", "captain_i": 0})
+}
+
+#[test]
+fn what_is_not_here_says_so() {
+    let mut b = Browser::open(BTreeMap::new());
+    let meta = b.call("/api/meta?quick=1", None).1;
+    let modes: Vec<&str> = meta["modes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    assert!(modes.contains(&"series") && !modes.contains(&"career") && !modes.contains(&"mp"));
+    assert!(meta["formats"].get("test").is_none());
+    for body in [
+        json!({"mode": "draft", "fmt": "t20"}),
+        json!({"mode": "series", "fmt": "test"}),
+    ] {
+        let (status, e) = b.call("/api/run", Some(body));
+        assert!(
+            status == 400 && e["error"].as_str().unwrap().contains("Python server"),
+            "{e}"
+        );
+    }
+    assert_eq!(b.call("/api/career/new", Some(json!({}))).0, 400);
+    assert_eq!(b.call("/api/players?fmt=test", None).0, 400);
+}
+
+#[test]
+fn a_run_goes_on_where_it_was() {
+    let mut b = Browser::open(BTreeMap::new());
+    assert_eq!(b.call("/api/run", Some(series())).0, 200);
+    let st = b.answer(usize::MAX);
+    assert_eq!((&st["status"], &st["done"]), (&json!("done"), &json!(2)));
+    assert!(!b.kept.contains_key("running.json"));
+    let whole = b.call("/api/results", None).1;
+
+    let mut b = Browser::open(BTreeMap::new());
+    b.call("/api/run", Some(series()));
+    let mut asked = b.answer(30);
+    let mut b = Browser::open(b.kept); // closed and opened again, in the second innings or the second match
+    let mut again = b.settle();
+    for s in [&mut asked, &mut again] {
+        s["elapsed"] = Value::Null;
+    }
+    assert_eq!(asked, again);
+    assert_eq!(b.answer(usize::MAX)["status"], "done");
+    assert_eq!(whole, b.call("/api/results", None).1);
+}
+
+#[test]
+fn a_run_of_another_engine_is_dropped() {
+    let mut b = Browser::open(BTreeMap::new());
+    b.call("/api/run", Some(series()));
+    b.answer(3);
+    let mut kept = b.kept;
+    let mut run: Value = serde_json::from_str(&kept["running.json"]).unwrap();
+    run["engine"] = "older".into();
+    kept.insert("running.json".into(), run.to_string());
+    let mut b = Browser::open(kept);
+    assert_eq!(b.settle()["status"], "idle");
+    assert!(!b.kept.contains_key("running.json"));
+}
+
+#[test]
+fn stopping_keeps_the_last_results() {
+    let mut b = Browser::open(BTreeMap::new());
+    let mut one = series();
+    one["matches"] = 1.into();
+    b.call("/api/run", Some(one));
+    b.answer(usize::MAX);
+    let last = b.kept["last/summary.json"].clone();
+    b.call("/api/run", Some(series()));
+    b.answer(2);
+    b.call("/api/stop", Some(json!({})));
+    assert_eq!(b.settle()["status"], "stopped");
+    assert_eq!(b.kept["last/summary.json"], last);
+    assert!(!b.kept.contains_key("running.json"));
+}
+
+#[test]
+fn local_times() {
+    let mut b = Browser::open(BTreeMap::new());
+    assert_eq!(b.call("/api/status", None).1, json!({"status": "idle"}));
+    let s = Shelf::default(); // UTC
+    for (t, want) in [
+        (0.0, "1970-01-01 00:00"),
+        (951_782_399.0, "2000-02-28 23:59"),
+        (951_782_400.0, "2000-02-29 00:00"),
+        (1_766_360_000.0, "2025-12-21 23:33"),
+        (4_102_444_800.0, "2100-01-01 00:00"),
+    ] {
+        assert_eq!(s.local_time(t), want);
+    }
+}

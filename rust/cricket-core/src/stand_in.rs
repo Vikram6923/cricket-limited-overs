@@ -742,6 +742,10 @@ fn make_record(data: &Data, fmt: Fmt, pid: &str) -> Option<Rec> {
             _ => opm(rec) * fit.opm,
         }
     };
+    let used = fit.dom.as_ref().is_some_and(|d| {
+        (dom.bat.is_some() && rec.bat.is_some() && !d.lines[0].is_empty())
+            || (dom.bowl.is_some() && rec.bowl.is_some() && !d.lines[1].is_empty())
+    });
     Some(Rec {
         name: rec.name.clone(),
         team: rec.team.clone(),
@@ -754,6 +758,7 @@ fn make_record(data: &Data, fmt: Fmt, pid: &str) -> Option<Rec> {
         position: rec.position,
         source: Some("estimated".into()),
         estimated_from: Some(src.name().into()),
+        estimated_with: used.then(|| domestic_col(fmt)).flatten(),
         career: Default::default(),
         keeper: Some(rec.keeper.unwrap_or(false) || data.is_keeper(src, pid)),
         bat: rec
