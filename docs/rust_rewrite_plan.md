@@ -1,0 +1,464 @@
+# Rust rewrite of the match engine: plan (awaiting approval)
+
+Goal: the match engine in Rust, so it can later run inside phone apps (Play Store / App Store) and in the browser
+without Python. **Python stays the reference.** The Rust engine must play the same match as Python for the same
+seed, ball by ball, so `tests/test_golden.py` keeps guarding both and every difference can be traced to a ball.
+
+Status: research only. No Rust code is written until this plan is approved, cut or reordered.
+Branch `rust-rewrite` (worktree `.claude/worktrees/rust-rewrite`, made from `main` at 9f04dd0).
+
+Everything below marked *measured* was measured on this laptop on 2026-12-21 (Python 3.10.11, Windows 11; timings
+pinned to one core at high priority, best of several rounds, as the benchmarking notes require).
+
+---
+
+## 0. What is already true (findings that shape the plan)
+
+| Finding | Evidence | Consequence |
+|---|---|---|
+| The golden file was written on Windows with Python 3.10 and is checked on Linux with Python 3.12 in CI, and passes both | local `python tests/test_golden.py` → `ok` (26 s); `.github/workflows/tests.yml` uses `python-version: "3.12"` on `ubuntu-latest`; CI run 50755022105 logs `ok test_golden` | Two different maths libraries (MSVC UCRT, glibc) and two `sum()` algorithms (3.12 sums floats with compensation) give the **same whole-number facts** for all 63 matches. Last-bit float differences do not, in practice, change a ball. This is the strongest evidence that exact matching is achievable. |
+| The golden test compares only whole numbers | `tests/test_golden.py:28-43` (`facts()`: scores, every batting and bowling line, fall of wickets, toss, XI, Impact Player, rain log, result text, player of the match) | Rust has to reproduce those, not every float. Floats are compared with a tolerance in the trace tool (section 4). |
+| Counting random draws needs no engine change | Replacing `random.Random` with a subclass that counts `random()` and `getrandbits()` calls (patched from outside, `engine/` untouched) leaves all 63 golden matches identical: 73,498 draws in total (*measured*) | The trace tool can run on unmodified Python. |
+| No engine code uses the shared module-level random state during play | every draw goes through a `random.Random` object (list in 2.1); the only module-level calls are `random.randrange(1 << 30)` when no seed is given (`match.py:439`, `tournament.py:110`, `test_match.py:402`, ...) | Seeded play is fully determined by the seeds. |
+| A computer-answering controller is not always the same as no controller | `tests/test_control.py:78-85`: "plays like no controller (bar Impact timing)"; the test uses IPL 2022 (no Impact Player) | The Rust state machine must reproduce both Python paths: no controller, and a controller that answers "the computer's choice". |
+| Rust tools are not installed | `rustup`, `cargo`, `rustc`, `cl`, `link`, `vswhere` all not found; no Windows SDK headers in `C:\Program Files (x86)\Windows Kits\10\Include` | See section 8 (what to install). Nothing was downloaded or installed. |
+
+---
+
+## 1. Scope: what is ported, what stays in Python
+
+**Ported:** code that runs while matches are played. **Stays Python for good:** the data pipeline (`scripts/`,
+9,507 lines), the fits (`engine/fit/`, 5,315 lines) and calibration. They write the JSON in `data/` and
+`data/engine/`; Rust only reads it.
+
+Line counts are from `wc -l` on 9f04dd0. "Uses" / "used by" are imports inside `engine/` (AST scan); server and
+tests are noted where they are the only users.
+
+### 1.1 Runtime modules, grouped by the phase that ports them
+
+**Limited-overs core (phases 3-4): 5,350 lines**
+
+| Module | Lines | Uses | Used by | Notes |
+|---|---:|---|---|---|
+| `data.py` | 385 | periods, stand_in | 32 modules (everything) | players, baselines, phases, `basics_*.json`; JSON via `lru_cache` (`data.py:115-122`) |
+| `stand_in.py` | 405 | data, leagues | data, match, test_control, test_situation | estimates for players with no record of the format |
+| `periods.py` | 206 | data | data, belief | ratings for a year range (`years`, `years_mode`) |
+| `leagues.py` | 98 | – | first_class, stand_in, test_calibrate | league table, no maths |
+| `ballmodel.py` | 446 | – | match, situation, test_match | the per-ball model; `_pick` (`:162-171`) |
+| `situation.py` | 301 | ballmodel, data | match | multipliers, par, win probability (`math.exp/log`) |
+| `conditions.py` | 119 | data | captain, match, selection, test_conditions, test_match | venue, pitch of the day, spin edge |
+| `captain.py` | 352 | conditions, data, selection | draft, impact, judge, match, selection, test_captain, test_match | batting order, keeper, toss, `BowlingPlan` (`:205`), `choose_bowler` (`:174`) |
+| `selection.py` | 318 | captain, conditions, data | auction, captain, match, state_career | XI from a squad (note the captain ↔ selection cycle) |
+| `scorebook.py` | 355 | data | match, test_control, test_match | scorecard bookkeeping, fielder choice (`:264`, `:268`) |
+| `rain.py` | 99 | data | match | interruption profiles, DLS |
+| `impact.py` | 430 | captain, data | judge, match | Impact Player |
+| `judge.py` | 199 | captain, data, impact | match | weaker computer captains, captaincy report |
+| `match.py` | 1,410 | 13 modules | `__init__`, calibrate, test_match, test_series, test_tournament, tournament | `Innings`, `Match`, POM, turning point |
+| `look.py` | 325 | data | match | players' appearance for the 3D view; only in `ball_turn` (`match.py:772-800`), so it moves to phase 6 |
+
+**Competitions (phase 5): 1,380 lines.** `tournament.py` 905 (series, tournaments, leagues, stats, records;
+uses data, match, render, test_series, test_tournament), `history.py` 119 (`historical_team`, `:112`),
+`render.py` 258 (text scorecard and match report, own random stream from the card's seed, `:186`),
+`leagues.py` (above). `render.py` also uses `test_report.py` 128.
+
+**Captaincy (phase 6):** `control.py` 148, plus the decision code in `match.py` (`log` .. `batter_turn`,
+`:689-1131`, about 440 lines) and `look.py`.
+
+**Test matches (phase 7): 3,025 lines.** `test_match` 787, `test_control` 617, `test_captain` 294,
+`test_series` 231, `test_tournament` 235, `test_situation` 190, `test_selection` 165, `test_report` 128,
+`test_conditions` 114, `test_wdl` 111, `test_records` 89, `test_value` 64.
+
+**Games and careers (phase 8): 3,760 lines.** `auction` 1,085, `career` 571, `state_career` 539,
+`test_career` 456, `belief` 321, `first_class` 293, `draft` 286, `ipl_link` 147, `domestic` 62. (Cycles:
+auction ↔ belief ↔ career; fine inside one Rust crate.)
+
+**Not ported (tools, or presentation that already exists in JavaScript): 1,320 lines.** `calibrate.py` 284,
+`test_calibrate.py` 454, `test_era.py` 179 (calibration suites: they may later call the Rust CLI for speed);
+`ballphys.py` 305 (the Python twin of `webui/ballphys.js`, used only by `tests/test_ballphys.py`);
+`skeleton.py` 98 (3D rig names, used only by `tests/test_skeleton.py`).
+
+### 1.2 Porting order
+
+Bottom of the dependency graph first, so each step can be tested alone:
+
+1. RNG and Python-number helpers (section 2) → 2. `data` (+ `periods`, `stand_in`, `leagues`) →
+3. `ballmodel` → 4. `situation`, `conditions` → 5. `scorebook` → 6. `captain` + `selection` (together, they
+call each other) → 7. `match` without control, rain, Impact or weaker captains → **go / no-go** →
+8. `rain`, `impact`, `judge` → 9. `tournament` (`play_series`, `play_tournament`), `history` → 10. `render` →
+11. `control` + `look` + the decision half of `match` → 12. the `test_*` modules → 13. games and careers.
+
+### 1.3 What the 63 golden matches need
+
+From `tests/test_golden.py:66-117`:
+
+| Case | Matches | Needs beyond the core |
+|---|---:|---|
+| `t20i_xi` | 8 | – (includes a super over: seed 1) |
+| `flags_off` | 2 | every `use_*` off; ODI with `overs=30`, forced toss |
+| `t20i_squads_venue` | 4 | `selection` (XI from squads), venue factor |
+| `odi_xi`, `odi_squads_venue` | 6 + 3 | ODI tables |
+| `t20i_rain`, `odi_rain` | 8 + 8 | `rain` + DLS |
+| `ipl_impact` | 4 | `impact` (XI after the toss, swaps) |
+| `ipl_2019_no_impact` | 2 | squads with an overseas limit |
+| `classic_odi`, `classic_pre2002`, `classic_t20` | 2 + 1 + 2 | `periods` (year-range ratings, `years_mode="only"`); the teams come from `history.historical_team` |
+| `weaker_captains` | 3 | `judge` (loose calls) |
+| `series` | 3 | `play_series` |
+| `tournament` | 7 | `play_tournament` with rain and a final |
+
+The teams of the classic cases can be built by Python and handed to Rust as plain specs, so `history.py` is not
+needed until phase 5.
+
+---
+
+## 2. Exact match with Python
+
+### 2.1 How the engine uses `random` (all call sites in the runtime modules)
+
+**Methods used:** `random()` (38 sites), `choice` (25), `uniform` (12, all in `look.py`), `gauss` (11),
+`randrange` (9, all "no seed given"), `choices` (4), `shuffle` (3), `randint` (1, `look.py:205`).
+Never used: `sample`, `getrandbits` directly, `betavariate`, `expovariate`, `triangular`, `getstate`/`setstate`.
+
+**Streams.** Each match has several independent `random.Random` objects, each seeded once:
+
+| Stream | Seed | Where | Used for |
+|---|---|---|---|
+| match | `seed` (int) | `match.py:440` | pitch of the day (`conditions.draw_pitch`, `:445`), toss (`:1135`), toss decision (`captain.py:145`), `BowlingPlan` (`match.py:153`, `captain.py:326`), `choose_bowler` (`captain.py:187`), every delivery (`ballmodel.py:246`, `_pick` `:163`, `:429`, `:438`), fielder (`scorebook.py:264`, `:268`) |
+| xi | `crc32("xi|{seed}")` | `match.py:468` | XI from a squad (`selection.py:172`, `:314` gauss noise) |
+| loose | `crc32("loose|{seed}")` | `match.py:499` | weaker captains (`match.py:630`, `judge.py:165`) |
+| react | `crc32("react|{seed}|{n}")` per innings | `match.py:511` | reactive bowling changes (`match.py:233`, `:246`) |
+| rain | `crc32("rain|{seed}")` | `rain.py:51` | interruption profile (`:54-57`) |
+| spin | `crc32("spin|{seed}")` | `conditions.py:81` | the day's spin edge (`:84`) |
+| setup | `10` | `ballmodel.py:326` | `setup_z`, a fixed Monte Carlo constant (hand-bowled balls only) |
+| report | `card["seed"]` | `render.py:186` | wording of the match report |
+| look | `int.from_bytes(sha256(...)[:8], "big")` | `look.py:104-105` | appearance (presentation) |
+| series / tournament | `crc32("{base}|{match_no}") & 0x7FFFFFFF` per match | `tournament.py:94-95` | each match's seed |
+| Test | `seed`, `crc32("test-captain|..")`, `crc32("test-xi|..|k")`, `crc32("test-injury|..")`, `crc32("test-weather|..")`, `crc32("test-loose|..|team")` | `test_match.py:403-481`, `test_conditions.py:92`, `test_captain.py:98` | Test matches |
+| games | `str` seeds: `f"{seed}|{t}|{id}"`, `f"{seed}|report"` | `auction.py:480`, `:990` | auction noise; `career.py:183` / `test_career.py:173` seed with `crc32` of a joined key |
+| era | `(crc32(..) & 0x7FFFFFFF) ^ 0x5EED` | `test_era.py:116` | tool only |
+
+So seeds are Python ints (from `crc32`, or the user's seed) and, in the auction, **strings**. Rust has to
+reproduce:
+
+- **MT19937** and CPython's `init_by_array` seeding from an int: the absolute value split into 32-bit words,
+  least significant first; `0` gives the key `[0]`.
+- **String seeds** (version 2): `int.from_bytes(s.encode() + sha512(s.encode()).digest(), "big")`, then as an int
+  (`Lib/random.py:157`). Needs SHA-512 (the `sha2` crate) and a big-int to word split. `look.py` needs SHA-256.
+- `random()`: `((a >> 5) * 67108864 + (b >> 6)) / 2**53` from two 32-bit outputs.
+- `getrandbits(k)` and `_randbelow_with_getrandbits(n)`: `k = n.bit_length()`, redraw while `r >= n`
+  (`random.py:239-248`). Used by `choice`, `randrange`, `randint`, `shuffle`.
+- `choice(seq)` = `seq[_randbelow(len(seq))]`; `shuffle` swaps from the end with `_randbelow(i + 1)`.
+- `choices(pop, weights, k)`: cumulative sums with `itertools.accumulate` (left to right), `total = cum[-1] + 0.0`,
+  `bisect_right(cum, random() * total, 0, n - 1)` per pick (`random.py:520-541`).
+- `uniform(a, b)` = `a + (b - a) * random()`.
+- `gauss(mu, sigma)`: the cached pair (`gauss_next`), `x2pi = random() * 2π`,
+  `g2rad = sqrt(-2 log(1 - random()))`, returns `cos` and caches `sin` (`random.py:591-626`). The cache lives in
+  the Random object, so the Rust RNG carries it too.
+- `zlib.crc32` (the `crc32fast` crate, same polynomial).
+
+Order inside an expression matters: `max(avail, key=lambda b: (..., -cost + rng.random() * 1e-3))`
+(`captain.py:326`) draws one number per option in list order; `{k: rng.gauss(...) for k in posterior_sd(...)}`
+(`selection.py:314`) draws in dict order. Rust has to evaluate in the same order.
+
+### 2.2 Floating-point pitfalls
+
+- **Transcendental functions.** `math.exp` (21 sites), `math.log` (9), `math.log1p` (1), `**` (16), `math.sqrt`
+  (2), plus `cos`, `sin`, `log` inside `gauss`. Python calls the platform C library (MSVC UCRT on this machine,
+  glibc on CI, and Android/iOS have their own). Rust's `f64::exp` on Windows also calls the system library, but on
+  `wasm32` it uses a port of musl's libm. These can differ by one ulp. **Plan:** Rust uses the pure-Rust `libm`
+  crate on every target, so Rust gives the same bits on a PC, a phone and in a browser. Against Python on
+  Windows, some exp/log results may differ in the last bit; phase 3 measures how often (log every argument once,
+  compare). `sqrt` and the four basic operations are exact in IEEE 754 everywhere. Rust never fuses `a * b + c`
+  into an FMA unless asked, so expression order is kept if the code keeps Python's grouping
+  (`a * b * c` = `(a * b) * c`).
+- **`sum()`.** Python 3.12 sums floats with compensated (Neumaier) summation; 3.10 adds left to right. The golden
+  file was made with 3.10 here, and CI runs 3.12. Rust implements one helper, `py_sum`, with 3.10 semantics by
+  default (a switch for 3.12), and traces are always made with the local 3.10. If you move the local Python to
+  3.12, Rust switches too.
+- **`round()`.** 31 sites in `match.py`, 9 in `stand_in.py`, 14 in `look.py`, others. Most are for display, but
+  some reach whole-number facts:
+  - `round(v, 3)` of each player's win probability added (`match.py:1199`) feeds `player_of_match`
+    (`:1370-1371`), and the player of the match is a golden fact;
+  - `round(self.rain_profile["start"] * overs)` and `round(p["o2"] * sched)` (`match.py:478`, `:1228`) set overs;
+  - `round(self.sit.scale)` and `round(..., 1)` set `runs_per_win` (`:1204-1206`), also in the POM score.
+  Python's `round(x, n)` is correctly rounded on the exact binary value, ties to even
+  (`_Py_dg_dtoa` mode 3, then back to float); `round(x)` returns an int, ties to even. Rust: `round_ties_even`
+  for `round(x)`; for `round(x, n)`, exact decimal formatting (`format!("{:.n$}")`, which since Rust 1.67 rounds
+  ties to even on the exact value) parsed back. Phase 1 checks this against Python on millions of values.
+- **`//` and `%`.** Python floors; Rust truncates. There are 42 `//` and 27 `%` sites in the modules of phases 3-5. Most work on balls and
+  overs (never negative), but the port uses `py_floordiv` / `py_mod` helpers everywhere rather than reason about
+  each. Float floor division (`judge.py:122`, `int(mid // 6)`) follows CPython's `float_floor_div`.
+- **Int and float.** Python ints are exact and unbounded; JSON `1` stays an int, `1.0` a float. No value in the
+  engine gets near 2**53; seeds fit in 64 bits except string seeds (handled in the RNG). `int(x)` truncates
+  toward zero, like Rust's `as i64`.
+- **JSON numbers.** 574,462 floats, 211,699 ints and 3,216 booleans in `ratings_t20.json`, `ratings_odi.json` and
+  `data/engine/*.json` (*measured*); no `NaN` or `Infinity`. Python parses floats correctly rounded; `serde_json`
+  does so only with the `float_roundtrip` feature, which must be on (without it a few values come out one ulp off).
+- **Exact `statistics`.** `draft.py:150-151` uses `statistics.mean` and `pstdev`, which work in exact fractions;
+  `pstdev` also changed between 3.10 and 3.12. Phase 8 ports them exactly (rational arithmetic on the floats'
+  exact values), not as `sum / n`.
+
+### 2.3 Order pitfalls
+
+- **Dict order.** Python dicts keep insertion order, and the engine depends on it: `_pick` walks a dict's items in
+  order (`ballmodel.py:162-171`), so the order of `wide_runs`, `runs_completed`, `legbye_runs`, the dismissal mix
+  and the outcome dict `{"W", "RO", "6", "4", "0", "1", "2", "3"}` (`:228-229`) decides which outcome a random
+  number gives. JSON key order must survive loading: `serde_json` with `preserve_order` (`IndexMap`). Rust code
+  uses `Vec` or `IndexMap` wherever Python iterates a dict; `HashMap` only for lookups.
+- **Sets.** Python randomises string hashing per process, so iterating a set of strings is in a random order.
+  Audit of every set in the core (AST scan): all are order-free. `situation.py:243` builds a dict from
+  `set(mult) | set(f)` (each value depends only on its key; read by key); `tournament.py:226-237` loops
+  `for n in set(names)` to add counts (commutative); `judge.py:96-97` keys a dict by `id(p)` (lookups only);
+  the rest are membership tests (`match.py:66`, `:942`, `:962`, `:1304`, `:1321`, `captain.py:26`,
+  `data.py:127`). `Player.__hash__` is `hash(self.id)` (`data.py:109`), used only for membership. Phases 7-8
+  repeat the audit for their modules.
+- **Sorting.** Python's sort is stable, including `reverse=True`; Rust's `slice::sort_by` is stable too, and
+  `sort_by(|a, b| b.cmp(a))` keeps equal items in their original order like Python's `reverse=True`. Keys must
+  compare the same way (tuples element by element; strings by code point, which is byte order in UTF-8).
+- **`max` / `min` ties.** Python returns the **first** of equal items. Rust's `Iterator::max_by` returns the
+  **last**. The port uses `py_max_by` / `py_min_by` helpers everywhere (`captain.py` alone has 26 max/min calls).
+  `default=` is an `Option`.
+- **Parallel matches.** `tournament.py:153` plays matches in a process pool; each match's seed comes from its
+  number (`:94-95`), so the order of execution does not matter. Rust may play them in any order too.
+
+### 2.4 What could make exact matching impossible, and the fallback
+
+1. **One-ulp differences in exp/log/pow** between Python's C library and Rust's `libm`. A ball flips only if a
+   random number falls within an ulp of a threshold: about one chance in 10^15 per comparison, and the golden
+   matches make 73,498 draws. The Windows/Linux CI result says it has not happened in the golden set. If it does
+   happen, the trace tool shows the ball and how close the random number was to the threshold, and we record it
+   as a known, explained difference (or run that comparison with the platform library, `--features sysmath`).
+2. **Choices that compare nearly equal floats** (e.g. `max` over bowler values, the player of the match). A last-bit
+   difference could pick a different player when two are tied to 15 digits. Same handling as 1.
+3. **Answers from people and clocks.** A person's answers and the shot clock (`control.py:107`, `time.time()`) are
+   inputs, not engine behaviour: the trace records them and Rust replays them.
+4. **No seed.** A match without a seed is not reproducible in either language, by design.
+
+**Fallback if exact matching fails** (go / no-go in phase 3): statistical equivalence. Run the calibration suites
+(`python -m engine.calibrate`: 484 T20Is, 355 IPL, 732 ODIs replayed; Test suite) with the Rust engine through the
+CLI and require every gate Python meets, plus a two-sample comparison on 10,000 matches per format (first-innings
+mean and spread, wickets, chase win %, phase run rates) within sampling error. Python's golden test would then
+guard only Python. This is weaker: a porting bug that shifts results by less than sampling error would go unseen.
+
+---
+
+## 3. Architecture
+
+### 3.1 A Cargo workspace under `rust/`
+
+```
+rust/
+  Cargo.toml                 workspace
+  cricket-core/              the engine: pure logic, data loading with serde; no files, clock, threads or printing
+    src/pyrand.rs            Mersenne Twister + Python's methods (section 2.1)
+    src/py.rs                py_sum, py_round, py_floordiv, py_mod, py_max_by, py_min_by
+    src/data.rs ...          one Rust module per Python module, same names
+  cricket-cli/               reads a JSON spec, plays a match / series / tournament, prints the card JSON;
+                             --trace writes the per-ball trace (section 4); "bench" and "load" subcommands
+  cricket-wasm/              later (phase 9): wasm-bindgen wrapper
+```
+
+Dependencies kept small: `serde`, `serde_json` (`preserve_order`, `float_roundtrip`), `indexmap`, `sha2`,
+`crc32fast`, `libm`. The core takes its data as bytes or parsed structs from the caller, so the same crate works
+natively, in Wasm and on phones.
+
+### 3.2 WebAssembly or native, for the phone and the website
+
+**Recommendation: WebAssembly for both.**
+
+- **Website:** Wasm is the only way to play without a server.
+- **Phone:** the whole UI is web code (`webui/`, 15,755 lines of JavaScript, including the three.js 3D view). A
+  phone app that shows `webui/` in a WebView (Capacitor, or Tauri 2's mobile shell) and runs the engine as Wasm
+  inside it is **one build** for the website, Android and iOS, and keeps the UI as it is. Native bindings (UniFFI)
+  pay off only with a native UI, which would mean rewriting the UI.
+- Wasm in a WebView runs offline, needs no special permission, and iOS has supported it in WKWebView since iOS 11.
+- Same numbers everywhere: with `libm` on every target, a match is identical on PC, phone and website.
+- Cost: Wasm runs slower than native code (how much is measured in phase 9), still far faster than Python.
+- `cricket-core` stays free of Wasm-specific code, so a native build (Tauri commands or UniFFI) stays possible
+  if a phone turns out too slow or the app needs it.
+
+Data for the browser: the ratings are large but compress well (*measured*, gzip -9): `ratings_t20.json`
+9.75 MB → 1.65 MB, `ratings_odi.json` 4.08 → 0.58 MB, `ratings_test.json` 4.95 → 0.69 MB,
+`ratings_t20_years.json` 3.27 → 1.20 MB, all `data/engine/*.json` 1.12 → 0.20 MB. Phase 2 measures whether
+parsing JSON in Rust is fast enough or a compact binary copy made at build time is worth it.
+
+### 3.3 The match as a step-by-step state machine
+
+Today a person's decisions block a thread: `Match.ask_all` posts the questions and waits
+(`match.py:706-725`); `WaitingController.wait` sleeps on a `threading.Condition` until the browser answers
+through the server (`control.py:75-145`). A browser or phone has no thread to block.
+
+Rust: the match is a value that is stepped.
+
+```rust
+pub enum Step { Ask(Vec<Question>), Done(Card) }
+
+impl MatchRun {
+    pub fn new(spec: &MatchSpec, data: &Data) -> MatchRun;
+    pub fn step(&mut self, answers: Vec<Answer>) -> Step;   // answers to the last Ask, in order
+}
+```
+
+- The loops in `Innings.play` / `bowl_over` (`match.py:144-337`) become an explicit cursor:
+  `Toss → Xi → Over(start) → Ball → AfterBall → Wicket → InningsBreak → SuperOver(n) → Result → Finished`.
+  `step` runs computer decisions inline and stops only where Python would ask a person (where
+  `Match.manual(team, kind)` is true).
+- `Ask` carries several questions at once, like `ask_all`, so two people answer together.
+- An answer `None` means "the computer's choice", as in Python.
+- The state is plain data with `serde`, so a match can be saved and resumed (a phone app can be killed in the
+  background at any time). Python cannot do this today.
+- Two equalities are tested: Rust without control = Python without control; Rust stepped with `None` answers =
+  Python with a `Controller` that answers `None` (they differ from each other in Impact Player matches,
+  `tests/test_control.py:79`).
+- Test matches get the same treatment for `Desk` (`test_control.py`), which already draws no random numbers.
+
+---
+
+## 4. Comparison tooling
+
+**Python trace** (`scripts/trace_match.py`, a tool; `engine/` is not changed):
+
+- Replaces `random.Random` with a counting subclass before the match runs. Proven safe: all 63 golden matches
+  are identical with it (section 0). Each stream is named by recognising its seed (the tool computes
+  `crc32("xi|{seed}")` and the others itself).
+- Wraps `BallModel.delivery` and `Innings.bowl_over` on the class to log each ball and each over; the wrappers
+  call the original and draw nothing.
+- Writes JSON Lines: one record per ball — `inn`, `over`, `ball`, `striker`, `bowler`, the outcome (`legal`,
+  `bat_runs`, `extra`, `extra_runs`, `wicket`, `non_striker_out`), `score`, draws so far on each stream, and
+  (with `--probs`) the outcome probabilities and the random number drawn — plus one record per over (bowler,
+  quota left) and per match event (pitch, toss, XI, Impact swap, rain cut).
+- Check, every time the tool changes: `python tests/test_golden.py` run under the tracer still passes.
+
+**Rust trace:** `cricket-cli play --trace` writes the same records (a `Trace` sink inside `cricket-core`, off
+unless asked for).
+
+**Diff** (`scripts/trace_diff.py`): reports the **first** record where a whole number or a draw count differs,
+with the three balls before it from both sides and, if probabilities were logged, how far the random number was
+from the threshold that decided the ball. Float fields are compared with a relative tolerance (1e-12) and listed
+as warnings, not failures.
+
+**Golden check for Rust** (`tests/test_golden_rust.py`): builds the same 15 cases as `tests/test_golden.py`
+(team specs, including the classic teams, made by Python), plays them with `cricket-cli`, and runs the cards
+through the same `facts()` / `digest()` functions, so both engines are checked against
+`tests/golden/limited_overs.json` by one piece of code.
+
+---
+
+## 5. Phases
+
+Each phase ends with one commit and a check. Estimates are in working days (a focused day of porting and testing,
+with your review between phases); they are estimates, not measurements, and the first three phases will tell how
+good they are.
+
+| Phase | What | Check | Estimate |
+|---|---|---|---|
+| 0 | Workspace: `rust/` with `cricket-core` and `cricket-cli`, `.gitignore` for `target/`, README section; `cargo build` / `cargo test` | builds; a trivial test passes | 0.5 |
+| 1 | RNG port: MT19937, int and string seeding, `random`, `getrandbits`, `_randbelow`, `choice`, `choices`, `shuffle`, `uniform`, `gauss`, `randint`, `randrange`; `py_round`, `py_floordiv`, `py_mod`, `py_sum`, `crc32` | a Python script writes test vectors (≥ 1,000 seeds: ints incl. 0, negatives and ≥ 2**32, crc32 seeds, the auction's string seeds; ≥ 10 million draws across the methods, with the call mix the engine uses); Rust reproduces every value bit for bit; `py_round` matches `round()` on 10 million values incl. ties | 1.5-2 |
+| 2 | Data loading: serde structs for `ratings_{t20,odi}.json`, `ratings_*_years.json`, `basics`, `situation`, `aggression`, `depth`, `dls`, `rain`, `reactive`, `selection`, `spin`, `toss`, `venues`, `impact` tables; `data.player` incl. `stand_in` and `periods` | load time and memory against Python (below); every player built by Rust equals Python's `data.player` (all indexes, exact floats) for all 7,587 T20 and the ODI players | 2-3 |
+| 3a | **Go / no-go:** `ballmodel`, `situation`, `conditions`, `scorebook`, `captain` (no selection yet), `match` for computer v computer T20 with fixed XIs | `t20i_xi` seed 1 identical ball by ball (trace diff empty, draws equal); then all 8 `t20i_xi` and the T20 `flags_off` match identical | 5-8 |
+| 3b | The other T20 golden cases: `selection`, `rain`, `impact`, `judge`, overseas limit, year-range ratings | `t20i_squads_venue`, `t20i_rain`, `ipl_impact`, `ipl_2019_no_impact`, `classic_t20`, `weaker_captains` identical | 4-6 |
+| 4 | ODI and the rest of the golden file: ODI tables, `play_series` and `play_tournament` (only what the golden cases use) | **all 63 golden matches identical**; speed benchmark against Python (interleaved, pinned, ratios) | 3-5 |
+| 5 | Competitions in full: tournaments (groups, knockouts, NRR), league seasons, stats and records, `history`, `render` | results of `tests/test_tournament.py` and `tests/test_history.py` cases equal Python's (whole cards compared, floats with tolerance) | 4-6 |
+| 6 | Captaincy state machine: `control`, the decision half of `match`, `look`, key moments, ball-by-ball bars, two people | the two equalities of 3.3 on all golden cases; scripted answers (recorded from Python runs of `tests/test_control.py` / `tests/test_multiplayer.py`) give identical cards | 5-8 |
+| 7 | Test matches (`test_*`) | a Test golden file (to make on `main`: fixed Tests, as the limited-overs one) identical in Rust | 8-12 |
+| 8 | Auction, draft, career, state career, first-class, judge's season report, records | each mode's Python tests replayed with the same seeds give identical results | 8-12 |
+| 9 | Wasm build wired into `webui/`: `cricket-wasm`, a JS adapter that answers the `/api/...` calls the pages make, data loading in the browser, a "no server" mode | the computer-played and captained modes work in the browser with the Python server stopped; same cards as the server for the same seeds; speed and load time in Chrome on a phone | 5-10 |
+
+Total about 46-73 days; phases 0-4 about 16-25.
+
+The user's brief put "every T20 golden match" in phase 3; the T20 `tournament` case needs `play_tournament`, so
+it moves to phase 4 with the series.
+
+**Load and speed today (Python, *measured*), the targets for phases 2 and 4:**
+
+| What | Python |
+|---|---|
+| `ratings_t20.json` (9.75 MB) | 1,191 ms to parse; 52 MB held, 72 MB peak |
+| `ratings_odi.json` (4.08 MB) | 363 ms; 22 MB held |
+| `ratings_t20_years.json` (3.27 MB) | 368 ms; 23 MB held |
+| `data/engine/*.json`, limited overs (27 files, 0.37 MB) | 42 ms; 2 MB |
+| `data/engine/*.json`, all (51 files, 1.12 MB) | 100 ms; 5 MB |
+| import + first T20 (cold) | 5.7 s; first ODI after that +1.5 s |
+| T20, fixed XIs | 63 ms a match (best; median 70); 744 draws, 232 legal balls |
+| T20, squads | 74 ms (median 84); 863 draws |
+| ODI, fixed XIs | 86 ms (median 117); 1,653 draws, 502 legal balls |
+
+**Where you could stop and still have something useful:**
+
+- **After 3a:** an answer to "can Rust play Python's matches exactly?" before most of the cost is spent.
+- **After 4:** a Rust engine that plays every limited-overs match type the golden file covers, much faster than
+  Python; usable from the CLI for calibration and fits (the venue fit replays every real match and takes ~25 min).
+- **After 5:** everything the computer plays in limited overs. A first offline website (watch / simulate
+  tournaments and seasons, no captaincy) could be built from here.
+- **After 6:** captaining a limited-overs match without Python — the core of the game. **I recommend doing
+  phase 9 straight after 6** (a limited-overs app on the web and phones), then 7 and 8.
+
+---
+
+## 6. Keeping in step with `main`
+
+Engine changes keep landing on `main` in Python (25 commits touched `engine/` since 2026-11-21; the golden file was
+regenerated twice since it was made in 2d17211: 4322c8d, 75152bd). Proposal:
+
+- **`rust/SYNCED_WITH`** holds the `main` commit the Rust engine matches. Each Rust module starts with
+  `// Port of engine/<file>.py`.
+- **Merge, don't rebase:** `main` is merged into `rust-rewrite` at the end of each phase, and whenever the golden
+  file changes on `main`.
+- **`scripts/rust_sync.py`** (Python tool) lists what changed since `SYNCED_WITH` in `engine/` (by function, from
+  the AST), `data/engine/`, `data/ratings_*` and `tests/golden/`, with the Rust module each maps to. It prints
+  the checklist below.
+- **Checklist per merge** (in the merge commit's message):
+  1. every changed runtime function ported, or marked "not used by Rust yet" (a module of a later phase);
+  2. changed JSON fields reflected in the serde structs (unknown fields are rejected, so a new field fails loudly);
+  3. `python tests/test_golden.py` passes (Python unchanged by the merge);
+  4. `python tests/test_golden_rust.py` passes: Rust matches the golden file as it now is on `main`;
+  5. trace diff on the 63 golden matches is empty;
+  6. `rust/SYNCED_WITH` updated.
+- Later, a CI job runs steps 3-5 on every push to `rust-rewrite`.
+- Engine changes are made on `main` in Python first; nobody changes behaviour in Rust alone.
+
+---
+
+## 7. Risks and open questions for you
+
+1. **Order of phases.** I recommend 0-6, then 9, then 7 and 8 (a captained limited-overs app first). Approve,
+   or keep your order.
+2. **iOS needs a Mac.** App Store builds need Xcode on macOS. Do you have a Mac, or should we plan for a cloud Mac /
+   GitHub's macOS runners? Android can be built on this laptop.
+3. **The phone shell.** Capacitor-style (WebView + Wasm, recommended) or a native UI later? This decides between
+   `cricket-wasm` and UniFFI.
+4. **Two engines to maintain.** Every engine change on `main` will need porting (section 6). Would you slow engine
+   changes on `main` during phases 3-4 so the target stops moving, or accept the extra porting?
+5. **Which Python is the reference?** Local 3.10 made the golden file; CI uses 3.12 (different `sum()`, and
+   `statistics.pstdev`). I propose 3.10 for traces until you upgrade, then switch both.
+6. **Floats on phones.** I propose `libm` everywhere, so Rust is identical on every device but may differ from
+   Python in the last bit of some floats (whole-number facts still checked exactly). The alternative, the system
+   library, matches Python on Windows only and would make phones differ from each other.
+7. **What stays on the server.** Two-player rooms (`server/rooms.py`), saved runs and careers on disk
+   (`results/`) are server features today. In an app, saves go to the device's storage (from JavaScript; the core
+   does no I/O). Rooms between two phones would still need a server. Keep rooms on the Python server for now?
+8. **Data in a store app.** The ratings are built from Cricsheet and Wikipedia data, and the repository is public
+   under MIT for code. Check the attribution and share-alike terms of both sources before shipping the data inside
+   a published app.
+9. **Fits after parity.** `engine/fit/` replays matches with the Python engine. Once Rust is at parity, should the
+   fits call the Rust CLI (faster), or keep using Python (simpler, and Python stays the reference)?
+10. **Exact matching may fail.** If phase 3a cannot reach ball-by-ball identity, the fallback (section 2.4) gives
+    statistical equivalence only. Go on in that case, or stop?
+
+---
+
+## 8. Before phase 0: what to install (nothing has been installed)
+
+1. **Microsoft C++ Build Tools** (the linker Rust uses on Windows): Visual Studio 2022 Build Tools with the
+   "Desktop development with C++" workload (MSVC v143 and a Windows 11 SDK).
+2. **Rust** through rustup (stable, host `x86_64-pc-windows-msvc`), from https://rustup.rs.
+
+From a PowerShell window, for example:
+
+```powershell
+winget install Microsoft.VisualStudio.2022.BuildTools --override "--wait --passive --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
+winget install Rustlang.Rustup
+```
+
+Then, in a new terminal, `cargo --version` and `rustc --version` should print versions. Phase 9 will also need
+`rustup target add wasm32-unknown-unknown` and `wasm-bindgen-cli` (or `wasm-pack`); phone builds need Android
+Studio (and Xcode on a Mac for iOS) — not needed until then.
