@@ -5,7 +5,7 @@ without Python. **Python stays the reference.** The Rust engine must play the sa
 seed, ball by ball, so `tests/test_golden.py` keeps guarding both and every difference can be traced to a ball.
 
 Status: **approved on 2026-12-21, in the recommended order: phases 0-6, then 9, then 7 and 8** (decisions in
-section 9). **Phases 0 and 1 done** (build log in section 10); next: phase 2, data loading.
+section 9). **Phases 0, 1 and 2 done** (build log in section 10); next: phase 3a, the go / no-go T20 match.
 Branch `rust-rewrite` (worktree `.claude/worktrees/rust-rewrite`, made from `main` at 9f04dd0).
 
 Everything below marked *measured* was measured on this laptop on 2026-12-21 (Python 3.10.11, Windows 11; timings
@@ -523,3 +523,54 @@ Studio (and Xcode on a Mac for iOS) — not needed until then.
   open question 6.
 - Not done: Python 3.12's compensated `sum` (no 3.12 here; 3.10 and 3.11 are installed), `round` with negative
   ndigits (unused), `getrandbits` above 64 bits (unused).
+
+### Phase 2: data loading (2026-12-21)
+
+- Crates added: `serde`, `serde_json` (features `preserve_order`, so dicts keep the file's order as Python's do;
+  `float_roundtrip`, so every number is read as Python's `float()` reads it; `raw_value`) and `indexmap`.
+- `src/data.rs`: the core crate still does no I/O. A `Source` gives it the bytes of a file under `data/` (the CLI
+  reads them from disk; the browser and the apps will hand them over), and `Data` parses each file the first time
+  something needs it, keeping the results Python keeps with `lru_cache`. Typed structs for `ratings_{t20,odi,test}`
+  (meta, reference, baselines, players), `ratings_*_years.json`, the raw stats Python reads for batting positions
+  and year rows, and `basics`. `Data::player` ports `data.player` with everything it calls: `prior`, typical phase
+  shares, `apply_period`, `period_usage`, `baseline`, `search` / `resolve`; `Player::to_value` gives Python's
+  `dataclasses.asdict` shape, keys in the same order.
+- `src/stand_in.rs` (`engine/stand_in.py`: the domestic fits, the format-to-format lines, the estimated record),
+  `src/periods.rs` (`engine/periods.py`: year-range ratings, both modes), `src/leagues.rs` (the competition list).
+  Not ported yet: `stand_in.estimate_info` / `domestic_line` (the captain's screen, phase 6) and
+  `periods.league_ratios` (off in Python: `LEAGUE_TAU_SCALE = None`).
+- `src/tables.rs`: every limited-overs table typed (`situation`, `depth`, `aggression`, `venues`, `spin`, `toss`,
+  `reactive`, `selection`, `rain`, `dls`, `impact`, `delivery`, `basics`). Every struct refuses unknown fields, so a
+  table that gains a key on `main` stops the load (`cargo test --test data_files`) instead of being dropped
+  quietly; dicts keyed by data stay in file order (the dismissal kinds, for one, come in a different order in the
+  T20 and ODI files). A table Python treats as optional (`p.exists()`) is an `Option`.
+- `src/compact.rs`: the first, plain version held 56 MB for `ratings_t20.json`, more than Python's 52. Phase-keyed
+  maps became small inline arrays, `ref` numbers stay as JSON text until a player is built, career rows are summed
+  while they are read, raw-stats year keys are read as integers: 17 MB.
+- Check 1, `scripts/rust_players.py`: **every player identical** to Python's `data.player` (`dataclasses.asdict`,
+  floats compared by their bits, key order included): 150,392 players. For each format every rated player (T20
+  7,587, ODI 3,041), every player rated only in another format (stand-ins: T20 3,153, ODI 7,699), unknown ids and a
+  name / team override, each also on six year ranges (2005-09, 2016-19 and 1996-2001 blended; 2010-14, 2021-25 and
+  1990-2001 only). Rust 20-34 s for all of them, Python 218-1,081 s (unpinned runs). Same result with the
+  `sysmath` build.
+- Check 2, `scripts/rust_bench_load.py` (each item cold in a fresh process, Rust and Python alternating, pinned to
+  one core at high priority, best of 5; memory: Rust's counting allocator, Python's `tracemalloc`). *Measured*:
+
+  | Item | Python ms | Rust ms | Python MB held / peak | Rust MB held / peak |
+  |---|---:|---:|---:|---:|
+  | `ratings_t20.json` | 685 | 158 | 52.4 / 72.2 | 17.0 / 26.8 |
+  | `ratings_odi.json` | 290 | 67 | 21.9 / 30.2 | 4.7 / 8.8 |
+  | `ratings_t20_years.json` | 228 | 101 | 23.0 / 26.6 | 6.7 / 10.0 |
+  | raw stats, T20 (positions, years) | 2,908 | 202 | 48.9 / 102.8 | 8.1 / 20.0 |
+  | engine tables, T20 and ODI | 55 | 25 | 2.1 / 2.1 | 1.3 / 1.3 |
+  | first T20 player (everything he needs) | 2,381 | 386 | 55.1 / 133.0 | 25.2 / 37.1 |
+  | every rated T20 player | 2,914 | 495 | 79.3 / 133.0 | 25.2 / 37.3 |
+  | first T20 player rated on 2010-14 | 4,661 | 506 | 125.4 / 179.3 | 32.2 / 37.1 |
+  | first ODI stand-in (fits T20 -> ODI) | 4,011 | 669 | 120.6 / 198.5 | 43.9 / 55.7 |
+
+  So loading is 2-14 times faster and holds a third to a fifth of the memory. For the phone and the browser the
+  largest cost is still reading `ratings_t20.json` (12 MB of text) and the raw stats; a smaller, pre-built file for
+  the apps can come with phase 9 if load time there needs it.
+- Also: `cricket players` (TSV in, one JSON player per line out: what `rust_players.py` drives) and `cricket load
+  [--repeat N] [--tsv]` in the CLI; `cargo test` 14 tests; `cargo fmt --check` and `cargo clippy --all-targets -- -D
+  warnings` pass with both maths builds. Python untouched.

@@ -835,9 +835,10 @@ Optional checks: `python scripts/validate_ratings.py` (out-of-sample test of the
 
 The engine is being ported to Rust so it can run in phone apps and in the browser without Python
 (`docs/rust_rewrite_plan.md`). Python stays the reference: for the same seed the Rust engine has to play the same
-match, ball by ball, checked against the golden file. Done so far: the workspace (phase 0) and Python's `random`
+match, ball by ball, checked against the golden file. Done so far: the workspace (phase 0); Python's `random`
 module and number rules (`round`, `//`, `%`, `sum`, `max`), reproduced bit for bit against 14 million draws that
-Python wrote (phase 1). To build it you need Rust (https://rustup.rs) and, on Windows, the Visual Studio Build
+Python wrote (phase 1); and the data: the ratings, the engine tables and `data.player` with stand-ins and
+year-range ratings, every one of 150,392 players identical to Python's (phase 2). To build it you need Rust (https://rustup.rs) and, on Windows, the Visual Studio Build
 Tools' C++ workload:
 
 ```
@@ -847,7 +848,9 @@ cargo test
 target/release/cricket version
 ```
 
-`python scripts/rust_vectors.py` rewrites the test vectors from Python (about 5 minutes). The engine uses the pure-Rust
+`python scripts/rust_vectors.py` rewrites the test vectors from Python (about 5 minutes).
+`python scripts/rust_players.py` builds every player in both engines and compares them (`--quick`: rated players
+only; about 4 minutes in full), and `python scripts/rust_bench_load.py` compares load time and memory. The engine uses the pure-Rust
 `libm` maths library by default (the same results on every device); `cargo test -p cricket-core
 --no-default-features --features sysmath` uses the system's, as Python does.
 
@@ -918,8 +921,9 @@ examples/          tournament and series configs
 tests/             engine, tournament, mode and server tests; run_all.py runs them all (also on every push,
                    .github/workflows/tests.yml)
 rust/              the Rust port of the engine, in progress (see "Rust port" above): cricket-core (the engine;
-                   pyrand.rs = Python's random, py.rs = Python's number rules), cricket-cli (the `cricket`
-                   command), SYNCED_WITH (the main commit it matches)
+                   pyrand.rs = Python's random, py.rs = Python's number rules, data.rs = ratings and
+                   data.player, tables.rs = the engine tables), cricket-cli (the `cricket` command),
+                   SYNCED_WITH (the main commit it matches)
 ```
 
 ## Roadmap

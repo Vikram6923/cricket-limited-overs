@@ -68,6 +68,16 @@ pub fn modulo_f(vx: f64, wx: f64) -> f64 {
     }
 }
 
+/// `max(a, b)` of two floats as Python picks: `a` unless `b > a`.
+pub fn max2(a: f64, b: f64) -> f64 {
+    if b > a { b } else { a }
+}
+
+/// `min(a, b)` of two floats as Python picks: `a` unless `b < a`.
+pub fn min2(a: f64, b: f64) -> f64 {
+    if b < a { b } else { a }
+}
+
 /// `bisect.bisect_right(a, x, lo, hi)`: the first index in [lo, hi) whose item is > x (hi if none).
 pub fn bisect_right(a: &[f64], x: f64, lo: usize, hi: usize) -> usize {
     let (mut lo, mut hi) = (lo, hi);

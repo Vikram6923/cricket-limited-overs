@@ -1,31 +1,279 @@
 //! `cricket`: the command line for the Rust engine (docs/rust_rewrite_plan.md, section 3.1).
 //!
-//!     cricket version      the crate version and the `main` commit the engine matches
+//!     cricket version                the crate version and the `main` commit the engine matches
+//!     cricket players [--data DIR]   build players: one case a line on stdin, tab-separated
+//!                                    (fmt, id, first year, last year, mode, name, team; empty = none),
+//!                                    one JSON player a line on stdout (scripts/rust_players.py compares them)
+//!     cricket load [--data DIR] [--repeat N] [--tsv]
+//!                                    time loading the data files and count the memory they hold
+//!                                    (scripts/rust_bench_load.py compares with Python)
 //!
-//! Later phases add `play` (a JSON spec in, the card JSON out, `--trace` for the per-ball trace), `bench` and `load`.
+//! DIR is the repository's `data` folder (default: found from the current folder upwards). Later phases add `play`
+//! (a JSON spec in, the card JSON out, `--trace` for the per-ball trace) and `bench`.
 
+use cricket_core::data::{Data, Fmt, Mode, Source};
+use std::alloc::{GlobalAlloc, Layout, System};
+use std::io::{BufRead, BufWriter, Write};
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Instant;
 
-const USAGE: &str = "usage: cricket version";
+const USAGE: &str = "usage: cricket version | players [--data DIR] | load [--data DIR] [--repeat N] [--tsv]";
+
+// ------------------------------------------------------------------------------------------------ heap counter
+
+/// The system allocator, counting the bytes held now and the most held since the last `reset_peak`.
+struct Counting;
+
+static HELD: AtomicUsize = AtomicUsize::new(0);
+static PEAK: AtomicUsize = AtomicUsize::new(0);
+
+fn grew(n: usize) {
+    let now = HELD.fetch_add(n, Ordering::Relaxed) + n;
+    PEAK.fetch_max(now, Ordering::Relaxed);
+}
+
+unsafe impl GlobalAlloc for Counting {
+    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        let p = unsafe { System.alloc(layout) };
+        if !p.is_null() {
+            grew(layout.size());
+        }
+        p
+    }
+
+    unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+        unsafe { System.dealloc(ptr, layout) };
+        HELD.fetch_sub(layout.size(), Ordering::Relaxed);
+    }
+
+    unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
+        let p = unsafe { System.realloc(ptr, layout, new_size) };
+        if !p.is_null() {
+            HELD.fetch_sub(layout.size(), Ordering::Relaxed);
+            grew(new_size);
+        }
+        p
+    }
+}
+
+#[global_allocator]
+static ALLOC: Counting = Counting;
+
+fn reset_peak() {
+    PEAK.store(HELD.load(Ordering::Relaxed), Ordering::Relaxed);
+}
+
+// ------------------------------------------------------------------------------------------------ data folder
+
+/// Data files from a folder on disk.
+struct DirSource(PathBuf);
+
+impl Source for DirSource {
+    fn read(&self, path: &str) -> Option<Vec<u8>> {
+        std::fs::read(self.0.join(path)).ok()
+    }
+}
+
+fn data_dir(args: &[String]) -> Result<PathBuf, String> {
+    if let Some(i) = args.iter().position(|a| a == "--data") {
+        return args
+            .get(i + 1)
+            .map(PathBuf::from)
+            .ok_or_else(|| "--data needs a folder".to_string());
+    }
+    let mut dir = std::env::current_dir().map_err(|e| e.to_string())?;
+    loop {
+        if dir.join("data").join("ratings_t20.json").is_file() {
+            return Ok(dir.join("data"));
+        }
+        if !dir.pop() {
+            return Err("no data folder found above the current folder; pass --data DIR".into());
+        }
+    }
+}
+
+fn flag_value(args: &[String], name: &str) -> Option<String> {
+    args.iter()
+        .position(|a| a == name)
+        .and_then(|i| args.get(i + 1).cloned())
+}
+
+// ------------------------------------------------------------------------------------------------ commands
+
+fn players(dir: &Path) -> Result<(), String> {
+    let data = Data::new(DirSource(dir.to_path_buf()));
+    let stdin = std::io::stdin();
+    let mut out = BufWriter::new(std::io::stdout().lock());
+    for line in stdin.lock().lines() {
+        let line = line.map_err(|e| e.to_string())?;
+        if line.trim().is_empty() {
+            continue;
+        }
+        let f: Vec<&str> = line.split('\t').collect();
+        let get = |i: usize| f.get(i).copied().filter(|s| !s.is_empty());
+        let fmt = Fmt::parse(f[0]).ok_or_else(|| format!("unknown format {:?}", f[0]))?;
+        let years = match (get(2), get(3)) {
+            (Some(a), Some(b)) => Some((a.parse().map_err(|_| "bad year")?, b.parse().map_err(|_| "bad year")?)),
+            _ => None,
+        };
+        let mode = get(4).map_or(Some(Mode::Blend), Mode::parse).ok_or("unknown mode")?;
+        let p = data.player(fmt, f[1], get(5), get(6), years, mode);
+        serde_json::to_writer(&mut out, &p.to_value()).map_err(|e| e.to_string())?;
+        out.write_all(b"\n").map_err(|e| e.to_string())?;
+    }
+    out.flush().map_err(|e| e.to_string())
+}
+
+/// One measurement: best time over `repeat` fresh loads, heap held after and peak during (bytes).
+fn measure(dir: &Path, repeat: usize, load: &dyn Fn(&Data)) -> (f64, usize, usize) {
+    let mut best = f64::INFINITY;
+    let (mut held, mut peak) = (0, 0);
+    for _ in 0..repeat {
+        let before = HELD.load(Ordering::Relaxed);
+        reset_peak();
+        let data = Data::new(DirSource(dir.to_path_buf()));
+        let t = Instant::now();
+        load(&data);
+        best = best.min(t.elapsed().as_secs_f64() * 1000.0);
+        held = HELD.load(Ordering::Relaxed) - before;
+        peak = PEAK.load(Ordering::Relaxed) - before;
+        drop(data);
+    }
+    (best, held, peak)
+}
+
+type LoadItem = (&'static str, &'static str, Box<dyn Fn(&Data)>);
+
+/// What `load` measures: (key, description, what to load). scripts/rust_bench_load.py measures Python on the same
+/// keys.
+fn load_items() -> Vec<LoadItem> {
+    vec![
+        (
+            "ratings_t20",
+            "ratings_t20.json",
+            Box::new(|d: &Data| {
+                let _ = d.ratings(Fmt::T20);
+            }),
+        ),
+        (
+            "ratings_odi",
+            "ratings_odi.json",
+            Box::new(|d: &Data| {
+                let _ = d.ratings(Fmt::Odi);
+            }),
+        ),
+        (
+            "years_t20",
+            "ratings_t20_years.json",
+            Box::new(|d: &Data| {
+                let _ = d.year_rows(Fmt::T20);
+            }),
+        ),
+        (
+            "raw_t20",
+            "raw stats, T20 (positions, years)",
+            Box::new(|d: &Data| {
+                let _ = d.positions(Fmt::T20, "");
+            }),
+        ),
+        (
+            "tables",
+            "engine tables, T20 and ODI",
+            Box::new(|d: &Data| {
+                for f in [Fmt::T20, Fmt::Odi] {
+                    d.basics(f);
+                    cricket_core::tables::load_all(d, f);
+                }
+            }),
+        ),
+        (
+            "first_t20",
+            "first T20 player (everything he needs)",
+            Box::new(|d: &Data| {
+                let _ = d.player(Fmt::T20, "dcce6f09", None, None, None, Mode::Blend);
+            }),
+        ),
+        (
+            "all_t20",
+            "every rated T20 player",
+            Box::new(|d: &Data| {
+                let ids: Vec<String> = d.ratings(Fmt::T20).players.keys().cloned().collect();
+                for id in ids {
+                    d.player(Fmt::T20, &id, None, None, None, Mode::Blend);
+                }
+            }),
+        ),
+        (
+            "period_t20",
+            "first T20 player rated on 2010-2014",
+            Box::new(|d: &Data| {
+                let _ = d.player(Fmt::T20, "dcce6f09", None, None, Some((2010, 2014)), Mode::Blend);
+            }),
+        ),
+        (
+            "standin_odi",
+            "first ODI stand-in (fits T20 -> ODI)",
+            Box::new(|d: &Data| {
+                let _ = d.player(Fmt::Odi, STAND_IN, None, None, None, Mode::Blend);
+            }),
+        ),
+    ]
+}
+
+/// A player rated in T20 with no ODI record (the first such id in ratings_t20.json).
+const STAND_IN: &str = "00029c30";
+
+fn load(dir: &Path, repeat: usize, tsv: bool) {
+    if !tsv {
+        println!("best of {repeat}; heap counted by the allocator (the file's bytes are in the peak)");
+    }
+    for (key, what, f) in load_items() {
+        let (ms, held, peak) = measure(dir, repeat, f.as_ref());
+        let mb = |b: usize| b as f64 / 1e6;
+        if tsv {
+            println!("{key}\t{ms:.2}\t{held}\t{peak}");
+        } else {
+            println!(
+                "{what:<40} {ms:>8.1} ms   held {:>6.1} MB   peak {:>6.1} MB",
+                mb(held),
+                mb(peak)
+            );
+        }
+    }
+}
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    match args.first().map(String::as_str) {
+    let result = match args.first().map(String::as_str) {
         Some("version") => {
             println!(
                 "cricket-core {} (engine of main at {})",
                 cricket_core::VERSION,
                 cricket_core::synced_with()
             );
-            ExitCode::SUCCESS
+            Ok(())
         }
+        Some("players") => data_dir(&args).and_then(|d| players(&d)),
+        Some("load") => data_dir(&args).map(|d| {
+            let repeat = flag_value(&args, "--repeat").and_then(|n| n.parse().ok()).unwrap_or(5);
+            load(&d, repeat, args.iter().any(|a| a == "--tsv"))
+        }),
         Some("-h" | "--help" | "help") => {
             println!("{USAGE}");
-            ExitCode::SUCCESS
+            Ok(())
         }
         _ => {
             eprintln!("{USAGE}");
-            ExitCode::from(2)
+            return ExitCode::from(2);
+        }
+    };
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("cricket: {e}");
+            ExitCode::FAILURE
         }
     }
 }

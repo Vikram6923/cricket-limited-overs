@@ -15,5 +15,8 @@ sysmath = []
 
 [dependencies]
 crc32fast = "1"
+indexmap = { version = "2", features = ["serde"] }
 libm = { version = "0.2", optional = true }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip", "raw_value"] }
 sha2 = "0.10"
