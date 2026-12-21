@@ -5,8 +5,8 @@ without Python. **Python stays the reference.** The Rust engine must play the sa
 seed, ball by ball, so `tests/test_golden.py` keeps guarding both and every difference can be traced to a ball.
 
 Status: **approved on 2026-12-21, in the recommended order: phases 0-6, then 9, then 7 and 8** (decisions in
-section 9). **Phases 0, 1, 2, 3a and 3b done; the go / no-go answer is go** (build log in section 10); next:
-phase 4, ODI and the rest of the golden file (series, tournament).
+section 9). **Phases 0-4 done: all 63 golden matches identical** (build log in section 10); next: phase 5,
+competitions in full.
 Branch `rust-rewrite` (worktree `.claude/worktrees/rust-rewrite`, made from `main` at 9f04dd0).
 
 Everything below marked *measured* was measured on this laptop on 2026-12-21 (Python 3.10.11, Windows 11; timings
@@ -653,3 +653,54 @@ Studio (and Xcode on a Mac for iOS) — not needed until then.
   - Speed: Rust plays the 320 cards in 3.8 s including the data load; Python takes 45 s.
 - `cargo test` 17 tests (new: three 3b golden results, and a person captaining refused); fmt and clippy clean with
   both maths builds.
+
+### Phase 4: ODI, series and tournament; all 63 golden matches (2026-12-22, overnight run)
+
+- The ODI golden cases needed no new engine code. `odi_xi` 6, `odi_squads_venue` 3, `odi_rain` 8, `classic_odi`
+  2 and `classic_pre2002` 1 were identical ball by ball on the first run. That includes a tie settled by two
+  super overs and a win by DLS.
+- New `tournament.rs`, a port of the limited-overs half of engine/tournament.py:
+  - `team_spec` (names to ids);
+  - the runner (seeds `crc32("base|n")`, venues by number, home grounds and knockout grounds, a knockout's
+    reserve day at seed + 7919, the higher-placed side through on a washout or an unsettled tie);
+  - `points_table` (NRR by the ICC method, DLS par credited, ordered by points, wins, NRR, name);
+  - round robins in groups (a number, or lists) over several rounds;
+  - the "final", "semis" (one, two or more groups), "ipl" and "none" knockouts;
+  - `play_series` (best_of too).
+- Refused with an error, for phase 5: "qf", "pre_qf", the Super League knockouts and the Plate. The statistics
+  keys (`batting`, `bowling`, `fielding`, `mvp`, `records`, `player_of_series`) are missing from the results.
+- CLI: `cricket series` and `cricket tournament` (a JSON line of the Python call's arguments, one result line);
+  `cricket play --time` (seconds spent on every match after the first, which loads the data).
+- Checks, *measured*:
+  - `test_golden_rust.py`: **all 63 golden matches in all 15 cases** equal the golden file, with both maths
+    builds. The series and tournament cases run through the new commands.
+  - `trace_diff.py`: 53 of 53 single matches identical ball by ball, with equal draws on every stream.
+  - 17 more series and tournaments, compared whole with Python's (every key Rust writes: tables with NRR,
+    knockouts, fixtures, every card): all identical. They covered:
+    - every ported knockout;
+    - one league, two groups and explicit groups with `advance` per group;
+    - two rounds and 4 points for a win;
+    - rain with reserve days, venue lists, knockout grounds, IPL home grounds;
+    - best-of series, a one-match series, a weaker captain.
+  - Whole ODI cards byte-identical: 30 more seeds for each of the 5 ODI cases (150), and 300 ODI rain matches over
+    six grounds.
+  - Rust scanned 12,000 rain seeds and found 5 chases stopped for good after the minimum overs (DLS par, both a
+    win for the chasing side and for the side batting first). All 5 cards are identical to Python's.
+  - `cargo test` 18 tests (new: the golden series and its points table); fmt and clippy clean with both maths
+    builds.
+- Speed, `scripts/rust_bench_match.py` (*measured*). Both engines played the same 30 matches per kind,
+  interleaved, best of 5 rounds, pinned to one core at high priority. Rust's time leaves out the data load.
+  Untuned:
+
+  | Kind | Python | Rust | Ratio |
+  |---|---|---|---|
+  | T20, fixed XIs | 47.1 ms | 4.95 ms | 9.5x |
+  | T20, squads | 56.5 ms | 5.08 ms | 11.1x |
+  | T20, rain | 63.7 ms | 4.81 ms | 13.2x |
+  | IPL, Impact Player | 160.9 ms | 9.24 ms | 17.4x |
+  | T20, weaker captains | 147.4 ms | 23.1 ms | 6.4x |
+  | ODI, fixed XIs | 81.6 ms | 12.2 ms | 6.7x |
+  | ODI, squads | 79.4 ms | 11.7 ms | 6.8x |
+
+  Weaker captains are the slowest kind in Rust. Every over values every bowler, and that value comes from a
+  transport solve. It is the first place to look if speed matters.

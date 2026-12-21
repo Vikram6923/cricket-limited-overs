@@ -838,10 +838,11 @@ The engine is being ported to Rust so it can run in phone apps and in the browse
 match, ball by ball, checked against the golden file. Done so far: the workspace (phase 0); Python's `random`
 module and number rules (`round`, `//`, `%`, `sum`, `max`), reproduced bit for bit against 14 million draws that
 Python wrote (phase 1); the data: the ratings, the engine tables and `data.player` with stand-ins and
-year-range ratings, every one of 150,392 players identical to Python's (phase 2); and every T20 the computer
-plays (fixed XIs or squads, rain and DLS, the Impact Player, weaker captains), identical to Python's ball by ball
-(phases 3a and 3b). To build it you need Rust (https://rustup.rs)
-and, on Windows, the Visual Studio Build Tools' C++ workload:
+year-range ratings, every one of 150,392 players identical to Python's (phase 2); every T20 and ODI the
+computer plays (fixed XIs or squads, rain and DLS, the Impact Player, weaker captains), identical to Python's ball
+by ball (phases 3a and 3b); and series and tournaments with points tables and knockouts, so all 63 golden matches
+are identical, 6-17 times faster than Python (phase 4). To build it you need Rust (https://rustup.rs) and, on
+Windows, the Visual Studio Build Tools' C++ workload:
 
 ```
 cd rust
@@ -853,9 +854,11 @@ target/release/cricket version
 `python scripts/rust_vectors.py` rewrites the test vectors from Python (about 5 minutes).
 `python scripts/rust_players.py` builds every player in both engines and compares them (`--quick`: rated players
 only; about 4 minutes in full), and `python scripts/rust_bench_load.py` compares load time and memory.
-`target/release/cricket play` plays matches (one JSON spec a line on stdin, one card a line out);
+`target/release/cricket play` plays matches (one JSON spec a line on stdin, one card a line out), and
+`cricket series` / `cricket tournament` take `play_series` / `play_tournament`'s arguments as a JSON line;
 `python scripts/trace_diff.py` plays the ported golden matches in both engines and shows the first ball where
-they differ, and `python tests/test_golden_rust.py` checks the Rust build against the golden file. The engine uses
+they differ, `python tests/test_golden_rust.py` checks the Rust build against the golden file, and
+`python scripts/rust_bench_match.py` compares match speed. The engine uses
 the pure-Rust `libm` maths library by default (the same results on every device); `cargo test -p cricket-core
 --no-default-features --features sysmath` uses the system's, as Python does.
 

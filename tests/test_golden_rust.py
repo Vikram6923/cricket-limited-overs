@@ -1,5 +1,5 @@
 """Golden test for the Rust engine (docs/rust_rewrite_plan.md, section 4): the cases ported so far, played by
-`cricket play` (rust/), must give the facts recorded in tests/golden/limited_overs.json, through the same facts()
+`cricket play`, `cricket series` and `cricket tournament` (rust/), must give the facts recorded in tests/golden/limited_overs.json, through the same facts()
 and digest() as tests/test_golden.py.
 
     python tests/test_golden_rust.py [--cli PATH]
@@ -18,7 +18,7 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "scripts"))
 
 from tests.test_golden import GOLDEN, digest  # noqa: E402
-from trace_diff import PORTED, specs  # noqa: E402
+from trace_diff import PORTED, competitions, specs  # noqa: E402
 
 EXE = ROOT / "rust" / "target" / "release" / ("cricket.exe" if sys.platform == "win32" else "cricket")
 
@@ -30,17 +30,27 @@ def play(cli: Path, ss: list[dict]) -> list[dict]:
     return [json.loads(x) for x in run.stdout.splitlines()]
 
 
+def run_competition(cli: Path, command: str, args: dict) -> dict:
+    """`cricket series` / `cricket tournament`: the whole result of one call."""
+    run = subprocess.run([str(cli), command, "--data", str(ROOT / "data")], capture_output=True, text=True,
+                         encoding="utf-8", input=json.dumps(args) + "\n")
+    assert run.returncode == 0, f"cricket {command} failed:\n{run.stderr}"
+    return json.loads(run.stdout)
+
+
 def test_ported_cases_match_golden(cli: Path = EXE) -> list[str]:
     want = json.loads(GOLDEN.read_text(encoding="utf-8"))
     bad = []
-    for case in PORTED:
-        got = digest(play(cli, specs(case)))
+    comps = competitions()
+    for case in PORTED + list(comps):
+        cards = (run_competition(cli, *comps[case])["matches"] if case in comps else play(cli, specs(case)))
+        got = digest(cards)
         if got["sha256"] != want[case]["sha256"]:
             diff = [f"    match {i + 1}: golden {w}\n             rust   {g}"
                     for i, (w, g) in enumerate(zip(want[case]["results"], got["results"])) if w != g]
             bad.append(f"  {case}:\n" + ("\n".join(diff) if diff else "    same results, other facts differ"))
     assert not bad, "the Rust engine does not play these golden cases as recorded:\n" + "\n".join(bad)
-    return PORTED
+    return PORTED + list(comps)
 
 
 if __name__ == "__main__":

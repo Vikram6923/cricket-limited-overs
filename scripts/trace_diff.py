@@ -25,7 +25,20 @@ import trace_match  # noqa: E402
 from tests.test_golden import _ipl, _presets, facts  # noqa: E402
 
 PORTED = ["t20i_xi", "flags_off", "t20i_squads_venue", "t20i_rain", "ipl_impact", "ipl_2019_no_impact",
-          "classic_t20", "weaker_captains"]
+          "classic_t20", "weaker_captains", "odi_xi", "odi_squads_venue", "odi_rain", "classic_odi", "classic_pre2002"]
+
+
+def competitions() -> dict:
+    """The golden cases that are a series or a tournament: case -> (cricket command, the call's arguments). Their
+    matches depend on earlier results (who reaches the final), so they are run whole, not as match specs."""
+    P = _presets()
+    sq = lambda n: {"name": n, "squad": P[n]}                 # noqa: E731
+    return {"series": ("series", dict(team_a=sq("India ODI 2023"), team_b=sq("Australia ODI 2023"), n=3, fmt="odi",
+                                      comp="odi_full", year=2023, seed=800)),
+            "tournament": ("tournament", dict(teams=[sq(n) for n in ("India T20 2024", "Australia T20 2024",
+                                                                     "England T20 2024", "South Africa T20 2024")],
+                                              fmt="t20", comp="t20i_full", year=2024, knockout="final", rain=True,
+                                              seed=900))}
 
 
 def specs(case: str) -> list[dict]:
@@ -59,6 +72,22 @@ def specs(case: str) -> list[dict]:
     if case == "weaker_captains":
         return [dict(team_a=sq(ia), team_b=sq(au), fmt="t20", comp="t20i_full", year=2024, seed=600 + i,
                      skill={ia: lvl, au: "average"}) for i, lvl in enumerate(("easy", "average", "easy"))]
+    if case == "odi_xi":
+        return [dict(team_a=xi(io), team_b=xi(ao), fmt="odi", comp="odi_full", year=2023, seed=s) for s in range(11, 17)]
+    if case == "odi_squads_venue":
+        return [dict(team_a=sq(io), team_b=sq(ao), fmt="odi", comp="odi_full", year=2023,
+                     venue="Melbourne Cricket Ground", seed=s) for s in (21, 22, 23)]
+    if case == "odi_rain":
+        return [dict(team_a=sq(io), team_b=sq(ao), fmt="odi", comp="odi_full", year=2023,
+                     venue="R Premadasa Stadium, Colombo", rain_on=True, seed=s) for s in range(300, 308)]
+    if case in ("classic_odi", "classic_pre2002"):
+        from engine.history import historical_team
+        if case == "classic_odi":
+            aus, ind = historical_team("odi", "Australia", 2003, 2007), historical_team("odi", "India", 2011, 2011)
+            return [dict(team_a=aus, team_b=ind, fmt="odi", comp="odi_full", year=2011, seed=s) for s in (500, 501)]
+        old = historical_team("odi", "West Indies", 1979, 1984)
+        only = historical_team("odi", "India", 2011, 2011, years_mode="only")
+        return [dict(team_a=old, team_b=only, fmt="odi", comp="odi_full", year=1983, seed=510)]
     if case == "flags_off":
         off = {k: False for k in ("use_situation", "use_plan", "use_venue", "use_pitch", "use_matchups", "use_spin",
                                    "use_reactive", "use_depth")}

@@ -27,6 +27,7 @@ pub mod selection;
 pub mod situation;
 pub mod stand_in;
 pub mod tables;
+pub mod tournament;
 
 /// The commit of `main` whose Python engine this crate matches (`rust/SYNCED_WITH`; section 6 of the plan).
 pub const SYNCED_WITH: &str = include_str!("../../SYNCED_WITH");

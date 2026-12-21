@@ -8,17 +8,24 @@
 //!                                    time loading the data files and count the memory they hold
 //!                                    (scripts/rust_bench_load.py compares with Python)
 //!
-//!     cricket play [--data DIR] [--trace FILE]
+//!     cricket play [--data DIR] [--trace FILE] [--time]
 //!                                    play matches: one JSON spec a line on stdin (simulate_match's arguments,
 //!                                    with "team_a" and "team_b"), one JSON scorecard a line on stdout; --trace
 //!                                    writes every ball (scripts/trace_match.py's records, with "match": the
-//!                                    line's number from 0), for scripts/trace_diff.py
+//!                                    line's number from 0), for scripts/trace_diff.py; --time writes to stderr
+//!                                    the seconds spent playing every match after the first (which loads the
+//!                                    data), for scripts/rust_bench_match.py
+//!     cricket series [--data DIR]    play series: one JSON line of play_series's arguments on stdin (teams as
+//!                                    "team_a" and "team_b"), one JSON result a line on stdout
+//!     cricket tournament [--data DIR]
+//!                                    play tournaments: one JSON line of play_tournament's arguments, one result
 //!
 //! DIR is the repository's `data` folder (default: found from the current folder upwards). A later phase adds
 //! `bench`.
 
 use cricket_core::data::{Data, Fmt, Mode, Source};
 use cricket_core::r#match::{Match, MatchSpec};
+use cricket_core::tournament;
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::io::{BufRead, BufWriter, Write};
 use std::path::{Path, PathBuf};
@@ -26,7 +33,7 @@ use std::process::ExitCode;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Instant;
 
-const USAGE: &str = "usage: cricket version | players [--data DIR] | load [--data DIR] [--repeat N] [--tsv] | play [--data DIR] [--trace FILE]";
+const USAGE: &str = "usage: cricket version | players [--data DIR] | load [--data DIR] [--repeat N] [--tsv] | play [--data DIR] [--trace FILE] [--time] | series [--data DIR] | tournament [--data DIR]";
 
 // ------------------------------------------------------------------------------------------------ heap counter
 
@@ -252,7 +259,8 @@ fn load(dir: &Path, repeat: usize, tsv: bool) {
 }
 
 /// `play`: one match per spec line.
-fn play(dir: &Path, trace: Option<&str>) -> Result<(), String> {
+fn play(dir: &Path, trace: Option<&str>, time: bool) -> Result<(), String> {
+    let mut spent = 0.0;
     let data = Data::new(DirSource(dir.to_path_buf()));
     let mut out = BufWriter::new(std::io::stdout().lock());
     let mut tw = match trace {
@@ -267,11 +275,15 @@ fn play(dir: &Path, trace: Option<&str>) -> Result<(), String> {
             continue;
         }
         let spec: MatchSpec = serde_json::from_str(&line).map_err(|e| format!("spec {k}: {e}"))?;
+        let t = Instant::now();
         let mut m = Match::new(&data, &spec).map_err(|e| format!("spec {k}: {e}"))?;
         if tw.is_some() {
             m.trace = Some(Vec::new());
         }
         let card = m.play();
+        if k > 0 {
+            spent += t.elapsed().as_secs_f64();
+        }
         if let (Some(w), Some(recs)) = (tw.as_mut(), m.trace.take()) {
             for mut r in recs {
                 r["match"] = k.into();
@@ -279,6 +291,28 @@ fn play(dir: &Path, trace: Option<&str>) -> Result<(), String> {
             }
         }
         writeln!(out, "{card}").map_err(|e| e.to_string())?;
+    }
+    if time {
+        eprintln!("{spent}");
+    }
+    Ok(())
+}
+
+/// `series` and `tournament`: one JSON line of arguments in, one JSON result out.
+fn competition(
+    dir: &Path,
+    run: fn(&Data, &serde_json::Value) -> Result<serde_json::Value, String>,
+) -> Result<(), String> {
+    let data = Data::new(DirSource(dir.to_path_buf()));
+    let mut out = BufWriter::new(std::io::stdout().lock());
+    for (k, line) in std::io::stdin().lock().lines().enumerate() {
+        let line = line.map_err(|e| e.to_string())?;
+        if line.trim().is_empty() {
+            continue;
+        }
+        let args: serde_json::Value = serde_json::from_str(&line).map_err(|e| format!("line {k}: {e}"))?;
+        let res = run(&data, &args).map_err(|e| format!("line {k}: {e}"))?;
+        writeln!(out, "{res}").map_err(|e| e.to_string())?;
     }
     Ok(())
 }
@@ -295,7 +329,15 @@ fn main() -> ExitCode {
             Ok(())
         }
         Some("players") => data_dir(&args).and_then(|d| players(&d)),
-        Some("play") => data_dir(&args).and_then(|d| play(&d, flag_value(&args, "--trace").as_deref())),
+        Some("play") => data_dir(&args).and_then(|d| {
+            play(
+                &d,
+                flag_value(&args, "--trace").as_deref(),
+                args.iter().any(|a| a == "--time"),
+            )
+        }),
+        Some("series") => data_dir(&args).and_then(|d| competition(&d, tournament::play_series)),
+        Some("tournament") => data_dir(&args).and_then(|d| competition(&d, tournament::play_tournament)),
         Some("load") => data_dir(&args).map(|d| {
             let repeat = flag_value(&args, "--repeat").and_then(|n| n.parse().ok()).unwrap_or(5);
             load(&d, repeat, args.iter().any(|a| a == "--tsv"))
