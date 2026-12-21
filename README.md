@@ -1002,7 +1002,10 @@ tests/             engine, tournament, mode and server tests; run_all.py runs th
 - **3D people: [MakeHuman](http://www.makehumancommunity.org)** (CC0): the base mesh, shape targets and
   game-engine skeleton from [MPFB 2](https://github.com/makehumancommunity/mpfb2), and the skins, eyes, brows,
   lashes, hair, kit and shoes from MakeHuman's CC0 system assets, packed into `webui/b3model.bin` and
-  `webui/b3tex/` by `scripts/build_body.py`. Thanks to the MakeHuman community for releasing them free.
+  `webui/b3tex/` by `scripts/build_body.py`. The striker and bowler use a finer version of the same mesh with a
+  fitted match kit (`webui/athletes.bin`, `webui/b3tailor.bin`, made in Blender by `scripts/build_athletes.py` and
+  `scripts/build_tailoring.py`), and their faces (`webui/b3tex/face_*.jpg`) are crops of the same CC0 skins.
+  Thanks to the MakeHuman community for releasing them free.
 - **Motion capture: [CMU Graphics Lab Motion Capture Database](http://mocap.cs.cmu.edu)**, in Bruce Hahne's BVH
   conversion ([mirror](https://github.com/meshula/cmu-mocap)), for fielding and running: runs, stops, turns,
   dives, get-ups, throws and catches. CMU places no restrictions on it. The data used in this project was

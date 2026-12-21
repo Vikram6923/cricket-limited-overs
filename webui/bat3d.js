@@ -83,9 +83,11 @@ const BAT3D = (() => {
     // shapes made here from spheres and cylinders
     const bin = u => fetch(u).then(r => (r.ok ? r.arrayBuffer() : null)).catch(() => null);
     loading = Promise.all([import('/ui/vendor/three/three.module.js'), bin('/ui/b3model.bin'),
-      json('/ui/b3moves.json'), json('/ui/b3bowl.json'), fx, ldr, bin('/ui/b3gear.bin')]).then(([m, body, mv, bw, f, l, gear]) => {
+      json('/ui/b3moves.json'), json('/ui/b3bowl.json'), fx, ldr, bin('/ui/b3gear.bin'), bin('/ui/athletes.bin'), bin('/ui/b3tailor.bin')]).then(([m, body, mv, bw, f, l, gear, kit, tailoring]) => {
       T = m; FX = f; LDR = l; B3BODY.init(m); B3PAINT.init(m); B3BODY.moves(mv, bw);
       try { GEAR = gear && gearParts(gear); } catch (e) { GEAR = null; }
+      try { B3PRO?.load(m,kit); } catch (err) { console.warn('Match kit unavailable', err); }
+      try { B3TAILOR?.load(m,tailoring); } catch (err) { console.warn('Close mesh unavailable',err); }
       if (body) try { return B3BODY.model(body).ready; } catch (e) { /* the shaped figures, then */ }
     }).catch(err => { loading = null; throw err; });
     return loading;
@@ -118,7 +120,7 @@ const BAT3D = (() => {
       }
       g.setIndex(new T.BufferAttribute(new Uint16Array(buf.slice(at + p.idx, at + p.idx + p.i * 2)), 1));
       g.computeBoundingSphere();
-      g.userData.o = p.o;
+      g.name = k; g.userData.o = p.o;
       out[k] = g;
     }
     return out.helmet && out.cap && out.hat && out.bat_blade ? out : null;
@@ -203,7 +205,15 @@ const BAT3D = (() => {
     if (S.ballKey === key) return;
     S.ballKey = key;
     const B = (MAT.balls || (MAT.balls = {}))[key] || (MAT.balls[key] = ballTex(kind, wear));
+    // Keep recent wear stages, releasing the three canvases and GPU maps together.
+    const keys = Object.keys(MAT.balls);
+    if (keys.length > 3) {
+      const old = MAT.balls[keys[0]];
+      for (const t of [old.map, old.bump, old.rough]) t.dispose();
+      delete MAT.balls[keys[0]];
+    }
     m.map = B.map; m.bumpMap = B.bump; m.bumpScale = 1.2; m.roughnessMap = B.rough; m.roughness = 1; m.emissive.copy(B.emissive);
+    m.emissiveIntensity = kind === 'white' ? 4.5 : 2.5;
     m.needsUpdate = true;
   }
   /* LED stumps and bails, as in the professional game (the Zing wicket): a dark plastic stump with a frosted
@@ -262,6 +272,12 @@ const BAT3D = (() => {
   const SHIRT_FS = `
     vec3 kp = vRest, kn = normalize(vRestN), kc = diffuseColor.rgb;
     float kax = abs(kp.x);
+    // Raglan insert, contrast piping and a tonal jacquard below the chest.
+    float seam = kp.y + 0.74*kax;
+    float panel = smoothstep(1.461,1.47,seam);
+    kc = mix(kc, mix(kc*0.55,kAccent,0.37),panel);
+    if (abs(seam-1.451)<0.006 || abs(seam-1.43)<0.003) kc = kAccent;
+    if (kp.y<1.20) kc *= 0.93 + 0.07*cos(155.0*(kp.y-0.48*kax));
     bool karm = kax > 0.2 && kp.y > 1.2 && kp.y < 1.44 && 0.68 * kax - 0.73 * kp.y > -0.80;
     if (karm) {
       if (0.68 * kax - 0.73 * kp.y > -0.739 - 0.02) kc = kAccent;
@@ -322,16 +338,21 @@ const BAT3D = (() => {
       Object.assign(sh.uniforms, U);
       sh.vertexShader = sh.vertexShader.replace('void main() {', PAINT_VS[0]).replace('#include <begin_vertex>', PAINT_VS[1]);
       sh.fragmentShader = sh.fragmentShader
-        .replace('void main() {', 'uniform vec3 kAccent, kText;\nuniform sampler2D kTex;\nvarying vec3 vRest;\nvarying vec3 vRestN;\nvoid main() {')
+        .replace('void main() {', 'uniform sampler2D kFront; uniform vec3 kAccent, kText;\nuniform sampler2D kTex;\nvarying vec3 vRest;\nvarying vec3 vRestN;\nvoid main() {')
         .replace('#include <color_fragment>', '#include <color_fragment>\n' + fs);
     };
-    m.customProgramCacheKey = () => 'b3paint' + (fs === SHIRT_FS ? 's' : fs === GLOVE_FS ? 'g' : fs === BEARD_FS ? 'b' : 'l');
+    m.customProgramCacheKey = () => 'b3paint' + (U.kFront ? 'pro' : fs === SHIRT_FS ? 's' : fs === GLOVE_FS ? 'g' : fs === BEARD_FS ? 'b' : 'l');
     return (MAT[key] = m);
   }
   function shirtMat(base, K, accent) {
     const U = {kAccent: {value: new T.Color(accent)}, kText: {value: new T.Color(K.text || '#ffffff')},
       kTex: {value: kitTex(K.name || '', K.num || '', K.short || '', K.text || '#ffffff', K.badge || '#' + base.color.getHexString())}};
-    return paintMat(base, SHIRT_FS, U, 'shirt|' + base.uuid + [accent, K.text, K.name, K.num, K.short, K.badge].join('|'));
+    if (K.pro) {
+      const team = K.short || (K.pro === 'bat' ? 'COAST' : 'SUMMIT');
+      const id = 'front|' + team + K.text;
+      U.kFront = {value: MAT[id] || (MAT[id] = B3PRO.front(canvasTex,team,K.text || '#ffffff'))};
+    }
+    return paintMat(base, K.pro ? SHIRT_FS+B3PRO.shirt : SHIRT_FS, U, 'shirt|' + (K.pro || '') + base.uuid + [accent, K.text, K.name, K.num, K.short, K.badge].join('|'));
   }
   function gloveMat(base, accent) {
     return paintMat(base, GLOVE_FS, {kAccent: {value: new T.Color(accent)}, kText: {value: new T.Color()}, kTex: {value: null}}, 'glove|' + base.uuid + accent);
@@ -350,15 +371,20 @@ const BAT3D = (() => {
     // engine/look.py, the same every match and what a player creator sets); else drawn from the seed (the same each
     // time for the same seed), the umpires older
     const L = opt.look && opt.look.v ? opt.look : null;
+    const pro = typeof B3PRO !== 'undefined' && B3PRO?.ready && opt.pro;
     const tone = (L && L.skin) || opt.skin || SKINS[Math.floor(rng(opt.seed || shirt)() * SKINS.length)];
     const lk = B3BODY.look(rng(String(opt.seed || shirt) + ':look'), tone, {old: opt.hat ? 0.3 : undefined, rec: L});
+    if (pro) {
+      lk.keys.matchFit = 1;
+      if (!L) lk.keys.muscle = Math.max(lk.keys.muscle || 0, pro==='bat' ? .83 : .68);
+    }
     if (opt.helmet || opt.cap || opt.hat) lk.keys['hair-flat'] = 1;   // the hair pressed down under it
     const skin0 = lk.skin ? (MAT['skin' + tone] || (MAT['skin' + tone] = new T.MeshStandardMaterial({map: lk.skin, color: lk.tint, roughness: 0.6})))
       : mat(tone, {roughness: 0.65});
     // about half have stubble or a beard; about a third of those without a helmet wear sunglasses by day
     const rf = rng(String(opt.seed || shirt) + ':face');
-    const beard = L ? Math.round((+L.beard || 0) * 10) / 10 : rf() < 0.45 ? Math.round((0.35 + 0.55 * rf()) * 10) / 10 : 0;
-    const shades = !opt.helmet && !(S && S.night) && (L ? !!L.shades : rf() < 0.35);
+    const beard = pro && !L ? (pro==='bowl' ? .63 : .84) : L ? Math.round((+L.beard || 0) * 10) / 10 : rf() < 0.45 ? Math.round((0.35 + 0.55 * rf()) * 10) / 10 : 0;
+    const shades = (!pro || L) && !opt.helmet && !(S && S.night) && (L ? !!L.shades : rf() < 0.35);
     // the beard in his hair's colour, a shade darker
     const bc = L && L.hair ? '#' + new T.Color(L.hair).multiplyScalar(0.8).getHexString() : '#17120e';
     const skin = beard ? paintMat(skin0, BEARD_FS, {kAccent: {value: new T.Color(bc)}, kText: {value: new T.Color(beard, 0, 0)}, kTex: {value: null}},
@@ -383,6 +409,14 @@ const BAT3D = (() => {
     // his shirt number and the name on his back from his record (engine/look.py: kit), else the side's made ones
     const LK = (L && L.kit) || {};
     const K = opt.kit ? {...opt.kit, ...(LK.number != null ? {num: LK.number} : {}), ...(LK.name != null ? {name: LK.name} : {})} : {};
+    if (pro) {
+      K.pro = pro;
+      if (!K.short) {
+        K.accent = pro==='bat' ? '#29bce7' : '#094636';
+        K.short = pro==='bat' ? 'COAST' : 'SUMMIT';
+        K.text = pro==='bat' ? '#f4fbff' : '#112f2d';
+      }
+    }
     const fold = B3BODY.kit();
     // painted with the side's accent, and with his name and number when he has a kit (shirtMat, legsMat)
     const legC = opt.legs && opt.legs !== shirt ? opt.legs : dark(shirt), acc = K.accent || dark(legC);
@@ -393,6 +427,7 @@ const BAT3D = (() => {
       hand: gloves3 ? (MAT.hidden || (MAT.hidden = new T.MeshBasicMaterial({visible: false}))) : glove || skin}, lk);
     // his height from his record: the whole figure scaled to it from what his shape keys made (within 0.9 to 1.12,
     // so a figure's moves and reach stay in range)
+    if (body && pro) B3PRO.trim(f,'uniform',g);
     if (body && L && L.height) g.scale.setScalar(Math.min(1.12, Math.max(0.9, L.height / B3BODY.stature(f))));
     // painted gloves are the body's own hands in the glove's colour, a little bigger (a keeper's much bigger); the
     // modelled ones are their own size
@@ -400,8 +435,8 @@ const BAT3D = (() => {
     if (body && gloves3) {
       // the leather over the backs and the rolls, a grey leather palm, the cuff in the side's colour with a white band
       // (the keeper's palm and web a darker, grippy leather)
-      const GM = {'': mat(opt.gloves, {roughness: 0.62}), _palm: mat(opt.keeper ? '#6f6a63' : '#a59d90', {roughness: 0.9}),
-        _cuff: mat(cuffC, {roughness: 0.75}), _band: mat(bandC, {roughness: 0.7}), _lining: mat('#2b2b2b', {roughness: 0.9})};
+      const GM = {'': mat(opt.gloves, {roughness: pro ? 0.48 : 0.62}), _palm: mat(opt.keeper ? '#6f6a63' : '#a59d90', {roughness: 0.9}),
+        _cuff: mat(cuffC, {roughness: 0.75}), _band: mat(pro && !GV.gloves ? acc : bandC, {roughness: 0.7}), _lining: mat('#2b2b2b', {roughness: 0.9})};
       for (const [k, m] of Object.entries(GM)) {
         if (!GEAR[gk + k]) continue;
         const sm = new T.SkinnedMesh(B3BODY.fitGear(f, GEAR[gk + k]), m);
@@ -439,7 +474,8 @@ const BAT3D = (() => {
       if (opt.pads && GEAR && GEAR.pad) {
         // the modelled pads (b3gear.bin): rounded canes and knee rolls with thickness, lined inside, and straps
         const kp = opt.keeper ? 'kpad' : 'pad';
-        put(knee, GEAR[kp], mat('#ffffff', {roughness: 0.55, ...relief('pad', 1 / 0.15, 1 / 0.15, 1.3)}), 0, 0, 0.012);
+        const face = put(knee, GEAR[kp], mat('#ffffff', {roughness: 0.55, ...relief('pad', 1 / 0.15, 1 / 0.15, 1.3)}), 0, 0, 0.012);
+        if (pro) B3PRO.trim(f,'pad',face);
         put(knee, GEAR[kp + '_in'], mat('#e4e0d6', {roughness: 0.85}), 0, 0, 0.012).castShadow = false;
         put(knee, GEAR.pad_straps, mat(strapC, {roughness: 0.7}), 0, 0, 0.012);
       } else if (opt.pads) {
@@ -469,7 +505,8 @@ const BAT3D = (() => {
         // the modelled helmet (b3gear.bin): the shell with its ear guards and peak, the padding inside and round its
         // edge, and the steel grille, all scaled together about the middle of the head ellipsoid it is shaped to
         const o = GEAR.helmet.userData.o;
-        rim(GEAR.helmet, hm, ...o, 0, k, k, k);
+        const shell = rim(GEAR.helmet, hm, ...o, 0, k, k, k);
+        if (pro) B3PRO.trim(f,'helmet',shell);
         rim(GEAR.helmet_pad, mat('#1d1f24', {roughness: 0.95}), ...o, 0, k, k, k).castShadow = false;
         rim(GEAR.helmet_grille, metal, ...o, 0, k, k, k);
       } else {
@@ -504,7 +541,8 @@ const BAT3D = (() => {
         // the modelled cap (b3gear.bin): six panels with their seams, the button on top and a curved bill, its
         // inside a shade darker
         const o = GEAR.cap.userData.o;
-        rim(GEAR.cap, hm, ...o, 0, k, k, k);
+        const shell = rim(GEAR.cap, hm, ...o, 0, k, k, k);
+        if (pro) B3PRO.trim(f,'cap',shell);
         rim(GEAR.cap_in, mat(dark(opt.cap)), ...o, 0, k, k, k).castShadow = false;
       } else {
       rim(geo('cap', () => new T.SphereGeometry(0.106, 22, 12, 0, Math.PI * 2, 0, Math.PI / 2)), hm, 0, -0.003, -0.01, -0.1, 0.94 * k, 0.94 * k, 1.07 * k);
@@ -648,9 +686,10 @@ const BAT3D = (() => {
      at the hands, the blade along -y. The modelled one (b3gear.bin) has its face towards -z (the bowler, at the
      stance) and the spine down its back; without it, an extruded blade the same both sides */
   const batOf = id => (BATS[id] ? id : 'std');
-  function makeBat(id, shape) {
+  function makeBat(id, shape, match=false) {
     id = batOf(id);
-    const grip = BATS[id][2], tex = MAT['batTex' + id] || (MAT['batTex' + id] = batTex(id));
+    const key = (match ? 'matchBat' : 'batTex') + id;
+    const grip = BATS[id][2], tex = MAT[key] || (MAT[key] = batTex(id,match));
     if (GEAR) {
       // the modelled bat (b3gear.bin): the blade with its spine down the back and its shoulders and toe, the cane
       // into the shoulders and the ribbed rubber grip; the blade's UVs are its x and y in metres, as below
@@ -768,9 +807,11 @@ const BAT3D = (() => {
         <label class="b3-opt b3-aid"><input type="checkbox"> Show where the ball will pitch (to learn lengths)</label>
         <label class="b3-opt b3-sndc"><input type="checkbox"> Sound and vibration</label>
         <label class="b3-volume">Volume <input type="range" min="0" max="100"></label>
+        <label class="b3-opt b3-bloom"><input type="checkbox"> Bloom · Sharp or Auto</label>
+        <label class="b3-opt b3-ao"><input type="checkbox"> Ambient occlusion · Sharp or Auto</label>
         <label class="b3-opt b3-nightc"><input type="checkbox"> Night match under the floodlights</label>
         <label class="b3-opt b3-rpc"><input type="checkbox"> Replays of sixes, fours and wickets</label>
-        <label class="b3-gfx">Graphics <select><option value="auto">Auto · adapt between balls</option><option value="fast">Fast · save power</option><option value="sharp">Sharp · full effects</option></select></label>
+        <label class="b3-gfx">Graphics <select><option value="auto">Auto · adapt between balls</option><option value="fast">Fast · save power</option><option value="balanced">Balanced · soft shadows</option><option value="sharp">Sharp · high detail</option></select></label>
         <label class="b3-opt b3-motion"><input type="checkbox"> Reduce camera motion and celebrations</label>
         <p class="muted small">Turn it off if the ball stutters on a slow phone or laptop.</p>
         <button class="btn sec sm b3-close" type="button">Close</button></div>`;
@@ -793,8 +834,9 @@ const BAT3D = (() => {
     // light: a sky and ground fill, and a low afternoon sun from behind the bowler's left that casts the shadows
     const hemi = new T.HemisphereLight('#dceeff', '#47703a', 1.15); scene.add(hemi);
     const sun = new T.DirectionalLight('#fff1d4', 2.7);
-    sun.position.set(-38, 62, BP.CENTRE_Z - 34); sun.target.position.set(0, 0, BP.CENTRE_Z); scene.add(sun, sun.target);
+    sun.position.set(-52, 55, BP.CENTRE_Z + 18); sun.target.position.set(0, 0, BP.CENTRE_Z); scene.add(sun, sun.target);
     Object.assign(sun.shadow.camera, {left: -SHADOW_BOX, right: SHADOW_BOX, top: SHADOW_BOX, bottom: -SHADOW_BOX, near: 20, far: 160});
+    sun.shadow.camera.layers.enable(29);
     sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.025;
     sun.shadow.radius = 2.5;                              // texels (about 2 cm each): a soft edge, as under a real sun
 
@@ -820,13 +862,13 @@ const BAT3D = (() => {
     const creases = merged(lines); creases.receiveShadow = true; scene.add(creases);
     const rope = new T.Mesh(new T.TorusGeometry(BP.ROPE, 0.12, 8, 200), mat('#f3f3f3', {roughness: 0.6}));
     rope.rotation.x = Math.PI / 2; rope.position.set(0, 0.1, BP.CENTRE_Z); scene.add(rope);
-    const bt = boardTex(); bt.wrapS = T.RepeatWrapping; bt.repeat.set(-14, 1);                // seen from inside: mirrored back
+    const bt = boardTex(); bt.wrapS = T.RepeatWrapping; bt.repeat.set(-8, 1);                // seen from inside: mirrored back
     const boardM = new T.MeshStandardMaterial({color: '#ffffff', map: bt, side: T.BackSide, roughness: 0.5, metalness: 0, emissive: '#ffffff', emissiveMap: bt, emissiveIntensity: 0.25});
     const boards = new T.Mesh(new T.CylinderGeometry(BP.ROPE + 3.5, BP.ROPE + 3.5, 0.9, 160, 1, true), boardM);
     boards.position.set(0, 0.45, BP.CENTRE_Z); scene.add(boards);
 
     // the stands: a concrete wall, a lower and an upper tier of spectators, a roof, four floodlight towers
-    const lathe = (pts, m, segs = 120) => { const o = new T.Mesh(new T.LatheGeometry(pts.map(([x, y]) => new T.Vector2(x, y)), segs), m); o.position.z = BP.CENTRE_Z; scene.add(o); return o; };
+    const lathe = (pts, m, segs = 120, gap = 0) => { const o = new T.Mesh(new T.LatheGeometry(pts.map(([x, y]) => new T.Vector2(x, y)), segs, Math.PI + gap, 2*(Math.PI-gap)), m); o.position.z = BP.CENTRE_Z; scene.add(o); return o; };
     // (their own materials: at night the stands are darkened, the light falls on the field)
     const concrete = new T.MeshStandardMaterial({color: '#8d939c', side: T.DoubleSide, roughness: 0.9, metalness: 0});
     const ct = crowdTex();
@@ -836,12 +878,13 @@ const BAT3D = (() => {
     lathe([[R + 0.5, 0], [R + 0.5, 2.2], [R + 2, 2.2]], wallM, 160);
     lathe([[R + 2, 2.2], [R + 24, 12.5]], people);
     const tierM = new T.MeshStandardMaterial({color: '#5c636e', side: T.DoubleSide, roughness: 0.9, metalness: 0});
-    lathe([[R + 24, 12.5], [R + 24, 15], [R + 25, 15]], tierM);
-    lathe([[R + 24.05, 13.4], [R + 24.05, 14.1]], mat('#1d6fc4', {side: T.DoubleSide, emissive: '#2a86e6', emissiveIntensity: 0.7}));  // a light ribbon
-    lathe([[R + 25, 15], [R + 44, 25]], people);
-    lathe([[R + 44, 25], [R + 44, 27]], concrete);
+    lathe([[R + 24, 12.5], [R + 24, 15], [R + 25, 15]], tierM, 120, 0.48);
+    lathe([[R + 24.05, 13.4], [R + 24.05, 14.1]], mat('#1d6fc4', {side: T.DoubleSide, emissive: '#2a86e6', emissiveIntensity: 0.7}), 120, 0.48);  // a light ribbon
+    lathe([[R + 25, 15], [R + 44, 25]], people, 120, 0.48);
+    lathe([[R + 44, 25], [R + 44, 27]], concrete, 120, 0.48);
     const roofM = new T.MeshStandardMaterial({color: '#e9ecef', side: T.DoubleSide, roughness: 0.5, metalness: 0.2});
-    lathe([[R + 36, 30], [R + 50, 33]], roofM);
+    lathe([[R + 36, 30], [R + 50, 33]], roofM, 120, 0.48);
+    const pavilion = B3VENUE.build(T, scene, R, BP.CENTRE_Z, canvasTex);
     const steel = mat('#bfc5cc', {roughness: 0.4, metalness: 0.6});
     const lamp = new T.MeshStandardMaterial({color: '#fffbe8', roughness: 0.8, metalness: 0, emissive: '#fff6d0', emissiveIntensity: 1.3});
     // at night each tower is a light: the one behind the bowler's left casts the shadows (the sun's light, moved),
@@ -949,7 +992,7 @@ const BAT3D = (() => {
     hkG.add(lane, zone, zoneEdge, pitchMk, impMk, hkBall);
     const hkObj = {g: hkG, lane, zone, zoneEdge, pitchMk, impMk, ball: hkBall, pathM, predM, path: null, pred: null};
 
-    const lit = {env, hemi, sky, skyD, stars, ground, boardM, lamp, stands: [[people, '#ffffff', '#5d6578'], [wallM, '#ffffff', '#6a7280'], [concrete, '#8d939c', '#3e434d'], [tierM, '#5c636e', '#2b2f37'], [roofM, '#e9ecef', '#4a505c']], glows, fills, sunDay: sun.position.clone(), flood: towers[3], towerXZ: towers.map(t => [t.x, t.z])};
+    const lit = {pavilion, env, hemi, sky, skyD, stars, ground, boardM, lamp, stands: [[people, '#c1c9cf', '#475872'], [wallM, '#ffffff', '#6a7280'], [concrete, '#8d939c', '#3e434d'], [tierM, '#5c636e', '#2b2f37'], [roofM, '#e9ecef', '#4a505c']], glows, fills, sunDay: sun.position.clone(), flood: towers[3], towerXZ: towers.map(t => [t.x, t.z])};
     S = {wrap, canvas, renderer, scene, camera, sun, lit, hkObj, blobI, floodI, night: lsGetN(NIGHT_KEY, 1) === 1, near, far, ballM, ballSh, puff, dust, aid, aimM, overG, trail, trailPts: [], pitchM: pitch, scuffs: [], figs: {}, bat: null, raf: 0, last: 0, st: 'idle',
       look: new T.Vector3(0, 0.8, -14), camPos: new T.Vector3(0, 2.3, 5.8), loft: lsGetN(LOFT_KEY, 0) === 1, hi: lsGetN(GFX_KEY, PHONE ? 0 : 1) === 1,
       aidOn: lsGetN(AID_KEY, 0) === 1, fxQ: lsGetN(FXQ_KEY, 3), replayOn: lsGetN(REPLAY_KEY, 1) === 1, tv: lsGetN(CAM_KEY, 0) === 1,
@@ -959,7 +1002,7 @@ const BAT3D = (() => {
     S.events = new AbortController();
     S.auto = lsGetN('bat3d.auto', S.hi ? 1 : 0) === 1;
     if (S.auto) S.hi = S.fxQ >= 0;
-    else S.fxQ = S.hi ? 3 : 0;
+    else S.fxQ = S.hi && !lsGetN('bat3d.balanced', 0) ? 3 : 0;
     S.ro = new ResizeObserver(() => { if (S === owner && wrap.isConnected) resize(); });
     S.ro.observe(wrap);
     renderer.info.autoReset = false;
@@ -982,10 +1025,22 @@ const BAT3D = (() => {
   /* Sharp: shadows from the sun, the post-processing (fxBuild) and, at its top level only, the screen's full pixel
      density (up to 2x); Fast: blob shadows, 1x, drawn straight to the screen */
   function applyGfx() {
-    if (S.hi && !S.fx && FX) S.fx = fxBuild();
-    S.renderer.setPixelRatio(S.hi && S.fx && S.fxQ >= 3 ? Math.min(devicePixelRatio || 1, 2) : 1);
+    // With both extras off use hardware MSAA and direct ACES output.
+    const post = S.hi && FX && ((S.fxQ >= 1 && S.bloom) || (S.fxQ >= 2 && S.ao));
+    if (post && !S.fx) S.fx = fxBuild();
+    if (!post && S.fx) {
+      for (const p of S.fx.composer.passes) p.dispose?.();
+      S.fx.composer.dispose();
+      S.fx = null;
+    }
+    const shadow = S.sun.shadow, size = S.fxQ >= 2 ? 2048 : 1024;
+    if (shadow.mapSize.x !== size) {
+      shadow.map?.dispose(); shadow.map = null;
+      shadow.mapSize.set(size, size);
+    }
+    S.renderer.setPixelRatio(S.hi && S.fxQ >= 3 ? Math.min(devicePixelRatio || 1, PHONE ? 1.25 : 1.5) : 1);
     S.renderer.shadowMap.enabled = S.hi; S.sun.castShadow = S.hi;
-    if (S.fx) { S.fx.composer.setPixelRatio(S.renderer.getPixelRatio()); S.fx.ao.enabled = S.fxQ >= 2; }
+    if (S.fx) { S.fx.composer.setPixelRatio(S.renderer.getPixelRatio()); S.fx.ao.enabled = S.ao && S.fxQ >= 2; S.fx.bloom.enabled = S.bloom; }
     S.scene.traverse(o => { if (o.material) o.material.needsUpdate = true; });
     blobs();
     resize();
@@ -1173,18 +1228,19 @@ const BAT3D = (() => {
      is laid over the sky */
   function applyNight() {
     const n = S.night, L = S.lit, sc = S.scene;
+    L.pavilion(n);
     sc.background.set(n ? NIGHT_BG : HORIZON);
-    sc.fog.color.set(n ? NIGHT_FOG : HORIZON); sc.fog.near = n ? 90 : 60; sc.fog.far = n ? 700 : 430;
+    sc.fog.color.set(n ? NIGHT_FOG : HORIZON); sc.fog.near = n ? 90 : 60; sc.fog.far = n ? 540 : 495;
     L.sky.material.map = n ? (L.skyN || (L.skyN = skyNightTex())) : L.skyD; L.sky.material.needsUpdate = true;
     // the light all round now comes from the environment map; the hemisphere light only tops it up a little
     sc.environment = n ? L.env.night : L.env.day; sc.environmentIntensity = n ? ENV_NIGHT : ENV_DAY;
     L.hemi.color.set(n ? '#7f8fb3' : '#dceeff'); L.hemi.groundColor.set(n ? '#1f3320' : '#47703a'); L.hemi.intensity = n ? HEMI_NIGHT : HEMI_DAY;
-    S.sun.color.set(n ? '#f1f5ff' : '#fff1d4'); S.sun.intensity = n ? 1.9 : 2.7; S.sun.position.copy(n ? L.flood : L.sunDay);
-    for (const f of L.fills) f.intensity = n ? 0.85 : 0;
+    S.sun.color.set(n ? '#e5f1ff' : '#ffeaca'); S.sun.intensity = n ? 2.15 : 2.65; S.sun.position.copy(n ? L.flood : L.sunDay);
+    for (const f of L.fills) f.intensity = n ? 0.97 : 0;
     L.lamp.emissiveIntensity = n ? 4 : 1.3; L.boardM.emissiveIntensity = n ? 0.85 : 0.25;
     // the crowd under lights: the towers face the field, but the spill lights the stands a little. Lit only by the
     // night's sky the people were a black band (a white shirt read 72 of 255): their own colours, a fifth as bright
-    L.stands[0][0].emissiveIntensity = n ? 0.22 : 0;
+    L.stands[0][0].emissiveIntensity = n ? 0.13 : 0;
     for (const g of L.glows) g.visible = n;
     L.stars.visible = n;
     for (const [m, day, nt] of L.stands) m.color.set(n ? nt : day);
@@ -1285,7 +1341,63 @@ const BAT3D = (() => {
      110 px, the far body under it, the far body in one piece under 45 px (where a part's picture is a few pixels:
      its mean colour is what shows). Each change back up waits for 20% more, so one standing near a line does not
      flicker between the two. */
-  const LEVEL_PX = [110, 45];
+  // One shared index per mould. Retain the original UVs, weights and normals by
+  // selecting an existing vertex per cell instead of moving the skinned surface.
+  const reduced = new WeakMap();
+  function reducedGear(g) {
+    if (reduced.has(g)) return reduced.get(g);
+    const step = g.name.startsWith('bat_') ? 0.012 : 0.019;
+    const p = g.attributes.position.array, idx = g.index.array, cells = new Map();
+    const remap = new Uint16Array(p.length / 3), out = [], seen = new Set();
+    for (let i = 0; i < remap.length; i++) {
+      const key = Math.round(p[3*i]/step) + 512*Math.round(p[3*i+1]/step) + 262144*Math.round(p[3*i+2]/step);
+      if (!cells.has(key)) cells.set(key, i);
+      remap[i] = cells.get(key);
+    }
+    for (let i = 0; i < idx.length; i += 3) {
+      const a = remap[idx[i]], b = remap[idx[i+1]], c = remap[idx[i+2]];
+      if (a === b || b === c || a === c) continue;
+      const key = (a*65536 + b)*65536 + c;
+      if (!seen.has(key)) { out.push(a,b,c); seen.add(key); }
+    }
+    if (!out.length) return g;
+    const low = new T.BufferGeometry();
+    for (const [k, v] of Object.entries(g.attributes)) low.setAttribute(k, v);
+    low.setIndex(out);
+    low.boundingSphere = g.boundingSphere;
+    reduced.set(g, low);
+    g.addEventListener('dispose', () => { low.dispose(); reduced.delete(g); });
+    return low;
+  }
+  // Layer 29 belongs exclusively to the directional shadow camera. A pad
+  // or helmet casts one silhouette even at the closest replay distance.
+  function registerGear(f, root) {
+    f.equipment ||= [];
+    const parts = [];
+    root.traverse(o => { if (o.isMesh && o.geometry.name && GEAR?.[o.geometry.name]) parts.push(o); });
+    for (const o of parts) {
+      const full = o.geometry, name = full.name;
+      const trim = /(_in|_lining|_straps?|_band|_palm|_cuff|_grille|helmet_pad)$/.test(name);
+      const low = trim ? null : reducedGear(full);
+      if (o.castShadow && low && !o.isSkinnedMesh) {
+        const proxy = new T.Mesh(low, o.material);
+        proxy.layers.set(29); proxy.castShadow = true;
+        o.add(proxy);
+      }
+      o.castShadow = false;
+      f.equipment.push({o, full, low});
+    }
+  }
+  function gearLevel(f, far) {
+    if (f.gearFar === far) return;
+    f.gearFar = far;
+    for (const o of f.trim || []) o.visible = !far;
+    for (const {o, full, low} of f.equipment || []) {
+      if (low) o.geometry = far ? low : full;
+      else o.layers.set(far ? 31 : 0);
+    }
+  }
+  const LEVEL_PX = [110, 62];
   function details() {
     const cam = S.camera, k = S.canvas.height / (2 * Math.tan(cam.fov * D2R / 2)), cp = cam.position;
     for (const n in S.figs) {
@@ -1294,7 +1406,10 @@ const BAT3D = (() => {
       const px = 1.8 * f.g.scale.y * k / Math.max(0.1, cp.distanceTo(f.g.position)), was = f.body.level || 0;
       let lv = 0;
       for (const lim of LEVEL_PX) if (px < lim * (lv < was ? 1.2 : 1)) lv++;
-      B3BODY.detail(f, lv);
+      // Preserve the bowler's authored jersey at the end of the run-up.
+      if (n === 'bowl' && lv === 2 && px > 32) lv = 1;
+      B3BODY.detail(f, lv, 29, px < (f.body.compact ? 395 : 350));
+      gearLevel(f, lv > 0);
     }
   }
   /* The players' blob shadows and floodlight shadows (three each at night) were a mesh each, 4 draws a player, 56
@@ -1349,6 +1464,7 @@ const BAT3D = (() => {
     S.figs = {};
     const add = (k, f, x, z, face) => {
       f.g.position.set(x, 0, z); f.g.rotation.y = face; S.scene.add(f.g); S.figs[k] = f;
+      registerGear(f, f.g);
       for (const o of [f.blob, ...(f.flood || [])]) if (o) o.layers.set(SHADOW_HIDE);   // drawn by shadowBatch
       return f;
     };
@@ -1357,15 +1473,15 @@ const BAT3D = (() => {
     const mine = q.team, other = (typeof CAP !== 'undefined' && (CAP.teams || []).find(t => t && t !== q.team)) || '';
     // (by the question's side, not the view's: the nets opened while bowling bat the match's striker, the other side's)
     const fielding = q.side === 'bowl', batTeam = fielding ? other : mine, opp = fielding ? mine : other;
-    const batCol = (typeof tcol === 'function' && batTeam && tcol(batTeam).c) || '#2f6fdf';
-    const bowlCol = (typeof tcol === 'function' && opp && tcol(opp).c) || '#d6a640';
+    const batCol = (typeof tcol === 'function' && batTeam && tcol(batTeam).c) || '#1868ce';
+    const bowlCol = (typeof tcol === 'function' && opp && tcol(opp).c) || '#efac2a';
     // each side's kit: the team's colour, its accent on the trims, its own colour for the writing; the players'
     // names and numbers on their backs (a number from the name; the fielders get one each)
     const TC = t => (typeof tcol === 'function' && t ? tcol(t) : null);
     const sideKit = (t, name, seed) => {
       const c = TC(t), sur = name ? String(name).trim().split(/\s+/).pop() : '';
       const acc = c && c.a && c.a[0] === '#' ? c.a : null;
-      return {accent: acc || undefined, text: (c && c.f) || '#ffffff', short: c ? c.short : '', badge: c ? c.c : undefined,
+      return {accent: acc || (t ? undefined : (seed === 'bowler' ? '#005653' : '#58d8ee')), text: (c && c.f) || '#ffffff', short: c ? c.short : '', badge: c ? c.c : undefined,
         name: sur, num: 1 + Math.floor(rng('num|' + (name || seed) + t)() * 98)};
     };
     const kit = (seed, o) => ({seed, legs: o.legs, kit: sideKit(batTeam, seed, seed), ...o});
@@ -1376,18 +1492,19 @@ const BAT3D = (() => {
       const col = new T.Color(c.c), lum = 0.2126 * col.r + 0.7152 * col.g + 0.0722 * col.b;
       return lum > 0.35 && c.a && c.a[0] === '#' ? c.a : '#' + col.multiplyScalar(0.42).getHexString();
     };
-    add('bat', person(batCol, kit(q.striker.name, {look: q.striker.look, pads: true, gloves: '#f4f4f4', helmet: helmetOf(batTeam), legs: batCol})), -0.42 * h, -1.05, h * Math.PI / 2);
+    add('bat', person(batCol, kit(q.striker.name, {pro:'bat', look: q.striker.look, pads: true, gloves: '#f4f4f4', helmet: helmetOf(batTeam), legs: batCol})), -0.42 * h, -1.05, h * Math.PI / 2);
     S.bat0 = S.figs.bat.g.position.clone();                 // where he takes guard (his footwork moves him from it)
     const batId = p => p && p.look && p.look.gear && p.look.gear.bat, bladeOf = p => p && p.look && p.look.gear && p.look.gear.blade;
-    S.bat = makeBat(batId(q.striker), bladeOf(q.striker)); S.scene.add(S.bat);
+    S.bat = makeBat(batId(q.striker), bladeOf(q.striker), !!S.figs.bat.trim); S.scene.add(S.bat);
 
     // the non-striker backs up as the bowler runs in (from 0.5 m to 1.6 m out of his ground), bat in hand
     add('ns', person(batCol, kit(q.non_striker && q.non_striker.name, {look: q.non_striker && q.non_striker.look, pads: true, gloves: '#f4f4f4', helmet: helmetOf(batTeam), legs: batCol})), -(Math.sign(d.relX) || 1) * 1.1, -BP.PITCH_LEN + 1.6, 0);   // the far side from the bowler's run-in
     S.nsBat = makeBat(batId(q.non_striker), bladeOf(q.non_striker)); S.scene.add(S.nsBat);
+    registerGear(S.figs.bat, S.bat); registerGear(S.figs.ns, S.nsBat);
     // the umpire stands a little to the other side from where the bowler runs past him
     add('ump', person('#f2f2f2', {seed: 'ump' + q.over, hat: '#f2f2f2', legs: '#23262b'}), -(Math.sign(d.relX) || 1) * 0.32, -BP.PITCH_LEN - 2.3, 0);
     // the bowler: sized and placed so that his hand is at the release point at the release (b3body.js)
-    add('bowl', person(bowlCol, {seed: q.bowler && q.bowler.name, look: q.bowler && q.bowler.look, cap: bowlCol, grip: 0.65, kit: sideKit(opp, q.bowler && q.bowler.name, 'bowler')}), d.relX, -BP.PITCH_LEN - 14, 0);
+    add('bowl', person(bowlCol, {pro:'bowl', seed: q.bowler && q.bowler.name, look: q.bowler && q.bowler.look, cap: bowlCol, grip: 0.65, kit: sideKit(opp, q.bowler && q.bowler.name, 'bowler')}), d.relX, -BP.PITCH_LEN - 14, 0);
     S.bowlD = {rel: new T.Vector3(...d.path[0].p), arm: d.arm, spin: d.spin, wrist: d.wrist, fast: d.fast, crease: -BP.PITCH_LEN + BP.CREASE};
     B3BODY.fitBowler(S.figs.bowl, S.bowlD);
     // the keeper: well back for pace (behind the camera), up at the stumps for spin, crouched and wide of the
@@ -1893,15 +2010,26 @@ const BAT3D = (() => {
     };
     pn.querySelector('.b3-close').onclick = closeHelp;
     const gx = pn.querySelector('.b3-gfx select');
-    gx.value = S.auto ? 'auto' : S.hi ? 'sharp' : 'fast';
+    gx.value = S.auto ? 'auto' : !S.hi ? 'fast' : S.fxQ ? 'sharp' : 'balanced';
     gx.onchange = () => {
       S.auto = gx.value === 'auto';
       S.smooth = 0;
       lsPut('bat3d.auto', +S.auto);
       lsPut(GFX_KEY, +(gx.value !== 'fast'));
-      S.nextLevel = gx.value === 'fast' ? -1 : S.auto ? 2 : 3;
+      lsPut('bat3d.balanced', +(gx.value === 'balanced'));
+      S.nextLevel = gx.value === 'fast' ? -1 : gx.value === 'balanced' ? 0 : S.auto ? 2 : 3;
       if (S.flow.is('ready', 'idle')) applyTier(S.nextLevel);
     };
+    for (const effect of ['bloom', 'ao']) {
+      const input = pn.querySelector('.b3-' + effect + ' input');
+      S[effect] = input.checked = !!lsGetN('bat3d.' + effect, 0);
+      input.onchange = () => {
+        S[effect] = input.checked;
+        lsPut('bat3d.' + effect, +input.checked);
+        S.nextLevel ??= S.hi ? S.fxQ : -1;
+        if (S.flow.is('ready', 'idle')) applyTier(S.nextLevel);
+      };
+    }
     const motion = pn.querySelector('.b3-motion input');
     S.reduced = motion.checked = !!lsGetN('bat3d.reduced', +matchMedia('(prefers-reduced-motion: reduce)').matches);
     motion.onchange = () => { S.reduced = motion.checked; lsPut('bat3d.reduced', +S.reduced); };
@@ -4978,7 +5106,7 @@ const BAT3D = (() => {
       if (bat) turn.remove(bat);
       view = o.view || view;
       const c = (typeof tcol === 'function' && o.team) ? tcol(o.team) : null;
-      const shirt = (c && c.c) || '#2f6fdf', acc = c && c.a && c.a[0] === '#' ? c.a : undefined;
+      const shirt = (c && c.c) || '#1868ce', acc = c && c.a && c.a[0] === '#' ? c.a : undefined;
       const col = new T.Color(shirt), lum = 0.2126 * col.r + 0.7152 * col.g + 0.0722 * col.b;
       const helmet = lum > 0.35 && acc ? acc : '#' + col.clone().multiplyScalar(0.42).getHexString();
       const kit = {accent: acc, text: (c && c.f) || '#ffffff', short: c ? c.short : '', badge: c ? c.c : undefined, name: '', num: ''};

@@ -733,6 +733,7 @@ const B3BODY = (() => {
     // the bones wear() moves: those with a joint, and their parents (the fingers and toes keep their bind pose)
     const need = new Set();
     for (const name of Object.keys(MAP)) for (let i = idx[name]; i !== undefined && i >= 0; i = B[i].parent) need.add(i);
+    if (typeof B3PRO !== 'undefined') B3PRO?.bind(geo,morph);
     MODEL = {geo, bones: B, ibm, OFF, idx, regions: H.regions, need: [...need].sort((a, b) => a - b), keys, morph, tex, mean: H.mean, ready: Promise.all(wait), shapes: new Map(),
       bq: B.map(b => new T.Quaternion(...b.r)), bt: B.map(b => V(...b.t))};
     return MODEL;
@@ -837,6 +838,8 @@ const B3BODY = (() => {
   /* a figure taken out of the scene: its skeleton's bone texture and its fitted gear's buffers */
   function undress(f) {
     if (!f.body) return;
+    for (const part of f.equipment || []) part.o.geometry = part.full;
+    f.body.flat?.material.dispose();
     f.body.mesh.skeleton.dispose();
     f.g.traverse(o => { if (o.isMesh && o.geometry.userData.fitted) o.geometry.dispose(); });
   }
@@ -986,12 +989,22 @@ const B3BODY = (() => {
      (after the figure is dressed, so it has his materials, the hair cut under his cap too); only one is drawn.
      f.body.mesh stays the full body. */
   const HIDE_LAYER = 31;
-  function detail(f, level) {
+  function detail(f, level, shadowLayer, compact=false) {
     const bd = f.body;
-    if (!bd || bd.level === level) return;
+    if (!bd || (bd.level === level && bd.compact === compact && (shadowLayer == null || bd.proxy))) return;
+    bd.compact=compact;
     bd.level = level; bd.far = level > 0;
     const m = bd.mesh;
     const make = (geo, mat) => { const o = new T.SkinnedMesh(geo, mat); o.bind(m.skeleton, m.bindMatrix); o.castShadow = m.castShadow; cullRound(o); m.parent.add(o); return o; };
+    if (shadowLayer != null && !bd.proxy) {
+      // One depth draw sharing the exact pose, independent of visible kit groups.
+      bd.proxy = make(lowOf(m.geometry, true), m.material[0]);
+      bd.proxy.layers.set(shadowLayer);
+      bd.proxy.castShadow = true;
+      m.castShadow = false;
+      if (bd.lo) bd.lo.castShadow = false;
+      if (bd.flat) bd.flat.castShadow = false;
+    }
     if (level === 1) {
       if (!bd.lo) bd.lo = make(lowOf(m.geometry), m.material);
       bd.lo.material = m.material; bd.lo.geometry = lowOf(m.geometry);
@@ -1003,7 +1016,8 @@ const B3BODY = (() => {
     // the full body is put out of the cameras' sight (a layer none draws), not made invisible: the bones are its
     // children, and with them what is on them (the cap, helmet or hat, the sunglasses), which an invisible parent
     // would hide too
-    if (level === 0) m.layers.set(0); else m.layers.set(HIDE_LAYER);
+    const close = typeof B3TAILOR !== 'undefined' && B3TAILOR?.detail(f,level,MODEL.regions,compact);
+    if (level === 0 && !close) m.layers.set(0); else m.layers.set(HIDE_LAYER);
     if (bd.lo) bd.lo.visible = level === 1;
     if (bd.flat) bd.flat.visible = level === 2;
   }

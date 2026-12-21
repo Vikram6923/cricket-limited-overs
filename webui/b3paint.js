@@ -52,13 +52,43 @@ const B3PAINT = (() => {
     return canvasTex(2048, 2048, (g, w, h) => {
       const r = rng('grass'), px = w / (2 * R);              // canvas pixels per metre
       const cx = x => w / 2 + x * px, cz = z => h / 2 + (z - BP.CENTRE_Z) * px;   // canvas top = the bowler's end
-      g.fillStyle = '#4a9a3e'; g.fillRect(0, 0, w, h);
-      const band = 6.1 * px, x0 = cx(-1.525) - Math.ceil(cx(-1.525) / band) * band;   // a stripe edge on the pitch's
-      for (let i = 0; x0 + i * band < w; i++) { g.fillStyle = i % 2 ? 'rgba(255,255,215,0.12)' : 'rgba(0,35,0,0.13)'; g.fillRect(x0 + i * band, 0, band, h); }
-      for (let i = 0; i * band * 2 < h; i++) { g.fillStyle = i % 2 ? 'rgba(255,255,230,0.035)' : 'rgba(0,30,0,0.04)'; g.fillRect(0, i * band * 2, w, band * 2); }
-      g.fillStyle = 'rgba(210,220,140,0.12)'; g.fillRect(cx(-13), cz(-28), 26 * px, 34 * px);       // the square
-      blotches(g, w, h, 700, 40, ['rgba(30,70,20,0.5)', 'rgba(170,190,90,0.4)'], 0.16, r);
-      blotches(g, w, h, 24, 20, ['rgba(150,140,80,0.6)'], 0.22, r);                                   // worn patches
+      g.fillStyle = '#377d4c'; g.fillRect(0, 0, w, h);
+      // Diagonal return passes of the mower. Paint the square separately
+      // in pitch coordinates so its six spare wickets stay parallel to play.
+      g.save(); g.translate(w/2, h/2); g.rotate(0.49);
+      const band = 5.6 * px;
+      for (let i = -18; i < 18; i++) {
+        g.fillStyle = i % 2 ? '#e4ef9220' : '#0129180d';
+        g.fillRect(i*band, -h, band, 2*h);
+        g.fillStyle = i % 2 ? '#eee68714' : '#202e1508';
+        g.fillRect(-w, i*band, 2*w, band);
+      }
+      g.restore();
+      const shade = g.createRadialGradient(w/2,h/2,0,w/2,h/2,w/2);
+      shade.addColorStop(0, '#cec85b17'); shade.addColorStop(0.73, '#efde7b07'); shade.addColorStop(1, '#09223766');
+      g.fillStyle = shade; g.fillRect(0,0,w,h);
+      g.fillStyle = '#849946a8'; g.fillRect(cx(-11.6), h/2-13*px, 23.2*px, 26*px);
+      const strips = ['#72904c','#a7a368','#829450',null,'#ada16b','#81944a','#73904b'];
+      strips.forEach((color,i) => {
+        if (!color) return;
+        const x = cx((i-3)*3.05), y = h/2-12*px, d = 1.525*px;
+        g.fillStyle = color; g.fillRect(x-d,y,2*d,24*px);
+        for (let j=0; j<1400; j++) {
+          g.fillStyle = r()<0.55 ? '#36462118' : '#f9d9971d';
+          g.fillRect(x+(r()*2-1)*d,y+r()*23.8*px,r()*2,1+r()*5);
+        }
+        if (i===1 || i===4) for (const sign of [-1,1]) {
+          const z = h/2+sign*BP.PITCH_LEN/2*px;
+          g.fillStyle = '#fbedd03d';
+          g.fillRect(x-d,z-sign*BP.CREASE*px,2*d,0.8);
+          for (const side of [-1,1]) g.fillRect(x+side*1.32*px,z-1.2*px,0.7,2.4*px);
+          for(let j=0;j<140;j++){
+            g.fillStyle = '#77512720';
+            g.fillRect(x+(r()-0.5)*px,z-sign*(0.6+r())*px,1,2);
+          }
+        }
+      });
+      blotches(g,w,h,2200,32,['#96ac4e55','#29452a55'],0.18,r);
       // the fielding circle: 27.43 m from each middle stump, the two halves joined; a dash every 2 m
       const C = 27.43, zA = 0, zB = -BP.PITCH_LEN, pts = [];
       for (let a = -90; a <= 90; a += 4.2) pts.push([C * Math.sin(a * D2R), zA + C * Math.cos(a * D2R)]);
@@ -73,7 +103,7 @@ const B3PAINT = (() => {
      takes guard and the bowler lands. Its look follows its character (ballphys.js: ground): green with grass, pale
      and cracked when dry, darker when slow; more cracks and scuffs as it wears. */
   const PITCH_LOOK = {
-    good: {mid: '#d2bd8a', side: '#c8b47f', grass: 0.35, cracks: 26},
+    good: {mid: '#bd9e6b', side: '#b49c62', grass: 0.35, cracks: 26},
     flat: {mid: '#dac792', side: '#cdb984', grass: 0.25, cracks: 14},
     hard: {mid: '#cdb27b', side: '#c0a670', grass: 0.3, cracks: 22},
     green: {mid: '#b3b779', side: '#a6ad6e', grass: 0.9, cracks: 8},
@@ -86,15 +116,24 @@ const B3PAINT = (() => {
       const r = rng('pitch|' + kind), px = w / 3.05, py = h / 24;
       const cx = x => w / 2 + x * px, cz = z => (12 - (BP.CENTRE_Z - z)) * py;
       const lg = g.createLinearGradient(0, 0, w, 0);
-      lg.addColorStop(0, '#9fae6c'); lg.addColorStop(0.12, L.side); lg.addColorStop(0.5, L.mid); lg.addColorStop(0.88, L.side); lg.addColorStop(1, '#9fae6c');
+      lg.addColorStop(0, '#90924f'); lg.addColorStop(0.12, L.side); lg.addColorStop(0.5, L.mid); lg.addColorStop(0.88, L.side); lg.addColorStop(1, '#90924f');
       g.fillStyle = lg; g.fillRect(0, 0, w, h);
       blotches(g, w, h, 260, 16, ['rgba(120,100,60,0.5)', 'rgba(235,225,190,0.5)', `rgba(110,150,70,${L.grass})`], 0.22, r);
       if (L.grass > 0.5) blotches(g, w, h, 500, 9, ['rgba(90,140,60,0.55)', 'rgba(120,160,80,0.5)'], 0.3, r);       // a green top
+      // Fine longitudinal stubble and a feathered, less rolled edge.
+      for (let i=0; i<24000; i++) {
+        const x = r()*w, y = r()*h, edge = Math.pow(Math.abs(2*x/w-1), 5);
+        g.fillStyle = r() < edge + L.grass*0.45 ? '#4a612740' : r()<0.48 ? '#71532925' : '#f8ebc33a';
+        g.fillRect(x,y,0.5+r(),1+r()*5);
+      }
       const scuff = (x, z, sx, sz, n) => {
         for (let i = 0; i < n; i++) {
-          const X = cx(x + (r() - 0.5) * sx), Z = cz(z + (r() - 0.5) * sz), s = 3 + r() * 9;
-          g.fillStyle = r() < 0.6 ? 'rgba(110,85,50,0.30)' : 'rgba(240,230,200,0.35)';
-          g.beginPath(); g.ellipse(X, Z, s, s * 1.4, r() * 3, 0, Math.PI * 2); g.fill();
+          const X = cx(x + (r()+r()-1)*sx*0.62), Z = cz(z + (r()+r()-1)*sz*0.68);
+          const a = (r()-0.5)*1.4;
+          g.save(); g.translate(X,Z); g.rotate(a);
+          g.fillStyle = r()<0.72 ? '#60432541' : '#fff1c74d';
+          for (let j=0; j<5; j++) g.fillRect(r()*6,r()*8,0.7+r()*1.3,1+r()*8);
+          g.restore();
         }
       };
       const n = 1 + 1.5 * wear;
@@ -108,7 +147,7 @@ const B3PAINT = (() => {
         for (let k = 0; k < 5; k++) { a += (r() - 0.5) * 0.7; x += Math.sin(a) * 9; y += Math.cos(a) * 9; g.lineTo(x, y); }
         g.stroke();
       }
-      speckle(g, w, h, 26, r);
+      speckle(g, w, h, 41, r);
     });
   }
   /* the sky: zenith blue to a pale horizon, soft clouds (an equirectangular map on a big sphere) */
@@ -134,7 +173,7 @@ const B3PAINT = (() => {
   function skyNightTex() {
     return canvasTex(1024, 512, (g, w, h) => {
       const lg = g.createLinearGradient(0, 0, 0, h);
-      lg.addColorStop(0, '#020309'); lg.addColorStop(0.3, '#050a1a'); lg.addColorStop(0.43, '#111b33'); lg.addColorStop(0.49, '#2c3650'); lg.addColorStop(1, '#2c3650');
+      lg.addColorStop(0, '#020309'); lg.addColorStop(0.3, '#050a1a'); lg.addColorStop(0.43, '#182e56'); lg.addColorStop(0.49, '#525d82'); lg.addColorStop(1, '#525d82');
       g.fillStyle = lg; g.fillRect(0, 0, w, h);
     });
   }
@@ -248,8 +287,8 @@ const B3PAINT = (() => {
   /* the boundary boards: coloured panels with made-up words (no real sponsors) */
   function boardTex() {
     return canvasTex(1024, 64, (g, w, h) => {
-      const panels = [['#0f3d91', '#fff', 'FOUR'], ['#f2c230', '#13213a', 'CRICKET'], ['#c62f3a', '#fff', 'SIX'], ['#13213a', '#9fe36a', 'LIMITED OVERS'],
-        ['#1f8a4c', '#fff', 'HOWZAT'], ['#e2672b', '#fff', 'PLAY SHOTS']];   // (no white panel: lit at night, it went over the glow's threshold and blew out)
+      const panels = [['#092b41','#ffe4a6','MERIDIAN'], ['#00706b','#f4faf8','CRICKET CLUB'],
+        ['#162e57','#a3ecff','LIMITED OVERS'], ['#ac412e','#fff6c8','PLAY SHOTS']];
       const pw = w / panels.length;
       panels.forEach(([bg, fg, txt], i) => {
         g.fillStyle = bg; g.fillRect(i * pw, 0, pw, h);
@@ -348,7 +387,7 @@ const B3PAINT = (() => {
      plain is bare willow with only a maker's band at the shoulder. An id the view does not know is std. */
   const BATS = {std: ['#141820', '#d23a3a', '#1d1f24'], navy: ['#1b2d5c', '#e8b923', '#1b2d5c'], green: ['#0f4d2e', '#9bd23a', '#16351f'],
     red: ['#a3161a', '#141820', '#8a1418'], gold: ['#14130f', '#d4a72c', '#2a2a2a'], plain: ['#3a2c1e', '#b0262a', '#e6dfcf']};
-  function batTex(id = 'std') {
+  function batTex(id = 'std', match=false) {
     const [pc, ac] = BATS[id];
     const t = canvasTex(128, 512, (g, w, h) => {
       const r = rng('willow');
@@ -368,6 +407,20 @@ const B3PAINT = (() => {
       if (id === 'plain') {                                   // a narrow maker's band and a thin line under it
         g.fillStyle = pc; g.fillRect(6, yy(-0.305), w - 12, yy(-0.335) - yy(-0.305));
         g.fillStyle = ac; g.fillRect(6, yy(-0.34), w - 12, 3);
+        return;
+      }
+      if (match) {
+        // Match series foil on the shoulder and a narrow protective toe strip.
+        g.fillStyle = '#243042'; g.fillRect(0,h-7,w,7);
+        g.fillStyle = pc;
+        g.beginPath(); g.moveTo(7,83); g.lineTo(121,83); g.lineTo(115,195);
+        g.lineTo(64,272); g.lineTo(13,195); g.closePath(); g.fill();
+        for (const y of [103,119,135,206]) {
+          g.strokeStyle = y===206 ? ac : '#e6bb73'; g.lineWidth = y===206 ? 10 : 6;
+          g.beginPath(); g.moveTo(23,y);g.lineTo(64,y+24);g.lineTo(105,y);g.stroke();
+        }
+        g.fillStyle='#fff';g.textAlign='center';g.font='900 23px Arial';g.fillText('APEX',64,191);
+        g.fillStyle=pc;g.font='bold 14px Arial';g.fillText('01',64,311);
         return;
       }
       g.fillStyle = pc; g.fillRect(6, yy(-0.305), w - 12, yy(-0.36) - yy(-0.305));           // the shoulder band, under the splice
