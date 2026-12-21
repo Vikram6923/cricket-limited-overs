@@ -1,10 +1,11 @@
-# Rust rewrite of the match engine: plan (awaiting approval)
+# Rust rewrite of the match engine: plan (approved 2026-12-21)
 
 Goal: the match engine in Rust, so it can later run inside phone apps (Play Store / App Store) and in the browser
 without Python. **Python stays the reference.** The Rust engine must play the same match as Python for the same
 seed, ball by ball, so `tests/test_golden.py` keeps guarding both and every difference can be traced to a ball.
 
-Status: research only. No Rust code is written until this plan is approved, cut or reordered.
+Status: **approved on 2026-12-21, in the recommended order: phases 0-6, then 9, then 7 and 8** (decisions in
+section 9). Phase 0 starts once Rust and the C++ Build Tools are installed (section 8).
 Branch `rust-rewrite` (worktree `.claude/worktrees/rust-rewrite`, made from `main` at 9f04dd0).
 
 Everything below marked *measured* was measured on this laptop on 2026-12-21 (Python 3.10.11, Windows 11; timings
@@ -420,8 +421,7 @@ regenerated twice since it was made in 2d17211: 4322c8d, 75152bd). Proposal:
 
 ## 7. Risks and open questions for you
 
-1. **Order of phases.** I recommend 0-6, then 9, then 7 and 8 (a captained limited-overs app first). Approve,
-   or keep your order.
+1. **Order of phases.** *Decided:* 0-6, then 9, then 7 and 8 (a captained limited-overs app first).
 2. **iOS needs a Mac.** App Store builds need Xcode on macOS. Do you have a Mac, or should we plan for a cloud Mac /
    GitHub's macOS runners? Android can be built on this laptop.
 3. **The phone shell.** Capacitor-style (WebView + Wasm, recommended) or a native UI later? This decides between
@@ -462,3 +462,12 @@ winget install Rustlang.Rustup
 Then, in a new terminal, `cargo --version` and `rustc --version` should print versions. Phase 9 will also need
 `rustup target add wasm32-unknown-unknown` and `wasm-bindgen-cli` (or `wasm-pack`); phone builds need Android
 Studio (and Xcode on a Mac for iOS) — not needed until then.
+
+---
+
+## 9. Decisions
+
+- 2026-12-21: plan approved. Order: phases 0, 1, 2, 3a, 3b, 4, 5, 6, then 9 (Wasm build wired into `webui/`, a
+  captained limited-overs app on the web and phones), then 7 (Test matches) and 8 (auction, draft, careers).
+  Open questions 2-10 in section 7 are still open; each is settled before the phase that needs it (2, 3, 7, 8
+  before phase 9; 4, 5, 6 before phase 3a; 9 after phase 4; 10 at the go / no-go).
