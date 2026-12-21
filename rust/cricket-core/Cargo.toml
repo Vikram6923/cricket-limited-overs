@@ -1,0 +1,9 @@
+[package]
+name = "cricket-core"
+description = "The match engine: pure logic, no files, clock, threads or printing"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]

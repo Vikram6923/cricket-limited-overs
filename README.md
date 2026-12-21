@@ -831,6 +831,20 @@ python tests/test_animation.py         # 3D poses: the bat meets the ball, the b
 Optional checks: `python scripts/validate_ratings.py` (out-of-sample test of the ratings) and
 `python scripts/verify_players.py` (raw stats v Wikipedia career figures).
 
+## Rust port (in progress)
+
+The engine is being ported to Rust so it can run in phone apps and in the browser without Python
+(`docs/rust_rewrite_plan.md`). Python stays the reference: for the same seed the Rust engine has to play the same
+match, ball by ball, checked against the golden file. So far only the workspace exists (phase 0). To build it you
+need Rust (https://rustup.rs) and, on Windows, the Visual Studio Build Tools' C++ workload:
+
+```
+cd rust
+cargo build --release
+cargo test
+target/release/cricket version
+```
+
 ## Project layout
 
 ```
@@ -897,6 +911,8 @@ docs/              design document and calibration/progress log
 examples/          tournament and series configs
 tests/             engine, tournament, mode and server tests; run_all.py runs them all (also on every push,
                    .github/workflows/tests.yml)
+rust/              the Rust port of the engine, in progress (see "Rust port" above): cricket-core (the engine),
+                   cricket-cli (the `cricket` command), SYNCED_WITH (the main commit it matches)
 ```
 
 ## Roadmap

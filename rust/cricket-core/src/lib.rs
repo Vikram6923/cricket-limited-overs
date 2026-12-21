@@ -1,0 +1,39 @@
+//! The match engine, ported from the Python package `engine/` (docs/rust_rewrite_plan.md).
+//!
+//! Python stays the reference: for the same seed this crate must play the same match ball by ball, checked against
+//! `tests/golden/limited_overs.json`. Each module here is a port of the Python module of the same name and starts
+//! with `// Port of engine/<file>.py`.
+//!
+//! Rules for this crate: pure logic. It reads data only as bytes or values handed to it by the caller, and does no
+//! file or network I/O, keeps no clock, starts no threads and prints nothing, so the same code runs natively, in
+//! WebAssembly and inside phone apps.
+
+/// The commit of `main` whose Python engine this crate matches (`rust/SYNCED_WITH`; section 6 of the plan).
+pub const SYNCED_WITH: &str = include_str!("../../SYNCED_WITH");
+
+/// This crate's version.
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+/// The `main` commit this crate matches, without the file's line ending.
+pub fn synced_with() -> &'static str {
+    SYNCED_WITH.trim()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn synced_with_is_a_full_commit_id() {
+        let c = synced_with();
+        assert_eq!(
+            c.len(),
+            40,
+            "rust/SYNCED_WITH must hold a full 40-character commit id, got {c:?}"
+        );
+        assert!(
+            c.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()),
+            "not a commit id: {c:?}"
+        );
+    }
+}

@@ -5,7 +5,7 @@ without Python. **Python stays the reference.** The Rust engine must play the sa
 seed, ball by ball, so `tests/test_golden.py` keeps guarding both and every difference can be traced to a ball.
 
 Status: **approved on 2026-12-21, in the recommended order: phases 0-6, then 9, then 7 and 8** (decisions in
-section 9). Phase 0 starts once Rust and the C++ Build Tools are installed (section 8).
+section 9). **Phase 0 done** (build log in section 10); next: phase 1, the RNG port.
 Branch `rust-rewrite` (worktree `.claude/worktrees/rust-rewrite`, made from `main` at 9f04dd0).
 
 Everything below marked *measured* was measured on this laptop on 2026-12-21 (Python 3.10.11, Windows 11; timings
@@ -471,3 +471,23 @@ Studio (and Xcode on a Mac for iOS) — not needed until then.
   captained limited-overs app on the web and phones), then 7 (Test matches) and 8 (auction, draft, careers).
   Open questions 2-10 in section 7 are still open; each is settled before the phase that needs it (2, 3, 7, 8
   before phase 9; 4, 5, 6 before phase 3a; 9 after phase 4; 10 at the go / no-go).
+
+---
+
+## 10. Build log
+
+### Phase 0: workspace (2026-12-21)
+
+- Toolchain: Rust 1.100.1 (`stable-x86_64-pc-windows-msvc`, cargo 1.100.1), Visual Studio Build Tools 2022, Windows
+  SDK 10.0.26100.0.
+- `rust/Cargo.toml`: a workspace (edition 2024, resolver 3) with `cricket-core` (library) and `cricket-cli` (binary
+  `cricket`); `rust/rustfmt.toml` (lines up to 120); release builds keep line-level debug info for profiling.
+- No external crates yet, so nothing was downloaded; the crates listed in section 3.1 come in with the phase that
+  needs them (phase 1: `sha2`, `crc32fast`).
+- `rust/SYNCED_WITH` = 9f04dd07f8dd4536a2e14c617ad678ed25af6cba (`main`); `cricket_core::synced_with()` reads it,
+  and a test checks it is a full commit id.
+- `cricket version` prints `cricket-core 0.1.0 (engine of main at 9f04dd0...)`; anything else prints the usage and
+  exits with code 2.
+- `rust/target/` is git-ignored; `rust/Cargo.lock` is committed (the workspace builds a binary).
+- Check: `cargo build`, `cargo test` (1 test), `cargo fmt --check` and `cargo clippy --all-targets -- -D warnings`
+  all pass. The Python side is untouched (no file in `engine/`, `tests/` or `data/` changed).
