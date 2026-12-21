@@ -5,8 +5,8 @@ without Python. **Python stays the reference.** The Rust engine must play the sa
 seed, ball by ball, so `tests/test_golden.py` keeps guarding both and every difference can be traced to a ball.
 
 Status: **approved on 2026-12-21, in the recommended order: phases 0-6, then 9, then 7 and 8** (decisions in
-section 9). **Phases 0, 1, 2 and 3a done; the go / no-go answer is go** (build log in section 10); next: phase
-3b, the rest of the T20 golden cases (squads, rain, Impact Player, weaker captains).
+section 9). **Phases 0, 1, 2, 3a and 3b done; the go / no-go answer is go** (build log in section 10); next:
+phase 4, ODI and the rest of the golden file (series, tournament).
 Branch `rust-rewrite` (worktree `.claude/worktrees/rust-rewrite`, made from `main` at 9f04dd0).
 
 Everything below marked *measured* was measured on this laptop on 2026-12-21 (Python 3.10.11, Windows 11; timings
@@ -620,3 +620,36 @@ Studio (and Xcode on a Mac for iOS) — not needed until then.
     break exactness half-way.
 - `cargo test` 16 tests; `cargo fmt --check` and `cargo clippy --all-targets -- -D warnings` pass with both maths
   builds. `main` has not changed the engine since `SYNCED_WITH` (9f04dd0). Python untouched.
+
+### Phase 3b: the other T20 golden cases (2026-12-22, overnight run)
+
+- Ported:
+  - `selection.rs`: XI from a squad, the learned model with rating noise, the rules, the overseas limit, and the
+    hand rule as a fallback.
+  - `impact.rs`: the Impact Player. That covers the XI and substitutes after the toss (valued over real
+    first-innings timelines), a batter in at a wicket, a bowler in at the end of an over, and the swap at the
+    innings break.
+  - `judge.rs`: weaker computer captains. Loose toss calls, XI, bowler and next batter, with a softmax over runs
+    values. The bowling value solves the min-cost transport problem by successive shortest paths, as Python
+    does.
+  - `rain.rs`: rain profiles.
+  - `match.rs`: rain checks, overs reduced before or during the chase, revised DLS targets, a chase stopped for
+    good (par, or no result), no result in the first innings.
+- Python keeps some values on the team object between calls (Impact values, break swaps, attack and batting
+  deltas). They are pure functions of the team's XI and bench, so `impact::Cache` keeps them the same way.
+- `Match::new` now refuses only a person captaining (phase 6).
+- Checks, *measured*:
+  - `trace_diff.py`: all 33 ported golden matches are identical ball by ball, with equal draws on every stream
+    (`xi`, `rain`, `loose`, `react1` / `react2` included). That is `t20i_squads_venue` 4, `t20i_rain` 8,
+    `ipl_impact` 4, `ipl_2019_no_impact` 2, `classic_t20` 2, `weaker_captains` 3, and the 10 of phase 3a. All 23
+    new ones matched on the first run.
+  - `test_golden_rust.py`: digests equal the golden file with both maths builds.
+  - Whole cards byte-identical to Python's as JSON text:
+    - 40 extra seeds for each of the 8 cases, 320 cards;
+    - 600 rain matches over six grounds. These reached rain before the start, chases reduced at the break and
+      during the chase, play stopped in the chase, and no-results.
+    - None stopped a chase after the minimum overs, so the "par at the stoppage" branch waits for the ODI rain
+      cases (phase 4).
+  - Speed: Rust plays the 320 cards in 3.8 s including the data load; Python takes 45 s.
+- `cargo test` 17 tests (new: three 3b golden results, and a person captaining refused); fmt and clippy clean with
+  both maths builds.

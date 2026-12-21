@@ -1,19 +1,20 @@
 //! A limited-overs match (engine/match.py) as the computer plays it: toss, both innings, the bowling plan and
 //! reactive changes, the result, super overs and the player of the match.
 //!
-//! Phase 3a covers matches with fixed XIs. Not yet ported, and refused by `Match::new` rather than played
-//! differently: XIs picked from squads, rain, the Impact Player and weaker computer captains (phase 3b), a person
-//! captaining (phase 6). The card has everything the golden test reads; the events (commentary lines) come with the
-//! match report (phase 5).
+//! Everything the computer plays: XIs from squads, rain and DLS, the Impact Player and weaker computer captains.
+//! A person captaining (phase 6) is refused by `Match::new` rather than played differently.
 
 use crate::ballmodel::{BallModel, Outcome, winning_delivery};
 use crate::captain::{self, BowlingPlan, Pid, Quota};
 use crate::conditions;
 use crate::data::{BaselineRates, Data, Fmt, Mode, Player, phase_at};
+use crate::impact::{self, Cx};
+use crate::judge;
 use crate::py;
 use crate::pyrand::PyRandom;
 use crate::rain::{self, Dls};
 use crate::scorebook::{BatInns, BowlFig, How, Partnership, dismissal_text};
+use crate::selection;
 use crate::situation::{Mult, Situation, bat_quality};
 use crate::tables::Reactive;
 use indexmap::IndexMap;
@@ -55,9 +56,24 @@ pub struct TeamSpec {
     pub years_mode: Option<String>,
     #[serde(default)]
     pub team_level_as: Option<String>,
-    /// pick the XI from a squad (phase 3b)
+    /// pick the XI from a squad
     #[serde(default)]
-    pub squad: Option<Vec<PlayerSpec>>,
+    pub squad: Option<Vec<String>>,
+    /// players who count toward a league's overseas limit
+    #[serde(default)]
+    pub overseas: Option<Vec<String>>,
+    #[serde(default)]
+    pub max_overseas: Option<i64>,
+    /// read only by callers (a league side's home ground, a classic side's nation)
+    #[serde(default)]
+    pub venue: Option<String>,
+    #[serde(default)]
+    pub nation: Option<String>,
+    /// the scoring level XI selection uses when no match gives one (`make_team` without a match)
+    #[serde(default)]
+    pub comp: Option<String>,
+    #[serde(default)]
+    pub year: Option<i64>,
 }
 
 fn yes() -> bool {
@@ -136,6 +152,42 @@ pub struct Team {
     pub order: Vec<Pid>,
     /// the caller gave an explicit order (no promotions)
     pub fixed_order: bool,
+    /// squad players not in the XI (Impact Player candidates)
+    pub bench: Vec<Pid>,
+    pub max_overseas: Option<i64>,
+    /// the Impact Player substitution made, if any
+    pub impact: Option<Value>,
+    /// everyone available (XI + bench) before the toss
+    pub squad: Vec<Pid>,
+    /// values the Impact Player rule keeps between calls
+    pub cache: impact::Cache,
+}
+
+/// `_apply_impact`: `inn` replaces `out` in the XI.
+fn apply_impact(
+    pool: &[Player],
+    team: &mut Team,
+    swap: (Pid, Pid),
+    need: &str,
+    when: String,
+    gain: f64,
+    inn_: Option<(i64, String)>,
+) {
+    let (out, inn) = swap;
+    team.players = team.players.iter().map(|p| if *p == out { inn } else { *p }).collect();
+    team.bench = team.bench.iter().map(|p| if *p == inn { out } else { *p }).collect();
+    let (pi, po) = (&pool[inn], &pool[out]);
+    let mut v = json!({"in": pi.name, "in_id": pi.id, "out": po.name, "out_id": po.id, "for": need,
+                       "when": when, "gain": py::round(gain, 1)});
+    if let Some((n, score)) = inn_ {
+        v["innings"] = n.into();
+        v["score"] = score.into();
+    }
+    team.impact = Some(v);
+}
+
+fn replace(v: &[Pid], out: Pid, inn: Pid) -> Vec<Pid> {
+    v.iter().map(|p| if *p == out { inn } else { *p }).collect()
 }
 
 // ------------------------------------------------------------------------------------------------ the innings
@@ -316,11 +368,11 @@ impl Innings {
 
     fn play(&mut self, m: &mut Match) {
         let fmt = m.fmt;
-        let fielders: Vec<Pid> = self
+        let mut fielders: Vec<Pid> = self
             .allowed_bowlers
             .clone()
             .unwrap_or_else(|| m.teams[self.bowl].players.clone());
-        let quota = if self.super_over {
+        let mut quota = if self.super_over {
             1
         } else {
             rain::quota(self.max_overs)
@@ -329,7 +381,7 @@ impl Innings {
         let mut last: Option<Pid> = None;
         let mut react = if self.super_over { None } else { m.reactive(self.number) };
         let keeper = m.teams[self.bowl].keeper;
-        let plan = if !self.super_over && m.use_plan {
+        let mut plan = if !self.super_over && m.use_plan {
             let Match {
                 pool,
                 rng,
@@ -358,6 +410,24 @@ impl Innings {
             if self.done {
                 break;
             }
+            if m.rain_profile.is_some() && !self.super_over {
+                let cut = self.rain_check(m, over);
+                if cut == Some("stop") {
+                    break;
+                }
+                if cut.is_some() {
+                    // overs reduced: new quota, the rest chosen over by over
+                    let q2 = rain::quota(self.max_overs);
+                    for v in quota_left.values_mut() {
+                        *v = (*v - (quota - q2)).max(0);
+                    }
+                    quota = q2;
+                    plan = None;
+                    if over >= self.max_overs {
+                        break;
+                    }
+                }
+            }
             // phases scale with a shortened innings (as powerplays do)
             let ph = if self.super_over {
                 "death"
@@ -385,7 +455,7 @@ impl Innings {
                     {
                         bowler = None;
                     }
-                    match bowler {
+                    let bowler = match bowler {
                         Some(b) => b,
                         None => {
                             let skip = react.as_mut().and_then(|r| r.skip.take());
@@ -422,6 +492,11 @@ impl Innings {
                                 &base_of,
                             )
                         }
+                    };
+                    if !m.skill.is_empty() && !self.super_over {
+                        self.loose_bowler(m, over, bowler, last, &quota_left)
+                    } else {
+                        bowler
                     }
                 }
             };
@@ -430,6 +505,16 @@ impl Innings {
             last = Some(bowler);
             if !self.done && py::modulo(self.legal, 6) == 0 {
                 std::mem::swap(&mut self.striker, &mut self.non_striker);
+            }
+            if !self.done
+                && self.number == 1
+                && m.impact_player
+                && !self.super_over
+                && self.impact_mid_bowling(m, &mut quota_left)
+            {
+                // a bowler came in: the rest of the innings is chosen over by over
+                fielders = m.teams[self.bowl].players.clone();
+                plan = None;
             }
         }
         self.done = true;
@@ -869,7 +954,7 @@ impl Innings {
     }
 
     /// `next_batter`: end the innings, or bring in who comes next.
-    fn next_batter(&mut self, m: &Match, out: usize) -> Option<usize> {
+    fn next_batter(&mut self, m: &mut Match, out: usize) -> Option<usize> {
         let all_out = self.wkts >= self.max_wkts || self.next_in >= self.cards.len();
         if all_out {
             self.done = true;
@@ -879,8 +964,221 @@ impl Innings {
             self.new_partnership();
             return None;
         }
-        let j = self.pick_next(m);
+        if m.impact_player && !self.super_over {
+            self.impact_mid_innings(m);
+        }
+        let mut j = self.pick_next(m);
+        if !m.skill.is_empty() && !self.super_over {
+            j = self.loose_batter(m, j);
+        }
         Some(self.bring_in(j, out))
+    }
+
+    // -------------------------------------------------------------------------------------- rain
+
+    /// `Match.rain_check`: at the start of an over: None, "stop" (no more play in this innings) or "reduce".
+    fn rain_check(&mut self, m: &mut Match, over: i64) -> Option<&'static str> {
+        let p = m.rain_profile.clone().expect("a rain profile");
+        let sched = m.fmt_overs() as f64;
+        if self.number == 1 {
+            let k = p.get("stop1").or_else(|| p.get("cut1")).copied();
+            if let Some(k) = k
+                && k < 1.0
+                && over == (k * sched) as i64
+            {
+                let (score, ov) = (self.score_str(), self.over_str());
+                if p.contains_key("cut1") {
+                    m.cut1 = Some((self.max_overs * 6 - self.legal, self.wkts));
+                    self.event(
+                        format!("Rain: the innings ends at {score} after {ov} overs."),
+                        "rain",
+                        &[],
+                    );
+                } else {
+                    self.event(format!("Rain stops play at {score} after {ov} overs."), "rain", &[]);
+                }
+                return Some("stop");
+            }
+            return None;
+        }
+        let m2f = m.m2_final.unwrap_or(self.max_overs);
+        let u = p.get("u").copied().unwrap_or(0.0);
+        if p.contains_key("o2") && self.max_overs > m2f && over == 1.max((u * m2f as f64) as i64) {
+            let lost = m.dls.res(&m.sit, self.max_overs * 6 - self.legal, self.wkts)
+                - m.dls.res(&m.sit, m2f * 6 - self.legal, self.wkts);
+            m.dls.r2 = Some(m.dls.r2.expect("R2 set") - lost);
+            self.max_overs = m2f;
+            self.target = Some(m.dls.target(m.innings_first_runs));
+            let msg = format!(
+                "Rain: the chase is reduced to {m2f} overs; revised target {} (DLS).",
+                self.target.expect("a target")
+            );
+            self.event(msg.clone(), "rain", &[]);
+            m.rain_log.push(msg);
+            return Some("reduce");
+        }
+        if let Some(stop2) = p.get("stop2").copied() {
+            let k2 = ((stop2 * m2f as f64) as i64).max(if p.contains_key("o2") {
+                1.max((u * m2f as f64) as i64)
+            } else {
+                0
+            });
+            if over == k2 {
+                self.rain_stopped = true;
+                let (score, ov) = (self.score_str(), self.over_str());
+                self.event(format!("Rain stops play at {score} after {ov} overs."), "rain", &[]);
+                m.rain_log
+                    .push(format!("Rain stopped play in the chase at {score} ({ov} ov)."));
+                return Some("stop");
+            }
+        }
+        None
+    }
+
+    // -------------------------------------------------------------------------------------- the Impact Player
+
+    /// `Match.impact_mid_innings`: batting side, at the fall of a wicket: bring in a batter now if the runs he adds
+    /// beat what waiting is worth.
+    fn impact_mid_innings(&mut self, m: &mut Match) {
+        if m.loose(self.bat).is_some() {
+            return;
+        }
+        let sb = m.slot_balls();
+        let offset = (m.fmt_overs() - self.max_overs) * 6;
+        let (cx, teams) = m.split();
+        let team = &mut teams[self.bat];
+        if team.impact.is_some() || team.bench.is_empty() {
+            return;
+        }
+        let brk = if self.number == 1 {
+            Some(cx.best_break_swap(team, true, &sb).map_or(0.0, |b| b.0))
+        } else {
+            None
+        };
+        let rem: Vec<Pid> = self.cards[self.next_in..].iter().map(|c| c.p).collect();
+        let gone: Vec<Pid> = self.cards[..self.next_in]
+            .iter()
+            .filter(|c| c.out)
+            .map(|c| c.p)
+            .collect();
+        let Some((gain, out, new, i, need)) = cx.batting_swap(team, &rem, &gone, self.wkts, self.legal + offset, brk)
+        else {
+            return;
+        };
+        let when = format!("after {} overs", self.ball_str());
+        apply_impact(
+            cx.pool,
+            team,
+            (out, new),
+            need,
+            when,
+            gain,
+            Some((self.number, self.score_str())),
+        );
+        team.order = replace(&team.order, out, new);
+        let next_in = self.next_in;
+        let mut k = 0;
+        self.cards.retain(|c| {
+            let keep = k < next_in || c.p != out;
+            k += 1;
+            keep
+        });
+        self.cards.insert(next_in + i, BatInns::new(new, 0));
+        for (k, c) in self.cards.iter_mut().enumerate() {
+            c.pos = k as i64 + 1;
+        }
+    }
+
+    /// `Match.impact_mid_bowling`: bowling first, at the end of an over: bring in a bowler now if the better
+    /// remaining overs beat the batter the side could bring in for the chase.
+    fn impact_mid_bowling(&mut self, m: &mut Match, quota_left: &mut Quota) -> bool {
+        if m.loose(self.bowl).is_some() {
+            return false;
+        }
+        let sb = m.slot_balls();
+        let (cx, teams) = m.split();
+        let team = &mut teams[self.bowl];
+        if team.impact.is_some() || team.bench.is_empty() {
+            return false;
+        }
+        let keep = cx.best_break_swap(team, false, &sb).map_or(0.0, |b| b.0);
+        let overs_left = self.max_overs - py::floordiv(self.legal, 6);
+        let Some((gain, out, new, need)) = cx.bowling_swap(team, quota_left, overs_left, &sb, keep) else {
+            return false;
+        };
+        let when = format!("after {} overs", self.ball_str());
+        apply_impact(
+            cx.pool,
+            team,
+            (out, new),
+            need,
+            when,
+            gain,
+            Some((self.number, self.score_str())),
+        );
+        team.order = replace(&team.order, out, new);
+        quota_left.insert(new, rain::quota(self.max_overs));
+        quota_left.shift_remove(&out);
+        true
+    }
+
+    // -------------------------------------------------------------------------------------- weaker captains
+
+    /// `Match.loose_bowler`: a loose captain may give the over to someone else.
+    fn loose_bowler(&mut self, m: &mut Match, over: i64, bowler: Pid, last: Option<Pid>, quota_left: &Quota) -> Pid {
+        let Some(s) = m.loose(self.bowl) else {
+            return bowler;
+        };
+        let opts = m.valid_bowlers(self.bowl, quota_left, self.max_overs - over, last);
+        if opts.len() < 2 {
+            return bowler;
+        }
+        let Match {
+            pool,
+            base,
+            base_spin,
+            base_pace,
+            fmt,
+            streams,
+            teams,
+            ..
+        } = &mut *m;
+        let team = &teams[self.bowl];
+        let base_of = |p: Pid| base_for(pool, base, base_spin, base_pace, p);
+        let values = judge::bowler_values(
+            pool,
+            *fmt,
+            &base_of,
+            &team.players,
+            team.keeper,
+            over,
+            self.max_overs,
+            &opts,
+            quota_left,
+        );
+        judge::pick(&values, s.1, streams.get_mut("loose").expect("the loose stream")).unwrap_or(bowler)
+    }
+
+    /// `Match.loose_batter`: a loose captain may send in someone else next.
+    fn loose_batter(&mut self, m: &mut Match, j: usize) -> usize {
+        let s = m.loose(self.bat);
+        let end = (self.next_in + 4).min(self.cards.len());
+        let cands: Vec<Pid> = self.cards[self.next_in..end].iter().map(|c| c.p).collect();
+        let Some(s) = s else {
+            return j;
+        };
+        if cands.len() < 2 {
+            return j;
+        }
+        let rem: Vec<Pid> = self.cards[self.next_in..].iter().map(|c| c.p).collect();
+        let values = {
+            let cx = m.cx();
+            judge::batter_values(&cx, self.max_overs, self.legal, self.wkts, &rem, &cands)
+        };
+        let p = judge::pick(&values, s.1, m.streams.get_mut("loose").expect("the loose stream")).expect("candidates");
+        (self.next_in..self.cards.len())
+            .find(|k| self.cards[*k].p == p)
+            .expect("the batter's card")
     }
 
     /// `pick_next`: index of the next batter (a death hitter promoted late on; a left/right pair otherwise).
@@ -1057,16 +1355,41 @@ pub struct Match<'d> {
     pub overs: i64,
     toss_spec: Option<String>,
     decision_spec: Option<String>,
+    /// IPL Impact Player rule: one substitute per side
+    pub impact_player: bool,
+    /// weaker computer captains: team name -> (chance of a loose call, temperature in runs)
+    skill: IndexMap<String, (f64, f64)>,
+    /// this match's rain, if it rains
+    rain_profile: Option<rain::Profile>,
+    pub rain_log: Vec<String>,
+    /// the first innings was cut short by rain: (balls left, wickets) when it ended
+    cut1: Option<(i64, i64)>,
+    /// overs the chase is finally reduced to
+    m2_final: Option<i64>,
+    innings_first_runs: i64,
     /// win probability added, per player id
     pub wpa: IndexMap<String, f64>,
     /// the per-ball trace (scripts/trace_match.py's records), when asked for
     pub trace: Option<Vec<Value>>,
 }
 
-fn make_team(data: &Data, fmt: Fmt, spec: &TeamSpec, pool: &mut Vec<Player>) -> Result<Team, String> {
-    if spec.squad.is_some() {
-        return Err("XI selection from a squad is not ported yet (phase 3b)".into());
-    }
+/// What a squad's XI is picked with: the selection stream, the venue, the scoring level the captain can see and the
+/// competition's baselines.
+pub struct SelectCtx<'a> {
+    pub rng: &'a mut PyRandom,
+    pub venue: Option<&'a str>,
+    pub runs_factor: f64,
+    pub base: &'a [BaselineRates],
+}
+
+/// `make_team`: a side from its spec (players or a squad to pick the XI from).
+pub fn make_team(
+    data: &Data,
+    fmt: Fmt,
+    spec: &TeamSpec,
+    pool: &mut Vec<Player>,
+    ctx: &mut SelectCtx,
+) -> Result<Team, String> {
     let mode = match spec.years_mode.as_deref() {
         None | Some("") => Mode::Blend,
         Some(m) => Mode::parse(m).ok_or_else(|| format!("unknown years_mode {m:?}"))?,
@@ -1086,6 +1409,28 @@ fn make_team(data: &Data, fmt: Fmt, spec: &TeamSpec, pool: &mut Vec<Player>) -> 
         };
         pool.push(p);
         ps.push(pool.len() - 1);
+    }
+    let squad_spec = spec.squad.as_ref().filter(|s| !s.is_empty());
+    let mut squad: Vec<Pid> = Vec::new();
+    if let Some(ids) = squad_spec {
+        let overseas: Vec<&String> = spec.overseas.iter().flatten().collect();
+        for id in ids {
+            let mut p = data.player(fmt, id, None, None, spec.years, mode);
+            p.overseas = overseas.contains(&&p.id);
+            pool.push(p);
+            squad.push(pool.len() - 1);
+        }
+        ps = selection::select_xi(
+            data,
+            pool,
+            &squad,
+            fmt,
+            ctx.base,
+            Some(ctx.rng),
+            ctx.venue,
+            ctx.runs_factor,
+            spec.max_overseas,
+        );
     }
     if ps.len() < 2 {
         return Err(format!("{}: a side needs at least two players", spec.name));
@@ -1112,13 +1457,30 @@ fn make_team(data: &Data, fmt: Fmt, spec: &TeamSpec, pool: &mut Vec<Player>) -> 
     let capt = spec.captain.as_deref().and_then(by_id).unwrap_or_else(|| {
         py::max_by_key(ps.iter().copied(), |p| pool[*p].bat_balls + pool[*p].bowl_balls).expect("players")
     });
+    let same = |a: Pid, b: Pid| pool[a].id == pool[b].id;
+    let bench: Vec<Pid> = if squad_spec.is_some() {
+        squad
+            .iter()
+            .copied()
+            .filter(|p| !ps.iter().any(|x| same(*x, *p)))
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let mut all = ps.clone();
+    all.extend(&bench);
     Ok(Team {
         name: spec.name.clone(),
-        players: ps.clone(),
+        players: ps,
         keeper: Some(keeper),
         captain: capt,
         order,
         fixed_order: spec.order.as_ref().is_some_and(|o| !o.is_empty()),
+        bench,
+        max_overseas: spec.max_overseas,
+        impact: None,
+        squad: all,
+        cache: impact::Cache::default(),
     })
 }
 
@@ -1129,9 +1491,6 @@ impl<'d> Match<'d> {
         let fmt_overs = fmt
             .overs()
             .ok_or_else(|| format!("{:?} has no over limit: not a limited-overs match", spec.fmt))?;
-        if spec.rain_on {
-            return Err("rain is not ported yet (phase 3b)".into());
-        }
         if spec
             .control
             .as_ref()
@@ -1139,18 +1498,7 @@ impl<'d> Match<'d> {
         {
             return Err("a person captaining is not ported yet (phase 6)".into());
         }
-        if spec
-            .skill
-            .as_ref()
-            .is_some_and(|s| s.values().any(|v| ["easy", "average"].contains(&v.as_str())))
-        {
-            return Err("weaker computer captains are not ported yet (phase 3b)".into());
-        }
         let comp = spec.comp.clone().unwrap_or_else(|| fmt.intl().to_string());
-        let impact = spec.impact_player.unwrap_or(comp == "ipl" && spec.year >= 2023);
-        if impact {
-            return Err("the Impact Player is not ported yet (phase 3b)".into());
-        }
         let venue = spec.venue.clone();
         let seed = spec.seed;
         let mut rng = PyRandom::from_int(seed);
@@ -1194,12 +1542,45 @@ impl<'d> Match<'d> {
             "pitch_wkt": py::round(pitch.1, 3), "report": report,
             "spin_edge": {"runs": py::round(spin.0, 3), "wkt": py::round(spin.1, 3)}});
         let sit = Situation::new(data, fmt, &comp, spec.year);
-        // XI selection's own stream (made even with fixed XIs, as Python does)
-        streams.insert("xi".into(), PyRandom::from_int(py::crc32(&format!("xi|{seed}")) as i64));
+        // XI selection from squads: its own stream (so it doesn't shift the ball-by-ball stream), the venue and the
+        // scoring level of ground x day's pitch that the captain can see
+        let mut sel_rng = PyRandom::from_int(py::crc32(&format!("xi|{seed}")) as i64);
         let mut pool = Vec::new();
-        let ta = make_team(data, fmt, &spec.team_a, &mut pool)?;
-        let tb = make_team(data, fmt, &spec.team_b, &mut pool)?;
+        let (ta, tb) = {
+            let mut ctx = SelectCtx {
+                rng: &mut sel_rng,
+                venue: venue.as_deref(),
+                runs_factor: cr,
+                base: &base0,
+            };
+            let ta = make_team(data, fmt, &spec.team_a, &mut pool, &mut ctx)?;
+            let tb = make_team(data, fmt, &spec.team_b, &mut pool, &mut ctx)?;
+            (ta, tb)
+        };
+        streams.insert("xi".into(), sel_rng);
+        let mut overs = spec.overs.filter(|o| *o != 0).unwrap_or(fmt_overs);
+        // rain: a real match's interruption pattern for the host country, own stream
+        let mut rain_profile = None;
+        let mut rain_log = Vec::new();
+        if spec.rain_on && spec.overs.is_none_or(|o| o == 0) {
+            let (prof, rng) = rain::sample(data, fmt, venue.as_deref(), Some(&comp), seed);
+            streams.insert("rain".into(), rng);
+            rain_profile = prof;
+        }
+        if let Some(start) = rain_profile.as_ref().and_then(|p| p.get("start")) {
+            overs = rain::min_overs(fmt).max(py::round_int(start * fmt_overs as f64));
+            rain_log.push(format!("Rain before the start: {overs} overs a side."));
+        }
         let dls = Dls::new(&sit, data.dls(fmt));
+        let impact_player = spec.impact_player.unwrap_or(comp == "ipl" && spec.year >= 2023);
+        let names = [spec.team_a.name.clone(), spec.team_b.name.clone()];
+        let skill: IndexMap<String, (f64, f64)> = names
+            .iter()
+            .filter_map(|n| {
+                let lv = spec.skill.as_ref()?.get(n)?;
+                judge::level(lv).map(|l| (n.clone(), l))
+            })
+            .collect();
         streams.insert(
             "loose".into(),
             PyRandom::from_int(py::crc32(&format!("loose|{seed}")) as i64),
@@ -1227,9 +1608,16 @@ impl<'d> Match<'d> {
             use_matchups: spec.use_matchups,
             use_depth: spec.use_depth && data.depth(fmt).is_some(),
             use_reactive: spec.use_reactive,
-            overs: spec.overs.filter(|o| *o != 0).unwrap_or(fmt_overs),
+            overs,
             toss_spec: spec.toss.clone(),
             decision_spec: spec.decision.clone(),
+            impact_player,
+            skill,
+            rain_profile,
+            rain_log,
+            cut1: None,
+            m2_final: None,
+            innings_first_runs: 0,
             wpa: IndexMap::new(),
             trace: None,
         })
@@ -1237,6 +1625,145 @@ impl<'d> Match<'d> {
 
     fn fmt_overs(&self) -> i64 {
         self.fmt.overs().expect("a limited-overs format")
+    }
+
+    /// `_slot_balls`: balls faced per match by each batting position.
+    fn slot_balls(&self) -> Vec<f64> {
+        self.data
+            .selection(self.fmt)
+            .map(|m| m.balls_by_slot.clone())
+            .filter(|v| !v.is_empty())
+            .unwrap_or_else(|| vec![20.0; 11])
+    }
+
+    /// What the Impact Player and judge values are computed from, and the teams to change.
+    fn split(&mut self) -> (Cx<'_>, &mut [Team; 2]) {
+        let Match {
+            pool,
+            base,
+            teams,
+            data,
+            fmt,
+            ..
+        } = self;
+        let cx = Cx {
+            pool,
+            fmt: *fmt,
+            base,
+            table: data.impact(*fmt),
+        };
+        (cx, teams)
+    }
+
+    fn cx(&self) -> Cx<'_> {
+        Cx {
+            pool: &self.pool,
+            fmt: self.fmt,
+            base: &self.base,
+            table: self.data.impact(self.fmt),
+        }
+    }
+
+    /// `loose`: (chance, temperature) when this computer side makes a loose call now, else None.
+    fn loose(&mut self, team: usize) -> Option<(f64, f64)> {
+        let s = *self.skill.get(&self.teams[team].name)?;
+        let rng = self.streams.get_mut("loose").expect("the loose stream");
+        (rng.random() < s.0).then_some(s)
+    }
+
+    /// `valid_bowlers`: who may bowl the next over (the keeper only if no one else can).
+    fn valid_bowlers(&self, team: usize, quota_left: &Quota, left: i64, last: Option<Pid>) -> Vec<Pid> {
+        let t = &self.teams[team];
+        let out: Vec<Pid> = t
+            .players
+            .iter()
+            .copied()
+            .filter(|p| Some(*p) != last && quota_left.get(p).copied().unwrap_or(0) > 0)
+            .filter(|p| captain::feasible_minus(quota_left, Some(*p), left - 1, Some(*p)))
+            .collect();
+        let no_keeper: Vec<Pid> = out.iter().copied().filter(|p| Some(*p) != t.keeper).collect();
+        if no_keeper.is_empty() { out } else { no_keeper }
+    }
+
+    /// `impact_swap`: Impact Player at the innings break, the biggest gain in the discipline still to come
+    /// (`need_bowl`: the side that batted first).
+    fn impact_swap(&mut self, team: usize, need_bowl: bool) {
+        if self.loose(team).is_some() {
+            return;
+        }
+        let sb = self.slot_balls();
+        let (cx, teams) = self.split();
+        let t = &mut teams[team];
+        if t.impact.is_some() || t.bench.is_empty() {
+            return;
+        }
+        let Some((gain, out, inn)) = cx.best_break_swap(t, need_bowl, &sb) else {
+            return;
+        };
+        let need = if need_bowl { "bowl" } else { "bat" };
+        apply_impact(cx.pool, t, (out, inn), need, "innings break".into(), gain, None);
+        t.order = if !need_bowl && !t.fixed_order {
+            captain::batting_order(cx.pool, &t.players)
+        } else {
+            replace(&t.order, out, inn)
+        };
+    }
+
+    /// `loose_xi`: a loose captain may leave out a better player: one swap with the bench, likelier the less it
+    /// costs.
+    fn loose_xi(&mut self, team: usize) {
+        let s = self.loose(team);
+        let t = &self.teams[team];
+        let mut bench: Vec<Pid> = t
+            .squad
+            .iter()
+            .copied()
+            .filter(|p| !t.players.contains(p) && !t.bench.contains(p))
+            .collect();
+        bench.extend(&t.bench);
+        let Some(s) = s else {
+            return;
+        };
+        if bench.is_empty() {
+            return;
+        }
+        let sb = self.slot_balls();
+        let cx = self.cx();
+        let pool = &self.pool;
+        let now = judge::xi_value(&cx, &t.order, t.keeper, &sb);
+        let n_os = t.players.iter().filter(|p| pool[**p].overseas).count() as i64;
+        let mut opts: Vec<((Pid, Pid), f64)> = Vec::new();
+        for &out in &t.players {
+            if Some(out) == t.keeper {
+                continue;
+            }
+            for &new in &bench {
+                if t.max_overseas
+                    .is_some_and(|m| pool[new].overseas && !pool[out].overseas && n_os >= m)
+                {
+                    continue;
+                }
+                let xi = replace(&t.players, out, new);
+                let v = judge::xi_value(&cx, &captain::batting_order(pool, &xi), t.keeper, &sb) - now;
+                opts.push(((out, new), v));
+            }
+        }
+        if opts.is_empty() {
+            return;
+        }
+        let rng = self.streams.get_mut("loose").expect("the loose stream");
+        let (out, new) = judge::pick(&opts, s.1, rng).expect("options");
+        let t = &mut self.teams[team];
+        t.players = replace(&t.players, out, new);
+        t.order = captain::batting_order(&self.pool, &t.players);
+        if t.bench.contains(&new) {
+            t.bench = replace(&t.bench, new, out);
+        }
+        if t.captain == out {
+            let pool = &self.pool;
+            t.captain = py::max_by_key(t.players.iter().copied(), |p| pool[*p].bat_balls + pool[*p].bowl_balls)
+                .expect("players");
+        }
     }
 
     /// Draws so far on each stream (the trace's "draws").
@@ -1312,37 +1839,65 @@ impl<'d> Match<'d> {
                 }
             }
         };
-        let decision: String = match self.decision_spec.clone().filter(|d| !d.is_empty()) {
+        let spec_decision = self.decision_spec.clone().filter(|d| !d.is_empty());
+        let mut decision: String = match spec_decision.clone() {
             Some(d) => d,
             None => captain::toss_decision(self.data, self.fmt, &mut self.rng, self.venue.as_deref()).into(),
         };
+        if spec_decision.is_none() && self.loose(toss_winner).is_some() {
+            decision = if decision == "bat" { "bowl".into() } else { "bat".into() };
+        }
         let first = if decision == "bat" {
             toss_winner
         } else {
             1 - toss_winner
         };
         let second = 1 - first;
+        for (t, bat_first) in [(first, true), (second, false)] {
+            if self.impact_player {
+                // XI and substitutes are named after the toss
+                let sb = self.slot_balls();
+                let (cx, teams) = self.split();
+                cx.choose_xi(&mut teams[t], bat_first, &sb);
+            }
+            if self.skill.contains_key(&self.teams[t].name) {
+                self.loose_xi(t);
+            }
+        }
         let mut i1 = Innings::new(self, first, second, 1, None, self.overs, 10, None, None, false);
         i1.play(self);
         i1.close_partnership(self);
-        let m2 = self.chase_overs(&i1);
-        let target = self.dls.target(i1.runs);
-        let mut i2 = Innings::new(self, second, first, 2, Some(target), m2, 10, None, None, false);
-        let mut rain_log: Vec<String> = Vec::new();
-        if target != i1.runs + 1 {
-            rain_log.push(format!(
-                "{} need {target} from {m2} overs (DLS).",
-                self.teams[second].name
-            ));
+        self.innings_first_runs = i1.runs;
+        if self.impact_player {
+            // batted first: the best bowler for the defence; has bowled: the best batter for the chase
+            self.impact_swap(first, true);
+            self.impact_swap(second, false);
         }
-        i2.play(self);
-        i2.close_partnership(self);
-        let mut result = self.result(&i1, &i2);
+        let mut innings = vec![];
+        let mut result;
+        if self.rain_profile.as_ref().is_some_and(|p| p.contains_key("stop1")) {
+            // washed out during the first innings or at the break
+            self.rain_log.push("Rain: no further play possible.".into());
+            innings.push(i1);
+            result = json!({"type": "no_result", "winner": null, "text": "No result"});
+        } else {
+            let m2 = self.chase_overs(&i1);
+            let target = self.dls.target(i1.runs);
+            let mut i2 = Innings::new(self, second, first, 2, Some(target), m2, 10, None, None, false);
+            if target != i1.runs + 1 {
+                let msg = format!("{} need {target} from {m2} overs (DLS).", self.teams[second].name);
+                self.rain_log.push(msg);
+            }
+            i2.play(self);
+            i2.close_partnership(self);
+            result = self.result(&i1, &i2);
+            innings.push(i1);
+            innings.push(i2);
+        }
         let mut super_overs = Vec::new();
         if result["type"] == "tie" && result.get("no_super_over").is_none_or(|v| !truthy(v)) {
             result = self.play_super_overs(first, second, result, &mut super_overs);
         }
-        let innings = [i1, i2];
         let xi: Map<String, Value> = self
             .teams
             .iter()
@@ -1358,10 +1913,15 @@ impl<'d> Match<'d> {
                 (t.name.clone(), Value::Array(v))
             })
             .collect();
+        let impact_player: Map<String, Value> = self
+            .teams
+            .iter()
+            .filter_map(|t| t.impact.clone().map(|v| (t.name.clone(), v)))
+            .collect();
         let mut card = json!({
             "format": self.fmt.name(), "competition": self.comp, "year": self.year, "venue": self.venue,
             "seed": self.seed, "overs": self.overs, "teams": [self.teams[0].name, self.teams[1].name],
-            "xi": xi, "impact_player": {}, "rain": rain_log,
+            "xi": xi, "impact_player": impact_player, "rain": self.rain_log,
             "toss": {"winner": self.teams[toss_winner].name, "decision": decision},
             "conditions": self.conditions,
             "innings": innings.iter().map(|i| i.to_value(self)).collect::<Vec<_>>(),
@@ -1392,19 +1952,38 @@ impl<'d> Match<'d> {
 
     /// `chase_overs`: overs for the chase and DLS resources after the first innings.
     fn chase_overs(&mut self, i1: &Innings) -> i64 {
+        let p = self.rain_profile.clone().unwrap_or_default();
+        let sched = self.fmt_overs();
         let m1 = i1.max_overs;
-        self.dls.r1 = Some(self.dls.res(&self.sit, m1 * 6, 0) - 0.0);
-        let m2 = m1;
+        let cut = match self.cut1 {
+            Some((b, w)) => self.dls.res(&self.sit, b, w),
+            None => 0.0,
+        };
+        self.dls.r1 = Some(self.dls.res(&self.sit, m1 * 6, 0) - cut);
+        let mut m2 = m1;
+        if let Some(o2) = p.get("o2") {
+            let m2f = m1.min(rain::min_overs(self.fmt).max(py::round_int(o2 * sched as f64)));
+            self.m2_final = Some(m2f);
+            let u = p.get("u").copied().unwrap_or(0.0);
+            if p.contains_key("cut1") || (u * m2f as f64) as i64 == 0 {
+                // reduced before the chase starts
+                m2 = m2f;
+                if m2 < m1 {
+                    self.rain_log
+                        .push(format!("Rain at the break: the chase is reduced to {m2} overs."));
+                }
+            }
+        }
         self.dls.r2 = Some(self.dls.res(&self.sit, m2 * 6, 0));
         m2
     }
 
     /// `result`.
-    fn result(&self, i1: &Innings, i2: &Innings) -> Value {
+    fn result(&mut self, i1: &Innings, i2: &Innings) -> Value {
         let target = i2.target.expect("a target");
         let dls = target != i1.runs + 1 || i2.rain_stopped || (self.dls.r2.is_some() && self.dls.r2 != self.dls.r1);
         let tag = if dls { " (DLS method)" } else { "" };
-        let (t1, t2) = (&self.teams[i1.bat].name, &self.teams[i2.bat].name);
+        let (t1, t2) = (self.teams[i1.bat].name.clone(), self.teams[i2.bat].name.clone());
         let s = |n: i64| if n != 1 { "s" } else { "" };
         if i2.runs >= target {
             let w = 10 - i2.wkts;
@@ -1412,6 +1991,27 @@ impl<'d> Match<'d> {
             return json!({"type": "win", "winner": t2, "loser": t1, "by": "wickets", "margin": w,
                           "balls_left": left, "dls": dls,
                           "text": format!("{t2} won by {w} wicket{} ({left} ball{} left){tag}", s(w), s(left))});
+        }
+        if i2.rain_stopped {
+            if i2.legal < rain::min_overs(self.fmt) * 6 {
+                return json!({"type": "no_result", "winner": null, "text": "No result"});
+            }
+            let used = self.dls.r2.expect("R2 set") - self.dls.res(&self.sit, i2.max_overs * 6 - i2.legal, i2.wkts);
+            let par = self.dls.par(i1.runs, used) as i64;
+            self.rain_log.push(format!("DLS par score at the stoppage: {par}."));
+            if i2.runs > par {
+                // ahead of par when play ended: a win by runs, as scorers record it
+                let r = i2.runs - par;
+                return json!({"type": "win", "winner": t2, "loser": t1, "by": "runs", "margin": r, "dls": true,
+                              "par": par, "text": format!("{t2} won by {r} run{} (DLS method, par {par})", s(r))});
+            }
+            if i2.runs == par {
+                return json!({"type": "tie", "winner": null, "no_super_over": true, "dls": true, "par": par,
+                              "text": format!("Match tied (DLS method, par {par})")});
+            }
+            let r = par - i2.runs;
+            return json!({"type": "win", "winner": t1, "loser": t2, "by": "runs", "margin": r, "dls": true,
+                          "par": par, "text": format!("{t1} won by {r} run{} (DLS method)", s(r))});
         }
         let r = target - 1 - i2.runs;
         if r > 0 {

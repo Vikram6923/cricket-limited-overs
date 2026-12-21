@@ -838,8 +838,9 @@ The engine is being ported to Rust so it can run in phone apps and in the browse
 match, ball by ball, checked against the golden file. Done so far: the workspace (phase 0); Python's `random`
 module and number rules (`round`, `//`, `%`, `sum`, `max`), reproduced bit for bit against 14 million draws that
 Python wrote (phase 1); the data: the ratings, the engine tables and `data.player` with stand-ins and
-year-range ratings, every one of 150,392 players identical to Python's (phase 2); and a computer v computer
-T20 with fixed XIs, identical to Python's ball by ball (phase 3a). To build it you need Rust (https://rustup.rs)
+year-range ratings, every one of 150,392 players identical to Python's (phase 2); and every T20 the computer
+plays (fixed XIs or squads, rain and DLS, the Impact Player, weaker captains), identical to Python's ball by ball
+(phases 3a and 3b). To build it you need Rust (https://rustup.rs)
 and, on Windows, the Visual Studio Build Tools' C++ workload:
 
 ```

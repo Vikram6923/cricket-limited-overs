@@ -22,9 +22,10 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "scripts"))
 
 import trace_match  # noqa: E402
-from tests.test_golden import _presets, facts  # noqa: E402
+from tests.test_golden import _ipl, _presets, facts  # noqa: E402
 
-PORTED = ["t20i_xi", "flags_off"]
+PORTED = ["t20i_xi", "flags_off", "t20i_squads_venue", "t20i_rain", "ipl_impact", "ipl_2019_no_impact",
+          "classic_t20", "weaker_captains"]
 
 
 def specs(case: str) -> list[dict]:
@@ -35,6 +36,29 @@ def specs(case: str) -> list[dict]:
     io, ao = "India ODI 2023", "Australia ODI 2023"
     if case == "t20i_xi":
         return [dict(team_a=xi(ia), team_b=xi(au), fmt="t20", comp="t20i_full", year=2024, seed=s) for s in range(1, 9)]
+    sq = lambda n: {"name": n, "squad": P[n]}                 # noqa: E731
+    if case == "t20i_squads_venue":
+        pairs = [(ia, au), ("England T20 2024", "Pakistan T20 2024"), ("South Africa T20 2024", "New Zealand T20 2024"),
+                 ("West Indies T20 2024", "Afghanistan T20 2024")]
+        return [dict(team_a=sq(a), team_b=sq(b), fmt="t20", comp="t20i_full", year=2024,
+                     venue="Wankhede Stadium, Mumbai", seed=100 + s) for s, (a, b) in enumerate(pairs)]
+    if case == "t20i_rain":
+        return [dict(team_a=sq(ia), team_b=sq("England T20 2024"), fmt="t20", comp="t20i_full", year=2024,
+                     venue="Kensington Oval, Bridgetown, Barbados", rain_on=True, seed=s) for s in range(200, 208)]
+    if case == "ipl_impact":
+        ipl = _ipl(2024)
+        return [dict(team_a=ipl[i], team_b=ipl[i + 1], fmt="t20", comp="ipl", year=2024, venue=ipl[i]["venue"],
+                     seed=400 + i) for i in range(0, 8, 2)]
+    if case == "ipl_2019_no_impact":
+        t = _ipl(2019)[:2]
+        return [dict(team_a=t[0], team_b=t[1], fmt="t20", comp="ipl", year=2019, seed=s) for s in (450, 451)]
+    if case == "classic_t20":
+        from engine.history import historical_team
+        t1, t2 = historical_team("t20", "India", 2007, 2010), historical_team("t20", "Pakistan", 2007, 2010)
+        return [dict(team_a=t1, team_b=t2, fmt="t20", comp="t20i_full", year=2009, seed=s) for s in (520, 521)]
+    if case == "weaker_captains":
+        return [dict(team_a=sq(ia), team_b=sq(au), fmt="t20", comp="t20i_full", year=2024, seed=600 + i,
+                     skill={ia: lvl, au: "average"}) for i, lvl in enumerate(("easy", "average", "easy"))]
     if case == "flags_off":
         off = {k: False for k in ("use_situation", "use_plan", "use_venue", "use_pitch", "use_matchups", "use_spin",
                                    "use_reactive", "use_depth")}

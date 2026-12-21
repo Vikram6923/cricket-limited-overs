@@ -1,10 +1,12 @@
-//! DLS resources and targets, and bowlers' quotas (engine/rain.py). The rain profiles themselves come with
-//! phase 3b.
+//! Rain interruptions, DLS resources and targets, and bowlers' quotas (engine/rain.py).
 
-use crate::data::Fmt;
+use crate::data::{Data, Fmt};
+use crate::py;
 use crate::pymath;
+use crate::pyrand::PyRandom;
 use crate::situation::Situation;
 use crate::tables::Dls as Table;
+use indexmap::IndexMap;
 
 /// Fewest overs a side must face for a result (`MIN_OVERS`).
 pub fn min_overs(fmt: Fmt) -> i64 {
@@ -74,4 +76,43 @@ impl<'d> Dls<'d> {
     pub fn target(&self, s: i64) -> i64 {
         self.par(s, self.r2.expect("R2 set")).floor() as i64 + 1
     }
+}
+
+/// A real match's rain profile, replayed as shares of the scheduled overs (o2, start, stop1, stop2, cut1), plus "u":
+/// where in the chase a reduction happens.
+pub type Profile = IndexMap<String, f64>;
+
+/// `country`: where the match is played, for its rain record.
+fn country(data: &Data, fmt: Fmt, venue: Option<&str>, comp: Option<&str>) -> Option<String> {
+    let t = data.rain(fmt)?;
+    if let Some(c) = comp.and_then(|c| t.league_home.get(c)) {
+        return Some(c.clone());
+    }
+    let first = venue.unwrap_or("").split(',').next().unwrap_or("");
+    t.venue_country.get(first).cloned()
+}
+
+/// `sample`: a rain profile for this match, or None if it stays dry; with the match's rain stream (made even when
+/// it stays dry, as Python makes it).
+pub fn sample(
+    data: &Data,
+    fmt: Fmt,
+    venue: Option<&str>,
+    comp: Option<&str>,
+    seed: i64,
+) -> (Option<Profile>, PyRandom) {
+    let mut rng = PyRandom::from_int(py::crc32(&format!("rain|{seed}")) as i64);
+    let Some(t) = data.rain(fmt) else {
+        return (None, rng);
+    };
+    let key = country(data, fmt, venue, comp).unwrap_or_default();
+    let Some(c) = t.countries.get(&key).or_else(|| t.countries.get("all")) else {
+        return (None, rng);
+    };
+    if rng.random() >= c.p {
+        return (None, rng);
+    }
+    let mut p = rng.choice(&c.profiles).expect("profiles").clone();
+    p.insert("u".into(), rng.random());
+    (Some(p), rng)
 }

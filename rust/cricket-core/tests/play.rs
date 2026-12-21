@@ -55,21 +55,53 @@ fn t20i_xi_seeds_1_and_2_match_golden() {
 }
 
 #[test]
-fn unported_options_are_refused() {
+fn a_person_captaining_is_refused_until_phase_6() {
     let data = Data::new(Dir(PathBuf::from(DATA)));
-    let base = json!({"team_a": xi("India T20 2024"), "team_b": xi("Australia T20 2024"), "fmt": "t20",
-                      "comp": "t20i_full", "year": 2024, "seed": 1});
-    for (k, v) in [
-        ("rain_on", json!(true)),
-        ("impact_player", json!(true)),
-        ("skill", json!({"a": "easy"})),
-    ] {
-        let mut s = base.clone();
-        s[k] = v;
-        let spec: MatchSpec = serde_json::from_value(s).unwrap();
-        assert!(
-            Match::new(&data, &spec).is_err(),
-            "{k} should be refused until it is ported"
-        );
+    let spec: MatchSpec = serde_json::from_value(json!({
+        "team_a": xi("India T20 2024"), "team_b": xi("Australia T20 2024"), "fmt": "t20",
+        "comp": "t20i_full", "year": 2024, "seed": 1, "control": {"India T20 2024": {}},
+    }))
+    .unwrap();
+    assert!(Match::new(&data, &spec).is_err());
+}
+
+#[test]
+fn squads_rain_and_weaker_captains_match_golden() {
+    let data = Data::new(Dir(PathBuf::from(DATA)));
+    let sq = |n: &str| {
+        let teams: Value =
+            serde_json::from_slice(&std::fs::read(format!("{DATA}/teams_default.json")).unwrap()).unwrap();
+        let t = teams.as_array().unwrap().iter().find(|t| t["name"] == n).unwrap();
+        let ids: Vec<Value> = t["players"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|p| p["id"].clone())
+            .collect();
+        json!({"name": n, "squad": ids})
+    };
+    let cases = [
+        (
+            json!({"team_a": sq("India T20 2024"), "team_b": sq("Australia T20 2024"), "fmt": "t20",
+                   "comp": "t20i_full", "year": 2024, "venue": "Wankhede Stadium, Mumbai", "seed": 100}),
+            "Australia T20 2024 won by 16 runs",
+        ),
+        (
+            json!({"team_a": sq("India T20 2024"), "team_b": sq("England T20 2024"), "fmt": "t20",
+                   "comp": "t20i_full", "year": 2024, "venue": "Kensington Oval, Bridgetown, Barbados",
+                   "rain_on": true, "seed": 201}),
+            "No result",
+        ),
+        (
+            json!({"team_a": sq("India T20 2024"), "team_b": sq("Australia T20 2024"), "fmt": "t20",
+                   "comp": "t20i_full", "year": 2024, "seed": 600,
+                   "skill": {"India T20 2024": "easy", "Australia T20 2024": "average"}}),
+            "India T20 2024 won by 9 wickets (45 balls left)",
+        ),
+    ];
+    for (spec, want) in cases {
+        let spec: MatchSpec = serde_json::from_value(spec).unwrap();
+        let card = Match::new(&data, &spec).unwrap().play();
+        assert_eq!(card["result"]["text"], want, "seed {}", spec.seed);
     }
 }
