@@ -8,10 +8,17 @@
 //!                                    time loading the data files and count the memory they hold
 //!                                    (scripts/rust_bench_load.py compares with Python)
 //!
-//! DIR is the repository's `data` folder (default: found from the current folder upwards). Later phases add `play`
-//! (a JSON spec in, the card JSON out, `--trace` for the per-ball trace) and `bench`.
+//!     cricket play [--data DIR] [--trace FILE]
+//!                                    play matches: one JSON spec a line on stdin (simulate_match's arguments,
+//!                                    with "team_a" and "team_b"), one JSON scorecard a line on stdout; --trace
+//!                                    writes every ball (scripts/trace_match.py's records, with "match": the
+//!                                    line's number from 0), for scripts/trace_diff.py
+//!
+//! DIR is the repository's `data` folder (default: found from the current folder upwards). A later phase adds
+//! `bench`.
 
 use cricket_core::data::{Data, Fmt, Mode, Source};
+use cricket_core::r#match::{Match, MatchSpec};
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::io::{BufRead, BufWriter, Write};
 use std::path::{Path, PathBuf};
@@ -19,7 +26,7 @@ use std::process::ExitCode;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Instant;
 
-const USAGE: &str = "usage: cricket version | players [--data DIR] | load [--data DIR] [--repeat N] [--tsv]";
+const USAGE: &str = "usage: cricket version | players [--data DIR] | load [--data DIR] [--repeat N] [--tsv] | play [--data DIR] [--trace FILE]";
 
 // ------------------------------------------------------------------------------------------------ heap counter
 
@@ -244,6 +251,38 @@ fn load(dir: &Path, repeat: usize, tsv: bool) {
     }
 }
 
+/// `play`: one match per spec line.
+fn play(dir: &Path, trace: Option<&str>) -> Result<(), String> {
+    let data = Data::new(DirSource(dir.to_path_buf()));
+    let mut out = BufWriter::new(std::io::stdout().lock());
+    let mut tw = match trace {
+        Some(f) => Some(BufWriter::new(
+            std::fs::File::create(f).map_err(|e| format!("{f}: {e}"))?,
+        )),
+        None => None,
+    };
+    for (k, line) in std::io::stdin().lock().lines().enumerate() {
+        let line = line.map_err(|e| e.to_string())?;
+        if line.trim().is_empty() {
+            continue;
+        }
+        let spec: MatchSpec = serde_json::from_str(&line).map_err(|e| format!("spec {k}: {e}"))?;
+        let mut m = Match::new(&data, &spec).map_err(|e| format!("spec {k}: {e}"))?;
+        if tw.is_some() {
+            m.trace = Some(Vec::new());
+        }
+        let card = m.play();
+        if let (Some(w), Some(recs)) = (tw.as_mut(), m.trace.take()) {
+            for mut r in recs {
+                r["match"] = k.into();
+                writeln!(w, "{r}").map_err(|e| e.to_string())?;
+            }
+        }
+        writeln!(out, "{card}").map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let result = match args.first().map(String::as_str) {
@@ -256,6 +295,7 @@ fn main() -> ExitCode {
             Ok(())
         }
         Some("players") => data_dir(&args).and_then(|d| players(&d)),
+        Some("play") => data_dir(&args).and_then(|d| play(&d, flag_value(&args, "--trace").as_deref())),
         Some("load") => data_dir(&args).map(|d| {
             let repeat = flag_value(&args, "--repeat").and_then(|n| n.parse().ok()).unwrap_or(5);
             load(&d, repeat, args.iter().any(|a| a == "--tsv"))

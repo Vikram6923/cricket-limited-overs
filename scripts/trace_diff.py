@@ -1,0 +1,129 @@
+"""Play the same matches in Python and in Rust and compare them ball by ball (docs/rust_rewrite_plan.md, section 4).
+
+    python scripts/trace_diff.py [CASE ...] [--cli PATH] [--keep DIR]
+
+CASE: a case of tests/test_golden.py (t20i_xi, flags_off, ...), optionally with match numbers from 1
+(t20i_xi:1 or t20i_xi:1-3); default: the cases ported so far. For each match, Python is traced
+(scripts/trace_match.py) and Rust plays the same spec (`cricket play --trace`); the script reports the first record
+where they differ, with the balls before it, and then compares the golden test's facts of the two cards. --keep
+writes the specs, traces and cards there.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "scripts"))
+
+import trace_match  # noqa: E402
+from tests.test_golden import _presets, facts  # noqa: E402
+
+PORTED = ["t20i_xi", "flags_off"]
+
+
+def specs(case: str) -> list[dict]:
+    """The matches of a golden case as simulate_match specs (cases that are single simulate_match calls only)."""
+    P = _presets()
+    xi = lambda n: {"name": n, "players": P[n][:11]}          # noqa: E731
+    ia, au = "India T20 2024", "Australia T20 2024"
+    io, ao = "India ODI 2023", "Australia ODI 2023"
+    if case == "t20i_xi":
+        return [dict(team_a=xi(ia), team_b=xi(au), fmt="t20", comp="t20i_full", year=2024, seed=s) for s in range(1, 9)]
+    if case == "flags_off":
+        off = {k: False for k in ("use_situation", "use_plan", "use_venue", "use_pitch", "use_matchups", "use_spin",
+                                   "use_reactive", "use_depth")}
+        return [dict(team_a=xi(ia), team_b=xi(au), fmt="t20", comp="t20i_full", year=2024, seed=700, **off),
+                dict(team_a=xi(io), team_b=xi(ao), fmt="odi", comp="odi_full", year=2023, seed=701, overs=30,
+                     toss="b", decision="bowl")]
+    raise SystemExit(f"case {case!r} is not ported to Rust yet")
+
+
+def parse(arg: str) -> tuple[str, list[int] | None]:
+    case, _, nums = arg.partition(":")
+    if not nums:
+        return case, None
+    lo, _, hi = nums.partition("-")
+    return case, list(range(int(lo), int(hi or lo) + 1))
+
+
+def first_diff(py: list, rs: list) -> int | None:
+    for i, (a, b) in enumerate(zip(py, rs)):
+        if a != b:
+            return i
+    return None if len(py) == len(rs) else min(len(py), len(rs))
+
+
+def show(recs: list, i: int, who: str) -> str:
+    lines = [f"  {who}:"]
+    for j in range(max(0, i - 3), min(len(recs), i + 1)):
+        lines.append(f"    {'>' if j == i else ' '} {json.dumps(recs[j])}")
+    if i >= len(recs):
+        lines.append("    > (no more records)")
+    return "\n".join(lines)
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("cases", nargs="*")
+    ap.add_argument("--cli", type=Path, default=ROOT / "rust" / "target" / "release" / "cricket.exe")
+    ap.add_argument("--keep", type=Path)
+    args = ap.parse_args()
+    todo = []
+    for arg in args.cases or PORTED:
+        case, nums = parse(arg)
+        ss = specs(case)
+        for n in nums or range(1, len(ss) + 1):
+            todo.append((f"{case}:{n}", ss[n - 1]))
+    tmp = args.keep or Path(tempfile.mkdtemp(prefix="trace_diff_"))
+    tmp.mkdir(parents=True, exist_ok=True)
+    # Rust: all matches in one run
+    rs_trace = tmp / "rust.jsonl"
+    run = subprocess.run([str(args.cli), "play", "--data", str(ROOT / "data"), "--trace", str(rs_trace)],
+                         input="".join(json.dumps(s) + "\n" for _, s in todo), capture_output=True, text=True,
+                         encoding="utf-8")
+    if run.returncode:
+        sys.exit(f"cricket play failed:\n{run.stderr}")
+    rs_cards = [json.loads(x) for x in run.stdout.splitlines()]
+    rs_recs: list[list] = [[] for _ in todo]
+    for line in rs_trace.read_text(encoding="utf-8").splitlines():
+        r = json.loads(line)
+        rs_recs[r.pop("match")].append(r)
+    bad = 0
+    for k, (name, spec) in enumerate(todo):
+        card, recs = trace_match.trace(spec)
+        if args.keep:
+            stem = name.replace(":", "_")
+            (tmp / f"{stem}.spec.json").write_text(json.dumps(spec), encoding="utf-8")
+            (tmp / f"{stem}.py.jsonl").write_text("".join(json.dumps(r) + "\n" for r in recs), encoding="utf-8")
+            (tmp / f"{stem}.py.card.json").write_text(json.dumps(card), encoding="utf-8")
+            (tmp / f"{stem}.rs.card.json").write_text(json.dumps(rs_cards[k]), encoding="utf-8")
+        i = first_diff(recs, rs_recs[k])
+        balls = sum(r["t"] == "ball" for r in recs)
+        draws = recs[-1]["draws"] if recs else {}
+        if i is not None:
+            bad += 1
+            print(f"{name}: traces differ at record {i} of {len(recs)} (Python) / {len(rs_recs[k])} (Rust)")
+            print(show(recs, i, "Python"))
+            print(show(rs_recs[k], i, "Rust"))
+            continue
+        fp, fr = facts(card), facts(rs_cards[k])
+        if fp != fr:
+            bad += 1
+            keys = [x for x in fp if fp[x] != fr.get(x)]
+            print(f"{name}: same balls, but the cards' facts differ in {keys}")
+            for x in keys:
+                print(f"  Python {x}: {json.dumps(fp[x])[:400]}\n  Rust   {x}: {json.dumps(fr.get(x))[:400]}")
+            continue
+        print(f"{name}: identical ({balls} balls, draws {draws}); {card['result']['text']}")
+    print(f"{len(todo) - bad} of {len(todo)} matches identical")
+    sys.exit(1 if bad else 0)
+
+
+if __name__ == "__main__":
+    main()

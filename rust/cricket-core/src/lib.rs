@@ -8,13 +8,20 @@
 //! file or network I/O, keeps no clock, starts no threads and prints nothing, so the same code runs natively, in
 //! WebAssembly and inside phone apps.
 
+pub mod ballmodel;
+pub mod captain;
 pub mod compact;
+pub mod conditions;
 pub mod data;
 pub mod leagues;
+pub mod r#match;
 pub mod periods;
 pub mod py;
 pub mod pymath;
 pub mod pyrand;
+pub mod rain;
+pub mod scorebook;
+pub mod situation;
 pub mod stand_in;
 pub mod tables;
 

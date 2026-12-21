@@ -837,9 +837,10 @@ The engine is being ported to Rust so it can run in phone apps and in the browse
 (`docs/rust_rewrite_plan.md`). Python stays the reference: for the same seed the Rust engine has to play the same
 match, ball by ball, checked against the golden file. Done so far: the workspace (phase 0); Python's `random`
 module and number rules (`round`, `//`, `%`, `sum`, `max`), reproduced bit for bit against 14 million draws that
-Python wrote (phase 1); and the data: the ratings, the engine tables and `data.player` with stand-ins and
-year-range ratings, every one of 150,392 players identical to Python's (phase 2). To build it you need Rust (https://rustup.rs) and, on Windows, the Visual Studio Build
-Tools' C++ workload:
+Python wrote (phase 1); the data: the ratings, the engine tables and `data.player` with stand-ins and
+year-range ratings, every one of 150,392 players identical to Python's (phase 2); and a computer v computer
+T20 with fixed XIs, identical to Python's ball by ball (phase 3a). To build it you need Rust (https://rustup.rs)
+and, on Windows, the Visual Studio Build Tools' C++ workload:
 
 ```
 cd rust
@@ -850,8 +851,11 @@ target/release/cricket version
 
 `python scripts/rust_vectors.py` rewrites the test vectors from Python (about 5 minutes).
 `python scripts/rust_players.py` builds every player in both engines and compares them (`--quick`: rated players
-only; about 4 minutes in full), and `python scripts/rust_bench_load.py` compares load time and memory. The engine uses the pure-Rust
-`libm` maths library by default (the same results on every device); `cargo test -p cricket-core
+only; about 4 minutes in full), and `python scripts/rust_bench_load.py` compares load time and memory.
+`target/release/cricket play` plays matches (one JSON spec a line on stdin, one card a line out);
+`python scripts/trace_diff.py` plays the ported golden matches in both engines and shows the first ball where
+they differ, and `python tests/test_golden_rust.py` checks the Rust build against the golden file. The engine uses
+the pure-Rust `libm` maths library by default (the same results on every device); `cargo test -p cricket-core
 --no-default-features --features sysmath` uses the system's, as Python does.
 
 ## Project layout
@@ -922,7 +926,8 @@ tests/             engine, tournament, mode and server tests; run_all.py runs th
                    .github/workflows/tests.yml)
 rust/              the Rust port of the engine, in progress (see "Rust port" above): cricket-core (the engine;
                    pyrand.rs = Python's random, py.rs = Python's number rules, data.rs = ratings and
-                   data.player, tables.rs = the engine tables), cricket-cli (the `cricket` command),
+                   data.player, tables.rs = the engine tables, match.rs and the modules it uses = a
+                   limited-overs match), cricket-cli (the `cricket` command),
                    SYNCED_WITH (the main commit it matches)
 ```
 

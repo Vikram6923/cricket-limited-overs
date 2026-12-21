@@ -5,7 +5,8 @@ without Python. **Python stays the reference.** The Rust engine must play the sa
 seed, ball by ball, so `tests/test_golden.py` keeps guarding both and every difference can be traced to a ball.
 
 Status: **approved on 2026-12-21, in the recommended order: phases 0-6, then 9, then 7 and 8** (decisions in
-section 9). **Phases 0, 1 and 2 done** (build log in section 10); next: phase 3a, the go / no-go T20 match.
+section 9). **Phases 0, 1, 2 and 3a done; the go / no-go answer is go** (build log in section 10); next: phase
+3b, the rest of the T20 golden cases (squads, rain, Impact Player, weaker captains).
 Branch `rust-rewrite` (worktree `.claude/worktrees/rust-rewrite`, made from `main` at 9f04dd0).
 
 Everything below marked *measured* was measured on this laptop on 2026-12-21 (Python 3.10.11, Windows 11; timings
@@ -574,3 +575,48 @@ Studio (and Xcode on a Mac for iOS) — not needed until then.
 - Also: `cricket players` (TSV in, one JSON player per line out: what `rust_players.py` drives) and `cricket load
   [--repeat N] [--tsv]` in the CLI; `cargo test` 14 tests; `cargo fmt --check` and `cargo clippy --all-targets -- -D
   warnings` pass with both maths builds. Python untouched.
+
+### Phase 3a: go / no-go, a computer v computer T20 (2026-12-22)
+
+- **Answer: go.** The Rust engine plays Python's matches exactly. The first comparison, `t20i_xi` seed 1 (a tie
+  settled by a super over), was identical ball by ball on the first run: 260 balls, 777 draws on the match stream,
+  and the same draws on every other stream.
+- Ported (`cricket-core/src`):
+  - `ballmodel.rs`: the delivery model, computer path.
+  - `situation.rs`: situation, depth and matchup multipliers, par and win probability.
+  - `conditions.rs`: venue factor, the day's pitch, spin edge, pace and spin baselines.
+  - `rain.rs`: DLS resources and targets, quotas. Rain profiles come with 3b.
+  - `captain.rs`: batting order, keeper, toss, the bowling plan with its spells, bowler choice, super-over picks.
+  - `scorebook.rs` and `match.rs`: the innings, reactive bowling changes, promotions, the result, super overs,
+    player of the match, turning point, commentary events, and the card with Python's keys in Python's order.
+- Players are indexes into the match's pool, so Python's `is` becomes `==` and dicts keyed by player keep insertion
+  order (`IndexMap`). Each random stream is created where Python creates it: `xi` and `loose` always; `spin` only
+  with a spin table; `react1` / `react2` at the start of each innings.
+- `Match::new` refuses what is not ported yet, rather than playing it differently:
+  - XIs picked from squads, rain, the Impact Player and `easy` / `average` captains (phase 3b);
+  - a person captaining (phase 6).
+- Tools:
+  - `scripts/trace_match.py`: Python's trace, one record per over and per ball (outcome, score, draws on each
+    stream).
+  - `cricket play [--trace FILE]`: specs in, cards out, the same records.
+  - `scripts/trace_diff.py`: the first differing record with the three before it from both sides, then the golden
+    test's facts of both cards.
+  - `tests/test_golden_rust.py`: the ported cases through `facts()` / `digest()` against the golden file. It skips
+    when there is no Rust build, as on CI.
+  - `cargo test`: plays golden seeds 1 and 2 and checks that unported options are refused.
+- Checks, *measured*:
+  - `trace_diff.py`: all 8 `t20i_xi` matches and both `flags_off` matches (the T20 one, plus the 30-over ODI with
+    toss and decision fixed) identical ball by ball. Draw counts are equal on every stream.
+  - `test_golden_rust.py`: both cases' digests equal the golden file, with the default `libm` build and with
+    `sysmath`.
+  - The whole card, not just the facts, is byte-identical to Python's as JSON text for all 10 matches (events,
+    over logs, win probabilities, impact, player of the match), with the `libm` build.
+  - 500 more seeds (400 `t20i_xi` from 1000, 100 `flags_off` T20 from 2000): facts identical in all 500.
+  - The only fix needed after the first run was a line in the rain log that was missing. Python writes it whenever
+    the DLS target is not simply runs + 1, which happens in a shortened match without rain.
+- Speed (pinned to one core, high priority, best of 3; load time excluded):
+  - Rust 7.1 ms a match (most of them T20 with every option on), Python 29 ms (best; 37-43 ms in the other runs).
+  - Only about 4 times faster: nothing has been tuned yet. That waits until the port is complete, so tuning cannot
+    break exactness half-way.
+- `cargo test` 16 tests; `cargo fmt --check` and `cargo clippy --all-targets -- -D warnings` pass with both maths
+  builds. `main` has not changed the engine since `SYNCED_WITH` (9f04dd0). Python untouched.
