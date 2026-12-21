@@ -841,7 +841,8 @@ Python wrote (phase 1); the data: the ratings, the engine tables and `data.playe
 year-range ratings, every one of 150,392 players identical to Python's (phase 2); every T20 and ODI the
 computer plays (fixed XIs or squads, rain and DLS, the Impact Player, weaker captains), identical to Python's ball
 by ball (phases 3a and 3b); and series and tournaments with points tables and knockouts, so all 63 golden matches
-are identical, 6-17 times faster than Python (phase 4). To build it you need Rust (https://rustup.rs) and, on
+are identical, 6-17 times faster than Python (phase 4); and competitions in full: every knockout format, the Plate,
+statistics and records, historical teams, the text scorecard and match report (phase 5). To build it you need Rust (https://rustup.rs) and, on
 Windows, the Visual Studio Build Tools' C++ workload:
 
 ```
@@ -855,7 +856,8 @@ target/release/cricket version
 `python scripts/rust_players.py` builds every player in both engines and compares them (`--quick`: rated players
 only; about 4 minutes in full), and `python scripts/rust_bench_load.py` compares load time and memory.
 `target/release/cricket play` plays matches (one JSON spec a line on stdin, one card a line out), and
-`cricket series` / `cricket tournament` take `play_series` / `play_tournament`'s arguments as a JSON line;
+`cricket series` / `cricket tournament` take `play_series` / `play_tournament`'s arguments as a JSON line,
+`cricket run examples/t20_world_cup_style.json` plays a config file;
 `python scripts/trace_diff.py` plays the ported golden matches in both engines and shows the first ball where
 they differ, `python tests/test_golden_rust.py` checks the Rust build against the golden file, and
 `python scripts/rust_bench_match.py` compares match speed. The engine uses

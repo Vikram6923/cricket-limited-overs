@@ -19,6 +19,14 @@
 //!                                    "team_a" and "team_b"), one JSON result a line on stdout
 //!     cricket tournament [--data DIR]
 //!                                    play tournaments: one JSON line of play_tournament's arguments, one result
+//!     cricket history [--data DIR]   historical teams: one JSON line a call on stdin, {"fmt", "nation", "y1",
+//!                                    "y2", "size", "name", "years_mode"} for a team, or without "nation" for the
+//!                                    nations of the period; one JSON line out ({"error": ...} if Python raises)
+//!     cricket render                 one JSON card a line on stdin; a JSON line out with its "scorecard" and "full"
+//!                                    text (engine/render.py)
+//!     cricket run CONFIG [--seed N] [--data DIR] [--json]
+//!                                    a series or tournament from a config file (examples/), its summary printed
+//!                                    as `python -m engine.tournament CONFIG` prints it (--json: the result)
 //!
 //! DIR is the repository's `data` folder (default: found from the current folder upwards). A later phase adds
 //! `bench`.
@@ -33,7 +41,7 @@ use std::process::ExitCode;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Instant;
 
-const USAGE: &str = "usage: cricket version | players [--data DIR] | load [--data DIR] [--repeat N] [--tsv] | play [--data DIR] [--trace FILE] [--time] | series [--data DIR] | tournament [--data DIR]";
+const USAGE: &str = "usage: cricket version | players [--data DIR] | load [--data DIR] [--repeat N] [--tsv] | play [--data DIR] [--trace FILE] [--time] | series [--data DIR] | tournament [--data DIR] | history [--data DIR] | render | run CONFIG [--seed N] [--data DIR] [--json]";
 
 // ------------------------------------------------------------------------------------------------ heap counter
 
@@ -317,6 +325,81 @@ fn competition(
     Ok(())
 }
 
+/// `history`: historical teams and the nations of a period (engine/history.py).
+fn history(dir: &Path) -> Result<(), String> {
+    use cricket_core::history::{IntlYears, MIN_PLAYERS, SQUAD_SIZE};
+    use serde_json::{Value, json};
+    let data = Data::new(DirSource(dir.to_path_buf()));
+    let mut cache: Vec<(Fmt, IntlYears)> = Vec::new();
+    let mut out = BufWriter::new(std::io::stdout().lock());
+    for (k, line) in std::io::stdin().lock().lines().enumerate() {
+        let line = line.map_err(|e| e.to_string())?;
+        if line.trim().is_empty() {
+            continue;
+        }
+        let a: Value = serde_json::from_str(&line).map_err(|e| format!("line {k}: {e}"))?;
+        let f = a["fmt"].as_str().unwrap_or("odi");
+        let fmt = Fmt::parse(f).ok_or_else(|| format!("line {k}: unknown format {f:?}"))?;
+        if !cache.iter().any(|(x, _)| *x == fmt) {
+            cache.push((fmt, IntlYears::new(&data, fmt)?));
+        }
+        let iy = &cache.iter().find(|(x, _)| *x == fmt).expect("cached").1;
+        let (y1, y2) = (a["y1"].as_i64().unwrap_or(0), a["y2"].as_i64().unwrap_or(0));
+        let res = match a.get("nation").and_then(Value::as_str) {
+            None => {
+                let min = a
+                    .get("min_players")
+                    .and_then(Value::as_u64)
+                    .map_or(MIN_PLAYERS, |m| m as usize);
+                json!(iy.nations(y1, y2, min))
+            }
+            Some(nation) => {
+                let size = match a.get("size") {
+                    None => Some(SQUAD_SIZE),
+                    Some(Value::Null) => None,
+                    Some(v) => v.as_u64().map(|n| n as usize),
+                };
+                let mode = a.get("years_mode").and_then(Value::as_str).unwrap_or("blend");
+                iy.historical_team(&data, nation, y1, y2, size, a.get("name").and_then(Value::as_str), mode)
+                    .unwrap_or_else(|e| json!({"error": e}))
+            }
+        };
+        writeln!(out, "{res}").map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+/// `render`: the text scorecard and match report of each card.
+fn render() -> Result<(), String> {
+    use cricket_core::render::{full_text, scorecard_text};
+    let mut out = BufWriter::new(std::io::stdout().lock());
+    for line in std::io::stdin().lock().lines() {
+        let line = line.map_err(|e| e.to_string())?;
+        let card: serde_json::Value = serde_json::from_str(&line).map_err(|e| e.to_string())?;
+        let v = serde_json::json!({"scorecard": scorecard_text(&card), "full": full_text(&card)?});
+        writeln!(out, "{v}").map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+/// `run`: a config file's series or tournament.
+fn run_config(dir: &Path, args: &[String]) -> Result<(), String> {
+    let file = args.get(1).filter(|a| !a.starts_with("--")).ok_or(USAGE)?;
+    let text = std::fs::read_to_string(file).map_err(|e| format!("{file}: {e}"))?;
+    let mut cfg: serde_json::Value = serde_json::from_str(&text).map_err(|e| format!("{file}: {e}"))?;
+    if let Some(seed) = flag_value(args, "--seed") {
+        cfg["seed"] = seed.parse::<i64>().map_err(|_| "--seed: a whole number")?.into();
+    }
+    let data = Data::new(DirSource(dir.to_path_buf()));
+    let res = tournament::run_config(&data, &cfg)?;
+    if args.iter().any(|a| a == "--json") {
+        println!("{res}");
+    } else {
+        println!("{}", tournament::summary_text(&res, 5));
+    }
+    Ok(())
+}
+
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let result = match args.first().map(String::as_str) {
@@ -338,6 +421,9 @@ fn main() -> ExitCode {
         }),
         Some("series") => data_dir(&args).and_then(|d| competition(&d, tournament::play_series)),
         Some("tournament") => data_dir(&args).and_then(|d| competition(&d, tournament::play_tournament)),
+        Some("run") => data_dir(&args).and_then(|d| run_config(&d, &args)),
+        Some("render") => render(),
+        Some("history") => data_dir(&args).and_then(|d| history(&d)),
         Some("load") => data_dir(&args).map(|d| {
             let repeat = flag_value(&args, "--repeat").and_then(|n| n.parse().ok()).unwrap_or(5);
             load(&d, repeat, args.iter().any(|a| a == "--tsv"))

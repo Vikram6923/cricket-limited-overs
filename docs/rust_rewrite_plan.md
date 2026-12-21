@@ -5,8 +5,8 @@ without Python. **Python stays the reference.** The Rust engine must play the sa
 seed, ball by ball, so `tests/test_golden.py` keeps guarding both and every difference can be traced to a ball.
 
 Status: **approved on 2026-12-21, in the recommended order: phases 0-6, then 9, then 7 and 8** (decisions in
-section 9). **Phases 0-4 done: all 63 golden matches identical** (build log in section 10); next: phase 5,
-competitions in full.
+section 9). **Phases 0-5 done: all 63 golden matches and whole competitions identical** (build log in section
+10); next: phase 6, captaincy.
 Branch `rust-rewrite` (worktree `.claude/worktrees/rust-rewrite`, made from `main` at 9f04dd0).
 
 Everything below marked *measured* was measured on this laptop on 2026-12-21 (Python 3.10.11, Windows 11; timings
@@ -704,3 +704,32 @@ Studio (and Xcode on a Mac for iOS) — not needed until then.
 
   Weaker captains are the slowest kind in Rust. Every over values every bowler, and that value comes from a
   transport solve. It is the first place to look if speed matters.
+
+### Phase 5: competitions in full (2026-12-22, overnight run)
+
+- `tournament.rs` is now the whole limited-overs half of engine/tournament.py. New:
+  - statistics: batting, bowling and fielding tables, `records`, both MVP rankings, the player of the series;
+  - the "qf", "pre_qf", "super_league" and "super_league_semis" knockouts, with the seeding that keeps
+    group-mates apart (it tries permutations in `itertools`' order, so ties fall the same way);
+  - the Plate, promotion and relegation; `match_count`, `summary_text`, `run_config`.
+- `history.rs`: historical teams, squads and the nations of a period. The Test career file is read too.
+- `render.rs`: the text scorecard, innings log and match report, worded from the card seed's own random stream.
+- Left out on purpose:
+  - process pools (`set_jobs`: the same results on one core) and `save` (files are the caller's job);
+  - the report of a match over days (`test_report.py`, phase 7);
+  - league seasons: they are in `server/`, which only builds `play_tournament` calls, so they go with phase 9.
+- CLI: `cricket run CONFIG` (as `python -m engine.tournament CONFIG`), `cricket history`, `cricket render`.
+- Differences from Python, both where Python raises an IndexError:
+  - too few qualifiers for a bracket is an error message;
+  - **a bug on `main` to fix:** `match_report` (engine/render.py:240) splits the result on " won by ", which a
+    knockout nobody won on the field ("... go through as the higher-placed side") does not contain. Such a match
+    cannot be saved or shown as text. Rust prints the result line there.
+- Checks, *measured*:
+  - 18 whole results (4 series, 14 tournaments: every knockout format, two Plates, uneven groups, IPL home
+    grounds, ODI with rain) equal Python's JSON, every key in order, as do the summaries of both files in
+    `examples/` for 3 seeds each.
+  - 2,132 `history` calls (all full members and four other names, 26 periods, squads of 11, 15, 20 and everyone)
+    identical, error messages included.
+  - 1,950 cards (all 13 single-match golden set-ups, 150 seeds each) give the same scorecard and full text:
+    super overs, DLS wins, no-results, hat-tricks and Impact Players among them.
+  - All 63 golden matches still identical. `cargo test` 23 tests; fmt and clippy clean with both maths builds.
