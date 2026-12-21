@@ -5,8 +5,8 @@ without Python. **Python stays the reference.** The Rust engine must play the sa
 seed, ball by ball, so `tests/test_golden.py` keeps guarding both and every difference can be traced to a ball.
 
 Status: **approved on 2026-12-21, in the recommended order: phases 0-6, then 9, then 7 and 8** (decisions in
-section 9). **Phases 0-5 done: all 63 golden matches and whole competitions identical** (build log in section
-10); next: phase 6, captaincy.
+section 9). **Phases 0-6 done: all 63 golden matches, whole competitions and captained matches identical** (build
+log in section 10); next: phase 9, the browser.
 Branch `rust-rewrite` (worktree `.claude/worktrees/rust-rewrite`, made from `main` at 9f04dd0).
 
 Everything below marked *measured* was measured on this laptop on 2026-12-21 (Python 3.10.11, Windows 11; timings
@@ -312,6 +312,12 @@ impl MatchRun {
   Python with a `Controller` that answers `None` (they differ from each other in Impact Player matches,
   `tests/test_control.py:79`).
 - Test matches get the same treatment for `Desk` (`test_control.py`), which already draws no random numbers.
+
+**As built (phase 6), one thing differs:** there is no hand-written cursor and no `serde` state. The match is an
+`async fn` that waits for the answers, and `Run::step` polls it, with no runtime, thread or clock; the compiler makes
+the state machine, and the loops stay line for line those of `match.py`. A kept match is its spec and the answers
+given so far, stepped through again. The trade-off: a kept match needs the engine version that played it. An explicit
+state would have had the same problem in another form (its layout changes with the engine).
 
 ---
 
@@ -733,3 +739,31 @@ Studio (and Xcode on a Mac for iOS) — not needed until then.
   - 1,950 cards (all 13 single-match golden set-ups, 150 seeds each) give the same scorecard and full text:
     super overs, DLS wins, no-results, hat-tricks and Impact Players among them.
   - All 63 golden matches still identical. `cargo test` 23 tests; fmt and clippy clean with both maths builds.
+
+### Phase 6: captaincy (2026-12-22, overnight run)
+
+- `control.rs`: what a person decides (`ControlSpec`: `manual` kinds, as Python's `Controller`), the questions and
+  answers, decisions handed over and taken back, skips; `Run::step` (section 3.3), and `Run::finish` for a caller
+  that answers at once. `start_match`, `start_series`, `start_tournament`; `report_matches` also stops after every
+  match of a competition, for a progress bar. Questions both sides answer at the same moment come together.
+- `decisions.rs`: the captaincy half of `match.py`: the toss, the XI, each over's bowler, the next batter, the Impact
+  Player, the result pause, ball by ball with key moments, the ball log for the replay, the captaincy log.
+- `look.rs`: what a player looks like in the 3D view (the player creator's checks and saving go with phase 9).
+- `ballmodel.rs`: a ball played by hand (contact, feet, wide, lbw) and one bowled by hand (length, line, repeats,
+  set-ups, guesses). `situation.rs`: the aggression dials and shots. `judge.rs`: `season_report`.
+- Left out on purpose: the shot clock (time is the host's: it answers for a slow player) and Tests (phase 7).
+- CLI: `cricket captain` plays runs with the answers given beforehand and writes every question.
+- **A mistake of phases 3b and 4 found and fixed here:** weaker computer captains in ODIs chose their next batter
+  with no table of expected balls (Python uses the T20 one for every format). No golden case has an ODI with a weaker
+  captain, so nothing had shown it; `scripts/rust_captain.py` now has three such cases.
+- With the default `libm` build a captaincy entry worth nothing can read -0.0 where Python has 0.0 (a last-digit
+  difference before rounding). With `sysmath` everything is identical, and that is what the script is run with.
+- Checks, *measured* (Python v Rust, the `sysmath` build):
+  - 340 runs captained by made-up people (T20, ODI, IPL with the Impact Player, rain, one side and both, every ball
+    by hand, key moments, weaker opponents, series, tournaments, a league, a Plate): all 76,212 questions and every
+    result equal, key by key and in order. The answers include invalid ones, odd types and numbers out of range.
+  - A person who answers nothing gives the computer's own match (T20 and ODI). With the Impact Player the two differ
+    in its timing now and then, as in Python (`tests/test_control.py:79`), and Rust differs in the same matches.
+  - All 63 golden matches still identical with both maths builds. `cargo test` 27 tests; fmt and clippy clean.
+  - Being an `async fn` costs nothing measurable: 6-17 times as fast as Python, as in phase 4.
+

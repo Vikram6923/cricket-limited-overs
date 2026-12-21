@@ -10,6 +10,7 @@
 //! Teams and options are JSON values shaped as Python's arguments (`play_series` and `play_tournament`'s keyword
 //! arguments).
 
+use crate::control::{Desk, Run};
 use crate::data::{Data, Fmt};
 use crate::r#match::{Match, MatchSpec};
 use crate::py;
@@ -112,6 +113,7 @@ pub struct Runner<'d> {
     home: IndexMap<String, String>,
     ko_venues: Vec<String>,
     skill: Option<Value>,
+    desk: Desk,
     pub cards: Vec<Value>,
 }
 
@@ -135,11 +137,8 @@ fn truthy(v: Option<&Value>) -> bool {
 
 impl<'d> Runner<'d> {
     /// From the call's arguments: fmt, comp, year, seed, venues, home_venues, knockout_venues, rain, skill.
-    /// `control` (a person captaining) is phase 6.
-    pub fn new(data: &'d Data, fmt: Fmt, args: &Value) -> Result<Self, String> {
-        if truthy(args.get("control")) {
-            return Err("a person captaining is not ported yet (phase 6)".into());
-        }
+    /// The people of `control` answer at `desk`.
+    pub fn new(data: &'d Data, fmt: Fmt, args: &Value, desk: Desk) -> Result<Self, String> {
         let seed = args
             .get("seed")
             .and_then(Value::as_i64)
@@ -169,6 +168,7 @@ impl<'d> Runner<'d> {
             home,
             ko_venues: strings(args.get("knockout_venues")),
             skill: args.get("skill").filter(|s| truthy(Some(s))).cloned(),
+            desk,
             cards: Vec::new(),
         })
     }
@@ -188,19 +188,19 @@ impl<'d> Runner<'d> {
         None
     }
 
-    fn simulate(&self, a: &Value, b: &Value, venue: &Option<String>, seed: i64) -> Result<Value, String> {
+    async fn simulate(&self, a: &Value, b: &Value, venue: &Option<String>, seed: i64) -> Result<Value, String> {
         let mut spec = json!({"team_a": a, "team_b": b, "fmt": self.fmt.name(), "comp": self.comp,
                               "year": self.year, "venue": venue, "seed": seed, "rain_on": self.rain});
         if let Some(s) = &self.skill {
             spec["skill"] = s.clone();
         }
         let spec: MatchSpec = serde_json::from_value(spec).map_err(|e| e.to_string())?;
-        Ok(Match::new(self.data, &spec)?.play())
+        Ok(Match::at_desk(self.data, &spec, self.desk.clone())?.play_on().await)
     }
 
     /// `play`: the next match. A knockout needs a winner: a washed-out match goes to a reserve day (another
     /// seed), and if that or a tie no super over settled leaves none, the higher-placed side goes through.
-    pub fn play(
+    pub async fn play(
         &mut self,
         a: &Value,
         b: &Value,
@@ -211,11 +211,13 @@ impl<'d> Runner<'d> {
         let no = self.cards.len() + 1;
         let venue = self.venue_for(&name(a), knockout);
         let seed = match_seed(self.seed, no);
-        let mut card = self.simulate(a, b, &venue, seed)?;
+        self.desk
+            .set_context(json!({"stage": stage, "match_no": no, "knockout": knockout, "venue": venue}));
+        let mut card = self.simulate(a, b, &venue, seed).await?;
         let winner = higher.map_or_else(|| name(a), String::from);
         let loser = if winner == name(a) { name(b) } else { name(a) };
         if knockout && card["result"]["type"] == "no_result" {
-            card = self.simulate(a, b, &venue, seed + 7919)?;
+            card = self.simulate(a, b, &venue, seed + 7919).await?;
             let mut rain = vec![Value::from("Washed out; played on the reserve day.")];
             rain.extend(card["rain"].as_array().cloned().unwrap_or_default());
             card["rain"] = Value::Array(rain);
@@ -242,6 +244,7 @@ impl<'d> Runner<'d> {
         card["stage"] = stage.into();
         card["knockout"] = knockout.into();
         self.cards.push(card.clone());
+        self.desk.match_played(&card).await;
         Ok(card)
     }
 }
@@ -377,6 +380,37 @@ fn name_of(v: &Value) -> String {
 
 /// `play_series`: a bilateral series of n limited-overs matches (all n, or until decided with best_of).
 pub fn play_series(data: &Data, args: &Value) -> Result<Value, String> {
+    start_series(data, args)?.finish(|_| Default::default())
+}
+
+/// The people of a call's `control`.
+fn desk_of(args: &Value) -> Result<Desk, String> {
+    let c = args.get("control").filter(|c| truthy(Some(c))).cloned();
+    let c = c
+        .map(serde_json::from_value)
+        .transpose()
+        .map_err(|e| format!("control: {e}"))?;
+    Ok(Desk::new(c.as_ref()))
+}
+
+/// A series to play step by step, stopping wherever a person (`control`) is asked.
+pub fn start_series<'d>(data: &'d Data, args: &Value) -> Result<Run<'d, Result<Value, String>>, String> {
+    let desk = desk_of(args)?;
+    let args = args.clone();
+    Ok(Run::new(desk.clone(), async move { series(data, &args, desk).await }))
+}
+
+/// A tournament to play step by step, stopping wherever a person (`control`) is asked.
+pub fn start_tournament<'d>(data: &'d Data, args: &Value) -> Result<Run<'d, Result<Value, String>>, String> {
+    let desk = desk_of(args)?;
+    let args = args.clone();
+    Ok(Run::new(
+        desk.clone(),
+        async move { tournament(data, &args, desk).await },
+    ))
+}
+
+async fn series(data: &Data, args: &Value, desk: Desk) -> Result<Value, String> {
     let fmt_name = args.get("fmt").and_then(Value::as_str).unwrap_or("t20");
     let fmt = Fmt::parse(fmt_name).ok_or_else(|| format!("unknown format {fmt_name:?}"))?;
     if fmt.overs().is_none() {
@@ -386,10 +420,10 @@ pub fn play_series(data: &Data, args: &Value) -> Result<Value, String> {
     let b = team_spec(data, fmt, &args["team_b"])?;
     let n = args.get("n").and_then(Value::as_i64).unwrap_or(3);
     let best_of = truthy(args.get("best_of"));
-    let mut run = Runner::new(data, fmt, args)?;
+    let mut run = Runner::new(data, fmt, args, desk)?;
     let (na, nb) = (name(&a), name(&b));
     for i in 0..n {
-        run.play(&a, &b, &format!("Match {}", i + 1), false, None)?;
+        run.play(&a, &b, &format!("Match {}", i + 1), false, None).await?;
         let w = wins(&run.cards);
         let (wa, wb) = (w.get(&na).copied().unwrap_or(0), w.get(&nb).copied().unwrap_or(0));
         if best_of && (wa - wb).abs() > n - i - 1 {
@@ -532,8 +566,8 @@ fn seeded(tables: &Tables, labels: &[String], per: &[usize]) -> Vec<(String, Str
 }
 
 /// `_round_robin`: rounds of single round robins, each side at home in about half its games.
-fn round_robin(
-    run: &mut Runner,
+async fn round_robin(
+    run: &mut Runner<'_>,
     by_name: &IndexMap<String, Value>,
     labels: &[String],
     lists: &[Vec<String>],
@@ -550,7 +584,8 @@ fn round_robin(
                     } else {
                         (y, x)
                     };
-                    run.play(&by_name[home], &by_name[away], &stage_of(label), false, None)?;
+                    run.play(&by_name[home], &by_name[away], &stage_of(label), false, None)
+                        .await?;
                 }
             }
         }
@@ -693,8 +728,8 @@ struct KoOut {
 
 /// One knockout match: the higher-ranked side goes through if nothing else settles it.
 #[allow(clippy::too_many_arguments)]
-fn ko_match(
-    run: &mut Runner,
+async fn ko_match(
+    run: &mut Runner<'_>,
     by_name: &IndexMap<String, Value>,
     rank: &IndexMap<String, usize>,
     ko: &mut Vec<Value>,
@@ -711,7 +746,7 @@ fn ko_match(
         format!("{prefix} {first}{}", cs.as_str())
     };
     let higher = if rank[t2] < rank[t1] { t2 } else { t1 };
-    let c = run.play(&by_name[t1], &by_name[t2], &stage, true, Some(higher))?;
+    let c = run.play(&by_name[t1], &by_name[t2], &stage, true, Some(higher)).await?;
     let (w, l) = (name_of(&c["result"]["winner"]), name_of(&c["result"]["loser"]));
     ko.push(
         json!({"stage": stage, "match_no": c["match_no"], "teams": [t1, t2], "winner": w,
@@ -727,8 +762,8 @@ fn rank_of(seeds: &[(String, String)]) -> IndexMap<String, usize> {
 /// `_knockouts`: the knockout stage after a league stage. extra: qualifiers from elsewhere (the Plate), seeded
 /// below everyone from these groups; prefix names the stages ("Plate" -> "Plate final").
 #[allow(clippy::too_many_arguments)]
-fn knockouts(
-    run: &mut Runner,
+async fn knockouts(
+    run: &mut Runner<'_>,
     by_name: &IndexMap<String, Value>,
     tables: &Tables,
     labels: &[String],
@@ -777,7 +812,11 @@ fn knockouts(
             .zip(&per)
             .map(|(l, k)| (l, tables[l].iter().take(*k).map(|r| name_of(&r["team"])).collect()))
             .collect();
-        let mut km = |a: &str, b: &str, st: &str| ko_match(run, by_name, &rank, ko, prefix, a, b, st);
+        macro_rules! km {
+            ($a:expr, $b:expr, $st:expr) => {
+                ko_match(run, by_name, &rank, ko, prefix, $a, $b, $st).await?
+            };
+        }
         let first = &q[&labels[0]];
         let (c, r) = match knockout {
             "final" => {
@@ -786,7 +825,7 @@ fn knockouts(
                 } else {
                     (first[0].clone(), q[&labels[1]][0].clone())
                 };
-                km(&f1, &f2, "Final")?
+                km!(&f1, &f2, "Final")
             }
             "semis" => {
                 let ps: Vec<(String, String)> = if labels.len() == 1 {
@@ -811,16 +850,16 @@ fn knockouts(
                     let s: Vec<String> = allq.iter().take(4).map(|r| name_of(&r["team"])).collect();
                     vec![(s[0].clone(), s[3].clone()), (s[1].clone(), s[2].clone())]
                 };
-                let (w1, _) = km(&ps[0].0, &ps[0].1, "Semi-final 1")?;
-                let (w2, _) = km(&ps[1].0, &ps[1].1, "Semi-final 2")?;
-                km(&w1, &w2, "Final")?
+                let (w1, _) = km!(&ps[0].0, &ps[0].1, "Semi-final 1");
+                let (w2, _) = km!(&ps[1].0, &ps[1].1, "Semi-final 2");
+                km!(&w1, &w2, "Final")
             }
             _ => {
                 let s = first;
-                let (w_q1, l_q1) = km(&s[0], &s[1], "Qualifier 1")?;
-                let (w_el, _) = km(&s[2], &s[3], "Eliminator")?;
-                let (w_q2, _) = km(&l_q1, &w_el, "Qualifier 2")?;
-                km(&w_q1, &w_q2, "Final")?
+                let (w_q1, l_q1) = km!(&s[0], &s[1], "Qualifier 1");
+                let (w_el, _) = km!(&s[2], &s[3], "Eliminator");
+                let (w_q2, _) = km!(&l_q1, &w_el, "Qualifier 2");
+                km!(&w_q1, &w_q2, "Final")
             }
         };
         (out.champion, out.runner_up) = (c.into(), r.into());
@@ -854,7 +893,7 @@ fn knockouts(
             let prelim = pairs(&seeds[d..], &plan);
             for (i, (a, b)) in prelim.iter().enumerate() {
                 let st = format!("Preliminary quarter-final {}", i + 1);
-                let (w, _) = ko_match(run, by_name, &rank, ko, prefix, a, b, &st)?;
+                let (w, _) = ko_match(run, by_name, &rank, ko, prefix, a, b, &st).await?;
                 seeds[d + i] = (w.clone(), group_of[&w].clone());
                 rank.insert(w, d + i);
             }
@@ -873,7 +912,8 @@ fn knockouts(
                     a,
                     b,
                     &format!("Quarter-final {}", i + 1),
-                )?
+                )
+                .await?
                 .0,
             );
         }
@@ -885,11 +925,11 @@ fn knockouts(
             }
         };
         let (a, b) = tie(&w[0], &w[1]);
-        let (w1, _) = ko_match(run, by_name, &rank, ko, prefix, &a, &b, "Semi-final 1")?;
+        let (w1, _) = ko_match(run, by_name, &rank, ko, prefix, &a, &b, "Semi-final 1").await?;
         let (a, b) = tie(&w[2], &w[3]);
-        let (w2, _) = ko_match(run, by_name, &rank, ko, prefix, &a, &b, "Semi-final 2")?;
+        let (w2, _) = ko_match(run, by_name, &rank, ko, prefix, &a, &b, "Semi-final 2").await?;
         let (a, b) = tie(&w1, &w2);
-        let (c, r) = ko_match(run, by_name, &rank, ko, prefix, &a, &b, "Final")?;
+        let (c, r) = ko_match(run, by_name, &rank, ko, prefix, &a, &b, "Final").await?;
         (out.champion, out.runner_up) = (c.into(), r.into());
         return Ok(out);
     }
@@ -903,7 +943,7 @@ fn knockouts(
     let sl_lists = vec![la, lb];
     let sl_labels = vec!["Super League A".to_string(), "Super League B".to_string()];
     let start = run.cards.len();
-    round_robin(run, by_name, &sl_labels, &sl_lists, 1, |l| l.to_string())?;
+    round_robin(run, by_name, &sl_labels, &sl_lists, 1, |l| l.to_string()).await?;
     let sl_tables = make_tables(&run.cards[start..], &sl_labels, &sl_lists, win_points);
     out.super_league = sl_tables
         .iter()
@@ -918,7 +958,7 @@ fn knockouts(
         let xk = (-int(&x["points"]), -nrr(x));
         let yk = (-int(&y["points"]), -nrr(y));
         let (f1, f2) = if xk <= yk { (x, y) } else { (y, x) };
-        ko_match(run, by_name, &rank, ko, prefix, &team(f1), &team(f2), "Final")?
+        ko_match(run, by_name, &rank, ko, prefix, &team(f1), &team(f2), "Final").await?
     } else {
         let (w1, _) = ko_match(
             run,
@@ -929,7 +969,8 @@ fn knockouts(
             &team(&a[0]),
             &team(&b[1]),
             "Semi-final 1",
-        )?;
+        )
+        .await?;
         let (w2, _) = ko_match(
             run,
             by_name,
@@ -939,8 +980,9 @@ fn knockouts(
             &team(&b[0]),
             &team(&a[1]),
             "Semi-final 2",
-        )?;
-        ko_match(run, by_name, &rank, ko, prefix, &w1, &w2, "Final")?
+        )
+        .await?;
+        ko_match(run, by_name, &rank, ko, prefix, &w1, &w2, "Final").await?
     };
     (out.champion, out.runner_up) = (c.into(), r.into());
     Ok(out)
@@ -963,6 +1005,10 @@ fn tables_json(t: &Tables) -> Map<String, Value> {
 /// `play_tournament`: a league stage (round robin, `rounds` times, optionally in groups), then knockouts; with
 /// `plate`, a second division played in the same run.
 pub fn play_tournament(data: &Data, args: &Value) -> Result<Value, String> {
+    start_tournament(data, args)?.finish(|_| Default::default())
+}
+
+async fn tournament(data: &Data, args: &Value, desk: Desk) -> Result<Value, String> {
     let fmt_name = args.get("fmt").and_then(Value::as_str).unwrap_or("t20");
     let fmt = Fmt::parse(fmt_name).ok_or_else(|| format!("unknown format {fmt_name:?}"))?;
     let knockout = args.get("knockout").and_then(Value::as_str).unwrap_or("semis");
@@ -1000,8 +1046,8 @@ pub fn play_tournament(data: &Data, args: &Value) -> Result<Value, String> {
     let rounds = args.get("rounds").and_then(Value::as_i64).unwrap_or(1);
     let win_points = args.get("win_points").and_then(Value::as_i64).unwrap_or(2);
     let advance = args.get("advance").filter(|v| !v.is_null());
-    let mut run = Runner::new(data, fmt, args)?;
-    round_robin(&mut run, &by_name, &labs, &lists, rounds, |l| group_stage(l, false))?;
+    let mut run = Runner::new(data, fmt, args, desk)?;
+    round_robin(&mut run, &by_name, &labs, &lists, rounds, |l| group_stage(l, false)).await?;
     let tabs = make_tables(&run.cards, &labs, &lists, win_points);
     let mut ko = Vec::new();
     let mut plate_out = None;
@@ -1014,7 +1060,8 @@ pub fn play_tournament(data: &Data, args: &Value) -> Result<Value, String> {
         let p_rounds = p.get("rounds").and_then(Value::as_i64).unwrap_or(rounds);
         round_robin(&mut run, &by_name, &p_labels, &p_lists, p_rounds, |l| {
             group_stage(l, true)
-        })?;
+        })
+        .await?;
         let p_tables = make_tables(&run.cards[start..], &p_labels, &p_lists, win_points);
         let n_up = p.get("advance").and_then(Value::as_u64).unwrap_or(0) as usize;
         if n_up > 0 {
@@ -1036,7 +1083,8 @@ pub fn play_tournament(data: &Data, args: &Value) -> Result<Value, String> {
             &mut p_ko,
             &[],
             "Plate",
-        )?;
+        )
+        .await?;
         let groups: Map<String, Value> = p_labels.iter().cloned().zip(p_lists.iter().map(|l| json!(l))).collect();
         plate_out = Some(
             json!({"teams": p_names, "groups": groups, "tables": tables_json(&p_tables),
@@ -1047,7 +1095,8 @@ pub fn play_tournament(data: &Data, args: &Value) -> Result<Value, String> {
     }
     let res = knockouts(
         &mut run, &by_name, &tabs, &labs, knockout, advance, win_points, &mut ko, &plate_q, "",
-    )?;
+    )
+    .await?;
     let stats = tournament_stats(&run.cards, &wins(&run.cards));
     let pos = stats["mvp"]["official"].get(0).cloned().unwrap_or(Value::Null);
     let groups: Map<String, Value> = labs.iter().cloned().zip(lists.iter().map(|l| json!(l))).collect();

@@ -55,17 +55,6 @@ fn t20i_xi_seeds_1_and_2_match_golden() {
 }
 
 #[test]
-fn a_person_captaining_is_refused_until_phase_6() {
-    let data = Data::new(Dir(PathBuf::from(DATA)));
-    let spec: MatchSpec = serde_json::from_value(json!({
-        "team_a": xi("India T20 2024"), "team_b": xi("Australia T20 2024"), "fmt": "t20",
-        "comp": "t20i_full", "year": 2024, "seed": 1, "control": {"India T20 2024": {}},
-    }))
-    .unwrap();
-    assert!(Match::new(&data, &spec).is_err());
-}
-
-#[test]
 fn squads_rain_and_weaker_captains_match_golden() {
     let data = Data::new(Dir(PathBuf::from(DATA)));
     let sq = |n: &str| {

@@ -1,6 +1,6 @@
 //! Captaincy decisions valued in runs (engine/judge.py), for weaker computer captains: a "loose" captain sometimes
-//! picks another option, the better ones more often (softmax over these values). The captaincy report (a person's
-//! decisions valued) comes with phase 6.
+//! picks another option, the better ones more often (softmax over these values); and the captaincy report, a person's
+//! decisions valued.
 
 use crate::captain::{Pid, Quota, bowling_cost, wicket_value};
 use crate::data::{BaselineRates, Fmt, Player, phase_at};
@@ -8,6 +8,8 @@ use crate::impact::{Cache, Cx};
 use crate::py;
 use crate::pymath;
 use crate::pyrand::PyRandom;
+use indexmap::IndexMap;
+use serde_json::{Value, json};
 use std::collections::HashMap;
 
 /// (chance of a loose decision, softmax temperature in runs) of a level, or None for an expert (or unknown) one.
@@ -207,4 +209,43 @@ pub fn pick<K: Copy>(values: &[(K, f64)], temp: f64, rng: &mut PyRandom) -> Opti
         }
     }
     values.last().map(|v| v.0)
+}
+
+/// `season_report`: the captaincy entries of `team` summed over its matches: per decision kind, the number of calls,
+/// how many differed from the computer's and the runs they were worth, with the runs per win to read it as wins. Null
+/// if the side was not captained.
+pub fn season_report(cards: &[Value], team: &str) -> Value {
+    let mut kinds: IndexMap<&str, (i64, i64, f64, i64)> = IndexMap::new();
+    let (mut matches, mut per, mut total) = (0, Vec::new(), 0.0);
+    for c in cards {
+        let Some(log) = c["captaincy"][team].as_array() else {
+            continue;
+        };
+        matches += 1;
+        per.push(c["runs_per_win"].as_f64().unwrap_or(0.0));
+        for d in log {
+            let k = kinds.entry(d["kind"].as_str().unwrap_or("")).or_default();
+            k.0 += 1;
+            k.1 += i64::from(d["changed"] == true);
+            if let Some(x) = d["delta"].as_f64() {
+                k.2 += x;
+                k.3 += 1;
+                total += x;
+            }
+        }
+    }
+    if matches == 0 {
+        return Value::Null;
+    }
+    let kinds: serde_json::Map<String, Value> = kinds
+        .into_iter()
+        .map(|(k, (calls, changed, runs, valued))| {
+            let v = json!({"calls": calls, "changed": changed, "runs": py::round(runs, 1), "valued": valued});
+            (k.to_string(), v)
+        })
+        .collect();
+    let per_win = py::sum(per.iter().copied()) / per.len() as f64;
+    json!({"team": team, "matches": matches, "kinds": kinds, "runs": py::round(total, 1),
+           "runs_per_win": py::round(per_win, 1),
+           "wins": (per_win != 0.0).then(|| py::round(total / per_win, 2))})
 }

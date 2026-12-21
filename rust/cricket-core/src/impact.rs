@@ -17,7 +17,7 @@ use std::collections::HashMap;
 /// runs per over below average for overs the side can't cover with real bowlers
 const UNFILLED: f64 = -3.0;
 /// substitutes named at the toss
-const N_SUBS: usize = 5;
+pub const N_SUBS: usize = 5;
 /// scenarios used to value an XI
 const N_SCEN: usize = 80;
 
@@ -126,7 +126,7 @@ impl Cx<'_> {
         py::sum(vs.iter().enumerate().map(|(k, v)| v * sb[k.min(sb.len() - 1)]))
     }
 
-    fn allowed(&self, players: &[Pid], max_os: Option<i64>, out: Pid, inn: Pid) -> bool {
+    pub fn allowed(&self, players: &[Pid], max_os: Option<i64>, out: Pid, inn: Pid) -> bool {
         let Some(m) = max_os else {
             return true;
         };

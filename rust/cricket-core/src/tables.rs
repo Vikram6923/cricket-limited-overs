@@ -398,7 +398,7 @@ pub struct Delivery {
     pub spread: Keyed<DeliverySpread>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DeliveryWide {
     pub wide: Vec<f64>,

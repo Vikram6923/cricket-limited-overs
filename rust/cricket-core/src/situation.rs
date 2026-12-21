@@ -3,10 +3,12 @@
 //! Python passes the multipliers as a dict whose missing keys read as 1.0; `Mult` keeps which keys are present,
 //! because the depth trend multiplies only the keys a dict already has.
 
+use crate::ballmodel::{CONTACTS, FEET, HandBall};
 use crate::data::{Data, Fmt, Player};
 use crate::py;
 use crate::pymath;
-use crate::tables::{Depth, Situation as Tables};
+use crate::tables::{Aggression, Depth, Situation as Tables};
+use serde_json::{Map, Value, json};
 
 /// The keys a multiplier dict can have.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -78,6 +80,154 @@ pub fn bat_quality(p: &Player, tail: f64) -> f64 {
     }
 }
 
+/// The middle of the 9-bar dials: the engine's own intent.
+pub const NORMAL_BARS: i64 = 5;
+
+/// `SHOT_BARS`: the bars a shot's intent sets.
+pub fn shot_bars(intent: &str) -> Option<i64> {
+    match intent {
+        "leave" => Some(1),
+        "block" => Some(2),
+        "ground" => Some(5),
+        "loft" => Some(8),
+        _ => None,
+    }
+}
+
+const GUESSES: [&str; 4] = ["yorker", "full", "good", "short"];
+const BALL_KINDS: [&str; 18] = [
+    "stock", "outswing", "inswing", "offcut", "legcut", "slower", "bouncer", "yorker", "offbreak", "legbreak", "arm",
+    "googly", "top", "flipper", "doosra", "carrom", "flat", "flight",
+];
+
+/// Python's `float(v)` of a value from an answer (None where it raises).
+pub fn py_float(v: Option<&Value>) -> Option<f64> {
+    match v? {
+        Value::Number(n) => n.as_f64(),
+        Value::Bool(b) => Some(f64::from(u8::from(*b))),
+        Value::String(s) => s.trim().parse().ok(),
+        _ => None,
+    }
+}
+
+/// Python's `int(v)` of a value from an answer (None where it raises).
+pub fn py_int(v: Option<&Value>) -> Option<i64> {
+    match v? {
+        Value::Number(n) => n.as_i64().or_else(|| n.as_f64().map(|x| x as i64)),
+        Value::Bool(b) => Some(i64::from(*b)),
+        Value::String(s) => s.trim().parse().ok(),
+        _ => None,
+    }
+}
+
+/// A shot the person played, checked (`shot_of`): the record as Python keeps it, read through its fields.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Shot(pub Value);
+
+impl Shot {
+    /// A shot from an answer; None if absent or malformed.
+    pub fn from_answer(a: Option<&Value>) -> Option<Shot> {
+        let a = a?.as_object()?;
+        let intent = a.get("intent")?.as_str().filter(|i| shot_bars(i).is_some())?;
+        let q = match a.get("q") {
+            None => 0.0,
+            v => py_float(v)?,
+        };
+        if !q.is_finite() {
+            return None;
+        }
+        let mut out = Map::new();
+        out.insert("intent".into(), intent.into());
+        out.insert("q".into(), py::round(py::min2(1.0, py::max2(-1.0, q)), 3).into());
+        let text = |k: &str, of: &[&str]| a.get(k).and_then(Value::as_str).filter(|v| of.contains(v));
+        let contact = text("contact", &CONTACTS).filter(|c| intent != "leave" || *c == "pad_out");
+        if let Some(c) = contact {
+            out.insert("contact".into(), c.into());
+        }
+        if a.get("lbw") == Some(&Value::Bool(false)) && contact != Some("pad_out") {
+            out.insert("lbw".into(), false.into());
+        }
+        if contact.is_some()
+            && let Some(f) = text("feet", &FEET)
+        {
+            out.insert("feet".into(), f.into());
+        }
+        if let Some(Value::Bool(w)) = a.get("wide") {
+            out.insert("wide".into(), (*w).into());
+        }
+        if let Some(g) = text("guess", &GUESSES) {
+            out.insert("guess".into(), g.into());
+        }
+        if let Some(ang) = py_float(a.get("angle")).filter(|x| x.is_finite()) {
+            out.insert(
+                "angle".into(),
+                py::round(py::modulo_f(ang + 180.0, 360.0) - 180.0, 1).into(),
+            );
+        }
+        Some(Shot(Value::Object(out)))
+    }
+
+    pub fn text(&self, k: &str) -> Option<&str> {
+        self.0.get(k).and_then(Value::as_str)
+    }
+
+    pub fn flag(&self, k: &str) -> Option<bool> {
+        self.0.get(k).and_then(Value::as_bool)
+    }
+
+    pub fn bars(&self) -> i64 {
+        self.text("intent").and_then(shot_bars).expect("a checked intent")
+    }
+
+    /// `shot_q`: the quality that moves the odds: q off the middle (or with no contact said), else 0.
+    pub fn quality(&self) -> f64 {
+        match self.text("contact") {
+            None | Some("middle") => self.0["q"].as_f64().unwrap_or(0.0),
+            _ => 0.0,
+        }
+    }
+}
+
+/// `_num`: a number from an answer held to its range (None if it is not one).
+fn held(v: Option<&Value>, lo: f64, hi: f64, nd: u32) -> Option<f64> {
+    let x = py_float(v).filter(|x| x.is_finite())?;
+    Some(py::round(py::min2(hi, py::max2(lo, x)), nd))
+}
+
+/// `ball_of`: a ball the person bowled, from an answer, checked and clamped: the record as Python keeps it, and what
+/// the engine needs of it.
+pub fn ball_of(a: Option<&Value>) -> Option<(Value, HandBall)> {
+    let a = a?.as_object()?;
+    let kind = a.get("kind")?.as_str().filter(|k| BALL_KINDS.contains(k))?;
+    let y = held(a.get("y"), -3.0, 25.0, 3)?;
+    let line = held(a.get("line"), -2.0, 2.0, 3)?;
+    let speed = held(a.get("speed"), 40.0, 170.0, 1)?;
+    let yes = |k: &str| a.get(k) == Some(&Value::Bool(true));
+    let (nb, spin) = (yes("nb"), yes("spin"));
+    // the speed's limits are ints in Python, and a clamped speed is the limit itself
+    let shown = match py_float(a.get("speed")) {
+        Some(x) if x > 40.0 && x < 170.0 => json!(speed),
+        _ => json!(speed as i64),
+    };
+    let q = held(a.get("q"), -1.0, 1.0, 3).filter(|q| *q != 0.0).unwrap_or(0.0);
+    let mut out = json!({"kind": kind, "y": y, "line": line, "speed": shown, "q": q, "nb": nb, "spin": spin});
+    if let Some(aim) = a.get("aim").and_then(Value::as_object)
+        && let (Some(ay), Some(al)) = (held(aim.get("y"), -3.0, 25.0, 3), held(aim.get("line"), -2.0, 2.0, 3))
+    {
+        out["aim"] = json!({"y": ay, "line": al});
+    }
+    Some((
+        out,
+        HandBall {
+            y,
+            line,
+            speed,
+            nb,
+            spin,
+        },
+    ))
+}
+
 const PACE: [&str; 4] = ["fast", "fast_medium", "medium_fast", "medium"];
 
 /// `Situation`.
@@ -85,6 +235,7 @@ pub struct Situation<'d> {
     pub fmt: Fmt,
     t: &'d Tables,
     depth: Option<&'d Depth>,
+    aggression: Option<&'d Aggression>,
     metrics: Vec<MultKey>,
     n: i64,
     overs: i64,
@@ -100,6 +251,7 @@ impl<'d> Situation<'d> {
             fmt,
             t,
             depth: data.depth(fmt),
+            aggression: data.aggression(fmt),
             metrics: t
                 .metrics
                 .iter()
@@ -211,6 +363,74 @@ impl<'d> Situation<'d> {
             out.set(key, v * f);
         }
         out
+    }
+
+    /// `with_aggression`: x the aggression dials, 1-9 bars, 5 = as real sides play this situation.
+    pub fn with_aggression(&self, mult: &Mult, phase: &str, bat_bars: i64, bowl_bars: i64) -> Mult {
+        if bat_bars == NORMAL_BARS && bowl_bars == NORMAL_BARS {
+            return *mult;
+        }
+        let Some(a) = self.aggression else {
+            return *mult;
+        };
+        let r = a.phases.get(phase).expect("a phase of the format");
+        let (sl, step) = (&r.slope, r.step);
+        let db = step * (bat_bars - NORMAL_BARS) as f64;
+        let dw = step * a.bowl_share * (bowl_bars - NORMAL_BARS) as f64;
+        // wickets per unit of runs: attack below par, contain above
+        let c = sl.wkt
+            * if dw > 0.0 {
+                1.0 - a.bowl_edge
+            } else {
+                1.0 + a.contain_edge
+            };
+        let lr = db + dw;
+        let f = [
+            (MultKey::Runs, pymath::exp(lr)),
+            (MultKey::Wkt, pymath::exp(sl.wkt * db + c * dw)),
+            (MultKey::Dot, pymath::exp(sl.dot * lr)),
+            (MultKey::Four, pymath::exp(sl.four * lr)),
+            (MultKey::Six, pymath::exp(sl.six * lr)),
+            // the bowler's plan doesn't run batters out
+            (MultKey::RunOut, pymath::exp(sl.run_out * db)),
+        ];
+        let mut out = *mult;
+        for (k, x) in f {
+            out.set(k, mult.get(k) * x);
+        }
+        out
+    }
+
+    /// `with_shot`: x how well a played shot was timed and aimed, q in [-1, 1].
+    pub fn with_shot(mult: &Mult, q: f64) -> Mult {
+        let mut out = *mult;
+        if q != 0.0 {
+            for (k, b) in [
+                (MultKey::Wkt, -0.9),
+                (MultKey::Four, 0.6),
+                (MultKey::Six, 0.6),
+                (MultKey::Runs, 0.3),
+                (MultKey::Dot, -0.35),
+            ] {
+                out.set(k, out.get(k) * pymath::exp(b * q));
+            }
+        }
+        out
+    }
+
+    /// `settled`: how settled a batter is, 0-1.
+    pub fn settled(&self, balls: i64) -> f64 {
+        let t = self.t;
+        let j = self.metrics.iter().position(|m| *m == MultKey::Runs).expect("runs");
+        let r: Vec<f64> = t.settle.iter().map(|row| row[j]).collect();
+        let best = |v: &[f64]| v.iter().copied().fold(f64::NEG_INFINITY, py::max2);
+        let x = best(&r[..=py::bisect_left(&t.settle_edges, balls as f64, 0, t.settle_edges.len())]);
+        let (lo, hi) = (r[0], best(&r));
+        if hi <= lo {
+            1.0
+        } else {
+            py::min2(1.0, py::max2(0.0, (x - lo) / (hi - lo)))
+        }
     }
 
     /// `with_matchup`: x batting-hand / bowling-kind matchup.

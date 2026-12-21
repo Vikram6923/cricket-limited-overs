@@ -130,6 +130,66 @@ impl Domestic {
     }
 }
 
+/// `"%g" % x` for the averages shown: up to 6 significant digits, no trailing zeros.
+fn fmt_g(x: f64) -> String {
+    let e = format!("{x:.5e}");
+    let exp: i32 = e.split_once('e').and_then(|(_, e)| e.parse().ok()).unwrap_or(0);
+    let s = format!("{x:.*}", (5 - exp).max(0) as usize);
+    if s.contains('.') {
+        s.trim_end_matches('0').trim_end_matches('.').to_string()
+    } else {
+        s
+    }
+}
+
+/// `domestic_line`: his domestic record that informs a format, as the captain sees it.
+fn domestic_line(data: &Data, fmt: Fmt, pid: &str) -> Option<String> {
+    let first_class = domestic_col(fmt)? == "first_class";
+    let st = data.styles().get(pid)?;
+    let col = if first_class {
+        st.first_class.as_ref()
+    } else {
+        st.list_a.as_ref()
+    }?;
+    let nz = |x: Option<f64>| x.filter(|v| *v != 0.0);
+    let (m, avg) = (
+        nz(num(col.matches.as_ref(), false)),
+        nz(num(col.bat_avg.as_ref(), true)),
+    );
+    let (wk, bav) = (nz(num(col.wkts.as_ref(), false)), nz(num(col.bowl_avg.as_ref(), true)));
+    let mut bits = Vec::new();
+    if let Some(a) = avg {
+        bits.push(format!("avg {}", fmt_g(a)));
+    }
+    if let (Some(w), Some(b)) = (wk, bav) {
+        bits.push(format!("{} wkts at {}", w as i64, fmt_g(b)));
+    }
+    if bits.is_empty() {
+        return None; // matches alone say nothing
+    }
+    if let Some(m) = m {
+        bits.insert(0, format!("{} m", m as i64));
+    }
+    let label = if first_class { "First-class" } else { "List A" };
+    Some(format!("{label}: {}", bits.join(", ")))
+}
+
+/// `estimate_info`: for a captain's player card: the format his figures are estimated from (null: his own record), and
+/// the domestic record that informed them.
+pub fn estimate_info(data: &Data, fmt: Fmt, p: &crate::data::Player) -> Vec<(&'static str, Value)> {
+    let label = match p.estimated_from.as_deref().filter(|s| !s.is_empty()) {
+        None => return vec![("est", Value::Null)],
+        Some("t20") => "T20",
+        Some("odi") => "ODI",
+        Some("test") => "Test",
+        Some(x) => x,
+    };
+    vec![
+        ("est", label.into()),
+        ("dom", domestic_line(data, fmt, &p.id).map_or(Value::Null, Value::from)),
+    ]
+}
+
 pub fn domestic(data: &Data, fmt: Fmt, pid: &str, rec: Option<&Rec>) -> Domestic {
     let Some(colname) = domestic_col(fmt) else {
         return Domestic::default();

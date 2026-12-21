@@ -19,6 +19,11 @@
 //!                                    "team_a" and "team_b"), one JSON result a line on stdout
 //!     cricket tournament [--data DIR]
 //!                                    play tournaments: one JSON line of play_tournament's arguments, one result
+//!     cricket captain [--data DIR]   play with people captaining: one JSON line a run on stdin, {"call": "match",
+//!                                    "series" or "tournament", "args": {.., "control": {team: {"manual": [kinds]}}},
+//!                                    "answers": [{"choice", "auto", "skip"}, ..]}; out, one JSON line a question as
+//!                                    it is asked ({"context", "q"}), answered in order (the computer's choice when
+//!                                    the answers run out), then {"reports", "result"} (scripts/rust_captain.py compares)
 //!     cricket history [--data DIR]   historical teams: one JSON line a call on stdin, {"fmt", "nation", "y1",
 //!                                    "y2", "size", "name", "years_mode"} for a team, or without "nation" for the
 //!                                    nations of the period; one JSON line out ({"error": ...} if Python raises)
@@ -41,7 +46,7 @@ use std::process::ExitCode;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Instant;
 
-const USAGE: &str = "usage: cricket version | players [--data DIR] | load [--data DIR] [--repeat N] [--tsv] | play [--data DIR] [--trace FILE] [--time] | series [--data DIR] | tournament [--data DIR] | history [--data DIR] | render | run CONFIG [--seed N] [--data DIR] [--json]";
+const USAGE: &str = "usage: cricket version | players [--data DIR] | load [--data DIR] [--repeat N] [--tsv] | play [--data DIR] [--trace FILE] [--time] | series [--data DIR] | tournament [--data DIR] | captain [--data DIR] | history [--data DIR] | render | run CONFIG [--seed N] [--data DIR] [--json]";
 
 // ------------------------------------------------------------------------------------------------ heap counter
 
@@ -325,6 +330,61 @@ fn competition(
     Ok(())
 }
 
+/// `captain`: runs with people captaining, their answers given beforehand.
+fn captain(dir: &Path) -> Result<(), String> {
+    use cricket_core::control::{Answer, Run, Step};
+    use serde_json::{Value, json};
+    /// Play to the end, writing every question.
+    fn drive<T>(mut run: Run<T>, answers: Vec<Answer>, out: &mut impl Write) -> Result<T, String> {
+        let mut answers = answers.into_iter();
+        let mut next = Vec::new();
+        loop {
+            match run.step(std::mem::take(&mut next))? {
+                Step::Ask(qs) => {
+                    for q in qs {
+                        writeln!(out, "{}", json!({"context": run.context(), "q": q.q})).map_err(|e| e.to_string())?;
+                        next.push(answers.next().unwrap_or_default());
+                    }
+                }
+                Step::Played(_) => {}
+                Step::Done(r) => return Ok(r),
+            }
+        }
+    }
+    let data = Data::new(DirSource(dir.to_path_buf()));
+    let mut out = BufWriter::new(std::io::stdout().lock());
+    for (k, line) in std::io::stdin().lock().lines().enumerate() {
+        let line = line.map_err(|e| e.to_string())?;
+        if line.trim().is_empty() {
+            continue;
+        }
+        let bad = |e: serde_json::Error| format!("line {k}: {e}");
+        let mut l: Value = serde_json::from_str(&line).map_err(bad)?;
+        let answers: Vec<Answer> = serde_json::from_value(l["answers"].take()).map_err(bad)?;
+        let args = l["args"].take();
+        let people = args["control"].clone();
+        let res = match l["call"].as_str() {
+            Some("match") => {
+                let spec: MatchSpec = serde_json::from_value(args).map_err(bad)?;
+                drive(cricket_core::r#match::start_match(&data, &spec)?, answers, &mut out)?
+            }
+            Some("series") => drive(tournament::start_series(&data, &args)?, answers, &mut out)??,
+            Some("tournament") => drive(tournament::start_tournament(&data, &args)?, answers, &mut out)??,
+            c => return Err(format!("line {k}: unknown call {c:?}")),
+        };
+        let mut last = json!({});
+        if let (Some(cards), Some(people)) = (res["matches"].as_array(), people.as_object()) {
+            last["reports"] = people
+                .keys()
+                .map(|t| cricket_core::judge::season_report(cards, t))
+                .collect();
+        }
+        last["result"] = res;
+        writeln!(out, "{last}").map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
 /// `history`: historical teams and the nations of a period (engine/history.py).
 fn history(dir: &Path) -> Result<(), String> {
     use cricket_core::history::{IntlYears, MIN_PLAYERS, SQUAD_SIZE};
@@ -421,6 +481,7 @@ fn main() -> ExitCode {
         }),
         Some("series") => data_dir(&args).and_then(|d| competition(&d, tournament::play_series)),
         Some("tournament") => data_dir(&args).and_then(|d| competition(&d, tournament::play_tournament)),
+        Some("captain") => data_dir(&args).and_then(|d| captain(&d)),
         Some("run") => data_dir(&args).and_then(|d| run_config(&d, &args)),
         Some("render") => render(),
         Some("history") => data_dir(&args).and_then(|d| history(&d)),

@@ -1,5 +1,5 @@
-//! The per-delivery outcome model (engine/ballmodel.py), as the computer plays it: no shot, contact or hand-bowled
-//! ball yet (those come with the captaincy port, phase 6).
+//! The per-delivery outcome model (engine/ballmodel.py), with what a person playing by hand can say about a ball: where
+//! it met the bat and where the batter's feet were (`given`), and where a ball they bowled went (`bowled`).
 //!
 //! The draws are Python's, in Python's order: one `random()` for wide / no-ball / legal, one for the outcome
 //! (walking the outcomes in the dict's order), then one for the dismissal kind, the run-out's runs and end, or the
@@ -7,9 +7,10 @@
 
 use crate::data::{BaselineRates, Metrics, Player};
 use crate::py;
+use crate::pymath;
 use crate::pyrand::PyRandom;
 use crate::situation::{Mult, MultKey};
-use crate::tables::{Basics, NoBall};
+use crate::tables::{Basics, Delivery, DeliveryWide, Keyed, NoBall};
 
 /// The dismissal kinds of the dismissal mix (`DISMISSALS`), plus the run out.
 pub const DISMISSALS: [&str; 7] = [
@@ -115,6 +116,412 @@ pub fn pick<K: Copy>(rng: &mut PyRandom, dist: impl IntoIterator<Item = (K, f64)
     last.expect("a distribution with outcomes")
 }
 
+// ------------------------------------------------------------------------------------------------ a ball played by hand
+
+/// A missed ball that ball tracking would give out lbw, as a share of the dots (`PAD_OUT`).
+const PAD_OUT: f64 = 0.036;
+/// Where a played ball met the bat (`CONTACTS`).
+pub const CONTACTS: [&str; 4] = ["middle", "edge", "miss", "pad_out"];
+/// Where the batter's feet were (`FEET`).
+pub const FEET: [&str; 4] = ["in", "out", "leg", "off"];
+
+/// `CONTACT_GIVEN`: P(contact | outcome).
+fn contact_given(outcome: &str, contact: &str) -> f64 {
+    match (outcome, contact) {
+        ("0", "middle") => 0.59,
+        ("0", "edge") => 0.11,
+        ("0", "miss") => 0.30 - PAD_OUT,
+        ("0", "pad_out") => PAD_OUT,
+        ("1" | "2", "middle") => 0.86,
+        ("1" | "2", "edge") => 0.14,
+        ("3" | "4", "middle") => 0.88,
+        ("3" | "4", "edge") => 0.12,
+        ("6", "middle") => 0.98,
+        ("6", "edge") => 0.02,
+        ("RO", "middle") => 0.9,
+        ("RO", "edge") => 0.1,
+        _ => 0.0,
+    }
+}
+
+/// `CONTACT_KIND`: P(contact | dismissal).
+fn contact_kind(kind: &str, contact: &str) -> f64 {
+    match (kind, contact) {
+        ("bowled", "middle") => 0.05,
+        ("bowled", "edge") => 0.35,
+        ("bowled", "miss") => 0.6,
+        ("lbw", "pad_out") => 1.0,
+        ("caught_fielder", "middle") => 0.7,
+        ("caught_fielder", "edge") => 0.3,
+        ("caught_keeper", "middle") => 0.08,
+        ("caught_keeper", "edge") => 0.92,
+        ("caught_bowler", "middle") => 0.65,
+        ("caught_bowler", "edge") => 0.35,
+        ("stumped", "miss") => 1.0,
+        ("hit_wicket", "middle") => 1.0,
+        _ => 0.0,
+    }
+}
+
+/// `FEET_KIND`: how the batter's feet change a kind of dismissal.
+fn feet_kind(feet: Option<&str>, kind: &str) -> f64 {
+    match (feet, kind) {
+        (Some("in"), "stumped") => 0.2,
+        (Some("out"), "stumped") => 4.0,
+        (Some("leg" | "off"), "stumped") => 0.4,
+        (Some("leg"), "bowled") => 1.5,
+        _ => 1.0,
+    }
+}
+
+const REPEAT_TOL: f64 = 2.0;
+const REPEAT_N: usize = 12;
+const REPEAT_K: f64 = 4.0;
+const SETUP_G: f64 = 0.12;
+const SETUP_RUN: usize = 2;
+const SETUP_MC: usize = 20000;
+const BEATEN: [&str; 3] = ["bowled", "lbw", "caught_keeper"];
+const GUESS_G: f64 = 0.15;
+
+/// `GUESS_LENS`: the lengths a guess covers.
+fn guess_lens(guess: &str) -> Option<&'static [usize]> {
+    match guess {
+        "yorker" => Some(&[0, 1]),
+        "full" => Some(&[2]),
+        "good" => Some(&[3]),
+        "short" => Some(&[4]),
+        _ => None,
+    }
+}
+
+/// `BALL_OUT`: the tracking table's name for an outcome.
+fn ball_out(outcome: &str) -> Option<&'static str> {
+    Some(match outcome {
+        "0" => "0",
+        "1" => "1",
+        "2" | "3" => "23",
+        "4" => "4",
+        "6" => "6",
+        _ => return None,
+    })
+}
+
+/// `BALL_KIND`: the tracking table's name for a dismissal.
+fn ball_kind(kind: &str) -> Option<&'static str> {
+    Some(match kind {
+        "bowled" => "bowled",
+        "lbw" => "lbw",
+        "caught_fielder" | "caught_keeper" | "caught_bowler" => "caught",
+        "stumped" => "stumped",
+        _ => return None,
+    })
+}
+
+/// A ball the person bowled, checked (`situation.ball_of`): what the engine needs of it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct HandBall {
+    /// where it pitched, metres in front of the batter's stumps
+    pub y: f64,
+    /// where it passed the stumps, + to the off side
+    pub line: f64,
+    /// km/h
+    pub speed: f64,
+    /// he overstepped
+    pub nb: bool,
+    pub spin: bool,
+}
+
+/// One kind of bowling and phase of the tracking table.
+struct Cells {
+    /// outcome -> the cells' shares
+    lik: Keyed<Vec<f64>>,
+    /// the cells' shares over all balls
+    marg: Vec<f64>,
+    /// `setup_z`: the set-up factor's mean over real overs
+    setup_z: f64,
+}
+
+/// `delivery_table`: the tracking table for bowled balls, each share list made to add up to 1 again.
+pub struct BallTable {
+    lines: Vec<f64>,
+    nl: usize,
+    cuts: Keyed<Vec<f64>>,
+    reference: Keyed<f64>,
+    cells: Keyed<Keyed<Cells>>,
+    wide: Keyed<DeliveryWide>,
+    wide_edges: Vec<f64>,
+}
+
+impl BallTable {
+    pub fn new(d: &Delivery) -> BallTable {
+        let norm = |v: &Vec<f64>| -> Vec<f64> {
+            let s = py::sum(v.iter().copied());
+            if s > 0.0 {
+                v.iter().map(|x| x / s).collect()
+            } else {
+                v.clone()
+            }
+        };
+        let nl = d.line_names.len();
+        let cells = d
+            .cells
+            .iter()
+            .map(|(kind, phases)| {
+                let by_phase = phases
+                    .iter()
+                    .map(|(ph, outs)| {
+                        let marg = norm(&d.marg[kind][ph]);
+                        let setup_z = setup_z(&marg, nl);
+                        let lik = outs.iter().map(|(o, v)| (o.clone(), norm(v))).collect();
+                        (ph.clone(), Cells { lik, marg, setup_z })
+                    })
+                    .collect();
+                (kind.clone(), by_phase)
+            })
+            .collect();
+        BallTable {
+            lines: d.lines.clone(),
+            nl,
+            cuts: d.cuts.clone(),
+            reference: d.reference.clone(),
+            cells,
+            wide: d.wide.clone(),
+            wide_edges: d.wide_edges.clone(),
+        }
+    }
+
+    /// `ball_cell`: the cell (length x line) a bowled ball falls in.
+    fn cell(&self, kind: &str, b: &HandBall) -> usize {
+        let li = if b.y < 0.25 {
+            0
+        } else {
+            let sp = py::min2(py::max2(b.speed / 3.6, 15.0), 46.0);
+            let x = b.y * self.reference[kind] / sp;
+            1 + self.cuts[kind].iter().take(3).filter(|c| x >= **c).count()
+        };
+        li * self.nl + self.lines.iter().filter(|e| b.line >= **e).count()
+    }
+
+    /// `bowled_ball`: a bowled ball made ready for `delivery`. seen: the lengths of the batter's last hand-bowled
+    /// balls; before: the cells bowled to him earlier in this over; guess: the length he said he expects.
+    pub fn ready(
+        &self,
+        ball: &HandBall,
+        bowl_type: Option<&str>,
+        phase: &str,
+        seen: &[usize],
+        before: &[usize],
+        guess: Option<&str>,
+    ) -> BowledBall<'_> {
+        let kind = match bowl_type {
+            Some("pace") => "pace",
+            Some("spin") => "spin",
+            _ if ball.spin => "spin",
+            _ => "pace",
+        };
+        let c = self.cells[kind].get(phase).unwrap_or_else(|| &self.cells[kind]["all"]);
+        let cell = self.cell(kind, ball);
+        let nl = self.nl;
+        let li = cell / nl;
+        let share_of = |i: usize| py::sum(c.marg[i * nl..(i + 1) * nl].iter().copied());
+        let share = share_of(li);
+        let last = &seen[seen.len().saturating_sub(REPEAT_N)..];
+        let same = last.iter().filter(|x| **x == li).count() as f64;
+        let rate = (same + REPEAT_K * share) / (last.len() as f64 + REPEAT_K);
+        let s = if rate > 0.0 {
+            py::min2(1.0, REPEAT_TOL * share / rate)
+        } else {
+            1.0
+        };
+        let mut g = setup_raw(before, cell, nl) / c.setup_z;
+        if let Some(lens) = guess.and_then(guess_lens) {
+            let p = py::min2(py::sum(lens.iter().map(|i| share_of(*i))), 0.95);
+            g *= if lens.contains(&li) {
+                1.0 - GUESS_G
+            } else {
+                1.0 + GUESS_G * p / (1.0 - p)
+            };
+        }
+        BowledBall {
+            cell,
+            len: li,
+            s: py::round(s, 4),
+            g: py::round(g, 4),
+            line: ball.line,
+            nb: ball.nb,
+            lik: &c.lik,
+            marg: &c.marg,
+            wide: &self.wide[kind],
+            wide_edges: &self.wide_edges,
+        }
+    }
+}
+
+/// `setup_raw`: the set-up factor before normalising: before, the cells bowled to this batter earlier in this over
+/// (oldest first); cell, this ball's.
+fn setup_raw(before: &[usize], cell: usize, nl: usize) -> f64 {
+    if before.len() < SETUP_RUN {
+        return 1.0;
+    }
+    let (li, lj) = (cell / nl, cell % nl);
+    let run_l = before[before.len() - 1] / nl;
+    let (mut r, mut lines) = (0usize, 0usize);
+    for c in before.iter().rev() {
+        if c / nl != run_l {
+            break;
+        }
+        r += 1;
+        lines += c % nl;
+    }
+    if r < SETUP_RUN {
+        return 1.0;
+    }
+    if li != run_l || (lj as f64 - lines as f64 / r as f64).abs() >= 2.0 {
+        1.0 + SETUP_G * (r - 1).min(2) as f64 / 2.0
+    } else {
+        1.0
+    }
+}
+
+/// `setup_z`: the set-up factor's mean over real overs, six balls drawn from the data's cells (a fixed seed).
+fn setup_z(marg: &[f64], nl: usize) -> f64 {
+    let mut rng = PyRandom::from_int(10);
+    let (mut tot, mut n) = (0.0, 0.0);
+    for _ in 0..SETUP_MC / 5 {
+        let over = rng.choices_weighted(marg, 6).expect("cells with weights");
+        for i in 1..6 {
+            tot += setup_raw(&over[..i], over[i], nl);
+            n += 1.0;
+        }
+    }
+    tot / n
+}
+
+/// A bowled ball ready to be rolled (`bowled_ball`'s dict).
+pub struct BowledBall<'t> {
+    pub cell: usize,
+    pub len: usize,
+    s: f64,
+    g: f64,
+    line: f64,
+    nb: bool,
+    lik: &'t Keyed<Vec<f64>>,
+    marg: &'t [f64],
+    wide: &'t DeliveryWide,
+    wide_edges: &'t [f64],
+}
+
+impl BowledBall<'_> {
+    /// `wide_given`: the chance a ball that passed the stumps where this one did is called wide.
+    fn wide_given(&self, pw: f64) -> f64 {
+        let (lo, step) = (self.wide_edges[0], self.wide_edges[2]);
+        let i = (((self.line - lo) / step) as i64)
+            .max(0)
+            .min(self.wide.wide.len() as i64 - 1) as usize;
+        let (a, b) = (pw * self.wide.wide[i], (1.0 - pw) * self.wide.legal[i]);
+        if a + b > 0.0 { a / (a + b) } else { pw }
+    }
+}
+
+/// What a person playing by hand said about a ball (`delivery`'s optional arguments).
+#[derive(Default)]
+pub struct Hand<'a> {
+    /// where a played ball met the bat (CONTACTS)
+    pub contact: Option<&'a str>,
+    /// whether the ball faced in 3D was a wide
+    pub wide: Option<bool>,
+    /// Some(false): ball tracking would not give it out
+    pub lbw: Option<bool>,
+    /// where the batter's feet were (FEET)
+    pub feet: Option<&'a str>,
+    /// a ball bowled by hand
+    pub ball: Option<BowledBall<'a>>,
+}
+
+type Mix<'a> = Vec<(&'a str, f64)>;
+
+/// The outcomes and dismissal kinds each multiplied by its likelihood and made to add up to 1 again.
+fn bayes<'a>(probs: [f64; 8], mix: Mix<'a>, lik: [f64; 8], kind_lik: &[f64]) -> ([f64; 8], Mix<'a>) {
+    let mut joint = [0.0; 8];
+    for i in 0..8 {
+        joint[i] = probs[i] * lik[i];
+    }
+    let pc = py::sum(joint.iter().copied());
+    let kinds: Mix = mix.iter().zip(kind_lik).map(|((d, m), l)| (*d, m * l)).collect();
+    let sk = py::sum(kinds.iter().map(|k| k.1));
+    (
+        if pc > 0.0 { joint.map(|v| v / pc) } else { probs },
+        if sk > 0.0 {
+            kinds.into_iter().map(|(d, v)| (d, v / sk)).collect()
+        } else {
+            mix
+        },
+    )
+}
+
+/// The mix's total, 1 for an empty one (`sum(mix.values()) or 1.0`).
+fn mix_total(mix: &Mix) -> f64 {
+    let t = py::sum(mix.iter().map(|m| m.1));
+    if t != 0.0 { t } else { 1.0 }
+}
+
+/// `bowled`: the ball's outcomes and the dismissal kinds given its cell.
+fn bowled<'a>(probs: [f64; 8], mix: Mix<'a>, bb: &BowledBall) -> ([f64; 8], Mix<'a>) {
+    let (c, m, s) = (bb.cell, bb.marg[bb.cell], bb.s);
+    if m <= 0.0 {
+        return (probs, mix); // a cell no real ball fell in: nothing to go on
+    }
+    let mut kind_lik: Vec<f64> = mix
+        .iter()
+        .map(|(d, _)| ball_kind(d).map_or(1.0, |k| bb.lik[k][c] / m))
+        .collect();
+    let tot = mix_total(&mix);
+    if bb.g != 1.0 {
+        for (l, (d, _)) in kind_lik.iter_mut().zip(&mix) {
+            *l *= if BEATEN.contains(d) { bb.g } else { 1.0 };
+        }
+    }
+    let mut lik = [1.0; 8];
+    for (i, k) in LEGAL_KEYS.iter().enumerate() {
+        let f = if *k == "W" {
+            py::sum(mix.iter().zip(&kind_lik).map(|((_, v), l)| v * l)) / tot
+        } else if let Some(o) = ball_out(k) {
+            bb.lik[o][c] / m
+        } else {
+            continue;
+        };
+        let helps = if *k == "W" || *k == "0" { f > 1.0 } else { f < 1.0 };
+        lik[i] = if helps { pymath::pow(f, s) } else { f };
+        if *k == "0" {
+            lik[i] *= bb.g;
+        }
+    }
+    if s < 1.0 {
+        for l in &mut kind_lik {
+            *l = pymath::pow(*l, s);
+        }
+    }
+    bayes(probs, mix, lik, &kind_lik)
+}
+
+/// `given`: the ball's outcomes and the dismissal kinds given where it met the bat, and the batter's feet.
+fn given<'a>(probs: [f64; 8], mix: Mix<'a>, contact: &str, feet: Option<&str>) -> ([f64; 8], Mix<'a>) {
+    let tot = mix_total(&mix);
+    let kind_lik: Vec<f64> = mix
+        .iter()
+        .map(|(d, _)| contact_kind(d, contact) * feet_kind(feet, d))
+        .collect();
+    let mut lik = [0.0; 8];
+    for (i, k) in LEGAL_KEYS.iter().enumerate() {
+        lik[i] = if *k == "W" {
+            py::sum(mix.iter().zip(&kind_lik).map(|((_, m), l)| m * l)) / tot
+        } else {
+            contact_given(k, contact)
+        };
+    }
+    bayes(probs, mix, lik, &kind_lik)
+}
+
 /// The outcomes of a legal ball, in Python's dict order.
 pub const LEGAL_KEYS: [&str; 8] = ["W", "RO", "6", "4", "0", "1", "2", "3"];
 
@@ -216,7 +623,13 @@ impl<'d> BallModel<'d> {
         [p_w, p_ro, p6, p4, p_dot, p123 * p1_share, p123 * p2_share, p123 * s3]
     }
 
-    /// `delivery` with no person involved: one ball.
+    /// `p_wide`: the chance this ball is a wide, as `delivery` draws it (sent to the 3D view with each ball).
+    pub fn p_wide(&self, base: &BaselineRates, bowler: &Player) -> f64 {
+        let w = base.wide * bowler.wide;
+        w / (1.0 + w + base.noball * bowler.noball)
+    }
+
+    /// `delivery`: one ball. hand: what a person playing by hand said about it (the same random numbers are drawn).
     #[allow(clippy::too_many_arguments)]
     pub fn delivery(
         &self,
@@ -228,12 +641,25 @@ impl<'d> BallModel<'d> {
         bowl_type: &str,
         sit: &Mult,
         free_hit: bool,
+        hand: Option<&Hand>,
     ) -> Outcome {
-        let w = base.wide * bowler.wide * sit.get(MultKey::Wide);
+        let mut w = base.wide * bowler.wide * sit.get(MultKey::Wide);
         let nb = base.noball * bowler.noball;
-        let tot = 1.0 + w + nb;
+        let mut tot = 1.0 + w + nb;
         let u = rng.random();
-        if u < w / tot {
+        let mut wide = hand.and_then(|h| h.wide);
+        let ball = hand.and_then(|h| h.ball.as_ref());
+        let no_ball = ball.map(|b| b.nb);
+        if let Some(b) = ball {
+            // bowled by hand: the wide by where it went, the no-ball by his foot (which takes precedence)
+            wide = Some(!b.nb && u < b.wide_given(w / (1.0 + w)));
+        }
+        if wide == Some(false) && no_ball.is_none() {
+            // decided in 3D: not a wide; a no-ball keeps its own rate
+            w = 0.0;
+            tot = 1.0 + nb;
+        }
+        if wide.unwrap_or(u < w / tot) {
             let runs = pick(rng, self.wide_runs.iter().copied());
             return Outcome {
                 extra: "w",
@@ -244,11 +670,11 @@ impl<'d> BallModel<'d> {
         }
         let i = striker.fmt.phase_index(phase).expect("a phase of the format");
         let (bat, bwl) = (&striker.bat[i], &bowler.bowl[i]);
-        if u < (w + nb) / tot {
+        if no_ball.unwrap_or(u < (w + nb) / tot) {
             // no-ball: the batter plays it, can't be out except run out; one extra run; next ball is a free hit.
             // Byes and leg byes run off it count as well as the penalty run.
             let probs = self.legal_probs(base, bat, bwl, striker.other_out, sit, FreeHit::NoBall, phase);
-            let mut o = self.legal(rng, &probs, phase, bowl_type, self.b.no_ball.get(phase));
+            let mut o = self.legal(rng, probs, phase, bowl_type, self.b.no_ball.get(phase), hand);
             o.legal = false;
             if !o.extra.is_empty() {
                 o.byes = o.extra_runs;
@@ -260,7 +686,7 @@ impl<'d> BallModel<'d> {
         }
         let fh = if free_hit { FreeHit::Yes } else { FreeHit::No };
         let probs = self.legal_probs(base, bat, bwl, striker.other_out, sit, fh, phase);
-        self.legal(rng, &probs, phase, bowl_type, None)
+        self.legal(rng, probs, phase, bowl_type, None, hand)
     }
 
     /// `mix`: the dismissal kinds' shares for the phase and type of bowler.
@@ -275,16 +701,38 @@ impl<'d> BallModel<'d> {
     fn legal(
         &self,
         rng: &mut PyRandom,
-        probs: &[f64; 8],
+        mut probs: [f64; 8],
         phase: &str,
         bowl_type: &str,
         nb: Option<&NoBall>,
+        hand: Option<&Hand>,
     ) -> Outcome {
-        let mix = self.mix(phase, bowl_type);
+        let table = self.mix(phase, bowl_type);
+        let contact = hand.and_then(|h| h.contact);
+        let mut own: Option<Mix> = None;
+        if let Some(h) = hand {
+            let mut mix: Mix = table.iter().map(|(d, m)| (d.as_str(), *m)).collect();
+            if h.lbw == Some(false) {
+                for (_, m) in mix.iter_mut().filter(|x| x.0 == "lbw") {
+                    *m = 0.0;
+                }
+            }
+            if let Some(b) = &h.ball {
+                // where it was bowled first, then (two people) where it met the bat
+                (probs, mix) = bowled(probs, mix, b);
+            }
+            if let Some(c) = contact {
+                (probs, mix) = given(probs, mix, c, h.feet);
+            }
+            own = Some(mix);
+        }
         let k = pick(rng, (0..8).map(|i| (i, probs[i])));
         match LEGAL_KEYS[k] {
             "W" => {
-                let d = pick(rng, mix.iter().map(|(d, m)| (d.as_str(), *m)));
+                let d = match own {
+                    Some(mix) => pick(rng, mix),
+                    None => pick(rng, table.iter().map(|(d, m)| (d.as_str(), *m))),
+                };
                 Outcome {
                     wicket: kind_static(d),
                     ..Outcome::new(true, true)
@@ -302,10 +750,20 @@ impl<'d> BallModel<'d> {
             }
             "0" => {
                 let bys = &self.b.byes[phase];
-                let (p_lb, p_b) = match nb {
+                let (mut p_lb, mut p_b) = match nb {
                     Some(n) => (n.p_legbye, n.p_bye),
                     None => (bys.p_legbye, bys.p_bye),
                 };
+                if let Some(c) = contact {
+                    // byes and leg byes go past the bat: all of them on a missed ball (one that hit the pad is a leg
+                    // bye, never a bye)
+                    let miss_share = contact_given("0", "miss") + contact_given("0", "pad_out");
+                    (p_lb, p_b) = match c {
+                        "miss" => (p_lb / miss_share, p_b / miss_share),
+                        "pad_out" => (p_lb / miss_share, 0.0),
+                        _ => (0.0, 0.0),
+                    };
+                }
                 let v = rng.random();
                 let runs_of = |rng: &mut PyRandom, m: &crate::tables::Keyed<f64>| -> i64 {
                     let k = pick(rng, m.iter().map(|(k, p)| (k.as_str(), *p)));

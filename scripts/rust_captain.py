@@ -1,0 +1,330 @@
+"""A person captaining, Python v Rust: made-up people answer every question the Python engine asks (valid and invalid
+choices, aggression bars, shots and balls played by hand, decisions handed over and taken back, skips), the Rust engine
+gets the same answers, and every question and every result must be the same, key by key and in order.
+
+    python scripts/rust_captain.py [--cli PATH] [--n 8] [--from 0] [--procs 6] [--only NAME]
+
+--n: seeds a case. The cases are below; "computer" people answer nothing, which must also give the computer's match
+(but for the Impact Player's timing: tests/test_control.py). Give it a build with the system's maths, as Python's:
+
+    cargo build --no-default-features --features sysmath --target-dir target/sys      (in rust/)
+"""
+from __future__ import annotations
+
+import argparse
+import copy
+import json
+import random
+import subprocess
+import sys
+import time
+from collections import Counter
+from concurrent.futures import ProcessPoolExecutor
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "tests"))
+
+from engine import simulate_match  # noqa: E402
+from engine.control import KINDS, Controller  # noqa: E402
+from engine.judge import season_report  # noqa: E402
+from engine.tournament import play_series, play_tournament  # noqa: E402
+
+EXE = ROOT / "rust" / "target" / "release" / ("cricket.exe" if sys.platform == "win32" else "cricket")
+LO_KINDS = ["toss", "xi", "bowler", "batter", "impact", "result", "ball"]
+
+
+class Person(Controller):
+    """Answers like someone at the screen (control.WaitingController.answer without the threads); every question and
+    answer goes to the shared `log` in the order asked."""
+
+    def __init__(self, team, manual, log, seed, style):
+        super().__init__(team, None if manual is None else set(manual))
+        self.log, self.rng, self.style = log, random.Random(seed), style
+
+    def post(self, q):
+        self._at = len(self.log)
+        self._posted = q
+        self.log.append([copy.deepcopy({"context": self.context, "q": q}), None])
+
+    def decide(self, q):
+        self.post(q)
+        return self.wait()
+
+    def wait(self):
+        q, a = self._posted, {}
+        if self.style != "computer":
+            a = getattr(self, self.style)(q)
+        a = json.loads(json.dumps(a))
+        self.log[self._at][1] = a
+        for k, v in (a.get("auto") or {}).items():
+            if k in KINDS:
+                (self.manual_kinds.discard if v else self.manual_kinds.add)(k)
+        s = self.skip
+        if q.get("kind") == "result" and s and s["scope"] != "all" and s["match"] == q.get("match_key"):
+            self.skip = None
+        if a.get("skip") in ("innings", "match", "all"):
+            self.skip = {"scope": a["skip"], "match": q.get("match_key"), "innings": q.get("innings")}
+        return a.get("choice")
+
+    # -------------------------------------------------------------------------------------------------- styles
+
+    def wild(self, q):
+        """Any answer the screen could send and some it could not."""
+        r = self.rng
+        a = {"choice": self.choice(q)}
+        if r.random() < 0.01:
+            a["auto"] = {r.choice(LO_KINDS + ["nonsense"]): r.random() < 0.5 for _ in range(2)}
+        if r.random() < (0.002 if q["kind"] == "ball" else 0.02):
+            a["skip"] = r.choice(["innings", "innings", "match", "nowhere"])
+        if r.random() < 0.0003:
+            a["skip"] = "all"
+        return a
+
+    def key(self, q):
+        """Key moments: the start, the end and after a wicket."""
+        c = self.choice(q)
+        if q["kind"] == "ball" and isinstance(c, dict):
+            c["until"] = "key"
+        return {"choice": c}
+
+    def hand(self, q):
+        """Every ball bowled by hand, every ball played."""
+        return {"choice": self.ball(q, 1.0) if q["kind"] == "ball" else None}
+
+    def choice(self, q):
+        r, k = self.rng, q["kind"]
+        if r.random() < 0.15:
+            return None
+        if k == "toss":
+            return r.choice(["bat", "bowl", "field"])
+        if k == "xi":
+            if r.random() < 0.3:
+                return dict(q["default"])
+            opts = list(q["options"])
+            r.shuffle(opts)
+            xi, away = [], 0
+            for p in opts:
+                if len(xi) < 11 and (q["max_overseas"] is None or not p["overseas"] or away < q["max_overseas"]
+                                     or r.random() < 0.02):
+                    xi.append(p["id"])
+                    away += bool(p["overseas"])
+            if r.random() < 0.05:
+                xi[0] = xi[1]
+            rest = [p["id"] for p in opts if p["id"] not in xi]
+            return {"xi": xi, "keeper": r.choice(xi + rest[:1]), "subs": rest[:q["n_subs"] + 1] + xi[:1]}
+        imp, sub = q.get("impact"), None
+        if imp and imp["ins"] and imp["outs"] and r.random() < 0.3:
+            sub = {"out": r.choice(imp["outs"])["id"], "in": r.choice(imp["ins"])["id"]}
+            if r.random() < 0.3:
+                sub = dict(imp["suggestion"] or sub)
+            if r.random() < 0.2:
+                sub["for"] = r.choice(["bat", "bowl", ""])
+                sub["gain"] = r.choice([1, 2.345, "1.5"])
+        if k in ("bowler", "batter"):
+            who = r.choice(q["options"])["id"] if r.random() < 0.95 else "nobody"
+            return {k: who, "impact": sub, "seen": self.seen(q)}
+        if k == "impact":
+            return sub or {}
+        if k == "ball":
+            return self.ball(q, 0.3)
+        return {"seen": self.seen(q)}
+
+    def seen(self, q):
+        """What the person was shown of the balls in this question."""
+        r, out = self.rng, []
+        for e in q.get("since") or []:
+            if r.random() < 0.5:
+                out.append({"src": r.choice(["3d", "hl", "tv"]), "inn": e["innings"], "n": e["n"],
+                            "bat": e["batter_id"], "ang": r.uniform(-200, 200), "len": r.choice([4, 4.123, None]),
+                            "line": r.uniform(-4, 4), "spd": 131, "word": r.choice(["good", "wide"])})
+        return out
+
+    def ball(self, q, by_hand):
+        r, a = self.rng, {}
+        ids = [q["striker"]["id"], q["non_striker"]["id"]] if q["side"] == "bat" else [q["bowler"]["id"]]
+        if r.random() < 0.7:
+            a[q["side"]] = {i: r.choice([1, 2, 3, 4, 5, 6, 7, 8, 9, 12, "7", 3.9, "x"]) for i in ids}
+        a["until"] = "ball" if by_hand == 1.0 else r.choice(["ball"] * 12 + ["over", "wicket", "innings", None])
+        if r.random() < 0.3:
+            a["seen"] = self.seen(q)
+        if r.random() >= by_hand:
+            return a
+        if q["side"] == "bat":
+            shot = {"intent": r.choice(["leave", "block", "ground", "ground", "loft", "hook"]),
+                    "q": r.choice([0, r.uniform(-1.2, 1.2), None, "0.5"])}
+            if r.random() < 0.6:
+                shot["contact"] = r.choice(["middle", "middle", "edge", "miss", "pad_out"])
+                shot["feet"] = r.choice(["in", "out", "leg", "off", "up", None])
+            if r.random() < 0.3:
+                shot["lbw"] = r.random() < 0.5
+            if r.random() < 0.3:
+                shot["wide"] = r.random() < 0.1
+            if r.random() < 0.6:
+                shot["guess"] = r.choice(["yorker", "full", "good", "short", "wide"])
+            if r.random() < 0.5:
+                shot["angle"] = r.uniform(-400, 400)
+            a["shot"] = shot
+        else:
+            spin = q["bowler"]["type"] == "spin"
+            b = {"kind": r.choice(["offbreak", "googly"] if spin else ["stock", "outswing", "yorker", "beamer"]),
+                 "y": r.choice([0.1, 0.8, 3.5, 6.5, 6.5, 9.5]) * (0.7 if spin else 1.0) + r.gauss(0, 0.5),
+                 "line": r.gauss(0.1, 0.4), "speed": r.choice([90.0 if spin else 135.0, 138.46, 30, 171, "101.25"]),
+                 "q": r.uniform(-1, 1), "nb": r.random() < 0.02, "spin": spin}
+            if r.random() < 0.3:
+                b["aim"] = {"y": 6, "line": 0.1}
+            if r.random() < 0.02:
+                del b["line"]
+            a["ball"] = b
+        return a
+
+
+def cases() -> dict:
+    """name -> (call, arguments, the captained sides [(team, decisions, style)])"""
+    from trace_diff import specs
+    import test_tournament as TT
+    from tests.test_golden import _ipl, _presets
+    P, sides = _presets(), TT._sides
+    squad = {n: {"name": n, "squad": P[n]} for n in P}
+    ind, aus = squad["India T20 2024"], squad["Australia T20 2024"]
+    io, ao = squad["India ODI 2023"], squad["Australia ODI 2023"]
+    ipl = _ipl(2024)
+    t20 = dict(team_a=ind, team_b=aus, fmt="t20", comp="t20i_full", year=2024)
+    odi = dict(team_a=io, team_b=ao, fmt="odi", comp="odi_full", year=2023)
+    imp = dict(team_a=ipl[0], team_b=ipl[1], fmt="t20", comp="ipl", year=2024)
+    rain = {k: v for k, v in specs("t20i_rain")[0].items() if k != "seed"}
+    xi = dict(team_a={"name": "Ind", "players": P["India T20 2024"][:11]},
+              team_b={"name": "Eng", "players": P["England T20 2024"][:11]}, fmt="t20", comp="t20i_full", year=2024)
+    small = dict(fmt="t20", comp="t20i_full", year=2024, knockout="final", rain=True)
+    four = [squad[n] for n in ("India T20 2024", "Australia T20 2024", "England T20 2024", "Pakistan T20 2024")]
+    both = lambda a, m, s: [(a["team_a"]["name"], m, s), (a["team_b"]["name"], m, s)]  # noqa: E731
+    no_ball = ["toss", "xi", "bowler", "batter", "result"]
+    return {
+        "t20_computer": ("match", t20, both(t20, LO_KINDS, "computer")),
+        "ipl_computer": ("match", imp, both(imp, LO_KINDS, "computer")),
+        "odi_computer": ("match", odi, both(odi, LO_KINDS, "computer")),
+        "t20_wild": ("match", t20, both(t20, LO_KINDS, "wild")),
+        "t20_one_side": ("match", t20, [(aus["name"], None, "wild")]),
+        "t20_hand": ("match", t20, both(t20, ["ball"], "hand")),
+        "t20_key": ("match", t20, both(t20, LO_KINDS, "key")),
+        "ipl_wild": ("match", imp, both(imp, LO_KINDS, "wild")),
+        "ipl_captain": ("match", imp, both(imp, None, "wild")),
+        "ipl_impact_only": ("match", imp, both(imp, ["impact"], "wild")),
+        "ipl_no_impact": ("match", imp, both(imp, no_ball, "wild")),
+        "ipl_key": ("match", imp, both(imp, LO_KINDS, "key")),
+        "odi_wild": ("match", odi, both(odi, LO_KINDS, "wild")),
+        "odi_hand": ("match", odi, [(io["name"], LO_KINDS, "hand")]),
+        "rain_wild": ("match", rain, both(rain, LO_KINDS, "wild")),
+        "xi_wild": ("match", xi, both(xi, LO_KINDS, "wild")),
+        "weaker_wild": ("match", dict(imp, skill={ipl[0]["name"]: "easy"}), [(ipl[1]["name"], LO_KINDS, "wild")]),
+        "odi_weaker": ("match", dict(odi, skill={io["name"]: "easy", ao["name"]: "average"}), []),
+        "ipl_weaker": ("match", dict(imp, skill={ipl[0]["name"]: "average", ipl[1]["name"]: "easy"}), []),
+        "odi_weaker_wild": ("match", dict(odi, skill={io["name"]: "average"}), [(ao["name"], LO_KINDS, "wild")]),
+        "series": ("series", dict(odi, n=3, best_of=True), both(odi, None, "wild")),
+        "series_t20": ("series", dict(t20, n=3, rain=True), [(ind["name"], LO_KINDS, "wild")]),
+        "tournament": ("tournament", dict(small, teams=four), [(ind["name"], None, "wild")]),
+        "league": ("tournament", dict(teams=ipl[:4], fmt="t20", comp="ipl", year=2024, knockout="ipl"),
+                   [(ipl[0]["name"], None, "wild"), (ipl[1]["name"], None, "wild")]),
+        "plate": ("tournament", dict(teams=sides(6), fmt="t20", knockout="semis",
+                                     plate={"teams": sides(3, " (P)"), "knockout": "final", "advance": 2}),
+                  [(sides(6)[0]["name"], None, "wild")]),
+    }
+
+
+def play(call: str, args: dict, control: dict | None) -> dict:
+    if call == "match":
+        kw = {k: v for k, v in args.items() if k not in ("team_a", "team_b")}
+        return simulate_match(args["team_a"], args["team_b"], control=control, **kw)
+    return (play_series if call == "series" else play_tournament)(**args, control=control)
+
+
+def where(a, b, path="") -> str:
+    """The first place two JSON values differ."""
+    if type(a) is type(b) and isinstance(a, dict):
+        if list(a) != list(b):
+            return f"{path}: keys {list(a)} v {list(b)}"
+        return next((w for k in a if (w := where(a[k], b[k], f"{path}.{k}"))), "")
+    if type(a) is type(b) and isinstance(a, list):
+        if len(a) != len(b):
+            return f"{path}: {len(a)} v {len(b)} items"
+        return next((w for i, (x, y) in enumerate(zip(a, b)) if (w := where(x, y, f"{path}[{i}]"))), "")
+    return "" if json.dumps(a) == json.dumps(b) else f"{path}: {json.dumps(a)[:200]} v {json.dumps(b)[:200]}"
+
+
+def compare(job) -> tuple:
+    """One case with a few seeds: (name, runs, questions by kind, what differs)."""
+    exe, name, seeds = job
+    call, args, people = cases()[name]
+    lines, want, counts = [], [], Counter()
+    for seed in seeds:
+        a = dict(args, seed=seed)
+        log: list = []
+        control: dict = {t: Person(t, m, log, f"{seed}|{i}", style) for i, (t, m, style) in enumerate(people)}
+        result = json.loads(json.dumps(play(call, a, control)))
+        if call != "match":
+            result = {"reports": [json.loads(json.dumps(season_report(result["matches"], t))) for t in control],
+                      "result": result}
+        else:
+            result = {"result": result}
+        want.append((seed, [json.loads(json.dumps(q)) for q, _ in log], result))
+        counts.update(q["q"]["kind"] for q, _ in log)
+        spec = {t: {} if m is None else {"manual": m} for t, m, _ in people}
+        lines.append(json.dumps({"call": call, "args": dict(a, control=spec), "answers": [x for _, x in log]}))
+    run = subprocess.run([exe, "captain", "--data", str(ROOT / "data")], input="\n".join(lines) + "\n",
+                         capture_output=True, text=True, encoding="utf-8")
+    bad = [] if run.returncode == 0 else [f"{name}: {run.stderr[-400:]}"]
+    got = iter(json.loads(x) for x in run.stdout.splitlines())
+    for seed, questions, result in want if not bad else []:
+        asked, res = [], None
+        for x in got:
+            if "result" in x:
+                res = x
+                break
+            asked.append(x)
+        diff = next((f"question {i} ({q['q']['kind']}, {q['q']['team']}) {w}"
+                     for i, (q, g) in enumerate(zip(questions, asked)) if (w := where(q, g))), "")
+        if not diff and len(asked) != len(questions):
+            diff = f"{len(questions)} questions v {len(asked)}"
+        diff = diff or where(result, res, "end")
+        if diff:
+            bad.append(f"{name} seed {seed}: {diff}")
+        if name in ("t20_computer", "odi_computer"):   # (with the Impact Player, Python's two differ in its timing)
+            alone = json.loads(json.dumps(play(call, dict(args, seed=seed), None)))
+            if alone != {k: v for k, v in res["result"].items() if k != "captaincy"}:
+                bad.append(f"{name} seed {seed}: not the match the computer plays alone")
+    return name, len(want), counts, bad
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--cli", default=str(EXE))
+    ap.add_argument("--n", type=int, default=8)
+    ap.add_argument("--from", dest="start", type=int, default=0)
+    ap.add_argument("--procs", type=int, default=6)
+    ap.add_argument("--only")
+    o = ap.parse_args()
+    t, jobs = time.time(), []
+    for name, (call, _, _) in cases().items():
+        if o.only and o.only not in name:
+            continue
+        n = max(1, o.n // 4) if call != "match" else o.n
+        seeds = list(range(o.start, o.start + n))
+        size = 1 if call != "match" else 4
+        jobs += [(str(Path(o.cli).resolve()), name, seeds[i:i + size]) for i in range(0, n, size)]
+    runs, total, bad = Counter(), Counter(), []
+    with ProcessPoolExecutor(o.procs) as ex:
+        for name, n, counts, b in ex.map(compare, jobs):
+            runs[name] += n
+            total += counts
+            bad += b
+    for b in bad:
+        print(b)
+    kinds = ", ".join(f"{k} {v}" for k, v in total.most_common())
+    print(f"{sum(runs.values()) - len(bad)} of {sum(runs.values())} runs identical ({len(runs)} cases); "
+          f"questions compared: {sum(total.values())} ({kinds}); {time.time() - t:.0f} s")
+    return 1 if bad else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

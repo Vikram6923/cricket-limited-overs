@@ -490,6 +490,8 @@ struct PerFmt {
     raw: OnceLock<RawStats>,
     typical: OnceLock<IndexMap<String, Vec<f64>>>,
     years: OnceLock<YearRows>,
+    has_ratings: OnceLock<bool>,
+    balls: OnceLock<Option<crate::ballmodel::BallTable>>,
 }
 
 /// A cache of results Python keeps with `lru_cache`, by its arguments.
@@ -501,6 +503,7 @@ pub struct Data {
     source: Box<dyn Source>,
     fmts: [PerFmt; 3],
     styles: OnceLock<HashMap<String, Styles>>,
+    looks: OnceLock<Value>,
     pub(crate) tables: crate::tables::TableCache,
     pub(crate) mappings: Memo<(Fmt, Fmt), Arc<stand_in::Mapping>>,
     pub(crate) records: Memo<(Fmt, String), Option<Arc<Rec>>>,
@@ -514,6 +517,7 @@ impl Data {
             source: Box::new(source),
             fmts: Default::default(),
             styles: OnceLock::new(),
+            looks: OnceLock::new(),
             tables: Default::default(),
             mappings: Mutex::default(),
             records: Mutex::default(),
@@ -559,6 +563,30 @@ impl Data {
         self.fmts[fmt.index()]
             .ratings
             .get_or_init(|| Data::must(self.parse(&format!("ratings_{fmt}.json"))))
+    }
+
+    /// `ratings(fmt)`, or None if the format's file does not exist.
+    pub fn try_ratings(&self, fmt: Fmt) -> Option<&Ratings> {
+        let f = &self.fmts[fmt.index()];
+        let has = f.ratings.get().is_some()
+            || *f
+                .has_ratings
+                .get_or_init(|| self.source.read(&format!("ratings_{fmt}.json")).is_some());
+        has.then(|| self.ratings(fmt))
+    }
+
+    /// `delivery_table(fmt)`: the tracking table for balls bowled by hand (None if there is none).
+    pub fn ball_table(&self, fmt: Fmt) -> Option<&crate::ballmodel::BallTable> {
+        self.fmts[fmt.index()]
+            .balls
+            .get_or_init(|| self.delivery(fmt).map(crate::ballmodel::BallTable::new))
+            .as_ref()
+    }
+
+    /// data/looks.json: the looks someone has set, by player id (engine/look.py `_stored`).
+    pub(crate) fn looks(&self) -> &Value {
+        self.looks
+            .get_or_init(|| self.parse_optional("looks.json").ok().flatten().unwrap_or(Value::Null))
     }
 
     /// `basics(fmt)`: data/engine/basics_<fmt>.json.

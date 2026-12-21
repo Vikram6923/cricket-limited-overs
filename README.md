@@ -842,8 +842,9 @@ year-range ratings, every one of 150,392 players identical to Python's (phase 2)
 computer plays (fixed XIs or squads, rain and DLS, the Impact Player, weaker captains), identical to Python's ball
 by ball (phases 3a and 3b); and series and tournaments with points tables and knockouts, so all 63 golden matches
 are identical, 6-17 times faster than Python (phase 4); and competitions in full: every knockout format, the Plate,
-statistics and records, historical teams, the text scorecard and match report (phase 5). To build it you need Rust (https://rustup.rs) and, on
-Windows, the Visual Studio Build Tools' C++ workload:
+statistics and records, historical teams, the text scorecard and match report (phase 5); and captaining: every
+question a person is asked and every answer, ball by ball, one side or both (phase 6). To build it you need Rust
+(https://rustup.rs) and, on Windows, the Visual Studio Build Tools' C++ workload:
 
 ```
 cd rust
@@ -858,6 +859,7 @@ only; about 4 minutes in full), and `python scripts/rust_bench_load.py` compares
 `target/release/cricket play` plays matches (one JSON spec a line on stdin, one card a line out), and
 `cricket series` / `cricket tournament` take `play_series` / `play_tournament`'s arguments as a JSON line,
 `cricket run examples/t20_world_cup_style.json` plays a config file;
+`python scripts/rust_captain.py` has made-up people captain in both engines and compares every question and result;
 `python scripts/trace_diff.py` plays the ported golden matches in both engines and shows the first ball where
 they differ, `python tests/test_golden_rust.py` checks the Rust build against the golden file, and
 `python scripts/rust_bench_match.py` compares match speed. The engine uses
@@ -933,7 +935,7 @@ tests/             engine, tournament, mode and server tests; run_all.py runs th
 rust/              the Rust port of the engine, in progress (see "Rust port" above): cricket-core (the engine;
                    pyrand.rs = Python's random, py.rs = Python's number rules, data.rs = ratings and
                    data.player, tables.rs = the engine tables, match.rs and the modules it uses = a
-                   limited-overs match), cricket-cli (the `cricket` command),
+                   limited-overs match, control.rs + decisions.rs = a person captaining), cricket-cli (the `cricket` command),
                    SYNCED_WITH (the main commit it matches)
 ```
 
