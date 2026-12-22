@@ -63,6 +63,22 @@ impl Outcome {
             ..Default::default()
         }
     }
+
+    /// The outcome as the trace writes it (scripts/trace_match.py `outcome`).
+    pub fn to_value(self) -> serde_json::Value {
+        serde_json::json!([
+            self.legal,
+            self.faced,
+            self.bat_runs,
+            self.extra,
+            self.extra_runs,
+            self.wicket,
+            self.non_striker_out,
+            self.ran,
+            self.byes,
+            self.bye_kind
+        ])
+    }
 }
 
 /// `winning_delivery`: end play at the winning penalty or completed run, before scoring.

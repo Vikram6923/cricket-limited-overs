@@ -70,13 +70,14 @@ pub(crate) fn refuse<T>(text: impl Into<String>) -> Answer<T> {
     Err(Fail::Http(400, text.into()))
 }
 
-/// The formats there are here; a Test needs the server until phase 7.
-pub(crate) const FMTS: [Fmt; 2] = [Fmt::T20, Fmt::Odi];
+/// The formats there are here.
+pub(crate) const FMTS: [Fmt; 3] = [Fmt::T20, Fmt::Odi, Fmt::Test];
 
 /// The pages' run modes that work here (webui/home.js MODES).
-const MODES: [&str; 8] = [
+const MODES: [&str; 9] = [
     "series",
     "tournament",
+    "wtc",
     "league",
     "domestic",
     "classic",
@@ -229,7 +230,7 @@ impl Query {
         let f = Fmt::parse(self.get("fmt").unwrap_or("t20"));
         match f.filter(|f| FMTS.contains(f)) {
             Some(f) => Ok(f),
-            None => refuse("Choose T20 or ODI."),
+            None => refuse("Choose T20, ODI or Test."),
         }
     }
 }

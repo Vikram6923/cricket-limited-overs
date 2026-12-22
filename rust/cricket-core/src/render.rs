@@ -1,8 +1,6 @@
 //! Port of engine/render.py: the text scorecard and the match report from a card (docs/rust_rewrite_plan.md,
 //! phase 5). The report draws its wording from its own random stream, seeded by the card's seed.
-//!
-//! A card of a match played over days has its own report (engine/test_report.py, phase 7), so `match_report` and
-//! `full_text` refuse one for now.
+//! A match played over days has its own report (test_report.rs).
 
 use crate::pyrand::PyRandom;
 use serde_json::{Map, Value};
@@ -414,7 +412,7 @@ fn plural(n: i64) -> &'static str {
 /// `match_report`: the narrative report.
 pub fn match_report(card: &Value) -> Result<String, String> {
     if is(card, "days") {
-        return Err("the report of a match played over days is phase 7".into());
+        return Ok(crate::test_report::report(card));
     }
     let mut rng = PyRandom::from_int(card.get("seed").map_or(0, int));
     let inns = list(&card["innings"]);

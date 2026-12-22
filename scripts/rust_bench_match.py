@@ -53,6 +53,8 @@ def kinds() -> dict[str, list[dict]]:
         "ODI, fixed XIs": [dict(team_a=xi(io), team_b=xi(ao), fmt="odi", comp="odi_full", year=2023)],
         "ODI, squads": [dict(team_a=sq(io), team_b=sq(ao), fmt="odi", comp="odi_full", year=2023,
                              venue="Melbourne Cricket Ground")],
+        "Test, squads": [dict(team_a=sq("India Test 2025"), team_b=sq("Australia Test 2025"), fmt="test",
+                              comp="test_full", year=2025, venue="Melbourne Cricket Ground")],
     }
 
 

@@ -19,7 +19,7 @@ fn data() -> Data {
 }
 
 #[test]
-fn every_limited_overs_file_parses() {
+fn every_file_parses() {
     let d = data();
     for fmt in [Fmt::T20, Fmt::Odi] {
         d.check(fmt).unwrap_or_else(|e| panic!("{e}"));
@@ -30,6 +30,7 @@ fn every_limited_overs_file_parses() {
         );
         assert!(!d.basics(fmt).keepers.is_empty(), "{fmt}: keepers");
     }
+    d.check(Fmt::Test).unwrap_or_else(|e| panic!("{e}"));
     assert!(d.impact(Fmt::T20).is_some() && d.impact(Fmt::Odi).is_none());
     assert!(d.depth(Fmt::T20).is_some());
 }

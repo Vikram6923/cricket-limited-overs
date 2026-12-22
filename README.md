@@ -803,6 +803,7 @@ python -m engine.calibrate --suite test # the same for Test matches (targets and
 python -m engine.calibrate --suite fc  # the same for first-class matches (County, Sheffield and Plunket Shield)
 python tests/run_all.py                # every test script, several at a time (about a minute); -j 1: one by one
 python tests/test_golden.py            # 63 fixed matches still play exactly as recorded (--write: record them again)
+python tests/test_golden_tests.py      # the same for 26 fixed Tests
 python tests/test_test_data.py         # Test ratings: players of every era load and rate sensibly
 python tests/test_test_engine.py       # Test matches: laws and bookkeeping, every result type, seeds
 python tests/test_test_calibration.py  # Test matches: 200 fixed Tests inside wide bands, weather, home edge
@@ -843,7 +844,8 @@ computer plays (fixed XIs or squads, rain and DLS, the Impact Player, weaker cap
 by ball (phases 3a and 3b); and series and tournaments with points tables and knockouts, so all 63 golden matches
 are identical, 6-17 times faster than Python (phase 4); and competitions in full: every knockout format, the Plate,
 statistics and records, historical teams, the text scorecard and match report (phase 5); and captaining: every
-question a person is asked and every answer, ball by ball, one side or both (phase 6). To build it you need Rust
+question a person is asked and every answer, ball by ball, one side or both (phase 6); and Test matches: series,
+tournaments, the World Test Championship and captaining them (phase 7). To build it you need Rust
 (https://rustup.rs) and, on Windows, the Visual Studio Build Tools' C++ workload:
 
 ```
@@ -861,16 +863,16 @@ only; about 4 minutes in full), and `python scripts/rust_bench_load.py` compares
 `cricket run examples/t20_world_cup_style.json` plays a config file;
 `python scripts/rust_captain.py` has made-up people captain in both engines and compares every question and result;
 `python scripts/trace_diff.py` plays the ported golden matches in both engines and shows the first ball where
-they differ, `python tests/test_golden_rust.py` checks the Rust build against the golden file, and
+they differ (`python scripts/rust_tests.py` for Tests), `python tests/test_golden_rust.py` checks the Rust build against the golden files, and
 `python scripts/rust_bench_match.py` compares match speed. The engine uses
 the pure-Rust `libm` maths library by default (the same results on every device); `cargo test -p cricket-core
 --no-default-features --features sysmath` uses the system's, as Python does.
 
 ### The website without a server (phase 9)
 
-T20 and ODI matches, series, tournaments, league seasons, the Mushtaq Ali Trophy and the classic modes, played or
-captained, run in the browser alone; teams, results and the match that is on are kept there. Tests, careers, drafts,
-auctions and two players still need the Python server.
+T20, ODI and Test matches, series, tournaments, the World Test Championship, league seasons, the Mushtaq Ali Trophy
+and the classic modes, played or captained, run in the browser alone; teams, results and the match that is on are kept
+there. Careers, drafts, auctions, first-class seasons and two players still need the Python server.
 
 ```
 rustup target add wasm32-unknown-unknown      once

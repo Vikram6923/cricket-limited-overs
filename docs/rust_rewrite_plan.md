@@ -5,9 +5,10 @@ without Python. **Python stays the reference.** The Rust engine must play the sa
 seed, ball by ball, so `tests/test_golden.py` keeps guarding both and every difference can be traced to a ball.
 
 Status: **approved on 2026-12-21, in the recommended order: phases 0-6, then 9, then 7 and 8** (decisions in
-section 9). **Phases 0-6 done: all 63 golden matches, whole competitions and captained matches identical. Phase 9
-written and tried in a browser with the Python server stopped, all but the WebAssembly build itself** (build log in
-section 10): that needs `rustup target add wasm32-unknown-unknown`.
+section 9). **Phases 0-7 done: limited overs and Tests, matches, competitions and captaincy, all identical to Python.
+Phase 9 written and tried in a browser with the Python server stopped, all but the WebAssembly build itself** (build
+log in section 10): that needs `rustup target add wasm32-unknown-unknown`. Phase 8 (auction, draft, careers,
+first-class seasons) is not started.
 Branch `rust-rewrite` (worktree `.claude/worktrees/rust-rewrite`, made from `main` at 9f04dd0).
 
 Everything below marked *measured* was measured on this laptop on 2026-12-21 (Python 3.10.11, Windows 11; timings
@@ -349,7 +350,9 @@ as warnings, not failures.
 **Golden check for Rust** (`tests/test_golden_rust.py`): builds the same 15 cases as `tests/test_golden.py`
 (team specs, including the classic teams, made by Python), plays them with `cricket-cli`, and runs the cards
 through the same `facts()` / `digest()` functions, so both engines are checked against
-`tests/golden/limited_overs.json` by one piece of code.
+`tests/golden/limited_overs.json` by one piece of code. It does the same with the 26 Tests of
+`tests/test_golden_tests.py` (`tests/golden/tests.json`). `scripts/rust_tests.py` traces Tests in both engines and
+compares them ball by ball, then the whole scorecards.
 
 ---
 
@@ -487,8 +490,8 @@ Studio (and Xcode on a Mac for iOS) — not needed until then.
     (section 6).
   - 5, the reference Python: 3.10, which made the golden file.
   - 6, floats: `libm` everywhere; the `sysmath` build only for comparing with Python.
-  - 7, what stays on the server: rooms for two players, and until phases 7 and 8 Tests, drafts, auctions, careers and
-    first-class seasons. Saved runs, teams and the run that is on are kept on the device.
+  - 7, what stays on the server: rooms for two players, and until phase 8 drafts, auctions, careers and first-class
+    seasons. Saved runs, teams and the run that is on are kept on the device.
   - 8, the data's terms: **not settled.** Read Cricsheet's and Wikipedia's (CC BY-SA) terms before publishing a
     build: `dist/web/data` holds figures from both.
   - 9, the fits: stay in Python.
@@ -821,3 +824,38 @@ time, in Chrome on a phone too.
     all 42 scripts pass.
 - Not done: working offline on a website after the first visit (a service worker; a phone shell has the files anyway);
   a progress display while the data loads; serving from a folder that is not the site's root (the pages use `/ui/...`).
+
+### Phase 7: Test matches (2026-12-22, overnight run)
+
+- A Test golden file first: `tests/test_golden_tests.py` with 26 Tests in 11 cases (XIs and squads, grounds and hosts,
+  the follow-on, day-night, timeless, 1902-1912 and later sides, weaker captains, injuries, short matches, every switch
+  off), recorded from Python and kept as whole numbers only, like the limited-overs one. It was made on this branch,
+  not on `main` as planned: take it over when merging.
+- `scorebook.rs` is now shared by an innings of either kind, as `engine/scorebook.py` is; `make_team` too.
+- New, a file per Python module: `test_match.rs`, `test_situation.rs`, `test_conditions.rs`, `test_captain.rs`,
+  `test_selection.rs`, `test_wdl.rs`, `test_control.rs` (a person captaining), `test_series.rs`, `test_tournament.rs`
+  (the World Test Championship too), `test_records.rs`, `test_report.rs`; `test_tables.rs` holds the fitted tables.
+  A Test's 24 or so switches and conditions are all there (`TestSpec`).
+- The commands take Tests ("fmt": "test"), and `cricket wtc` plays a Championship.
+- The pages without a server play and captain Tests: match or series (host, length, day-night), classic sides,
+  tournaments, the Championship, league seasons as Tests. First-class seasons come with phase 8.
+- Checks, *measured* (Python v Rust, the `sysmath` build):
+  - `scripts/rust_tests.py`: 926 Tests, 1.7 million balls, traced: every ball, every random stream's count, and then the
+    whole scorecards equal, every key in order and every float. 900 of them were drawn at random: sides of 1900-2025,
+    overseas limits, grounds, hosts, lengths, switches. The script was seen to fail when it should: a changed seed or
+    switch is reported at the first ball that differs.
+  - `scripts/rust_captain.py --only test_`: 311 runs captained by made-up people or by the computer (matches, series,
+    tournaments, a Plate, Championships): 46,041 questions and every result equal. Every
+    kind of question a Test can ask came up.
+  - `scripts/rust_app.py`: 18 cases, 2,282 calls, all equal, with the slimmed data of `dist/web`.
+  - `tests/test_golden_rust.py` now plays the 26 golden Tests as well as the 63 limited-overs matches: identical with
+    both maths builds. `cargo test` 36 tests; fmt and clippy clean with both.
+  - Speed (`scripts/rust_bench_match.py`, one core, interleaved, best of 3 rounds): a Test takes 18 ms against Python's
+    206 ms, 11 times as fast; limited overs 7-18 times, as before.
+  - The whole Python suite: 43 of 43 test scripts pass (976 s). `scripts/rust_app.py` against the web build's data: 18 of
+    18 cases, 2,282 calls.
+  - In the built-in browser through `scripts/offline_bridge.py`: a simulated series of two Tests, and a captained Test to
+    lunch on the first day (toss, overs, a session simulated), without errors on the page.
+- Python oddity kept as it is: in the field, the ball log a captain replays numbers each ball of a Test one too low
+  (the first is over 0, ball 6), because `Desk.ball` in `engine/test_control.py` takes the ball away before it is
+  counted. It is only shown, nothing is decided by it.

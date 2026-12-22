@@ -508,6 +508,7 @@ pub struct Data {
     styles: OnceLock<HashMap<String, Styles>>,
     looks: Mutex<Option<Arc<Value>>>,
     pub(crate) tables: crate::tables::TableCache,
+    pub(crate) tests: crate::test_tables::TestTables,
     pub(crate) mappings: Memo<(Fmt, Fmt), Arc<stand_in::Mapping>>,
     pub(crate) records: Memo<(Fmt, String), Option<Arc<Rec>>>,
     pub(crate) periods: Memo<(Fmt, i64, i64, Mode), Arc<periods::PeriodRatios>>,
@@ -522,6 +523,7 @@ impl Data {
             styles: OnceLock::new(),
             looks: Mutex::default(),
             tables: Default::default(),
+            tests: Default::default(),
             mappings: Mutex::default(),
             records: Mutex::default(),
             periods: Mutex::default(),
@@ -667,7 +669,20 @@ impl Data {
         };
         try_(self.parse::<Ratings>(&format!("ratings_{fmt}.json")).map(|_| ()));
         try_(self.parse::<Basics>(&format!("engine/basics_{fmt}.json")).map(|_| ()));
-        try_(crate::tables::check(self, fmt));
+        if fmt == Fmt::Test {
+            // Tests share only these two; the rest of theirs are test_tables.rs
+            try_(
+                self.parse_optional::<crate::tables::Venues>("engine/venues_test.json")
+                    .map(|_| ()),
+            );
+            try_(
+                self.parse_optional::<crate::tables::Spin>("engine/spin_test.json")
+                    .map(|_| ()),
+            );
+            try_(crate::test_tables::check(self));
+        } else {
+            try_(crate::tables::check(self, fmt));
+        }
         match first {
             Some(e) => Err(e),
             None => Ok(()),

@@ -3,7 +3,7 @@
 
 use cricket_core::data::{Data, Fmt, Source};
 use cricket_core::history::{IntlYears, team_name};
-use cricket_core::render::{full_text, match_report};
+use cricket_core::render::full_text;
 use cricket_core::tournament::{match_count, play_tournament, records};
 use serde_json::{Value, json};
 use std::path::PathBuf;
@@ -120,5 +120,4 @@ fn refusals() {
             .unwrap_err()
             .contains("too few qualifiers")
     );
-    assert!(match_report(&json!({"days": [{"day": 1}]})).is_err());
 }

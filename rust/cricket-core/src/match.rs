@@ -15,13 +15,15 @@ use crate::judge;
 use crate::py;
 use crate::pyrand::PyRandom;
 use crate::rain::{self, Dls};
-use crate::scorebook::{BatInns, BowlFig, How, Partnership, dismissal_text};
+use crate::scorebook::{BatInns, Scorebook};
 use crate::selection;
 use crate::situation::{Mult, NORMAL_BARS, Shot, Situation, bat_quality};
 use crate::tables::Reactive;
+use crate::{test_captain, test_selection};
 use indexmap::IndexMap;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
+use std::ops::{Deref, DerefMut};
 
 // ------------------------------------------------------------------------------------------------ the spec
 
@@ -204,11 +206,9 @@ struct React<'d> {
     skip: Option<Pid>,
 }
 
-/// One limited-overs innings (`Innings`, with the scorebook it is built on).
+/// One limited-overs innings (`Innings`) on its scorebook.
 pub struct Innings {
-    pub bat: usize,
-    pub bowl: usize,
-    pub number: i64,
+    book: Scorebook,
     pub target: Option<i64>,
     pub max_overs: i64,
     pub max_wkts: i64,
@@ -216,44 +216,29 @@ pub struct Innings {
     allowed_bowlers: Option<Vec<Pid>>,
     pub(crate) free_hit: bool,
     pub rain_stopped: bool,
-    pub cards: Vec<BatInns>,
-    pub figs: IndexMap<Pid, BowlFig>,
-    pub runs: i64,
-    pub wkts: i64,
-    pub legal: i64,
-    /// b, lb, w, nb
-    pub extras: [i64; 4],
-    pub fow: Vec<Value>,
-    pub partnerships: Vec<Value>,
-    pub overs: Vec<Value>,
-    /// (striker's card, bowler, bat runs, extra, how out)
-    pub(crate) deliveries: Vec<(usize, Pid, i64, &'static str, &'static str)>,
-    pub next_in: usize,
-    pub striker: usize,
-    pub non_striker: usize,
-    pub(crate) pship: Partnership,
-    pub done: bool,
-    /// commentary lines (`events`)
-    pub events: Vec<Value>,
-    /// consecutive legal balls taking wickets, per bowler (hat-tricks)
-    streak: IndexMap<Pid, i64>,
     /// what each delivery was, for the highlights (`ball_log`: only when a person captains)
     pub(crate) ball_log: Vec<Value>,
     pub(crate) unlogged: Option<Unlogged>,
     /// the over log's symbol of the last ball
     pub(crate) last_sym: String,
-    /// ball -> what the person was shown of it
-    pub(crate) seen: IndexMap<usize, Value>,
     /// batter id -> the lengths of the balls bowled to him by hand
     seen_len: IndexMap<String, Vec<usize>>,
     /// (batter id, cell) of this over's hand-bowled balls
     over_cells: Vec<(String, usize)>,
 }
 
-const EXTRAS: [&str; 4] = ["b", "lb", "w", "nb"];
+impl Deref for Innings {
+    type Target = Scorebook;
 
-fn extra_index(e: &str) -> usize {
-    EXTRAS.iter().position(|x| *x == e).expect("an extra")
+    fn deref(&self) -> &Scorebook {
+        &self.book
+    }
+}
+
+impl DerefMut for Innings {
+    fn deref_mut(&mut self) -> &mut Scorebook {
+        &mut self.book
+    }
 }
 
 impl Innings {
@@ -271,17 +256,10 @@ impl Innings {
         super_over: bool,
     ) -> Innings {
         let order = order.unwrap_or_else(|| m.teams[bat].order.clone());
-        let mut cards: Vec<BatInns> = order
-            .iter()
-            .enumerate()
-            .map(|(i, p)| BatInns::new(*p, i as i64 + 1))
-            .collect();
-        cards[0].batted = true;
-        cards[1].batted = true;
+        let mut book = Scorebook::new(bat, bowl, number, &order);
+        book.log_milestones = !super_over;
         Innings {
-            bat,
-            bowl,
-            number,
+            book,
             target,
             max_overs,
             max_wkts,
@@ -289,64 +267,15 @@ impl Innings {
             allowed_bowlers: bowlers,
             free_hit: false,
             rain_stopped: false,
-            cards,
-            figs: IndexMap::new(),
-            runs: 0,
-            wkts: 0,
-            legal: 0,
-            extras: [0; 4],
-            fow: Vec::new(),
-            partnerships: Vec::new(),
-            overs: Vec::new(),
-            deliveries: Vec::new(),
-            next_in: 2,
-            striker: 0,
-            non_striker: 1,
-            pship: Partnership {
-                a: 0,
-                b: 1,
-                ..Default::default()
-            },
-            done: false,
-            events: Vec::new(),
-            streak: IndexMap::new(),
             ball_log: Vec::new(),
             unlogged: None,
             last_sym: String::new(),
-            seen: IndexMap::new(),
             seen_len: IndexMap::new(),
             over_cells: Vec::new(),
         }
     }
 
-    pub fn score_str(&self) -> String {
-        format!("{}/{}", self.runs, self.wkts)
-    }
-
-    /// `event`: a commentary line, with what it is about.
-    fn event(&mut self, text: String, kind: &str, data: &[(&str, Value)]) {
-        let mut e = json!({"innings": self.number, "over": self.ball_str(), "score": self.score_str(),
-                           "kind": kind, "text": text});
-        for (k, v) in data {
-            e[*k] = v.clone();
-        }
-        self.events.push(e);
-    }
-
     // -------------------------------------------------------------------------------------- helpers
-
-    /// `ball_str`: the ball just bowled, as scorers write it (0.6 = the 6th ball of the 1st over).
-    pub fn ball_str(&self) -> String {
-        let n = self.legal;
-        if n == 0 {
-            return "0.0".into();
-        }
-        format!("{}.{}", py::floordiv(n - 1, 6), py::modulo(n - 1, 6) + 1)
-    }
-
-    pub fn over_str(&self) -> String {
-        format!("{}.{}", py::floordiv(self.legal, 6), py::modulo(self.legal, 6))
-    }
 
     /// `depth`: batting still to come (the batting average indexes of the players yet to bat).
     fn depth(&self, m: &Match) -> f64 {
@@ -378,10 +307,6 @@ impl Innings {
 
     fn chase_won(&self) -> bool {
         self.target.is_some_and(|t| self.runs >= t)
-    }
-
-    fn fig(&mut self, p: Pid) -> &mut BowlFig {
-        self.figs.entry(p).or_insert_with(|| BowlFig::new(p))
     }
 
     // -------------------------------------------------------------------------------------- play
@@ -534,7 +459,7 @@ impl Innings {
             self.bowl_over(m, over, bowler, ph).await;
             last = Some(bowler);
             if !self.done && py::modulo(self.legal, 6) == 0 {
-                std::mem::swap(&mut self.striker, &mut self.non_striker);
+                self.swap_ends();
             }
             if !self.done
                 && self.number == 1
@@ -769,10 +694,10 @@ impl Innings {
         } else {
             Some(m.wp_batting(self))
         };
-        self.overs
-            .push(json!({"over": over + 1, "bowler": m.pool[bowler].name, "runs": runs,
+        let rec = json!({"over": over + 1, "bowler": m.pool[bowler].name, "runs": runs,
                                "wkts": self.wkts - start_wkts, "total": self.runs, "wickets": self.wkts,
-                               "balls": seq, "win_prob": wp_bat.map(|w| py::round(w, 3))}));
+                               "balls": seq, "win_prob": wp_bat.map(|w| py::round(w, 3))});
+        self.overs.push(rec);
         let big = if m.fmt == Fmt::T20 { 20 } else { 18 };
         if runs >= big {
             let text = format!(
@@ -817,150 +742,22 @@ impl Innings {
         hand
     }
 
-    /// `Scorebook.apply`: book one delivery.
+    /// Book one delivery (`Scorebook.apply`), with who comes in after a wicket.
     async fn apply(&mut self, m: &mut Match<'_>, o: Outcome, bowler: Pid, seq: &mut Vec<String>) {
-        let s = self.striker;
-        let striker_id = m.pool[self.cards[s].p].id.clone();
-        self.deliveries.push((s, bowler, o.bat_runs, o.extra, o.wicket));
-        let total = o.bat_runs + o.extra_runs;
-        self.runs += total;
-        if !o.extra.is_empty() {
-            self.extras[extra_index(o.extra)] += o.extra_runs - o.byes;
-            if o.byes != 0 {
-                self.extras[extra_index(o.bye_kind)] += o.byes;
-            }
-        }
-        {
-            let c = &mut self.cards[s];
-            if o.faced {
-                c.balls += 1;
-                self.pship.balls += 1;
-                if o.bat_runs == 0 {
-                    c.dots += 1;
-                }
-            }
-            c.runs += o.bat_runs;
-            let f = self.figs.get_mut(&bowler).expect("the bowler's figures");
-            if o.bat_runs == 4 {
-                c.fours += 1;
-                f.fours += 1;
-            } else if o.bat_runs == 6 {
-                c.sixes += 1;
-                f.sixes += 1;
-            }
-        }
-        self.pship.runs += total;
-        if total != 0 && !self.super_over {
-            // team fifties and partnership fifties (not in a super over)
-            if py::floordiv(self.runs - total, 50) < py::floordiv(self.runs, 50) {
-                let (a, b) = (&self.cards[self.striker], &self.cards[self.non_striker]);
-                let r = 50 * py::floordiv(self.runs, 50);
-                let text = format!(
-                    "{r} up - {} {}* ({}b), {} {}* ({}b)",
-                    m.pool[a.p].name, a.runs, a.balls, m.pool[b.p].name, b.runs, b.balls
-                );
-                self.event(text, "team_50", &[("runs", r.into())]);
-            }
-            let pr = self.pship.runs;
-            if py::floordiv(pr - total, 50) < py::floordiv(pr, 50) {
-                let r = 50 * py::floordiv(pr, 50);
-                let (pa, pb) = (
-                    &m.pool[self.cards[self.pship.a].p].name,
-                    &m.pool[self.cards[self.pship.b].p].name,
-                );
-                let text = format!("{r} partnership between {pa} and {pb} ({}b)", self.pship.balls);
-                self.event(text, "partnership", &[("runs", r.into())]);
-            }
-        }
-        if self.pship.a == s {
-            self.pship.a_runs += o.bat_runs;
-        } else {
-            self.pship.b_runs += o.bat_runs;
-        }
-        {
-            let f = self.figs.get_mut(&bowler).expect("the bowler's figures");
-            if o.legal {
-                f.balls += 1;
-                if total == 0 {
-                    f.dots += 1;
-                }
-            }
-            f.runs += o.bat_runs
-                + if o.extra == "w" || o.extra == "nb" {
-                    o.extra_runs - o.byes
-                } else {
-                    0
-                };
-            if o.extra == "w" {
-                f.wides += 1;
-            } else if o.extra == "nb" {
-                f.noballs += 1;
-            }
-        }
-        // ball symbol for the over log
-        seq.push(if !o.wicket.is_empty() {
-            "W".into()
-        } else if o.extra == "w" {
-            if o.extra_runs > 1 {
-                format!("{}wd", o.extra_runs)
-            } else {
-                "wd".into()
-            }
-        } else if o.extra == "nb" {
-            if o.bat_runs != 0 {
-                format!("{}nb", o.bat_runs)
-            } else if o.byes != 0 {
-                format!("nb+{}{}", o.byes, o.bye_kind)
-            } else {
-                "nb".into()
-            }
-        } else if o.extra == "b" || o.extra == "lb" {
-            format!("{}{}", o.extra_runs, o.extra)
-        } else if o.bat_runs != 0 {
-            o.bat_runs.to_string()
-        } else {
-            ".".into()
-        });
+        let striker = self.cards[self.striker].p;
+        self.book.apply(&m.pool, &o, bowler, seq);
         if self.unlogged.is_some() {
             self.last_sym = seq.last().cloned().unwrap_or_default();
         }
-        let c = &self.cards[s];
-        let before = c.runs - o.bat_runs;
-        for mark in [50, 100, 150, 200] {
-            let c = &self.cards[s];
-            if before < mark && mark <= c.runs {
-                let p = &m.pool[c.p];
-                let text = format!("{} reaches {mark} ({}b, {}x4, {}x6)", p.name, c.balls, c.fours, c.sixes);
-                let data = [
-                    ("player_id", p.id.clone().into()),
-                    ("player", p.name.clone().into()),
-                    ("mark", mark.into()),
-                    ("balls", c.balls.into()),
-                ];
-                self.event(text, "milestone", &data);
-            }
-        }
-        if py::modulo(o.ran, 2) == 1 {
-            std::mem::swap(&mut self.striker, &mut self.non_striker);
-        }
-        if o.legal {
-            if !o.wicket.is_empty() && o.wicket != "run_out" {
-                let n = self.streak.entry(bowler).or_insert(0);
-                *n += 1;
-                if *n == 3 {
-                    self.event(format!("Hat-trick for {}!", m.pool[bowler].name), "hat_trick", &[]);
-                }
-            } else {
-                self.streak.insert(bowler, 0);
-            }
-        }
         if !o.wicket.is_empty() {
-            self.wicket(m, o, bowler).await;
+            let team = &m.teams[self.bowl];
+            let out = self.book.wicket(&m.pool, team, &mut m.rng, &o, bowler);
+            let new = self.next_batter(m, out.card).await;
+            self.book.wicket_event(&m.pool, &o, bowler, &out, new);
         }
         if m.trace.is_some() {
-            let rec = json!({"t": "ball", "inn": self.number, "striker": striker_id, "bowler": m.pool[bowler].id,
-                             "o": [o.legal, o.faced, o.bat_runs, o.extra, o.extra_runs, o.wicket,
-                                   o.non_striker_out, o.ran, o.byes, o.bye_kind],
+            let rec = json!({"t": "ball", "inn": self.number, "striker": m.pool[striker].id,
+                             "bowler": m.pool[bowler].id, "o": o.to_value(),
                              "score": [self.runs, self.wkts, self.legal], "draws": m.draws()});
             if let Some(t) = m.trace.as_mut() {
                 t.push(rec);
@@ -968,103 +765,7 @@ impl Innings {
         }
     }
 
-    /// `Scorebook.wicket`.
-    async fn wicket(&mut self, m: &mut Match<'_>, o: Outcome, bowler: Pid) {
-        let out = if o.wicket == "run_out" && o.non_striker_out {
-            self.non_striker
-        } else {
-            self.striker
-        };
-        let team = &m.teams[self.bowl];
-        let k = o.wicket;
-        let fielder: Option<Pid> = match k {
-            "caught_keeper" | "stumped" => team.keeper,
-            "caught_fielder" => {
-                let fielders: Vec<Pid> = team
-                    .players
-                    .iter()
-                    .copied()
-                    .filter(|p| Some(*p) != team.keeper && *p != bowler)
-                    .collect();
-                if fielders.is_empty() {
-                    Some(bowler)
-                } else {
-                    Some(*m.rng.choice(&fielders).expect("fielders"))
-                }
-            }
-            "caught_bowler" => Some(bowler),
-            "run_out" => {
-                let players = team.players.clone();
-                Some(*m.rng.choice(&players).expect("players"))
-            }
-            _ => None,
-        };
-        if k != "run_out" {
-            self.figs.get_mut(&bowler).expect("figures").wkts += 1;
-        }
-        let bp = &m.pool[bowler];
-        let fp = fielder.map(|f| &m.pool[f]);
-        let c = &mut self.cards[out];
-        c.out = true;
-        c.how = Some(How {
-            kind: k,
-            bowler: (k != "run_out").then(|| bp.name.clone()),
-            bowler_id: (k != "run_out").then(|| bp.id.clone()),
-            fielder: fp.map(|f| f.name.clone()),
-            fielder_id: fp.map(|f| f.id.clone()),
-            text: dismissal_text(k, bp, fp),
-        });
-        self.wkts += 1;
-        let name = m.pool[self.cards[out].p].name.clone();
-        self.fow
-            .push(json!({"wkt": self.wkts, "runs": self.runs, "over": self.ball_str(), "batter": name}));
-        let p = self.pship;
-        self.partnerships
-            .push(json!({"wkt": self.wkts, "runs": p.runs, "balls": p.balls,
-            "batters": [m.pool[self.cards[p.a].p].name, m.pool[self.cards[p.b].p].name],
-            "split": [p.a_runs, p.b_runs]}));
-        let new = self.next_batter(m, out).await;
-        let c = &self.cards[out];
-        let op = &m.pool[c.p];
-        let how = c.how.as_ref().map_or("", |h| h.text.as_str());
-        let mut text = format!(
-            "{} {how} {} ({}b) {}x4 {}x6 - partnership {}",
-            op.name, c.runs, c.balls, c.fours, c.sixes, p.runs
-        );
-        let new_name = new.map(|n| m.pool[self.cards[n].p].name.clone());
-        if let Some(n) = &new_name {
-            text = format!("{text} - new batter {n}");
-        }
-        let data = [
-            ("player_id", op.id.clone().into()),
-            ("partnership", p.runs.into()),
-            ("new_batter", new_name.map_or(Value::Null, Value::from)),
-        ];
-        self.event(text, "wicket", &data);
-        let f = &self.figs[&bowler];
-        if k != "run_out" && f.wkts >= 5 {
-            let mut ov = py::floordiv(f.balls, 6).to_string();
-            if py::modulo(f.balls, 6) != 0 {
-                ov = format!("{ov}.{}", py::modulo(f.balls, 6));
-            }
-            let text = format!("{} {ov}-{}-{}-{}", m.pool[bowler].name, f.maidens, f.runs, f.wkts);
-            let data = [
-                ("player_id", m.pool[bowler].id.clone().into()),
-                ("wickets", f.wkts.into()),
-            ];
-            self.event(text, "five_wickets", &data);
-        }
-    }
-
     // -------------------------------------------------------------------------------------- the next batter
-
-    fn new_partnership(&mut self) {
-        self.pship = Partnership {
-            a: self.striker,
-            b: self.non_striker,
-            ..Default::default()
-        };
-    }
 
     /// `next_batter`: end the innings, or bring in who comes next.
     async fn next_batter(&mut self, m: &mut Match<'_>, out: usize) -> Option<usize> {
@@ -1201,9 +902,7 @@ impl Innings {
             keep
         });
         self.cards.insert(next_in + i, BatInns::new(new, 0));
-        for (k, c) in self.cards.iter_mut().enumerate() {
-            c.pos = k as i64 + 1;
-        }
+        self.renumber();
     }
 
     /// `Match.impact_mid_bowling`: bowling first, at the end of an over: bring in a bowler now if the better
@@ -1336,97 +1035,12 @@ impl Innings {
         i
     }
 
-    /// `bring_in`: the batter on card j takes the place of `out` at the crease.
-    fn bring_in(&mut self, j: usize, out: usize) -> usize {
-        if j != self.next_in {
-            // move the chosen batter up to the next slot
-            let c = self.cards.remove(j);
-            self.cards.insert(self.next_in, c);
-            for (i, c) in self.cards.iter_mut().enumerate() {
-                c.pos = i as i64 + 1;
-            }
-        }
-        let new = self.next_in;
-        self.cards[new].batted = true;
-        self.next_in += 1;
-        if out == self.striker {
-            self.striker = new;
-        } else {
-            self.non_striker = new;
-        }
-        self.new_partnership();
-        new
-    }
-
-    fn close_partnership(&mut self, m: &Match) {
-        let p = self.pship;
-        if p.balls != 0 || p.runs != 0 {
-            self.partnerships
-                .push(json!({"wkt": self.wkts + 1, "runs": p.runs, "balls": p.balls,
-                "batters": [m.pool[self.cards[p.a].p].name, m.pool[self.cards[p.b].p].name],
-                "split": [p.a_runs, p.b_runs], "unbroken": true}));
-        }
-    }
-
     // -------------------------------------------------------------------------------------- output
 
     /// `to_dict`: the innings' scorecard.
     pub fn to_value(&self, m: &Match) -> Value {
-        let team = &m.teams[self.bat];
-        let how = |h: &Option<How>| -> Value {
-            h.as_ref().map_or(Value::Null, |h| {
-                json!({"kind": h.kind, "bowler": h.bowler, "bowler_id": h.bowler_id, "fielder": h.fielder,
-                       "fielder_id": h.fielder_id, "text": h.text})
-            })
-        };
-        let batting: Vec<Value> = self
-            .cards
-            .iter()
-            .map(|c| {
-                let p = &m.pool[c.p];
-                let dismissal = if c.batted {
-                    c.how.as_ref().map_or("not out".to_string(), |h| h.text.clone())
-                } else {
-                    "did not bat".to_string()
-                };
-                json!({"id": p.id, "name": p.name, "position": c.pos, "runs": c.runs, "balls": c.balls,
-                       "fours": c.fours, "sixes": c.sixes, "dots": c.dots, "out": c.out, "dismissal": dismissal,
-                       "how_out": how(&c.how), "batted": c.batted, "captain": c.p == team.captain,
-                       "keeper": Some(c.p) == team.keeper, "hand": p.bat_hand.clone().filter(|h| !h.is_empty()).unwrap_or("right".into())})
-            })
-            .collect();
-        let bowling: Vec<Value> = self
-            .figs
-            .values()
-            .map(|b| {
-                let p = &m.pool[b.p];
-                let economy = (b.balls != 0).then(|| py::round(6.0 * b.runs as f64 / b.balls as f64, 2));
-                json!({"id": p.id, "name": p.name, "balls": b.balls,
-                       "overs": format!("{}.{}", py::floordiv(b.balls, 6), py::modulo(b.balls, 6)),
-                       "maidens": b.maidens, "runs": b.runs, "wickets": b.wkts, "wides": b.wides,
-                       "noballs": b.noballs, "dots": b.dots, "fours": b.fours, "sixes": b.sixes,
-                       "economy": economy, "type": p.bowl_type.clone().filter(|t| !t.is_empty()).unwrap_or("pace".into()),
-                       "kind": p.bowl_kind.clone().unwrap_or_default().replace('_', " ")})
-            })
-            .collect();
-        let deliveries: Vec<Value> = self
-            .deliveries
-            .iter()
-            .enumerate()
-            .map(|(n, (c, b, r, x, w))| {
-                let fi = self.figs.get_index_of(b).map_or(-1, |i| i as i64);
-                match self.seen.get(&n) {
-                    Some(s) => json!([*c as i64, fi, r, x, w, s]),
-                    None => json!([*c as i64, fi, r, x, w]),
-                }
-            })
-            .collect();
-        json!({"number": self.number, "team": team.name, "bowling_team": m.teams[self.bowl].name,
-               "runs": self.runs, "wickets": self.wkts, "balls": self.legal, "overs": self.over_str(),
-               "target": self.target, "max_overs": self.max_overs, "rain_stopped": self.rain_stopped,
-               "extras": {"b": self.extras[0], "lb": self.extras[1], "w": self.extras[2], "nb": self.extras[3]},
-               "batting": batting, "bowling": bowling, "fall_of_wickets": self.fow,
-               "partnerships": self.partnerships, "overs_log": self.overs, "deliveries": deliveries})
+        let state = json!({"target": self.target, "max_overs": self.max_overs, "rain_stopped": self.rain_stopped});
+        self.book.to_value(&m.pool, &m.teams, state)
     }
 }
 
@@ -1509,6 +1123,8 @@ pub struct SelectCtx<'a> {
     pub venue: Option<&'a str>,
     pub runs_factor: f64,
     pub base: &'a [BaselineRates],
+    /// the country it is played in (Tests)
+    pub host: Option<&'a str>,
 }
 
 /// `make_team`: a side from its spec (players or a squad to pick the XI from).
@@ -1549,34 +1165,45 @@ pub fn make_team(
             pool.push(p);
             squad.push(pool.len() - 1);
         }
-        ps = selection::select_xi(
-            data,
-            pool,
-            &squad,
-            fmt,
-            ctx.base,
-            Some(ctx.rng),
-            ctx.venue,
-            ctx.runs_factor,
-            spec.max_overseas,
-        );
+        ps = if fmt == Fmt::Test {
+            let base = &ctx.base[0];
+            test_selection::choose(data, pool, &squad, base, Some(ctx.rng), ctx.host, spec.max_overseas)
+                .unwrap_or_else(|| test_captain::select_xi(pool, &squad, spec.max_overseas))
+        } else {
+            selection::select_xi(
+                data,
+                pool,
+                &squad,
+                fmt,
+                ctx.base,
+                Some(ctx.rng),
+                ctx.venue,
+                ctx.runs_factor,
+                spec.max_overseas,
+            )
+        };
     }
     if ps.len() < 2 {
         return Err(format!("{}: a side needs at least two players", spec.name));
     }
     // {p.id: p for p in ps}: the last of a repeated id wins
     let by_id = |id: &str| ps.iter().rev().copied().find(|p| pool[*p].id == id);
+    let usual = if fmt == Fmt::Test {
+        test_captain::batting_order(pool, &ps)
+    } else {
+        captain::batting_order(pool, &ps)
+    };
     let order = match &spec.order {
         Some(o) if !o.is_empty() => {
             let mut order: Vec<Pid> = o.iter().filter_map(|i| by_id(i)).collect();
-            for p in captain::batting_order(pool, &ps) {
+            for p in usual {
                 if !order.contains(&p) {
                     order.push(p);
                 }
             }
             order
         }
-        _ => captain::batting_order(pool, &ps),
+        _ => usual,
     };
     let keeper = spec
         .keeper
@@ -1606,7 +1233,8 @@ pub fn make_team(
         order,
         fixed_order: spec.order.as_ref().is_some_and(|o| !o.is_empty()),
         bench,
-        max_overseas: spec.max_overseas,
+        // (a Test reads the limit only with a squad to pick from)
+        max_overseas: spec.max_overseas.filter(|_| fmt != Fmt::Test || squad_spec.is_some()),
         impact: None,
         squad: all,
         cache: impact::Cache::default(),
@@ -1679,6 +1307,7 @@ impl<'d> Match<'d> {
                 venue: venue.as_deref(),
                 runs_factor: cr,
                 base: &base0,
+                host: None,
             };
             let ta = make_team(data, fmt, &spec.team_a, &mut pool, &mut ctx)?;
             let tb = make_team(data, fmt, &spec.team_b, &mut pool, &mut ctx)?;
@@ -2010,7 +1639,7 @@ impl<'d> Match<'d> {
         }
         let mut i1 = Innings::new(self, first, second, 1, None, self.overs, 10, None, None, false);
         i1.play(self).await;
-        i1.close_partnership(self);
+        i1.close_partnership(&self.pool);
         self.innings_first_runs = i1.runs;
         if self.impact_player {
             // batted first: the best bowler for the defence; has bowled: the best batter for the chase
@@ -2038,7 +1667,7 @@ impl<'d> Match<'d> {
             }
             self.prev.push(i1);
             i2.play(self).await;
-            i2.close_partnership(self);
+            i2.close_partnership(&self.pool);
             let i1 = self.prev.pop().expect("the first innings");
             result = self.result(&i1, &i2);
             self.prev.extend([i1, i2]);
@@ -2269,7 +1898,7 @@ pub fn start_match<'d>(data: &'d Data, spec: &MatchSpec) -> Result<Run<'d, Value
     Ok(Run::new(m.desk.clone(), async move { m.play_on().await }))
 }
 
-fn truthy(v: &Value) -> bool {
+pub(crate) fn truthy(v: &Value) -> bool {
     match v {
         Value::Null => false,
         Value::Bool(b) => *b,

@@ -40,10 +40,12 @@ const modeIcon = (m, cls = '') => `<span class="mic ${cls}" style="--mc:${MODES[
 const hasMode = k => !META.modes || META.modes.includes(k);
 function limitModes() {
   if (!META.modes) return;
-  const plain = s => s.replace(', ODI or Test', ' or ODI').replace(/[:,] Tests too|: T20 or ODI$/, '');
-  Object.values(MODES).forEach(m => m.s = plain(m.s));
-  Object.keys(DOOR_LINE).forEach(k => DOOR_LINE[k] = plain(DOOR_LINE[k]));
-  if (!META.formats.test) $('c-fmt').querySelector('option[value="test"]').remove();
+  if (!META.formats.test) {
+    const plain = s => s.replace(', ODI or Test', ' or ODI').replace(/[:,] Tests too|: T20 or ODI$/, '');
+    Object.values(MODES).forEach(m => m.s = plain(m.s));
+    Object.keys(DOOR_LINE).forEach(k => DOOR_LINE[k] = plain(DOOR_LINE[k]));
+    $('c-fmt').querySelector('option[value="test"]').remove();
+  }
   if (!hasMode('career')) {
     document.querySelectorAll('[data-nav="careers"]').forEach(b => b.remove());
     [...DOORS, ...Object.values(MODES)].forEach(x => ['t', 'g'].forEach(k => { if (/^Seasons (&|and) careers$/.test(x[k])) x[k] = 'Seasons'; }));

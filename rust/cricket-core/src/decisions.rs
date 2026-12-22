@@ -12,7 +12,7 @@ use crate::r#match::{Innings, Match, apply_impact, base_for, replace};
 use crate::py;
 use crate::pymath;
 use crate::rain;
-use crate::scorebook::BatInns;
+use crate::scorebook::{BatInns, seen_items};
 use crate::situation::{NORMAL_BARS, Shot, ball_of, py_float, py_int};
 use crate::stand_in::estimate_info;
 use indexmap::IndexMap;
@@ -78,100 +78,19 @@ pub(crate) struct Unlogged {
     pub bowled: Option<Value>,
 }
 
-fn text_or(v: &Option<String>, or: &str) -> String {
+pub(crate) fn text_or(v: &Option<String>, or: &str) -> String {
     v.clone().filter(|s| !s.is_empty()).unwrap_or_else(|| or.into())
 }
 
-fn spaced(v: &Option<String>) -> String {
+pub(crate) fn spaced(v: &Option<String>) -> String {
     v.as_deref().unwrap_or("").replace('_', " ")
 }
 
-fn id_of<'v>(v: &'v Value, k: &str) -> Option<&'v str> {
+pub(crate) fn id_of<'v>(v: &'v Value, k: &str) -> Option<&'v str> {
     v.get(k).and_then(Value::as_str)
 }
 
-/// `_seen_items`: what the person was shown of some balls, checked and clamped: (innings, ball, batter id, record).
-fn seen_items(seen: Option<&Value>) -> Vec<(i64, i64, Option<&str>, Value)> {
-    let mut out = Vec::new();
-    for s in seen.and_then(Value::as_array).into_iter().flatten().take(200) {
-        let Some(src) = id_of(s, "src").filter(|x| ["3d", "hl"].contains(x)) else {
-            continue;
-        };
-        let (Some(num), Some(n)) = (py_int(s.get("inn")), py_int(s.get("n"))) else {
-            continue;
-        };
-        let mut rec = json!({"src": src});
-        for (k, lo, hi) in [
-            ("ang", -180.0, 180.0),
-            ("reach", 0.0, 1.2),
-            ("len", -1.0, 25.0),
-            ("line", -3.0, 3.0),
-            ("hgt", 0.0, 4.0),
-            ("spd", 40.0, 175.0),
-        ] {
-            if let Some(v) = s.get(k).and_then(Value::as_f64) {
-                rec[k] = py::round(py::min2(hi, py::max2(lo, v)), 2).into();
-            }
-        }
-        if let Some(w) = id_of(s, "word").filter(|w| ["yorker", "full", "good", "short"].contains(w)) {
-            rec["word"] = w.into();
-        }
-        out.push((num, n, id_of(s, "bat"), rec));
-    }
-    out
-}
-
-/// `take_seen_card`: what the person was shown of some balls, kept on a finished scorecard. True if any ball took one.
-pub fn take_seen_card(card: &mut Value, seen: &Value) -> bool {
-    let mut changed = false;
-    for (num, n, bat, rec) in seen_items(Some(seen)) {
-        let Some(place) = ["innings", "super_overs"].into_iter().find_map(|k| {
-            let inns = card.get(k)?.as_array()?;
-            let i = inns.iter().position(|i| {
-                i["number"].as_i64() == Some(num)
-                    && n >= 0
-                    && i["deliveries"].as_array().is_some_and(|d| (n as usize) < d.len())
-            })?;
-            Some((k, i))
-        }) else {
-            continue;
-        };
-        let inn = &mut card[place.0][place.1];
-        let d = &inn["deliveries"][n as usize];
-        let who = d[0].as_u64().and_then(|i| inn["batting"].get(i as usize));
-        if who.is_none_or(|b| b["id"].as_str() != bat) {
-            continue;
-        }
-        if d.get(5).is_some_and(|o| o["src"] == "3d") && rec["src"] != "3d" {
-            continue;
-        }
-        let d = inn["deliveries"][n as usize].as_array_mut().expect("a delivery");
-        d.truncate(5);
-        d.push(rec);
-        changed = true;
-    }
-    changed
-}
-
 impl Innings {
-    /// `take_seen` for this innings.
-    fn take_seen(&mut self, m: &Match, items: &[(i64, i64, Option<&str>, Value)]) {
-        for (num, n, bat, rec) in items {
-            if *num != self.number || *n < 0 {
-                continue;
-            }
-            let n = *n as usize;
-            let Some(d) = self.deliveries.get(n) else { continue };
-            if Some(m.pool[self.cards[d.0].p].id.as_str()) != *bat {
-                continue;
-            }
-            if self.seen.get(&n).is_some_and(|o| o["src"] == "3d") && rec["src"] != "3d" {
-                continue;
-            }
-            self.seen.insert(n, rec.clone());
-        }
-    }
-
     /// `spell`: the overs he has bowled in a row from this end before the one he is bowling.
     fn spell(&self, name: &str) -> i64 {
         let (mut n, mut i) = (0, self.overs.len() as i64 - 2);
@@ -678,12 +597,12 @@ impl Match<'_> {
                 continue;
             }
             if let Some(i) = inn.as_deref_mut().filter(|i| !i.super_over) {
-                i.take_seen(self, &items);
+                i.take_seen(&self.pool, &items);
             }
             let mut before = std::mem::take(&mut self.prev);
             let mut supers = std::mem::take(&mut self.super_overs);
             for i in before.iter_mut().chain(&mut supers) {
-                i.take_seen(self, &items);
+                i.take_seen(&self.pool, &items);
             }
             (self.prev, self.super_overs) = (before, supers);
         }

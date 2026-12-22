@@ -21,7 +21,7 @@
 //! answers give the same match, and a T20 replays in a few milliseconds. A saved match belongs to the engine version
 //! that played it.
 
-pub use crate::decisions::take_seen_card;
+pub use crate::scorebook::take_seen_card;
 use indexmap::IndexMap;
 use serde::Deserialize;
 use serde_json::Value;

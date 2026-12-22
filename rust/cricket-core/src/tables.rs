@@ -216,6 +216,8 @@ pub struct Venues {
     pub pitch_by_comp: Keyed<Pitch>,
     /// venue key -> factor
     pub venues: Keyed<Venue>,
+    /// a fit diagnostic (Tests)
+    pub mean_residual: Option<RunsWkt>,
 }
 
 #[derive(Debug, Clone, Copy, Deserialize)]

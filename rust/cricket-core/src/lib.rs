@@ -32,6 +32,18 @@ pub mod selection;
 pub mod situation;
 pub mod stand_in;
 pub mod tables;
+pub mod test_captain;
+pub mod test_conditions;
+mod test_control;
+pub mod test_match;
+pub mod test_records;
+pub mod test_report;
+pub mod test_selection;
+pub mod test_series;
+pub mod test_situation;
+pub mod test_tables;
+pub mod test_tournament;
+pub mod test_wdl;
 pub mod tournament;
 
 /// The commit of `main` whose Python engine this crate matches (`rust/SYNCED_WITH`; section 6 of the plan).

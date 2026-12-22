@@ -29,10 +29,13 @@ sys.path.insert(0, str(ROOT / "tests"))
 from engine import simulate_match  # noqa: E402
 from engine.control import KINDS, Controller  # noqa: E402
 from engine.judge import season_report  # noqa: E402
+from engine.test_series import play_test_series  # noqa: E402
+from engine.test_tournament import play_wtc  # noqa: E402
 from engine.tournament import play_series, play_tournament  # noqa: E402
 
 EXE = ROOT / "rust" / "target" / "release" / ("cricket.exe" if sys.platform == "win32" else "cricket")
 LO_KINDS = ["toss", "xi", "bowler", "batter", "impact", "result", "ball"]
+TEST_KINDS = [k for k in KINDS if k != "impact"]
 
 
 class Person(Controller):
@@ -42,6 +45,7 @@ class Person(Controller):
     def __init__(self, team, manual, log, seed, style):
         super().__init__(team, None if manual is None else set(manual))
         self.log, self.rng, self.style = log, random.Random(seed), style
+        self.kinds = TEST_KINDS if manual is not None and "declare" in manual else LO_KINDS
 
     def post(self, q):
         self._at = len(self.log)
@@ -75,7 +79,7 @@ class Person(Controller):
         r = self.rng
         a = {"choice": self.choice(q)}
         if r.random() < 0.01:
-            a["auto"] = {r.choice(LO_KINDS + ["nonsense"]): r.random() < 0.5 for _ in range(2)}
+            a["auto"] = {r.choice(self.kinds + ["nonsense"]): r.random() < 0.5 for _ in range(2)}
         if r.random() < (0.002 if q["kind"] == "ball" else 0.02):
             a["skip"] = r.choice(["innings", "innings", "match", "nowhere"])
         if r.random() < 0.0003:
@@ -129,6 +133,12 @@ class Person(Controller):
             return sub or {}
         if k == "ball":
             return self.ball(q, 0.3)
+        if k in ("declare", "follow_on"):          # (seldom: innings and matches of some length)
+            return r.random() < (0.02 if k == "declare" else 0.5)
+        if k == "new_ball":
+            return r.choice([True, True, False, "take", 1])
+        if k == "nightwatchman":
+            return r.random() < 0.5
         return {"seen": self.seen(q)}
 
     def seen(self, q):
@@ -141,7 +151,24 @@ class Person(Controller):
                             "line": r.uniform(-4, 4), "spd": 131, "word": r.choice(["good", "wide"])})
         return out
 
+    def test_ball(self, q):
+        """The bars of a Test, asked before an over."""
+        r, a = self.rng, {}
+        ids = [q["striker"]["id"], q["non_striker"]["id"]] if q["side"] == "bat" else [q["bowler"]["id"]]
+        if r.random() < 0.7:
+            a[q["side"]] = {i: r.choice([1, 2, 3, 4, 5, 6, 7, 8, 9, 12, "7", 3.9, "x"]) for i in ids}
+        a["until"] = r.choice(["over"] * 8 + ["key"] * 6 + ["wicket", "session", "day", "innings", None, "soon"])
+        if r.random() < 0.02:
+            a["declare"] = True
+        if r.random() < 0.1:
+            a["change"] = True
+        if r.random() < 0.3:
+            a["seen"] = self.seen(q)
+        return a
+
     def ball(self, q, by_hand):
+        if q["state"]["format"] == "test":
+            return self.test_ball(q)
         r, a = self.rng, {}
         ids = [q["striker"]["id"], q["non_striker"]["id"]] if q["side"] == "bat" else [q["bowler"]["id"]]
         if r.random() < 0.7:
@@ -229,6 +256,45 @@ def cases() -> dict:
         "plate": ("tournament", dict(teams=sides(6), fmt="t20", knockout="semis",
                                      plate={"teams": sides(3, " (P)"), "knockout": "final", "advance": 2}),
                   [(sides(6)[0]["name"], None, "wild")]),
+        **test_cases(),
+    }
+
+
+def test_cases() -> dict:
+    """The Tests: matches, series, tournaments and Championships, captained and not."""
+    from tests.test_golden_tests import specs
+    s = specs()
+    home = {k: v for k, v in s["squads_home"][1].items() if k != "seed"}
+    inj = {k: v for k, v in s["injuries"][0].items() if k != "seed"}
+    dn = {k: v for k, v in s["day_night"][0].items() if k != "seed"}
+    old = {k: v for k, v in s["timeless"][0].items() if k != "seed"}
+    weak = {k: v for k, v in s["follow_on"][2].items() if k != "seed"}
+    a, b = home["team_a"], home["team_b"]
+    c, d = inj["team_a"], inj["team_b"]
+    both = lambda x, m, st: [(x["team_a"]["name"], m, st), (x["team_b"]["name"], m, st)]  # noqa: E731
+    rubber = dict(team_a=a, team_b=b, fmt="test", year=2025)
+    cup = dict(teams=[a, b, c, d], fmt="test", year=2025)
+    champs = dict(teams=[a, b, c, d], year=2025)
+    return {
+        "test_computer": ("match", home, both(home, TEST_KINDS, "computer")),
+        "test_wild": ("match", home, both(home, TEST_KINDS, "wild")),
+        "test_injuries": ("match", inj, both(inj, TEST_KINDS, "wild")),
+        "test_captain": ("match", inj, [(d["name"], None, "wild")]),
+        "test_hand": ("match", dn, both(dn, ["ball"], "hand")),
+        "test_key": ("match", dn, both(dn, TEST_KINDS, "key")),
+        "test_timeless": ("match", old, both(old, TEST_KINDS, "wild")),
+        "test_weaker": ("match", dict(home, skill={a["name"]: "easy"}), [(b["name"], TEST_KINDS, "wild")]),
+        "test_calls": ("match", weak, both(weak, ["declare", "follow_on", "new_ball", "nightwatchman"], "wild")),
+        "test_series": ("series", dict(rubber, n=2, host="neutral"), both(rubber, None, "wild")),
+        "test_series_auto": ("series", dict(rubber, n=5, best_of=True, skill={a["name"]: "easy"}), []),
+        "test_series_away": ("series", dict(rubber, n=3, host=b["name"], days=4, day_night=True), []),
+        "test_series_venue": ("series", dict(rubber, n=1, venues=["Lord's"]), [(a["name"], None, "wild")]),
+        "test_cup": ("tournament", dict(cup, knockout="final"), [(a["name"], None, "wild")]),
+        "test_cup_semis": ("tournament", dict(cup, knockout="semis", match_kw={"days": 3}, rounds=2), []),
+        "test_plate": ("tournament", dict(cup, knockout="final", teams=[a, b, c], plate={
+            "teams": [d, s["host"][0]["team_a"]], "knockout": "final", "advance": 1}), []),
+        "test_wtc": ("wtc", dict(champs, tests=1), [(c["name"], None, "wild")]),
+        "test_wtc_full": ("wtc", dict(champs, tests=2, home_series=3, final_venue=None, days=4), []),
     }
 
 
@@ -236,6 +302,10 @@ def play(call: str, args: dict, control: dict | None) -> dict:
     if call == "match":
         kw = {k: v for k, v in args.items() if k not in ("team_a", "team_b")}
         return simulate_match(args["team_a"], args["team_b"], control=control, **kw)
+    if call == "wtc":
+        return play_wtc(**args, control=control)
+    if args["fmt"] == "test" and call == "series":
+        return play_test_series(**{k: v for k, v in args.items() if k != "fmt"}, control=control)
     return (play_series if call == "series" else play_tournament)(**args, control=control)
 
 
@@ -289,7 +359,7 @@ def compare(job) -> tuple:
         diff = diff or where(result, res, "end")
         if diff:
             bad.append(f"{name} seed {seed}: {diff}")
-        if name in ("t20_computer", "odi_computer"):   # (with the Impact Player, Python's two differ in its timing)
+        if name in ("t20_computer", "odi_computer", "test_computer"):   # (with the Impact Player, Python's two differ in its timing)
             alone = json.loads(json.dumps(play(call, dict(args, seed=seed), None)))
             if alone != {k: v for k, v in res["result"].items() if k != "captaincy"}:
                 bad.append(f"{name} seed {seed}: not the match the computer plays alone")

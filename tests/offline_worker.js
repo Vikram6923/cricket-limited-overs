@@ -55,7 +55,13 @@ const over = async () => { for (;;) { const [, st] = await ask('/api/status'); i
   assert.strictEqual((await ask('/api/meta?quick=1'))[1].saved.length, 1);
   assert.strictEqual((await ask('/api/run', {...run, matches: 1}))[0], 200);
   assert.strictEqual((await over()).status, 'done');
-  console.log('ok: calls in turn, a run, its results, a saved copy, a crash');
+  // a Test, with its day-by-day strip
+  assert.strictEqual((await ask('/api/run', {...run, fmt: 'test', comp: 'test_full', year: 2025, matches: 1, length: '4',
+    team1: 'India Test 2025', team2: 'Australia Test 2025'}))[0], 200);
+  assert.strictEqual((await over()).status, 'done');
+  const test = (await ask('/api/match/1'))[1];
+  assert.ok(test.card.days.length <= 4 && test.strip.length && test.report.includes('Day 1:'));
+  console.log('ok: calls in turn, a run, its results, a saved copy, a crash, a Test');
   child.kill();
   process.exit(0);
 })().catch(e => { console.error(e); if (child) child.kill(); process.exit(1); });

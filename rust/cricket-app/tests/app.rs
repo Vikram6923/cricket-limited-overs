@@ -115,10 +115,10 @@ fn what_is_not_here_says_so() {
         .filter_map(Value::as_str)
         .collect();
     assert!(modes.contains(&"series") && !modes.contains(&"career") && !modes.contains(&"mp"));
-    assert!(meta["formats"].get("test").is_none());
+    assert!(meta["formats"].get("test").is_some());
     for body in [
         json!({"mode": "draft", "fmt": "t20"}),
-        json!({"mode": "series", "fmt": "test"}),
+        json!({"mode": "firstclass", "fmt": "test"}),
     ] {
         let (status, e) = b.call("/api/run", Some(body));
         assert!(
@@ -127,7 +127,7 @@ fn what_is_not_here_says_so() {
         );
     }
     assert_eq!(b.call("/api/career/new", Some(json!({}))).0, 400);
-    assert_eq!(b.call("/api/players?fmt=test", None).0, 400);
+    assert_eq!(b.call("/api/players?fmt=t10", None).0, 400);
 }
 
 #[test]

@@ -1,0 +1,83 @@
+{
+ "xi": {
+  "results": [
+   "India won by 6 wickets | 325/10, 362/10, 148/10, 117/4",
+   "India won by 9 wickets | 598/8, 190/10, 545/10, 138/1",
+   "Match drawn | 301/10, 196/10, 257/6, 6/0"
+  ],
+  "sha256": "4719d85d85326a74d3eae6f9c37a770b69f6f53deabbf09ed791ae0582135cd5"
+ },
+ "squads_home": {
+  "results": [
+   "England won by 380 runs | 573/7, 233/10, 239/9, 199/10",
+   "Australia won by 6 wickets | 269/10, 306/10, 223/10, 189/4",
+   "New Zealand won by 9 wickets | 270/10, 405/10, 158/10, 24/1",
+   "West Indies won by an innings and 34 runs | 333/10, 133/10, 166/10"
+  ],
+  "sha256": "279a54670514aea90f1a00cb18e0e26621424e784eeecf0fea2d887397ae8427"
+ },
+ "host": {
+  "results": [
+   "Pakistan won by 84 runs | 466/10, 241/10, 185/10, 326/10",
+   "India won by 79 runs | 346/10, 267/10, 336/10, 336/10"
+  ],
+  "sha256": "40ed96e54716bc62044f75b46e88492da50b94abbc3463a3b578f0bc38495628"
+ },
+ "follow_on": {
+  "results": [
+   "Australia won by 7 wickets | 277/10, 390/10, 271/10, 159/3",
+   "India won by 8 wickets | 163/10, 285/10, 144/10, 24/2",
+   "South Africa won by an innings and 133 runs | 157/10, 525/6, 235/10"
+  ],
+  "sha256": "5d62bbe4dd04d91c2babfef47dc9b9def0d7d0a474d679105a62fddc95324dc5"
+ },
+ "day_night": {
+  "results": [
+   "England won by 252 runs | 212/10, 140/10, 259/10, 79/10"
+  ],
+  "sha256": "9622409b11c25834e92cf8da4d93d72b179a011fa4370acae3b2770bb996f514"
+ },
+ "timeless": {
+  "results": [
+   "England 1928-34 won by 7 wickets | 209/10, 324/10, 249/10, 137/3"
+  ],
+  "sha256": "d58cb46d23b5250e49f80637324e81fd5949c58747cd78caec1a2bcd6c65cfae"
+ },
+ "early": {
+  "results": [
+   "Match drawn | 176/10, 297/7, 304/9",
+   "Match drawn | 467/3, 37/4",
+   "West Indies 1979-85 won by an innings and 70 runs | 163/10, 406/10, 173/10"
+  ],
+  "sha256": "97449fd4e3792da58b4060bc894a49a7f0b93fc10e8b2f1a5dc727a0126fb387"
+ },
+ "weaker_captains": {
+  "results": [
+   "Match drawn | 336/10, 255/6, 312/6, 165/8",
+   "India won by 5 wickets | 241/10, 376/10, 243/10, 109/5",
+   "India won by 4 wickets | 310/10, 280/10, 199/5, 231/6"
+  ],
+  "sha256": "0a67ec6ef81a7d970c6f446ea91408f874aae0a6ca5718f46bea375de530f42a"
+ },
+ "injuries": {
+  "results": [
+   "England won by 4 wickets | 333/10, 531/10, 448/10, 252/6",
+   "England won by an innings and 72 runs | 406/10, 186/10, 148/10",
+   "England won by an innings and 153 runs | 579/10, 142/10, 284/10"
+  ],
+  "sha256": "e5de54e8469356972aebd588657c9fab0dea93abbfab92151a48c51b5a0782e8"
+ },
+ "short": {
+  "results": [
+   "Match drawn | 222/10, 295/10, 193/2",
+   "South Africa won by 128 runs | 265/10, 300/10, 264/10, 101/10"
+  ],
+  "sha256": "7e99eef54ccc19b5e6de9e4365e145599912c630c62af52dfec213979c9d296c"
+ },
+ "flags_off": {
+  "results": [
+   "India won by 7 wickets | 123/10, 326/10, 283/10, 81/3"
+  ],
+  "sha256": "400baf77512f2785b22612b8cee922e91b344fd69bd4c478dfc7e9757dd1d917"
+ }
+}

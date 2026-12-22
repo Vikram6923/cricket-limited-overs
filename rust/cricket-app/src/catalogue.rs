@@ -3,6 +3,7 @@
 use crate::{Answer, App, FMTS, Fail, Host, MODES, Query, len, names, refuse};
 use cricket_core::data::Fmt;
 use cricket_core::leagues::{FIRST_CLASS, LEAGUES};
+use cricket_core::test_series::home_grounds;
 use cricket_core::tournament::match_count;
 use indexmap::IndexMap;
 use serde::Deserialize;
@@ -166,6 +167,9 @@ impl<H: Host> App<H> {
             .iter()
             .map(|l| json!({"id": l.code, "label": l.label, "long": l.long, "badge": l.badge}))
             .collect();
+        // nations with Test grounds (a series' host)
+        let mut hosts: Vec<String> = home_grounds(self.data).into_iter().map(|x| x.0).collect();
+        hosts.sort();
         let has_results = !self.host.keys("last/summary.json").is_empty();
         let saved = self.saved_runs()?;
         Ok(json!({
@@ -184,6 +188,7 @@ impl<H: Host> App<H> {
             "test_career": {"years": [], "nations": {}},
             "job": self.job.as_ref().map(|j| j.to_value(self.host.now())),
             "public": false,
+            "test_hosts": hosts,
             "modes": MODES,
         }))
     }

@@ -24,6 +24,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "scripts"))
 
+from engine.control import KINDS  # noqa: E402
 from rust_captain import EXE, Person, where  # noqa: E402
 
 
@@ -106,25 +107,12 @@ def drop(v, *keys):
 def tidy(url: str, body):
     """An answer without what is not compared."""
     if url.startswith("/api/meta"):
-        body = drop(body, "test_hosts", "first_class", "careers", "test_career", "modes")
-        body["formats"] = drop(body["formats"], "test")
-        body["years"] = drop(body["years"], "test")
+        body = drop(body, "first_class", "careers", "test_career", "modes")
         body["domestic"] = [drop(c, "career_seasons") for c in body["domestic"]]
         for s in body["saved"]:
             del s["saved"]
-        for t in body["teams"]:
-            for p in t["players"]:
-                for k in ("est", "est_with"):
-                    if k in p and not (kept := drop(p.pop(k), "test")) == {}:
-                        p[k] = kept
         if body["job"]:
             body["job"] = drop(body["job"], "elapsed", "detail")
-    elif url.startswith("/api/teams"):
-        for t in body:
-            for p in t["players"]:
-                for k in ("est", "est_with"):
-                    if k in p and not (kept := drop(p.pop(k), "test")) == {}:
-                        p[k] = kept
     elif url.startswith("/api/status"):
         body = drop(body, "elapsed", "detail")
     elif url.startswith("/api/saved") and isinstance(body, (dict, list)):
@@ -213,15 +201,22 @@ T20 = {"fmt": "t20", "comp": "t20i_full", "year": 2024, "opponents": "expert"}
 ODI = {"fmt": "odi", "comp": "odi_full", "year": 2023}
 IND, AUS, ENG, PAK = (f"{n} T20 2024" for n in ("India", "Australia", "England", "Pakistan"))
 ALL = ["toss", "xi", "bowler", "batter", "impact", "result", "ball"]
+TEST = {"fmt": "test", "comp": "test_full", "year": 2025, "opponents": "expert"}
+SIDES = [f"{n} Test 2025" for n in ("India", "Australia", "England", "Pakistan")]
+CALLS = [k for k in KINDS if k != "impact"]
 OLD = [{"nation": n, "y1": a, "y2": b} for n, a, b in (("India", 2007, 2011), ("Australia", 2006, 2010),
                                                        ("Sri Lanka", 2009, 2014), ("West Indies", 2012, 2016))]
+
+
+OLD_TEST = [{"nation": n, "y1": a, "y2": b} for n, a, b in (("West Indies", 1980, 1986), ("India", 1981, 1987),
+                                                            ("England", 1905, 1913), ("Australia", 1955, 1962))]
 
 
 def catalogue(x: Pair, seed: int):
     x.call("/api/meta?quick=1")
     x.call("/api/meta")
     x.call("/api/teams?estimates=1")
-    for f in ("t20", "odi"):
+    for f in ("t20", "odi", "test"):
         x.call(f"/api/players?fmt={f}")
         for y1, y2 in ((1900, 2100), (2007, 2011), (2015, 2015), (1996, 1999), (2030, 2031)):
             x.call(f"/api/nations?fmt={f}&y1={y1}&y2={y2}")
@@ -256,6 +251,8 @@ def refusals(x: Pair, seed: int):
     s = {**T20, "mode": "series", "seed": "1"}
     t = {**T20, "mode": "tournament", "seed": "1"}
     old = {"nation": "India", "y1": 2007, "y2": 2011}
+    d = {**TEST, "mode": "series", "seed": "1", "team1": SIDES[0], "team2": SIDES[1], "matches": 1}
+    w = {**TEST, "mode": "wtc", "seed": "1", "teams": SIDES}
     for body in ({**s}, {**s, "team1": IND, "team2": "Nobody"}, {**s, "team1": IND, "team2": IND},
                  {**s, "team1": IND, "team2": odi[1], "matches": 1}, {**s, "team1": IND, "team2": AUS, "matches": 11},
                  {**s, "team1": IND, "team2": {**old, "y1": "x"}}, {**s, "team1": IND, "team2": {**old, "y1": 2012}},
@@ -272,7 +269,10 @@ def refusals(x: Pair, seed: int):
                  {"mode": "league", "league": "nope"}, {"mode": "league", "league": "ipl", "season": "1999"},
                  {"mode": "league", "league": "ipl", "captain": "Nowhere"}, {"mode": "domestic", "season": "1999"},
                  {"mode": "domestic", "captain": "Nowhere"}, {"mode": "domestic", "cup": "nope"},
-                 {"fmt": "t20"}):
+                 {"fmt": "t20"}, {"mode": "series", "fmt": "t10"},
+                 {**d, "length": "2"}, {**d, "matches": 7}, {**d, "host": "moon"}, {**d, "team2": AUS},
+                 {**w, "teams": SIDES[:2]}, {**w, "tests": 7}, {**w, "home_series": "4"}, {**w, "home_series": "0"},
+                 {**w, "home_series": "x"}, {**w, "teams": SIDES[:3] + [IND]}):
         x.call("/api/run", body)
         x.settle()
     x.call("/api/saved", {"name": "x"})
@@ -311,6 +311,36 @@ def tournaments(x: Pair, seed: int):
     x.play({**T20, "mode": "tournament", "teams": [IND, AUS, ENG, PAK], "groups": 2, "knockout": "final", "seed": str(seed)})
     x.play({**T20, "mode": "tournament", "teams": OLD, "knockout": "ipl", "seed": str(seed), "squad_size": 15,
             "year": 2011, "comp": "t20i"})
+
+
+def tests(x: Pair, seed: int):
+    s = {**TEST, "mode": "series", "seed": str(seed)}
+    x.play({**s, "team1": SIDES[0], "team2": SIDES[1], "matches": 3})
+    x.play({**s, "team1": SIDES[2], "team2": SIDES[3], "matches": 2, "host": "away", "length": "4"})
+    x.play({**s, "team1": SIDES[2], "team2": SIDES[3], "matches": 1, "host": "neutral", "length": "timeless", "day_night": True})
+    x.play({**s, "team1": OLD_TEST[0], "team2": OLD_TEST[1], "matches": 2, "year": 1984, "years_mode": "only"})
+    x.play({**s, "team1": OLD_TEST[2], "team2": OLD_TEST[0], "matches": 1, "year": 1910, "venues": ["Lord's"]})
+
+
+def test_cups(x: Pair, seed: int):
+    x.play({**TEST, "mode": "tournament", "teams": SIDES, "knockout": "final", "seed": str(seed), "length": "3"})
+    x.play({**TEST, "mode": "tournament", "teams": OLD_TEST, "knockout": "none", "seed": str(seed), "year": 1960})
+
+
+def championship(x: Pair, seed: int):
+    x.play({**TEST, "mode": "wtc", "teams": SIDES, "tests": 1, "seed": str(seed)})
+    x.play({**TEST, "mode": "wtc", "teams": SIDES[:3], "home_series": "all", "seed": str(seed), "length": "6"})
+
+
+def league_test(x: Pair, seed: int):
+    x.play({"mode": "league", "league": "mlc", "season": "2024", "fmt": "test", "seed": str(seed), "length": "3"})
+    x.play({"mode": "league", "league": "lpl", "season": None, "fmt": "test", "seed": str(seed)})
+
+
+def captain_test(x: Pair, seed: int):
+    x.play({**TEST, "mode": "series", "team1": SIDES[0], "team2": SIDES[1], "matches": 2, "seed": str(seed),
+            "captain_i": "1", "manual": CALLS, "opponents": "average"}, seed=seed, restart=80)
+    x.play({**TEST, "mode": "wtc", "teams": SIDES[1:], "tests": 1, "seed": str(seed), "captain_i": "0"}, seed=seed)
 
 
 def league(x: Pair, seed: int):
@@ -380,7 +410,7 @@ def looks(x: Pair, seed: int):
 
 
 CASES = [catalogue, looks, teams, refusals, saved, series, tournaments, league, league_odi, cup, captain, captain_league,
-         captain_cup]
+         captain_cup, tests, test_cups, championship, league_test, captain_test]
 
 
 def one(job) -> tuple:

@@ -19,8 +19,9 @@
 //!                                    "team_a" and "team_b"), one JSON result a line on stdout
 //!     cricket tournament [--data DIR]
 //!                                    play tournaments: one JSON line of play_tournament's arguments, one result
+//!     cricket wtc [--data DIR]       a World Test Championship: one JSON line of play_wtc's arguments, one result
 //!     cricket captain [--data DIR]   play with people captaining: one JSON line a run on stdin, {"call": "match",
-//!                                    "series" or "tournament", "args": {.., "control": {team: {"manual": [kinds]}}},
+//!                                    "series", "tournament" or "wtc", "args": {.., "control": {team: {"manual": [kinds]}}},
 //!                                    "answers": [{"choice", "auto", "skip"}, ..]}; out, one JSON line a question as
 //!                                    it is asked ({"context", "q"}), answered in order (the computer's choice when
 //!                                    the answers run out), then {"reports", "result"} (scripts/rust_captain.py compares)
@@ -40,6 +41,7 @@
 
 use cricket_core::data::{Data, Fmt, Mode, Source};
 use cricket_core::r#match::{Match, MatchSpec};
+use cricket_core::test_match::{TestMatch, TestSpec};
 use cricket_core::tournament;
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::io::{BufRead, BufWriter, Write};
@@ -48,7 +50,7 @@ use std::process::ExitCode;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Instant;
 
-const USAGE: &str = "usage: cricket version | players [--data DIR] | load [--data DIR] [--repeat N] [--tsv] | play [--data DIR] [--trace FILE] [--time] | series [--data DIR] | tournament [--data DIR] | captain [--data DIR] | app [--data DIR] | history [--data DIR] | render | run CONFIG [--seed N] [--data DIR] [--json]";
+const USAGE: &str = "usage: cricket version | players [--data DIR] | load [--data DIR] [--repeat N] [--tsv] | play [--data DIR] [--trace FILE] [--time] | series [--data DIR] | tournament [--data DIR] | wtc [--data DIR] | captain [--data DIR] | app [--data DIR] | history [--data DIR] | render | run CONFIG [--seed N] [--data DIR] [--json]";
 
 // ------------------------------------------------------------------------------------------------ heap counter
 
@@ -289,17 +291,28 @@ fn play(dir: &Path, trace: Option<&str>, time: bool) -> Result<(), String> {
         if line.trim().is_empty() {
             continue;
         }
-        let spec: MatchSpec = serde_json::from_str(&line).map_err(|e| format!("spec {k}: {e}"))?;
-        let t = Instant::now();
-        let mut m = Match::new(&data, &spec).map_err(|e| format!("spec {k}: {e}"))?;
-        if tw.is_some() {
-            m.trace = Some(Vec::new());
-        }
-        let card = m.play();
+        let bad = |e: String| format!("spec {k}: {e}");
+        let spec: serde_json::Value = serde_json::from_str(&line).map_err(|e| bad(e.to_string()))?;
+        let test = spec["fmt"] == "test";
+        let started;
+        let tracing = tw.is_some().then(Vec::new);
+        let (card, recs) = if test {
+            let spec: TestSpec = serde_json::from_value(spec).map_err(|e| bad(e.to_string()))?;
+            started = Instant::now();
+            let mut m = TestMatch::new(&data, &spec).map_err(bad)?;
+            m.trace = tracing;
+            (m.play(), m.trace.take())
+        } else {
+            let spec: MatchSpec = serde_json::from_value(spec).map_err(|e| bad(e.to_string()))?;
+            started = Instant::now();
+            let mut m = Match::new(&data, &spec).map_err(bad)?;
+            m.trace = tracing;
+            (m.play(), m.trace.take())
+        };
         if k > 0 {
-            spent += t.elapsed().as_secs_f64();
+            spent += started.elapsed().as_secs_f64();
         }
-        if let (Some(w), Some(recs)) = (tw.as_mut(), m.trace.take()) {
+        if let (Some(w), Some(recs)) = (tw.as_mut(), recs) {
             for mut r in recs {
                 r["match"] = k.into();
                 writeln!(w, "{r}").map_err(|e| e.to_string())?;
@@ -313,7 +326,7 @@ fn play(dir: &Path, trace: Option<&str>, time: bool) -> Result<(), String> {
     Ok(())
 }
 
-/// `series` and `tournament`: one JSON line of arguments in, one JSON result out.
+/// `series`, `tournament` and `wtc`: one JSON line of arguments in, one JSON result out.
 fn competition(
     dir: &Path,
     run: fn(&Data, &serde_json::Value) -> Result<serde_json::Value, String>,
@@ -367,10 +380,20 @@ fn captain(dir: &Path) -> Result<(), String> {
         let people = args["control"].clone();
         let res = match l["call"].as_str() {
             Some("match") => {
-                let spec: MatchSpec = serde_json::from_value(args).map_err(bad)?;
-                drive(cricket_core::r#match::start_match(&data, &spec)?, answers, &mut out)?
+                if args["fmt"] == "test" {
+                    let spec: TestSpec = serde_json::from_value(args).map_err(bad)?;
+                    drive(cricket_core::test_match::start_test(&data, &spec)?, answers, &mut out)?
+                } else {
+                    let spec: MatchSpec = serde_json::from_value(args).map_err(bad)?;
+                    drive(cricket_core::r#match::start_match(&data, &spec)?, answers, &mut out)?
+                }
             }
             Some("series") => drive(tournament::start_series(&data, &args)?, answers, &mut out)??,
+            Some("wtc") => drive(
+                cricket_core::test_tournament::start_wtc(&data, &args)?,
+                answers,
+                &mut out,
+            )??,
             Some("tournament") => drive(tournament::start_tournament(&data, &args)?, answers, &mut out)??,
             c => return Err(format!("line {k}: unknown call {c:?}")),
         };
@@ -497,6 +520,7 @@ fn main() -> ExitCode {
         }),
         Some("series") => data_dir(&args).and_then(|d| competition(&d, tournament::play_series)),
         Some("tournament") => data_dir(&args).and_then(|d| competition(&d, tournament::play_tournament)),
+        Some("wtc") => data_dir(&args).and_then(|d| competition(&d, cricket_core::test_tournament::play_wtc)),
         Some("captain") => data_dir(&args).and_then(|d| captain(&d)),
         Some("app") => data_dir(&args).and_then(|d| app(&d)),
         Some("run") => data_dir(&args).and_then(|d| run_config(&d, &args)),

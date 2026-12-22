@@ -6,12 +6,17 @@
 //! was (`App::resume`): the same answers give the same matches.
 
 use crate::catalogue::{KNOCKOUTS, cup_matches};
-use crate::{Answer as Reply, App, FMTS, Fail, Host, int, int_or, len, names, refuse, text, truthy};
+use crate::{Answer as Reply, App, Fail, Host, int, int_or, len, names, refuse, text, truthy};
+use cricket_core::conditions::venue_key;
 use cricket_core::control::{Answer, KINDS, Run, Step, take_seen_card};
 use cricket_core::data::Fmt;
 use cricket_core::history::{SQUAD_SIZE, team_name};
 use cricket_core::judge::season_report;
+use cricket_core::leagues::LEAGUES;
 use cricket_core::render::{full_text, match_report};
+use cricket_core::test_report::day_strip;
+use cricket_core::test_series::{home_grounds, nation_of};
+use cricket_core::test_tournament::{start_wtc, wtc_match_count};
 use cricket_core::tournament::{match_count, start_series, start_tournament};
 use cricket_core::{py, synced_with};
 use serde_json::{Map, Value, json};
@@ -20,6 +25,8 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 
 /// Matches in a series at most.
 const SERIES_MAX: i64 = 10;
+/// Tests in a series, or in each series of a Championship, at most.
+const TESTS_MAX: i64 = 6;
 const RUNNING: &str = "running.json";
 
 /// The engine a kept run belongs to: another one may not play it the same.
@@ -160,6 +167,36 @@ fn league_format(n: usize, rounds: i64, groups: i64, ko: &str) -> Reply<()> {
     Ok(())
 }
 
+/// `test_options` and `test_length_words`: the playing conditions a run of Tests asks for ("length", "day_night"), as
+/// the engine's arguments and in words for the run's title.
+fn test_options(p: &Value) -> Reply<(Map<String, Value>, String)> {
+    let (mut kw, mut words) = (Map::new(), String::new());
+    let number = || int(p.get("length")).filter(|n| *n != 0).map(|n| n.to_string());
+    let length = text(p, "length").map(String::from).or_else(number);
+    match length.as_deref().unwrap_or("5") {
+        "5" => {}
+        "timeless" => {
+            kw.insert("timeless".into(), true.into());
+            words += ", timeless Tests";
+        }
+        n @ ("3" | "4" | "6") => {
+            let (days, name) = match n {
+                "3" => (3, "three"),
+                "4" => (4, "four"),
+                _ => (6, "six"),
+            };
+            kw.insert("days".into(), days.into());
+            words += &format!(", {name}-day Tests");
+        }
+        _ => return refuse("A Test lasts three, four, five or six days, or is timeless."),
+    }
+    if truthy(p.get("day_night")) {
+        kw.insert("day_night".into(), true.into());
+        words += ", day-night";
+    }
+    Ok((kw, words))
+}
+
 /// A season of a league or cup by name (the newest without one), with its label.
 fn season(all: &Value, id: &str, name: Option<&str>) -> Option<Value> {
     let c = all.get(id)?;
@@ -220,9 +257,11 @@ fn match_key(card: &Value) -> String {
 /// `_match_payload`
 fn payload(card: &Value) -> Reply<Value> {
     let err = |e| Fail::Http(500, e);
+    // Tests: lunch, tea and stumps of every day
+    let strip = truthy(card.get("days")).then(|| day_strip(card));
     Ok(
         json!({"card": card, "text": full_text(card).map_err(err)?, "report": match_report(card).map_err(err)?,
-              "strip": null}),
+              "strip": strip}),
     )
 }
 
@@ -328,14 +367,14 @@ impl<H: Host> App<H> {
         let mode = p["mode"].as_str().unwrap_or("");
         let fmt = match (mode, p["fmt"].as_str()) {
             ("domestic", _) | ("league", None) => Some(Fmt::T20),
+            ("wtc", _) => Some(Fmt::Test),
             (_, f) => f.and_then(Fmt::parse),
         };
         let Some(fmt) = fmt else {
-            return refuse("Choose T20 or ODI.");
+            return refuse("Choose T20, ODI or Test.");
         };
-        if !FMTS.contains(&fmt) {
-            return refuse("Tests need the Python server for now (python web_ui.py).");
-        }
+        let test = fmt == Fmt::Test;
+        let (test_kw, test_words) = if test { test_options(p)? } else { Default::default() };
         let captained = |s: &Value| match text(p, "captain") {
             Some(c) if !names(&s["teams"]).contains(&c) => refuse("Choose a team from this season to captain."),
             c => Ok(c.map(String::from)),
@@ -364,17 +403,38 @@ impl<H: Host> App<H> {
                 self.check_entries(&entries, fmt)?;
                 sides = entries.iter().map(label).collect();
                 let n = int_or(p, "matches", 1)?;
+                let host = text(p, "host").unwrap_or("home");
+                if test && !(1..=TESTS_MAX).contains(&n) {
+                    return refuse(format!("A Test series has 1 to {TESTS_MAX} matches."));
+                }
+                if test && !["home", "away", "neutral"].contains(&host) {
+                    return refuse("The series is played at home, away or on neutral grounds.");
+                }
                 if !(1..=SERIES_MAX).contains(&n) {
                     return refuse(format!("A series has 1 to {SERIES_MAX} matches."));
                 }
                 (call, total) = ("series", n);
                 title = format!("{} v {}", sides[0], sides[1]);
                 if n > 1 {
-                    title += &format!(" - {n}-match series");
+                    title += &format!(" - {n}-{} series", if test { "Test" } else { "match" });
                 }
+                title += &test_words;
                 let mut specs = self.specs(p, &entries, fmt)?;
                 (args["team_b"], args["team_a"]) = (specs.remove(1), specs.remove(0));
                 args["n"] = n.into();
+                if test {
+                    // the host: the first side's country, the second's, or nobody's
+                    args["host"] = match host {
+                        "away" => nation_of(self.data, &home_grounds(self.data), &args["team_b"])
+                            .unwrap_or("neutral".into())
+                            .into(),
+                        "neutral" => "neutral".into(),
+                        _ => Value::Null,
+                    };
+                    for (k, v) in test_kw {
+                        args[k] = v;
+                    }
+                }
             }
             "league" => {
                 let id = text(p, "league").unwrap_or("");
@@ -383,9 +443,13 @@ impl<H: Host> App<H> {
                 };
                 let teams = s["teams"].as_array().cloned().unwrap_or_default();
                 (call, total) = ("tournament", self.count(teams.len(), 2, None, "ipl")?);
-                let kind = if fmt == Fmt::Odi { " in ODIs" } else { "" };
+                let kind = match fmt {
+                    Fmt::T20 => "",
+                    Fmt::Odi => " in ODIs",
+                    Fmt::Test => " in Tests",
+                };
                 title = format!(
-                    "{} {}{kind} - {} teams, double round robin + playoffs",
+                    "{} {}{kind} - {} teams, double round robin + playoffs{test_words}",
                     s["label"].as_str().unwrap_or(""),
                     s["season"].as_str().unwrap_or(""),
                     teams.len()
@@ -402,7 +466,20 @@ impl<H: Host> App<H> {
                         homes.insert(n.into(), h.into());
                     }
                 }
-                // an ODI season: the same squads and fixtures, in ODI internationals' conditions
+                if test {
+                    // every side is of the league's country: one whose own ground is a Test ground plays its home
+                    // Tests there, the others go round the country's Test grounds; no home edge
+                    let known = self.data.venues(fmt);
+                    homes.retain(|_, h| known.is_some_and(|v| v.venues.contains_key(&venue_key(h.as_str()))));
+                    let home = LEAGUES.iter().find(|l| l.code == id).map(|l| l.home);
+                    for s in &mut specs {
+                        s["nation"] = home.into();
+                    }
+                    let mut kw = test_kw;
+                    kw.insert("use_home".into(), false.into());
+                    args["match_kw"] = kw.into();
+                }
+                // an ODI or Test season: the same squads and fixtures, in that format's international conditions
                 args["comp"] = if fmt == Fmt::T20 { id.into() } else { Value::Null };
                 args["year"] = s["year"].clone();
                 args["teams"] = specs.into();
@@ -436,11 +513,12 @@ impl<H: Host> App<H> {
                 league_format(entries.len(), rounds, groups, ko)?;
                 let g = (groups > 1).then_some(groups);
                 (call, total) = ("tournament", self.count(entries.len(), rounds, g, ko)?);
-                title = format!("Tournament - {} teams", entries.len());
+                title = format!("Tournament - {} teams{test_words}", entries.len());
                 sides = entries.iter().map(label).collect();
                 let specs = self.specs(p, &entries, fmt)?;
                 let mut homes = Map::new();
-                for (e, s) in entries.iter().zip(&specs) {
+                // a Test side's home Tests go round its country's grounds, not to one
+                for (e, s) in entries.iter().zip(&specs).filter(|_| !test) {
                     if let (Some(n), Some(h)) = (text(s, "name"), self.home_ground(e, fmt)?) {
                         homes.insert(n.into(), h.into());
                     }
@@ -450,6 +528,40 @@ impl<H: Host> App<H> {
                 args["rounds"] = rounds.into();
                 args["groups"] = g.into();
                 args["knockout"] = ko.into();
+                args["match_kw"] = test_kw.into();
+            }
+            "wtc" => {
+                let entries = p["teams"].as_array().cloned().unwrap_or_default();
+                let n = entries.len();
+                if n < 3 {
+                    return refuse("The World Test Championship needs at least three teams.");
+                }
+                self.check_entries(&entries, fmt)?;
+                let tests = int_or(p, "tests", 2)?;
+                if !(1..=TESTS_MAX).contains(&tests) {
+                    return refuse(format!("A Championship series has 1 to {TESTS_MAX} Tests."));
+                }
+                // series at home: "" the usual cycle, a number, or "all"
+                let home_series = match text(p, "home_series").map(str::trim) {
+                    Some("all") => Some(n - 1),
+                    Some("") => None,
+                    s => {
+                        let k = int(p.get("home_series")).filter(|k| *k != 0 || s.is_some());
+                        if k.or(s.map(|_| 0)).is_some_and(|k| !(1..n as i64).contains(&k)) {
+                            return refuse(format!("With {n} teams each plays 1 to {} series at home.", n - 1));
+                        }
+                        k.map(|k| k as usize)
+                    }
+                };
+                (call, total) = ("wtc", wtc_match_count(n, tests, home_series));
+                title = format!("World Test Championship - {n} teams, {tests}-Test series{test_words}");
+                sides = entries.iter().map(label).collect();
+                let specs = self.specs(p, &entries, fmt)?;
+                args = json!({"teams": specs, "comp": args["comp"], "year": args["year"], "tests": tests,
+                              "seed": args["seed"], "home_series": home_series});
+                for (k, v) in test_kw {
+                    args[k] = v;
+                }
             }
             "" => return refuse("Unknown mode."),
             _ => return refuse("This mode needs the Python server for now (python web_ui.py)."),
@@ -513,10 +625,10 @@ impl<H: Host> App<H> {
 
     fn begin(&mut self, record: Value) {
         let now = self.host.now();
-        let start = if record["call"] == "series" {
-            start_series
-        } else {
-            start_tournament
+        let start = match record["call"].as_str() {
+            Some("series") => start_series,
+            Some("wtc") => start_wtc,
+            _ => start_tournament,
         };
         let play = start(self.data, &record["args"]);
         self.host.put(RUNNING, record.to_string());

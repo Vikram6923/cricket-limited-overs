@@ -22,7 +22,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-FMTS = ("t20", "odi")
+FMTS = ("t20", "odi", "test")
 WHOLE = ("league_seasons.json", "domestic_seasons.json", "home_grounds.json", "teams_default.json")
 STYLE = ("matches", "runs", "bat_avg", "balls", "wkts", "bowl_avg")
 
@@ -51,9 +51,10 @@ def slim(name: str, d):
 
 
 def data_files() -> list[str]:
-    """The data files T20s and ODIs read. Tests are in it for a player who has played nothing else (an estimate)."""
-    out = [*WHOLE, "ratings_test.json", "raw_stats/styles.json", "raw_stats/pre2002_players.json",
-           "engine/basics_test.json", "raw_stats/players_t20_league.json"]
+    """The data files the three formats read."""
+    out = [*WHOLE, "raw_stats/styles.json", "raw_stats/pre2002_players.json", "raw_stats/players_t20_league.json",
+           "raw_stats/test_careers.json"]
+    out += [f"engine/{p.name}" for p in sorted((ROOT / "data" / "engine").glob("test_*.json"))]
     for f in FMTS:
         out += [f"ratings_{f}.json", f"ratings_{f}_years.json", f"raw_stats/players_{f}.json"]
         out += [f"engine/{p.name}" for p in sorted((ROOT / "data" / "engine").glob(f"*_{f}.json"))
