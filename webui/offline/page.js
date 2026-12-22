@@ -3,9 +3,17 @@
    for the web and phones (scripts/build_web.py) puts this script before the others; the Python server never sends it. */
 (() => {
   const worker = new Worker('/ui/offline/worker.js'), waiting = new Map(), real = window.fetch.bind(window);
-  let n = 0;
+  let n = 0, kept = false;
+  // the site's files are kept for when there is no network (sw.js), once the engine has its own: they are then the
+  // browser's already. Only https and this computer may; without it the site works as before, with a network.
+  const keep = () => {
+    if (kept || !navigator.serviceWorker) return;
+    kept = true;
+    navigator.serviceWorker.register('/sw.js').catch(() => {});
+  };
   worker.onmessage = e => {
     const {id, status, body} = e.data;
+    if (status === 200) keep();
     waiting.get(id)(new Response(body, {status, headers: {'Content-Type': 'application/json'}}));
     waiting.delete(id);
   };

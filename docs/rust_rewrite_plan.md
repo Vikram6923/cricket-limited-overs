@@ -425,7 +425,8 @@ regenerated twice since it was made in 2d17211: 4322c8d, 75152bd). Proposal:
   4. `python tests/test_golden_rust.py` passes: Rust matches the golden file as it now is on `main`;
   5. trace diff on the 63 golden matches is empty;
   6. `rust/SYNCED_WITH` updated.
-- Later, a CI job runs steps 3-5 on every push to `rust-rewrite`.
+- GitHub runs steps 3 and 4 on every push (`.github/workflows/tests.yml`, jobs `tests` and `rust`); step 5, the trace of
+  every ball, is for this computer.
 - Engine changes are made on `main` in Python first; nobody changes behaviour in Rust alone.
 
 ---
@@ -820,8 +821,7 @@ WebAssembly build" at the end of this section. Still to do: a phone.
     `tests/test_offline_web.py`: the worker in Node, a crash of the engine included (an error, a new engine, nothing
     kept is lost). The project's Python tests:
     all 42 scripts pass.
-- Not done: working offline on a website after the first visit (a service worker; a phone shell has the files anyway);
-  a progress display while the data loads; serving from a folder that is not the site's root (the pages use `/ui/...`).
+- Not done: a progress display while the data loads; serving from a folder that is not the site's root (the pages use `/ui/...`).
 
 ### Phase 7: Test matches (2026-12-22, overnight run)
 
@@ -903,3 +903,20 @@ WebAssembly build" at the end of this section. Still to do: a phone.
     actions, added by each user) and `data/looks.json` (looks someone has set).
 - Not tried: a phone, other browsers than the built-in one (Chromium), a captained match played to its end by clicking,
   and drafts, auctions and careers in WebAssembly (they were tried through `scripts/offline_bridge.py`).
+
+### Without a network, and Rust in the GitHub tests (2026-12-22)
+
+- `webui/offline/sw.js`, a service worker, keeps the whole site in the browser on the first visit: 164 files, 49 MB on
+  disk. `scripts/build_web.py` writes it with the list of files and a hash of each, so a new build fetches only what
+  changed and a broken-off download goes on where it was. Pages that are open keep the build they started with; the new
+  one is used once they are all closed. What a person saves is elsewhere (IndexedDB) and is not touched.
+- Browsers allow this on https and on `localhost` only. Over plain http to another device (a phone on the same Wi-Fi) the
+  site works as before, with a network.
+- Tried in the built-in browser with the server stopped: all 164 files answered; ready to play in 1.2 s; an MLC season with
+  the same results as the native build; a career and a draft started; a captained match, reloaded, and the 3D view.
+  `tests/offline_sw.js` checks a broken-off visit, no network, and an update, in Node.
+- `scripts/offline_bridge.py` moved to port 8079, so that a kept site on 8077 does not answer in its place.
+- `.github/workflows/tests.yml` has two new jobs. `rust`: format, clippy for both maths builds, the 38 Rust tests, a
+  release build, the golden matches and the offline site's tests. `website`: the WebAssembly build. The `rust` job's
+  commands were run on this computer (Windows), the tests and golden matches from a clean copy of what is in git. **They
+  have not run on GitHub's Linux yet: that starts with the first push.**

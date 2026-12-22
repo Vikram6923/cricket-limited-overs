@@ -882,6 +882,9 @@ python scripts/build_web.py                   writes dist/web: serve that folder
 python -m http.server 8077 --bind 127.0.0.1 -d dist/web      to try it: http://localhost:8077
 ```
 
+After the first visit it works without a network, and a new build fetches only the files that changed (it is used once
+the site's open pages are closed). Browsers allow that on https and on `localhost` only.
+
 To try it on a phone on the same Wi-Fi, leave out `--bind 127.0.0.1` and open `http://<this computer's IP>:8077` there;
 other devices on that Wi-Fi can open it too while it runs.
 
@@ -954,7 +957,7 @@ data/              ratings_*.json (+ ratings_*_years.json for year ranges), engi
 docs/              design document and calibration/progress log
 examples/          tournament and series configs
 tests/             engine, tournament, mode and server tests; run_all.py runs them all (also on every push,
-                   .github/workflows/tests.yml)
+                   .github/workflows/tests.yml, with the Rust tests and the WebAssembly build)
 rust/              the Rust port of the engine (see "Rust port" above): cricket-core (the engine;
                    pyrand.rs = Python's random, py.rs = Python's number rules, data.rs = ratings and
                    data.player, tables.rs = the engine tables, match.rs and the modules it uses = a

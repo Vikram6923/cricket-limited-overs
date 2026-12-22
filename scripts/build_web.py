@@ -5,6 +5,8 @@ WebAssembly and the data it reads, in one folder any static host or phone shell 
 
     index.html, ui/        webui/, with webui/offline/page.js first: /api/ calls go to the engine in a web worker
     cricket.wasm           rust/cricket-wasm (needs: rustup target add wasm32-unknown-unknown)
+    sw.js                  webui/offline/sw.js with the list of all of this: it keeps the site for when there is no
+                           network (https or localhost only)
     data/                  what the engine reads of data/, without the fields it does not; files.json: what is fetched
                            at the start
 
@@ -14,6 +16,7 @@ from __future__ import annotations
 
 import argparse
 import gzip
+import hashlib
 import json
 import os
 import shutil
@@ -80,7 +83,7 @@ def write_data(out: Path) -> None:
 
 
 def write_pages(out: Path) -> None:
-    shutil.copytree(ROOT / "webui", out / "ui", ignore=shutil.ignore_patterns("index.html"))
+    shutil.copytree(ROOT / "webui", out / "ui", ignore=shutil.ignore_patterns("index.html", "sw.js"))
     page = (ROOT / "webui" / "index.html").read_text(encoding="utf-8")
     first = '<script src="/ui/teams.js"></script>'
     if page.count(first) != 1:
@@ -103,6 +106,19 @@ def write_wasm(out: Path) -> bool:
     return True
 
 
+def write_sw(out: Path) -> None:
+    """Last: the service worker, with every file there is and a hash of it. The page itself is "/" (some hosts send
+    /index.html elsewhere, and a browser does not open a page from a kept answer that was sent on)."""
+    files = {"/" + p.relative_to(out).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()[:12]
+             for p in sorted(out.rglob("*")) if p.is_file() and p.name != "sw.js"}
+    files["/"] = files.pop("/index.html")
+    code, empty = (ROOT / "webui" / "offline" / "sw.js").read_text(encoding="utf-8"), "const FILES = {};"
+    if code.count(empty) != 1:
+        raise SystemExit("webui/offline/sw.js: no place for the files; update scripts/build_web.py")
+    (out / "sw.js").write_text(code.replace(empty, f"const FILES = {json.dumps(files, indent=1)};"), encoding="utf-8",
+                               newline="\n")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--out", default=str(ROOT / "dist" / "web"))
@@ -116,8 +132,10 @@ def main() -> int:
     out.mkdir(parents=True, exist_ok=True)
     write_data(out / "data")
     write_pages(out)
-    if not o.no_wasm and not write_wasm(out):
-        return 1
+    if not o.no_wasm:
+        if not write_wasm(out):
+            return 1
+        write_sw(out)
     print(f"written to {out}")
     return 0
 

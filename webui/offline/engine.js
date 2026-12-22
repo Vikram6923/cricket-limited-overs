@@ -15,7 +15,7 @@ async function openEngine() {
     const x = new XMLHttpRequest();
     x.open('GET', '/data/' + name, false);
     x.responseType = 'arraybuffer';
-    x.send();
+    try { x.send(); } catch (err) { if (list.includes(name)) throw err; return null; }     // no network: not there
     return x.status === 200 ? new Uint8Array(x.response) : null;
   };
   let e, file = null, said = '';

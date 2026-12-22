@@ -1,5 +1,5 @@
-"""The website without a server: the worker that stands in for it (webui/offline/worker.js) in Node, and what
-scripts/build_web.py writes. The engine is the release build of rust/ (skipped without it, or without Node).
+"""The website without a server: the worker that stands in for it (webui/offline/worker.js) and the one that keeps the
+site for when there is no network (webui/offline/sw.js), both in Node, and what scripts/build_web.py writes. The engine is the release build of rust/ (skipped without it, or without Node).
 
     python tests/test_offline_web.py          (no pytest needed; also works under pytest)
 """
@@ -27,6 +27,20 @@ def test_the_worker():
     with tempfile.TemporaryDirectory() as d:                # with the site's own data
         build_web.write_data(Path(d))
         p = subprocess.run(["node", str(ROOT / "tests" / "offline_worker.js"), str(EXE), d], capture_output=True, text=True,
+                           encoding="utf-8", timeout=120)
+    assert p.returncode == 0 and p.stdout.startswith("ok"), p.stdout + p.stderr
+
+
+def test_the_site_without_a_network():
+    if not shutil.which("node"):
+        print("skipped: needs Node")
+        return
+    with tempfile.TemporaryDirectory() as d:
+        build_web.write_data(Path(d) / "data")
+        build_web.write_pages(Path(d))
+        (Path(d) / "cricket.wasm").write_bytes(b"in its place")
+        build_web.write_sw(Path(d))
+        p = subprocess.run(["node", str(ROOT / "tests" / "offline_sw.js"), d], capture_output=True, text=True,
                            encoding="utf-8", timeout=120)
     assert p.returncode == 0 and p.stdout.startswith("ok"), p.stdout + p.stderr
 

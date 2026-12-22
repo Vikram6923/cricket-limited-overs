@@ -16,3 +16,55 @@ jobs:
           cache: pip
       - run: pip install -r requirements.txt
       - run: python tests/run_all.py
+
+  # The Rust port (rust/): it must play the golden matches as Python does. A Python engine change that is not ported
+  # yet fails here once tests/golden is recorded again.
+  rust:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      RUSTUP_TOOLCHAIN: 1.100.1      # as on the laptop: a newer clippy may have new complaints
+      CARGO_INCREMENTAL: 0
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - run: rustup toolchain install $RUSTUP_TOOLCHAIN --profile minimal --component rustfmt,clippy
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            rust/target
+          key: rust-${{ env.RUSTUP_TOOLCHAIN }}-${{ hashFiles('rust/Cargo.lock') }}
+      - run: cargo fmt --check
+        working-directory: rust
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+        working-directory: rust
+      - name: cargo clippy, with the system's maths
+        run: cargo clippy --workspace --all-targets --locked --no-default-features --features cricket-core/sysmath -- -D warnings
+        working-directory: rust
+      - run: cargo test --workspace --locked
+        working-directory: rust
+      - run: cargo build --release --locked -p cricket-cli
+        working-directory: rust
+      - run: python tests/test_golden_rust.py
+      - run: python tests/test_offline_web.py
+
+  # The website without a server: that it still builds as WebAssembly.
+  website:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      RUSTUP_TOOLCHAIN: 1.100.1
+      CARGO_INCREMENTAL: 0
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: rustup toolchain install $RUSTUP_TOOLCHAIN --profile minimal --target wasm32-unknown-unknown
+      - run: python scripts/build_web.py

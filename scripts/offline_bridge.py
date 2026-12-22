@@ -1,8 +1,10 @@
 """Try the website of scripts/build_web.py (--no-wasm will do) without WebAssembly: a static file server that passes
 the worker's messages to `cricket app`, the same Rust code built for this computer. Everything else is as on the real
-site: the pages, the worker, what the browser keeps. No Python engine or Flask is involved. For development only.
+site: the pages, the worker, what the browser keeps; but not the service worker (sw.js), which would keep the real
+engine.js. (For the same reason its port is not the one the README gives for the real site.) No Python engine or Flask
+is involved. For development only.
 
-    python scripts/offline_bridge.py [--dir dist/web] [--port 8077] [--cli PATH]
+    python scripts/offline_bridge.py [--dir dist/web] [--port 8079] [--cli PATH]
 """
 from __future__ import annotations
 
@@ -63,6 +65,8 @@ class Handler(SimpleHTTPRequestHandler):
     def do_GET(self) -> None:
         if self.path == "/ui/offline/engine.js":
             self.answer(ENGINE, "text/javascript")
+        elif self.path == "/sw.js":
+            self.answer(b"", "text/plain", 404)
         else:
             super().do_GET()
 
@@ -88,7 +92,7 @@ class Handler(SimpleHTTPRequestHandler):
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--dir", default=str(ROOT / "dist" / "web"))
-    ap.add_argument("--port", type=int, default=8077)
+    ap.add_argument("--port", type=int, default=8079)
     ap.add_argument("--cli", default=str(EXE))
     o = ap.parse_args()
     Handler.engine = Engine(str(Path(o.cli).resolve()), str(Path(o.dir) / "data"))
