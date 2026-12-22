@@ -1,0 +1,36 @@
+// The website (dist/web, scripts/build_web.py) in an app. The game itself is not here: build the site again after a
+// change, then the app.
+plugins {
+    id 'com.android.application'
+}
+
+def site = file('../../dist/web')
+def engine = new File(site, 'cricket.wasm')
+
+android {
+    namespace = 'app.limitedovers.cricket'
+    compileSdk = 37
+
+    defaultConfig {
+        applicationId = 'app.limitedovers.cricket'      // for good once it is on the Play Store
+        minSdk = 26
+        targetSdk = 36
+        versionCode = 1                                 // one more for every version sent to the Play Store
+        versionName = '0.1'
+    }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    sourceSets {
+        main.assets.srcDirs = [site]
+    }
+}
+
+tasks.named('preBuild') {
+    doFirst {
+        if (!engine.exists()) {
+            throw new GradleException('The website is not built. In the project folder: python scripts/build_web.py')
+        }
+    }
+}

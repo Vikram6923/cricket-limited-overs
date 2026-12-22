@@ -485,7 +485,8 @@ Studio (and Xcode on a Mac for iOS) — not needed until then.
   before phase 9; 4, 5, 6 before phase 3a; 9 after phase 4; 10 at the go / no-go).
 - 2026-12-22 (overnight run, where I was told to choose and write it down; **all open to change**):
   - 2, iOS: nothing decided or needed yet. The website and an Android shell come first; both use `dist/web` as it is.
-  - 3, the phone shell: a WebView around `dist/web` (Capacitor), so `cricket-wasm` and no UniFFI.
+  - 3, the phone shell: a WebView around `dist/web`, so `cricket-wasm` and no UniFFI. (Planned with Capacitor; written
+    without it, see "The Android app" at the end.)
   - 4, two engines: `main` stayed at 9f04dd0 for the whole run; later engine commits are ported after it
     (section 6).
   - 5, the reference Python: 3.10, which made the golden file.
@@ -959,3 +960,31 @@ Found during the port and mended in Python, Rust and the pages together, on this
 - Checks, *measured*: Python suite 43 of 43; golden 63 matches and 26 Tests; `rust_manage.py --n 2` 48 of 48 (1,669 steps);
   `rust_tests.py` 86 of 86 Tests; `rust_captain.py --n 3` 106 of 106 (19,914 questions); `rust_app.py` 25 of 25 cases
   (6,007 calls).
+
+### The Android app: built, tried on a simulated phone (2026-12-22)
+
+`android/`: one activity in Java and no libraries, instead of Capacitor, which would add Node packages and a second build for
+nothing the game uses. The site is not copied: its folder `dist/web` is the app's assets.
+
+- The pages are at `https://appassets.androidplatform.net/`, a name Google keeps for this; every request is answered from
+  the assets. **The name must never change:** what a person saved is kept by it. The service worker is left out.
+- Full screen turns the phone (a page in a WebView cannot); `confirm` and `prompt` are the app's dialogs; Back closes a
+  sheet, then goes to the home page, then leaves the app with the match waiting (`appBack` in `webui/offline/page.js`).
+- If Android ends the page's process, the page is opened again, once; a match goes on from its answers.
+- Android 8 or newer (API 26) with Chrome 111 or newer as its WebView (`color-mix` in the styles); it targets API 36, as the
+  Play Store asks since August 2026, and compiles against 37, which Android Studio's setup brings. Gradle plugin 9.5.0,
+  Gradle 9.6.0 (its checksum is in the wrapper's properties).
+- Built: `app-debug.apk`, 19.4 MB, with the site's 165 files byte for byte, and VIBRATE as its only permission.
+- Tried on the simulated phone (Android 17, WebView 145) with taps on its glass: the home page, a captained match, the
+  `confirm` dialog, full screen on its side, Back (out of full screen, to the home page, out of the app), the app closed in a
+  match and opened again (the same score), and the page's process crashed on purpose (opened again, the same score).
+- **Answered there:** a WebView does hand the app the requests of the engine's worker, and needs no INTERNET permission for it;
+  a request to any other address is refused.
+- **Not seen:** the 3D view (still "Preparing the pitch" after about 100 seconds). The simulated phone was out of memory and
+  its own services were failing, so neither that nor its opening times (over 40 seconds) say anything about a real phone.
+- **To see on a real phone:** the 3D view, the time to open, memory, and an update over an older version keeping what was saved.
+- **Not explained:** on 2026-12-22 the tab died twice in Chrome 159 on the laptop (access violation, 0xC0000005), both times
+  when the page was loaded again during a match; about 45 loads in all, and none of the 25 with crash dumps on died. The
+  laptop was busy.
+- Not decided: the package name `app.limitedovers.cricket` (for good once published), the app's name, signing.
+- `webui/b3bowl.json` (the bowling actions the repository may not have) goes into the app if it is there when the site is built.

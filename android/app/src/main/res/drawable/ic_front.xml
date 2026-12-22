@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The stumps and the ball of the page's logo (webui/index.html), in the middle of an adaptive icon. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <group android:scaleX="2" android:scaleY="2" android:translateX="20" android:translateY="20">
+        <path android:fillColor="#2ee88a" android:pathData="M10,10h2.6v16h-2.6zM15.7,10h2.6v16h-2.6zM21.4,10h2.6v16h-2.6z" />
+        <path android:fillColor="#eaf0fa" android:pathData="M9.5,8h15v2h-15z" />
+        <path android:fillColor="#ff4061" android:pathData="M22.8,22a3.2,3.2 0,1 1,6.4 0a3.2,3.2 0,1 1,-6.4 0z" />
+    </group>
+</vector>

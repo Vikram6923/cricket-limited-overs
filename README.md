@@ -892,6 +892,23 @@ Without the WebAssembly target, `python scripts/build_web.py --no-wasm` and `pyt
 same pages with the engine as a process on this computer. `python scripts/rust_app.py` compares every answer the pages
 get with the Python server's.
 
+### The Android app
+
+`android/` puts that website in an app: a WebView and the site's files, no network, no permission but vibration. It builds,
+and plays on Android Studio's simulated phone; **it has not been on a real phone yet**, and the 3D view has not been seen in it.
+It needs [Android Studio](https://developer.android.com/studio) (standard setup).
+
+1. `python scripts/build_web.py`: the app takes `dist/web` as it is.
+2. In Android Studio: Open, choose the `android` folder, and let it fetch what the project asks for.
+3. Press Run, with the simulated phone or a real one: USB debugging on (Settings > About phone: tap Build number seven
+   times; then Developer options).
+
+Without Android Studio's window: `gradlew assembleDebug` in `android/`, with `JAVA_HOME` at Android Studio's `jbr` folder and
+`ANDROID_HOME` at the SDK; the app is `android/app/build/outputs/apk/debug/app-debug.apk` (19 MB).
+
+After a change to the game, do 1 and Run again: the pages, the engine and the data are only in `webui/`, `rust/` and `data/`.
+`python tests/test_android.py` checks what can be checked without Android's tools.
+
 ## Project layout
 
 ```

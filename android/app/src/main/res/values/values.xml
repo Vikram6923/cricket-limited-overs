@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Limited Overs</string>
+    <string name="old_webview">This phone\'s web component is too old for the game. Update “Android System WebView” and “Chrome” in the Play Store, then open the game again.</string>
+    <string name="stopped">The game stopped, perhaps because the phone ran out of memory. What you saved is kept.</string>
+    <string name="again">Open it again</string>
+    <color name="ground">#060a12</color>
+    <style name="App" parent="android:Theme.Material.NoActionBar">
+        <item name="android:colorAccent">#2ee88a</item>
+        <item name="android:windowBackground">@color/ground</item>
+        <item name="android:statusBarColor">@color/ground</item>
+        <item name="android:navigationBarColor">@color/ground</item>
+    </style>
+</resources>

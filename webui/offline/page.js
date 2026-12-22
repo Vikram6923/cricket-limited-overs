@@ -6,8 +6,9 @@
   let n = 0, kept = false;
   // the site's files are kept for when there is no network (sw.js), once the engine has its own: they are then the
   // browser's already. Only https and this computer may; without it the site works as before, with a network.
+  // The Android app (android/) has them all in itself.
   const keep = () => {
-    if (kept || !navigator.serviceWorker) return;
+    if (kept || !navigator.serviceWorker || location.hostname === 'appassets.androidplatform.net') return;
     kept = true;
     navigator.serviceWorker.register('/sw.js').catch(() => {});
   };
@@ -27,6 +28,17 @@
       waiting.set(++n, ok);
       worker.postMessage({id: n, url, method: opt.method || 'GET', body: opt.body});
     });
+  };
+  /* The Back button of the Android app: close what is open, else a step towards the home page. False: nothing to go back
+     from, so the app is left. A match that is on waits, as with the page's own links. */
+  window.appBack = () => {
+    if (sheetOpen()) { closeSheet(); return true; }
+    if (document.body.classList.contains('b3-maxed')) { document.querySelector('.b3-max .b3-full').click(); return true; }
+    const view = document.body.dataset.view || 'v-home';
+    if (view === 'v-look') { $('lk-back').click(); return true; }
+    if (view === 'v-home') return false;
+    navTo('home');
+    return true;
   };
   // ask the browser not to clear what a person has saved when it is short of space
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
