@@ -6,9 +6,8 @@ seed, ball by ball, so `tests/test_golden.py` keeps guarding both and every diff
 
 Status: **approved on 2026-12-21, in the recommended order: phases 0-6, then 9, then 7 and 8** (decisions in
 section 9). **All phases written: the whole game but two-player rooms runs in Rust, with the same results as Python in
-every comparison. Not done: the WebAssembly build itself** (build log in section 10), which needs
-`rustup target add wasm32-unknown-unknown`; until then the pages were tried in a browser with the same Rust code as a
-program on this computer.
+every comparison, and the website runs in a browser as WebAssembly without a server** (build log in section 10). Not yet
+tried on a phone.
 Branch `rust-rewrite` (worktree `.claude/worktrees/rust-rewrite`, made from `main` at 9f04dd0).
 
 Everything below marked *measured* was measured on this laptop on 2026-12-21 (Python 3.10.11, Windows 11; timings
@@ -787,10 +786,9 @@ Studio (and Xcode on a Mac for iOS) — not needed until then.
 
 ### Phase 9: the pages without a server (2026-12-22, overnight run)
 
-**Done and tried in a browser, except the WebAssembly build:** the `wasm32-unknown-unknown` target is not installed
-and nothing was to be downloaded. The same Rust code was run as a process on this computer in its place
-(`scripts/offline_bridge.py`). Still to do once the target is there: build it, and measure its speed, size and load
-time, in Chrome on a phone too.
+**Done.** Overnight the `wasm32-unknown-unknown` target was not installed, so the checks below ran the same Rust code as a
+process on this computer (`scripts/offline_bridge.py`). The WebAssembly build was made and tried later that day: see "The
+WebAssembly build" at the end of this section. Still to do: a phone.
 
 - `cricket-app`: `server/core.py`, `runs.py` and `saved.py` for limited overs. `App::handle(method, url, body)` gives
   a status and a JSON text; `App::work` takes the run on by one match or question, so stop and status get through.
@@ -888,3 +886,20 @@ time, in Chrome on a phone too.
   - In the built-in browser through `scripts/offline_bridge.py`: a career in Major League Cricket started, its season
     simulated (34 matches), releases and 14 bids in its auction, the page reloaded (it went on at the same bid), the
     auction finished; a draft started. No errors on the pages. Captaining a whole career season by hand was not tried.
+
+### The WebAssembly build (2026-12-22)
+
+- `python scripts/build_web.py`, once the target was installed: `cricket.wasm` is 4.96 MB, 1.50 MB gzipped, and the data
+  34.1 MB, 7.2 MB gzipped (*measured*). No change to the code was needed.
+- Tried in the built-in browser with all modes in it, from `python -m http.server` on this laptop, no engine behind it:
+  - **The same results as the native build** (`libm`, the same data): three T20s, an MLC season, two Tests, a Sheffield
+    Shield season and a captained T20 (30 questions, each answered as the computer would) gave the same
+    `/api/results`, compared by SHA-256.
+  - Time in the browser, calls included, one run each on a busy laptop: the MLC season (34 matches) 0.7 s, the two Tests
+    0.2 s, the Shield season 2.4 s. Ready to play 10 s after the first opening. The speed was not compared with the
+    native build's match for match.
+  - A match started with Play (toss called, 20 balls, the 3D view) and reloaded at 18/0 went on at the same question.
+  - The only errors on the page were three files that need not be there: `favicon.ico`, `ui/b3bowl.json` (captured bowling
+    actions, added by each user) and `data/looks.json` (looks someone has set).
+- Not tried: a phone, other browsers than the built-in one (Chromium), a captained match played to its end by clicking,
+  and drafts, auctions and careers in WebAssembly (they were tried through `scripts/offline_bridge.py`).
