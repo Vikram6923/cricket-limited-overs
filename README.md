@@ -187,8 +187,11 @@ on a phone too. Modes:
     hit, Space blocks, L or Shift lofts (or the *Loft* button). Your timing (ms early or late, against a window that
     is wider for a settled batter and for spin) and your direction against the line of the ball make a shot
     quality from -1 to +1. The engine still decides each ball: what you tried sets that ball's bars (leave 1,
-    block 2, along the ground 5, lofted 8) and the quality tilts the odds (a perfect shot about halves the wicket
-    chance and lifts boundaries by about 1.8 times; a neutral shot on the ground is the engine exactly). Where the
+    block 2, along the ground 5, lofted 8) and the quality tilts the odds. In a T20's middle overs a perfectly timed
+    big hit goes for four or six about three times in four and a mistimed one about one time in ten, caught more
+    often; a ball hit along the ground hardly ever goes for six; typical timing gives what it always did. The engine
+    works out the coming ball for every shot while the bowler runs in, so the result is there as bat meets ball,
+    even on a slow connection. Where the
     ball met the bat comes from the swipe too: late takes the outside edge, early the inside, playing across the
     line the leading edge, a ball that seams or turns late can find the edge of a good swing, and far enough out
     you miss. The engine then rolls the ball given that (an edge is far likelier to be caught behind, a miss scores
@@ -822,6 +825,7 @@ python tests/test_first_class.py       # first-class seasons: points, bonus poin
 python tests/test_state_career.py      # state career: promotion, relegation, squads, the IPL alongside, the server
 python tests/test_selection.py         # also test_history.py, test_draft.py
 python tests/test_shots.py             # shots played in 3D: intent sets the bars, quality moves the odds, contact (middle/edge/miss) conditions the ball; calibration kept
+python tests/test_ready.py             # the ball worked out in the run-up for every shot is the ball the engine then scores
 python tests/test_ballphys.py          # the 3D view's ball physics against published numbers (swing, bounce, spin, pitches, running), where the bat met the ball, its people (IK, no skating feet, the bowler's release) and the tracking tables (lengths, speeds, wagon wheel) and the strokes picked for a ball and a swipe; matches the page's copy
 python tests/test_regressions.py       # the winning run, no-ball before wide, knockout tie-breaks, team saves, one answer per question
 python tests/test_live_play.py         # the live 3D screen without a GPU: ball numbering, timing taps, quality steps, quick start

@@ -47,6 +47,7 @@ class Cancelled(Exception):
 
 class Controller:
     """Base controller: makes every decision the computer's way (useful for tests and as the interface)."""
+    ready_balls = False        # send each ball's result for every shot with the question (match.py: ready_balls)
 
     def __init__(self, team: str, manual: set | None = None):
         self.team = team

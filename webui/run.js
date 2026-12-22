@@ -129,12 +129,14 @@ async function poll() {
   try { st = await api('/api/status'); } catch (e) { POLL_T = setTimeout(poll, 1500); return; }
   const running = st.status === 'running';
   livePill(running, st);
+  // the match ended on a ball still being shown in 3D: let it finish
+  if (st.status === 'done' && CAP.b3 && CAP.b3.st === 'show') { POLL_T = setTimeout(poll, 300); return; }
   if (PRE.on && running && st.captain) { preRender(st); POLL_T = setTimeout(poll, 250); return; }
   PRE.on = false;
   $('go-btn').disabled = running;
   if (running && st.captain && st.captain.skip !== 'all') {
     if (!LIVE_AWAY) { showView('v-captain'); capRender(st); }
-    POLL_T = setTimeout(poll, LIVE_AWAY ? 1500 : st.captain.pending ? 700 : 200);
+    POLL_T = setTimeout(poll, LIVE_AWAY ? 1500 : st.captain.pending ? 700 : b3Waiting() ? 15 : 200);
   } else if (running) {
     showView('v-running');
     $('run-title').textContent = st.title || 'Simulating…';

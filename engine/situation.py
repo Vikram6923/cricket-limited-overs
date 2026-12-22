@@ -10,7 +10,7 @@ import math
 import json
 from functools import lru_cache
 
-from .ballmodel import CONTACTS, FEET
+from .ballmodel import CONTACTS, FEET, q_step, step_q
 from .data import DATA, FORMATS
 
 
@@ -39,15 +39,19 @@ NORMAL_BARS = 5   # the middle of the 9-bar dials: the engine's own intent (what
 # chance of e^-0.9 = 0.41 times and boundaries 1.8 times; q = -1 the reverse; q = 0 is the bars unchanged.
 # A shot may also say where the ball met the bat (contact: middle, edge, miss; engine/ballmodel.py,
 # CONTACT_GIVEN). Then the ball is rolled given that, and q counts only off the middle: an edge or a miss is
-# already the bad part of a poor shot.
+# already the bad part of a poor shot. For a ground shot or a big hit off the middle the timing counts there
+# (ballmodel.py: TIMED), and not by these slopes, which stay for blocks, leaves and shots with no contact said.
 SHOT_BARS = {"leave": 1, "block": 2, "ground": 5, "loft": 8}
 GUESSES = ("yorker", "full", "good", "short")      # the lengths a batter can say he expects (two players, step 11)
 SHOT_SLOPES = {"wkt": -0.9, "four": 0.6, "six": 0.6, "runs": 0.3, "dot": -0.35}
 
 
 def shot_q(shot: dict) -> float:
-    """The quality that moves the odds: q off the middle (or with no contact said), else 0."""
-    return shot["q"] if shot.get("contact") in (None, "middle") else 0.0
+    """The quality that moves the odds by SHOT_SLOPES: a block off the middle, or any shot with no contact said."""
+    c = shot.get("contact")
+    if c is None:
+        return shot["q"]
+    return step_q(q_step(shot["q"])) if c == "middle" and shot["intent"] == "block" else 0.0
 
 
 def shot_of(ans) -> dict | None:

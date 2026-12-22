@@ -284,7 +284,8 @@ async function capSend(choice, extra = {}) {
   try { await api(mp ? '/api/mp/decide' : '/api/decide', {id, choice, auto: CAP.auto, ...extra, ...(mp ? {token: MP.token} : {})}); CAP.answered = id; CAP.answeredAt = Date.now(); }
   catch (e) { toast(e.message, true); }
   if (!$('v-captain').classList.contains('live')) $('cap-q').innerHTML = '<div class="muted">Playing on…</div>';
-  clearTimeout(POLL_T); POLL_T = setTimeout(mp ? mpPoll : poll, 120);
+  // a 3D ball is waiting at the bat for its result: ask at once
+  clearTimeout(POLL_T); POLL_T = setTimeout(mp ? mpPoll : poll, b3Waiting() ? 0 : 120);
 }
 
 /* a question's screen: a sheet over the live screen, or the whole screen before the first ball */
@@ -719,6 +720,19 @@ function b3Ready(q) {
     if (CAP.q === q) { main.disabled = false; focusDecision(); }
   });
 }
+/* a 3D ball is at the bat with no result yet, and it was sent within the last half second (then the usual pace) */
+const b3Waiting = () => !mpOn() && !!CAP.b3 && CAP.b3.st === 'wait' && Date.now() - CAP.sentAt < 500;
+/* what this shot makes of the coming ball, from the results the engine worked out beforehand for every shot (the
+   question's `ready`; engine/match.py: ready_balls, ready_key, and ballmodel.py: q_step, which this follows): the
+   same dice roll the ball when the shot arrives, so it is the ball that will be scored. Null: wait for the server. */
+function b3Known(q, a) {
+  const R = q.ready;
+  if (!R || typeof a.wide !== 'boolean') return null;
+  const c = a.contact || '', feet = c === 'miss' ? a.feet || '' : (c === 'middle' || c === 'edge') && a.feet === 'leg' ? 'leg' : '';
+  let i = R.of[a.wide ? 'wide' : [a.intent, c, feet, a.lbw === false ? '0' : ''].join('|')];
+  if (i && typeof i === 'object') i = i[Math.floor(a.q * 20 + 20.5)];
+  return Number.isInteger(i) && R.balls[i] ? {...R.base, ...R.balls[i], shot: a} : null;
+}
 /* bowl the ball in 3D; the shot is sent the moment it is played, while the ball is still on its way */
 function b3Ball(q, until) {
   if (CAP.b3 || CAP.q !== q || CAP.qid !== q.id) return;
@@ -737,6 +751,8 @@ function b3Ball(q, until) {
     if (CAP.b3 !== pending || CAP.q !== q) return;
     pending.st = 'wait';
     CAP.send(until, q.side === 'bowl' ? {ball: a} : {shot: a});
+    const ev = q.side === 'bat' ? b3Known(q, a) : null;
+    if (ev) b3Show(pending, ev);
   }).catch(err => {
     if (CAP.b3 !== pending) return;
     CAP.b3 = null;
@@ -751,15 +767,21 @@ function b3Ball(q, until) {
 function b3Intercept(st, q) {
   const b = CAP.b3;
   if (!b) return false;
-  if (q.id <= b.q.id) return true;
+  if (q.id <= b.q.id) {
+    // shown, but the server still asks for that ball: the answer never got there, so ask him again
+    if (b.st !== 'done' || CAP.answered === b.q.id || Date.now() - CAP.sentAt < 3000) return true;
+    CAP.b3 = null; CAP.qid = null; BAT3D.unmount();
+    return false;
+  }
   if (q.match_key !== b.q.match_key) {
     CAP.b3 = null; BAT3D.unmount();
     return false;
   }
   if (b.st === 'show') {
-    if (q.id >= b.next.captain.pending.id) b.next = st;
+    if (!b.next || q.id >= b.next.captain.pending.id) b.next = st;
     return true;
   }
+  if (b.st === 'done') { b3Seen(b, q); return false; }
   if (b.st !== 'wait') {
     CAP.b3 = null;
     BAT3D.unmount();
@@ -767,14 +789,24 @@ function b3Intercept(st, q) {
   }
   const ev = (q.since || []).find(e => e.innings === b.q.state.innings && e.n === b.q.delivery_n && (e.shot || e.bowled));
   if (!ev) { CAP.b3 = null; BAT3D.unmount(); return false; }
-  b.st = 'show'; b.next = st;
-  BAT3D.result(ev, () => {
-    const s2 = b.next, p = s2.captain && s2.captain.pending;
-    CAP.b3 = null;
-    if (p) p.since = (p.since || []).filter(x => !(x.innings === ev.innings && x.n === ev.n));
-    capRender(s2);
-  });
+  b.next = st;
+  b3Show(b, ev);
   return true;
+}
+/* show the ball's result, then the next question, or if that is still on its way (a slow connection) wait for it */
+function b3Show(b, ev) {
+  b.st = 'show'; b.ev = ev;
+  BAT3D.result(ev, () => {
+    if (CAP.b3 !== b) return;
+    if (!b.next) { b.st = 'done'; poll(); return; }
+    b3Seen(b, b.next.captain.pending);
+    capRender(b.next);
+  });
+}
+/* the ball has been seen: it is not replayed in 2D with the next question */
+function b3Seen(b, q) {
+  CAP.b3 = null;
+  q.since = (q.since || []).filter(x => !(x.innings === b.ev.innings && x.n === b.ev.n));
 }
 
 /* the XI: the suggested side as a list and one button; editing (order, keeper, swaps, substitutes) behind Edit */

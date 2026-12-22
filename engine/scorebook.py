@@ -127,6 +127,38 @@ def dismissal_text(kind: str, bowler: Player, fielder: Player | None) -> str:
     return kind
 
 
+def ball_symbol(o) -> str:
+    """A delivery in the over log."""
+    if o.wicket:
+        return "W"
+    if o.extra == "w":
+        return f"{o.extra_runs}wd" if o.extra_runs > 1 else "wd"
+    if o.extra == "nb":
+        return f"{o.bat_runs}nb" if o.bat_runs else f"nb+{o.byes}{o.bye_kind}" if o.byes else "nb"
+    if o.extra in ("b", "lb"):
+        return f"{o.extra_runs}{o.extra}"
+    return str(o.bat_runs) if o.bat_runs else "."
+
+
+def how_out(kind: str, bowling, bowler: Player, rng: random.Random) -> dict:
+    """How a batter was out, for his card: the dismissal and who took part (a catch in the field, or a run out, is
+    anyone's: drawn from rng). bowling: the fielding side."""
+    fielder = None
+    if kind in ("caught_keeper", "stumped"):
+        fielder = bowling.keeper
+    elif kind == "caught_fielder":
+        fielders = [p for p in bowling.players if p is not bowling.keeper and p is not bowler]
+        fielder = rng.choice(fielders) if fielders else bowler
+    elif kind == "caught_bowler":
+        fielder = bowler
+    elif kind == "run_out":
+        fielder = rng.choice(bowling.players)
+    by = bowler if kind != "run_out" else None
+    return {"kind": kind, "bowler": by.name if by else None, "bowler_id": by.id if by else None,
+            "fielder": fielder.name if fielder else None, "fielder_id": fielder.id if fielder else None,
+            "text": dismissal_text(kind, bowler, fielder)}
+
+
 class Scorebook:
     log_milestones = True        # team fifties and partnership fifties as events (off in a super over)
 
@@ -220,17 +252,7 @@ class Scorebook:
             f.wides += 1
         elif o.extra == "nb":
             f.noballs += 1
-        # ball symbol for the over log
-        if o.wicket:
-            seq.append("W")
-        elif o.extra == "w":
-            seq.append(f"{o.extra_runs}wd" if o.extra_runs > 1 else "wd")
-        elif o.extra == "nb":
-            seq.append(f"{o.bat_runs}nb" if o.bat_runs else f"nb+{o.byes}{o.bye_kind}" if o.byes else "nb")
-        elif o.extra in ("b", "lb"):
-            seq.append(f"{o.extra_runs}{o.extra}")
-        else:
-            seq.append(str(o.bat_runs) if o.bat_runs else ".")
+        seq.append(ball_symbol(o))
         before = s.runs - o.bat_runs
         for mark in (50, 100, 150, 200):
             if before < mark <= s.runs:
@@ -254,25 +276,11 @@ class Scorebook:
             out = self.non_striker if o.non_striker_out else self.striker
         else:
             out = self.striker
-        fielders = [p for p in self.bowl.players if p is not self.bowl.keeper and p is not bowler]
-        rng = self.rng
         k = o.wicket
-        fielder = None
-        if k in ("caught_keeper", "stumped"):
-            fielder = self.bowl.keeper
-        elif k == "caught_fielder":
-            fielder = rng.choice(fielders) if fielders else bowler
-        elif k == "caught_bowler":
-            fielder = bowler
-        elif k == "run_out":
-            fielder = rng.choice(self.bowl.players)
         if k != "run_out":
             f.wkts += 1
         out.out = True
-        out.how = {"kind": k, "bowler": bowler.name if k != "run_out" else None,
-                   "bowler_id": bowler.id if k != "run_out" else None,
-                   "fielder": fielder.name if fielder else None, "fielder_id": fielder.id if fielder else None,
-                   "text": dismissal_text(k, bowler, fielder)}
+        out.how = how_out(k, self.bowl, bowler, self.rng)
         self.wkts += 1
         self.fow.append({"wkt": self.wkts, "runs": self.runs, "over": self.ball_str(), "batter": out.p.name})
         p = self.pship

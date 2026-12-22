@@ -639,6 +639,7 @@ def api_run():
         if cap:
             manual = set(p["manual"]) & set(KINDS) if isinstance(p.get("manual"), list) else set(DEFAULT_KINDS)
             job.controller = WaitingController(cap, manual)
+            job.controller.ready_balls = True   # the 3D view shows a shot's result without waiting
         threading.Thread(target=_run, args=(job, p, v), daemon=True).start()
     return jsonify(ok=True)
 

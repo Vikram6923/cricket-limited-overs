@@ -54,6 +54,7 @@ def main() -> None:
     assert shot_of({"intent": "leave", "wide": True})["wide"] is True and "wide" not in shot_of({"intent": "leave", "wide": 1})
 
     contact_given()
+    timing_counts()
     feet_given()
     contact_matches()
     wides_follow()
@@ -139,11 +140,48 @@ def contact_given() -> None:
                     assert 0.2 < false < 0.28 and 4.5 < false / p["W"] < 5.5, (phase, bt, false)
 
 
+def timing_counts() -> None:
+    """How well a middled ball was timed (ballmodel.py: TIMED): a perfect big hit is seldom a dot or a single, a ball
+    along the ground hardly ever a six, a mistimed big hit is caught more and rarely clears the rope; each step of
+    timing is worth more than the one below; and typical timing is worth what it was with the old slopes."""
+    from engine.ballmodel import Q_STEPS, q_step, step_q
+    from engine.data import FORMATS, baseline
+    from engine.situation import SHOT_SLOPES
+    assert [q_step(step_q(i)) for i in range(2 * Q_STEPS + 1)] == list(range(2 * Q_STEPS + 1))
+    one = {k: 1.0 for k in ("wkt", "four", "six", "dot", "runs")}
+    for fmt, cost in (("t20", 6.5), ("odi", 13.0)):              # about what a wicket costs in runs
+        comp = FORMATS[fmt]["intl"]
+        m = BallModel(json.loads((ROOT / "data" / "engine" / f"basics_{fmt}.json").read_text(encoding="utf-8")))
+        sit, b = Situation(fmt, comp, 2024), baseline(fmt, comp, 2024)["middle"]
+
+        def ball(intent, q, old=False):
+            s = sit.with_aggression(dict(one), "middle", SHOT_BARS[intent], 5)
+            if old:
+                s = {k: v * math.exp(SHOT_SLOPES.get(k, 0.0) * q) for k, v in s.items()}
+            p = m.given(m.legal_probs(b, one, one, 1.0, s, False, "middle"), m.mix("middle", "pace"), "middle")[0]
+            return p if old else m.timed(p, intent, q, "middle")
+
+        worth = lambda p: sum(int(k) * v for k, v in p.items() if k.isdigit()) - cost * (p["W"] + p["RO"])  # noqa: E731
+        for intent in ("ground", "loft"):
+            row = [worth(ball(intent, step_q(i))) for i in range(q_step(-0.1), q_step(0.8) + 1)]
+            assert all(y >= x - 1e-9 for x, y in zip(row, row[1:])), (fmt, intent, row)
+            typical = (0.3, 0.4, 0.5, 0.6, 0.7)
+            new, was = (sum(worth(ball(intent, q, o)) for q in typical) / 5 for o in (False, True))
+            assert abs(new - was) < 0.25, (fmt, intent, new, was)
+            assert math.isclose(sum(ball(intent, 0.75).values()), 1.0)
+        best, poor = ball("loft", 0.75), ball("loft", 0.1)
+        assert best["0"] + best["1"] < (0.2 if fmt == "t20" else 0.35), best
+        assert best["4"] + best["6"] > 0.6 > 0.15 > poor["4"] + poor["6"], (best, poor)
+        assert poor["W"] > 1.25 * best["W"], (best, poor)
+        assert all(ball("ground", step_q(i))["6"] < 0.02 for i in range(2 * Q_STEPS + 1))
+        assert m.timed(poor, "ground", 0.5, "edge")["6"] < 0.01 and m.timed(poor, "loft", 0.9, "edge") == poor
+
+
 class Contacts(Shots):
-    """Plays a ground shot that always meets the bat the same way."""
+    """Plays a ground shot, timed as a typical one is, that always meets the bat the same way."""
 
     def __init__(self, team, contact):
-        super().__init__(team, {"intent": "ground", "q": 0.0, "contact": contact})
+        super().__init__(team, {"intent": "ground", "q": 0.5, "contact": contact})
 
 
 def feet_given() -> None:

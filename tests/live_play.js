@@ -110,14 +110,15 @@ async function seam() {
 function responses() {
   const captain = read('captain');
   const ball = {...q, id:4, kind:'ball'}, CAP = {q:ball, qid:4};
-  let unmounted = 0, replayed = 0, offered = 0, landed, finish;
-  const ctx = {CAP, toast:noop, HL:{idle:noop}, nextBall:noop, qBall:()=>offered++,
+  let unmounted = 0, polls = 0, replayed = 0, offered = 0, landed, finish;
+  const ctx = {CAP, toast:noop, HL:{idle:noop}, poll:()=>polls++, nextBall:noop, qBall:()=>offered++,
     $:()=>({classList:{remove:noop}}), capRender:s=>{landed = s;},
     BAT3D:{unmount:()=>unmounted++, result:(e,done)=>{
       assert.equal(e.n,7); replayed++; finish = done;
     }}};
   vm.runInNewContext('let B3_FAILED = false;\n' +
     captain.slice(captain.indexOf('function pitchLost('),captain.indexOf('function b3Ready(')) +
+    captain.slice(captain.indexOf('function b3Known('),captain.indexOf('/* bowl the ball in 3D')) +
     captain.slice(captain.indexOf('function b3Intercept('),captain.indexOf('/* the XI:')),ctx);
   const reply = id => {
     const pending = {id,match_key:q.match_key,since:[{...event,shot:{},n:6},{...event,bowled:{}}]};
@@ -131,6 +132,35 @@ function responses() {
   assert.equal(landed.captain.pending.id,7);
   assert.equal(landed.captain.pending.since.length,1);
   assert.equal(landed.captain.pending.since[0].n,6);
+  // the result known at contact, the next question still on its way: seen first, then waited for, and not replayed
+  const told = CAP.b3 = {q:ball,st:'wait'};
+  landed = null;
+  ctx.b3Show(told,event);
+  assert.equal(replayed,2);
+  finish(); assert.equal(polls,1); assert.equal(landed,null); assert.equal(told.st,'done');
+  CAP.answered = 4; CAP.sentAt = 0;
+  assert.equal(reply(4),true);                         // an old poll: passed over
+  const next = {id:5,match_key:q.match_key,since:[{...event,shot:{}}]};
+  assert.equal(ctx.b3Intercept({captain:{pending:next}},next),false);
+  assert.equal(next.since.length,0); assert.equal(CAP.b3,null);
+  // the next question comes while it is shown; or the answer never reached the server: he is asked again
+  CAP.b3 = {q:ball,st:'wait'}; ctx.b3Show(CAP.b3,event); reply(5); finish();
+  assert.equal(landed.captain.pending.id,5); assert.equal(CAP.b3,null);
+  CAP.b3 = {q:ball,st:'wait'}; ctx.b3Show(CAP.b3,event); finish();
+  CAP.answered = 3; assert.equal(reply(4),false); assert.equal(CAP.b3,null);
+  assert.equal(CAP.qid,null); CAP.qid = 4; unmounted = 0;
+  // the shot's key and the timing's step, as engine/match.py (ready_key) and ballmodel.py (q_step) have them
+  const ready = {base:{n:7,runs:0}, balls:[{runs:1},{runs:4},{runs:6},{extra:'w'},{wicket:'stumped'}],
+    of:{wide:3,'loft|middle||':Array.from({length:41},(_,i)=>i<35?0:i<40?1:2),'ground|miss|out|':4,'leave|||0':{0:0,24:1}}};
+  const known = a => ctx.b3Known({ready},{wide:false,...a});
+  assert.equal(known({intent:'loft',contact:'middle',feet:'out',q:.724}).runs,1);
+  assert.equal(known({intent:'loft',contact:'middle',feet:'in',q:.725}).runs,4);
+  assert.equal(known({intent:'loft',contact:'middle',q:1}).runs,6);
+  assert.equal(known({intent:'ground',contact:'miss',feet:'out',q:0}).wicket,'stumped');
+  assert.equal(known({intent:'leave',lbw:false,feet:'in',q:.2}).runs,4);
+  assert.equal(known({intent:'leave',lbw:false,q:.2,wide:true}).extra,'w');
+  assert.equal(known({intent:'block',contact:'edge',q:0}),null);
+  assert.equal(ctx.b3Known({},{wide:false,intent:'leave',q:.2}),null);
   CAP.b3 = {q:ball,st:'wait'};
   ctx.pitchLost();
   assert.equal(offered,0); // already sent
@@ -138,6 +168,28 @@ function responses() {
   ctx.pitchLost();
   assert.equal(offered,1);
   assert.equal(unmounted,2);
+}
+// the polling round a 3D ball: a match that ends on it waits for it to be seen; a ball with no result yet is asked
+// for quickly, for half a second only (and never faster in a two-player match)
+async function polling() {
+  const [captain, run] = ['captain','run'].map(f => read(f).replace(/\r\n/g,'\n'));
+  let results = 0, wait = null, st = {status:'done'};
+  const CAP = {b3:{st:'show'}, sentAt:Date.now()};
+  const ctx = {CAP, Date, PRE:{}, LIVE_AWAY:false, two:false, mpOn:()=>ctx.two, mpPoll:noop, api:async()=>st,
+    clearTimeout:noop, setTimeout:(f,ms)=>{wait = ms;}, livePill:noop, showView:noop, capRender:noop,
+    seenFlush:async()=>{}, showResults:()=>results++, showError:noop, $:()=>({style:{}})};
+  vm.runInNewContext('let POLL_T = null;\n' + captain.slice(captain.indexOf('const b3Waiting ='),captain.indexOf('/* what this shot makes')) +
+    run.slice(run.indexOf('async function poll()'),run.indexOf('\n}\n',run.indexOf('async function poll()')) + 3) +
+    'globalThis.poll = poll; globalThis.b3Waiting = b3Waiting;',ctx);
+  await ctx.poll(); assert.equal(results,0); assert.equal(wait,300);
+  CAP.b3.st = 'done'; await ctx.poll(); assert.equal(results,1);
+  st = {status:'running', captain:{pending:null}};
+  CAP.b3 = {st:'wait'}; await ctx.poll(); assert.equal(wait,15);
+  CAP.sentAt = Date.now() - 600; await ctx.poll(); assert.equal(wait,200);
+  CAP.sentAt = Date.now(); assert.equal(ctx.b3Waiting(),true);
+  ctx.two = true; assert.equal(ctx.b3Waiting(),false); ctx.two = false;
+  CAP.b3 = null; await ctx.poll(); assert.equal(wait,200);
+  st = {status:'running', captain:{pending:{id:1}}}; await ctx.poll(); assert.equal(wait,700);
 }
 async function retry() {
   const src = read('app');
@@ -154,4 +206,4 @@ async function retry() {
   assert.equal(attempts,2);
 }
 responses();
-Promise.all([seam(),retry()]).catch(err => { console.error(err); process.exitCode = 1; });
+Promise.all([seam(),retry(),polling()]).catch(err => { console.error(err); process.exitCode = 1; });
