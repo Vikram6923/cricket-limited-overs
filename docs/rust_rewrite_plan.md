@@ -743,11 +743,11 @@ Studio (and Xcode on a Mac for iOS) — not needed until then.
   - the report of a match over days (`test_report.py`, phase 7);
   - league seasons: they are in `server/`, which only builds `play_tournament` calls, so they go with phase 9.
 - CLI: `cricket run CONFIG` (as `python -m engine.tournament CONFIG`), `cricket history`, `cricket render`.
-- Differences from Python, both where Python raises an IndexError:
+- Differences from Python, both where Python raised an IndexError:
   - too few qualifiers for a bracket is an error message;
-  - **a bug on `main` to fix:** `match_report` (engine/render.py:240) splits the result on " won by ", which a
+  - *(mended in Python on 2026-12-22, see the end)* `match_report` (engine/render.py) split the result on " won by ", which a
     knockout nobody won on the field ("... go through as the higher-placed side") does not contain. Such a match
-    cannot be saved or shown as text. Rust prints the result line there.
+    could not be saved or shown as text. Rust prints the result line there.
 - Checks, *measured*:
   - 18 whole results (4 series, 14 tournaments: every knockout format, two Plates, uneven groups, IPL home
     grounds, ODI with rain) equal Python's JSON, every key in order, as do the summaries of both files in
@@ -854,7 +854,7 @@ WebAssembly build" at the end of this section. Still to do: a phone.
     18 cases, 2,282 calls.
   - In the built-in browser through `scripts/offline_bridge.py`: a simulated series of two Tests, and a captained Test to
     lunch on the first day (toss, overs, a session simulated), without errors on the page.
-- Python oddity kept as it is: in the field, the ball log a captain replays numbers each ball of a Test one too low
+- Python oddity kept as it was *(mended in both on 2026-12-22, see the end)*: in the field, the ball log a captain replays numbers each ball of a Test one too low
   (the first is over 0, ball 6), because `Desk.ball` in `engine/test_control.py` takes the ball away before it is
   counted. It is only shown, nothing is decided by it.
 
@@ -869,9 +869,9 @@ WebAssembly build" at the end of this section. Still to do: a phone.
 - Data for the pages: 66 files, 34.1 MB, 7.2 MB gzipped (*measured*; 28.0 and 5.5 MB in phase 9, before Tests and this).
 - Found by the comparison: in a Test, Python looks a bowler's match-up (his kind v the batter's hand) up by his id, so a
   career's made-up bowler has none, though the player whose ratings he has does. Rust now does the same. It looks like
-  an oversight in `engine/test_situation.py` `matchup_kind`; if it is mended there, drop `Player.made_up` here.
+  an oversight in `engine/test_situation.py` `matchup_kind`. *(Mended in both on 2026-12-22, see the end.)*
 - Known difference: a held auction is only taken for the season it was opened for. Python's server would take last
-  season's finished auction again if asked to save it a second time a year later; the pages never ask that.
+  season's finished auction again if asked to save it a second time a year later; the pages never ask that. *(Mended.)*
 - Checks, *measured* (Python v Rust, the `sysmath` build):
   - `scripts/rust_manage.py`, 24 cases: a person who picks, bids, retains, releases and keeps wishlists, sensibly and not;
     careers of some seasons in leagues, states (with the IPL alongside) and Tests, from real seasons and from past the
@@ -935,6 +935,27 @@ Chrome driven by a script as a Pixel 7 (412 px wide, touch), an empty profile, t
 - **Found and mended:** `python -m http.server`, which the README gave for trying the site, refuses connections when a
   first visit asks for many files at once, so a script could be missing. `scripts/serve_web.py` takes its place (`--lan` for a
   phone).
-- Found, not mended: the auction's Release table is 19 px too wide for a phone.
+- Found: the auction's Release table was 19 px too wide for a phone (mended, see below).
 - A real phone is still to try: its speed (the browser's slowed processor does not slow the engine's worker), its 3D view,
   and Safari.
+
+### Six problems mended (2026-12-22)
+
+Found during the port and mended in Python, Rust and the pages together, on this branch (`main` gets them when it is merged;
+`rust/SYNCED_WITH` still names the commit of `main` last compared):
+
+1. The match report of a knockout nobody won on the field gives the result line instead of failing.
+2. A bowler's match-up in a Test is read from the player, not looked up by his id, so a career's made-up bowlers have one
+   too. Only Test careers with such bowlers play differently; every golden match is as it was.
+3. The field replay numbers a Test's balls from over 1, ball 1.
+4. The server takes a finished career auction for its own season only, as Rust did.
+5. The auction planner's "replaces" names the first in the XI who makes way, not any of them.
+6. The auction's lists fit a phone (360 and 412 px wide): names wrap, and a coming set's top bids have a line of their own (that list
+   was 63 px too wide; it was not noticed before).
+
+- A test for each but 5, which `scripts/rust_manage.py` now compares strictly, and 6, which was measured in the browser.
+- The engine's version is 0.1.1: a match kept half played by 0.1.0 is dropped, as it might go on differently.
+- `[profile.dev]` is optimised a little (`opt-level = 1`): without it careers overflow the 1 MB stack of a Windows program.
+- Checks, *measured*: Python suite 43 of 43; golden 63 matches and 26 Tests; `rust_manage.py --n 2` 48 of 48 (1,669 steps);
+  `rust_tests.py` 86 of 86 Tests; `rust_captain.py --n 3` 106 of 106 (19,914 questions); `rust_app.py` 25 of 25 cases
+  (6,007 calls).

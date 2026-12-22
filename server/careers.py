@@ -99,7 +99,7 @@ def api_career_auction():
         save_career(d["id"], c)
         return _career_reply(d["id"], c)
     v.auction = c.auction()
-    v.auction.career_id = d["id"]
+    v.auction.career_id, v.auction.career_season = d["id"], c.season_label
     return _auction_reply(pool=True)
 
 
@@ -110,6 +110,8 @@ def api_career_auction_done():
     if not a or getattr(a, "career_id", None) != d.get("id") or not a.done:
         return jsonify(error="Finish the auction first."), 400
     c = load_career(d["id"])
+    if a.career_season != c.season_label:      # an earlier season's auction, still in the room
+        return jsonify(error="Finish the auction first."), 400
     if c.phase != "auction":
         return jsonify(error="This auction is already saved."), 400
     c.apply_auction(a)

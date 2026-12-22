@@ -4,8 +4,7 @@ moves, and what a page would show after every move must be the same, key by key 
 
     python scripts/rust_manage.py [--cli PATH] [--n 2] [--from 0] [--procs 4] [--only NAME]
 
---n: seeds a case. Give it a build with the system's maths, as Python's (see scripts/rust_captain.py). One thing may
-differ: which player the planner says a new one "replaces" when several drop out of the XI, as Python takes any of a set.
+--n: seeds a case. Give it a build with the system's maths, as Python's (see scripts/rust_captain.py).
 """
 from __future__ import annotations
 
@@ -290,8 +289,6 @@ def differs(p, q, path: str = "") -> str | None:
         if list(p) != list(q):
             return f"{path}: keys {[k for k in p if k not in q] or list(p)} v {[k for k in q if k not in p] or list(q)}"
         for k in p:
-            if k == "replaces" and p[k] != q[k] and None not in (p[k], q[k]):
-                continue                                     # any of a set: see the note at the top
             if d := differs(p[k], q[k], f"{path}.{k}"):
                 return d
         return None

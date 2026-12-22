@@ -511,8 +511,7 @@ impl<'d> TestInnings<'d> {
                     bowler,
                     striker,
                     non_striker: self.non_striker,
-                    // (one low for a legal ball, as Python logs it: it is not counted yet)
-                    legal_before: self.legal - i64::from(o.legal),
+                    legal_before: self.legal,
                 });
             }
             if o.legal {

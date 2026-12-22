@@ -202,7 +202,7 @@ class Desk:
     # ------------------------------------------------------------------ the replay
     def ball(self, inn, bowler: Player, o, seq: list) -> None:
         """A delivery is about to be booked: remember who was in (see `flush`)."""
-        self._ball = (inn, bowler, inn.striker, inn.non_striker, inn.legal - bool(o.legal), o, seq)
+        self._ball = (inn, bowler, inn.striker, inn.non_striker, inn.legal, o, seq)
 
     def flush(self) -> None:
         """Log the delivery for the field replay (presentation only). Called when it has been booked, or

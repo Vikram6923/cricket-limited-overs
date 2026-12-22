@@ -554,8 +554,7 @@ pub fn match_report(card: &Value) -> Result<String, String> {
                 show(&l["team"]),
                 score(l)
             )),
-            // a knockout nobody won on the field ("... go through as the higher-placed side"): Python's report
-            // fails here with an IndexError
+            // a knockout nobody won on the field ("... go through as the higher-placed side")
             None => s.push(format!("{text}.")),
         }
     }

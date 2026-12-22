@@ -524,6 +524,12 @@ details>summary{cursor:pointer}
 .mini th{position:static;background:transparent;color:var(--muted);font-weight:600;text-align:right;padding:5px 7px;border-bottom:1px solid var(--border2);text-transform:none;letter-spacing:0;font-size:.76rem}
 .mini td{text-align:right;padding:5px 7px;border-bottom:1px solid var(--border);font-variant-numeric:tabular-nums}
 .mini th:first-child,.mini td:first-child{text-align:left}
+.au-list th,.au-list .nm,.au-list .nm+td{white-space:normal}      /* headings, names and roles wrap: the auction's lists fit a phone */
+.au-list .nm{text-align:left}.au-list .nm span{white-space:nowrap}
+@media (max-width:480px){.au-list th,.au-list td{padding-left:4px;padding-right:4px}.au-list .nm{width:99%;overflow-wrap:anywhere}
+  .au-set tr{display:grid;grid-template-columns:minmax(0,1fr) 44px 54px 62px 62px;border-bottom:1px solid var(--border)}
+  .au-set th,.au-set td{border:0;overflow-wrap:anywhere}.au-set th:last-child{display:none}      /* the top bid on its own line */
+  .au-set td:last-child{grid-column:1/-1}.au-set td:last-child::before{content:'Top bid ';color:var(--muted)}}
 .mini tr.crease td{color:var(--brand)}
 .mini tr.dim td{color:var(--muted)}
 .mini td.how{text-align:left;color:var(--muted);font-size:.76rem;white-space:normal}

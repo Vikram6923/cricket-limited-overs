@@ -234,6 +234,8 @@ def match_report(card: dict) -> str:
     r = card["result"]
     if r.get("by") == "super_over":
         s.append(f"The scores finished level at {i1['runs']}, and {r['winner']} won the super over.")
+    elif r.get("winner") and " won by " not in r["text"]:      # a knockout nobody won: the higher-placed side goes through
+        s.append(f"{r['text']}.")
     elif r.get("winner"):
         w = i1 if i1["team"] == r["winner"] else i2
         l = i2 if w is i1 else i1

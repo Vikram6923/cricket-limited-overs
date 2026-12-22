@@ -168,6 +168,35 @@ def test_career_learns_from_its_seasons():
     assert c.players[pid]["obs_from"] == c.year and c.seen_player(pid).ref["bat"]["seen_balls"] > real
 
 
+def test_server_takes_an_auction_for_its_season_only():
+    """A finished auction is saved once, and never into a later season's."""
+    import tempfile
+    import web_ui
+    web_ui.CAREERS = Path(tempfile.mkdtemp()) / "careers"
+    cl = web_ui.app.test_client()
+    post = lambda url, **d: (lambda r: (r.status_code, r.get_json()))(cl.post(url, json=d))
+    cid = post("/api/career/new", league="mlc", season="2026", user="MI New York", seed="3")[1]["id"]
+
+    def due(year):
+        with web_ui.app.app_context():
+            c = web_ui.load_career(cid)
+            c.phase, c.year, c.season_label = "auction", year, str(year)
+            web_ui.save_career(cid, c)
+    due(2027)
+    assert post("/api/career/auction", id=cid)[0] == 200
+    assert post("/api/career/auction_done", id=cid) == (400, {"error": "Finish the auction first."})
+    a = web_ui.LOCAL.auction
+    a.auto("all")
+    while not a.done:
+        a.act({"ids": a.question.get("suggested", [])} if a.question["kind"] in ("retain", "release") else {"auto": True})
+    status, r = post("/api/career/auction_done", id=cid)
+    assert status == 200 and r["state"]["phase"] == "season"
+    assert post("/api/career/auction_done", id=cid) == (400, {"error": "This auction is already saved."})
+    due(2028)
+    assert post("/api/career/auction_done", id=cid) == (400, {"error": "Finish the auction first."})
+    assert cl.get("/api/career?id=" + cid).get_json()["state"]["phase"] == "auction"
+
+
 def test_knowledge_what_you_see():
     """Realistic: the person is shown what the teams know; hindsight: the real numbers. Matches are the same."""
     real = Auction(season_pool("ipl", "2025", "hindsight"), start=False).lots[SURYAVANSHI].row()

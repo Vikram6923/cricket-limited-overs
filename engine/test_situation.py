@@ -22,8 +22,7 @@ import json
 import math
 from functools import lru_cache
 
-from . import stand_in
-from .data import DATA, ratings
+from .data import DATA, Player
 
 
 @lru_cache(maxsize=None)
@@ -64,17 +63,12 @@ def tail_role(striker_pos: int, partner_pos: int, wkts: int) -> str | None:
 PACE_KINDS = {"fast", "fast_medium", "medium_fast", "medium"}
 
 
-@lru_cache(maxsize=None)
-def matchup_kind(pid: str) -> str | None:
-    """A bowler's name in the matchup table: pace by arm (the arm is in the ratings, not on engine.data.Player),
-    spin by its kind. None: not known."""
-    rec = ratings("test")["players"].get(pid) or stand_in.record("test", pid) or {}
-    kind = rec.get("bowl_kind")
-    if not kind:
-        return None
-    if kind in PACE_KINDS:
-        return "left_pace" if rec.get("bowl_arm") == "left" else "pace"
-    return kind
+def matchup_kind(p: Player) -> str | None:
+    """A bowler's name in the matchup table: pace by arm, spin by its kind. None: not known. Read from the player, not
+    looked up by id: a career's made-up bowler has an id of his own."""
+    if p.bowl_kind in PACE_KINDS:
+        return "left_pace" if p.bowl_arm == "left" else "pace"
+    return p.bowl_kind or None
 
 
 NORMAL_BARS = 5              # the middle of the 9 bars: the engine as calibrated
@@ -127,9 +121,9 @@ class TestSituation:
             self._cache[key] = m
         return m
 
-    def with_matchup(self, mult: dict, hand: str | None, bowler_id: str) -> dict:
+    def with_matchup(self, mult: dict, hand: str | None, bowler: Player) -> dict:
         """mult x the batting hand v bowling kind matchup (unchanged when either is not known)."""
-        kind = matchup_kind(bowler_id)
+        kind = matchup_kind(bowler)
         if not hand or not kind:
             return mult
         key = (id(mult), "matchup", hand, kind)

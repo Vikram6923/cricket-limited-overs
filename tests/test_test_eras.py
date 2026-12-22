@@ -70,13 +70,17 @@ def test_matchups():
         for cell in hand.values():
             assert all(0.75 < v < 1.35 for v in cell.values()), cell
     assert t["left"]["off_spin"]["wkt"] > t["right"]["off_spin"]["wkt"], "off spin turns away from a left-hander"
-    assert matchup_kind("495d42a5") == "off_spin" and matchup_kind("nobody") is None       # R Ashwin
+    ashwin, nobody = player("test", "495d42a5"), player("test", "nobody")
+    assert matchup_kind(ashwin) == "off_spin" and matchup_kind(nobody) is None
+    made = player("test", "495d42a5")
+    made.id = "made-up"
+    assert matchup_kind(made) == "off_spin", "a career's made-up bowler bowls as the one whose ratings he has"
     sit = TestSituation()
     mult = sit.multipliers(sit.cell(1, 0, 0), 20, "spin", 10, 10)
-    out = sit.with_matchup(mult, "left", "495d42a5")
+    out = sit.with_matchup(mult, "left", ashwin)
     assert abs(out["wkt"] / mult["wkt"] - t["left"]["off_spin"]["wkt"]) < 1e-9
-    assert sit.with_matchup(mult, "left", "495d42a5") is out, "cached"
-    assert sit.with_matchup(mult, None, "495d42a5") is mult and sit.with_matchup(mult, "left", "nobody") is mult
+    assert sit.with_matchup(mult, "left", ashwin) is out, "cached"
+    assert sit.with_matchup(mult, None, ashwin) is mult and sit.with_matchup(mult, "left", nobody) is mult
     ind, aus = team("India", IND), team("Australia", AUS)
     a = simulate_match(ind, aus, fmt="test", year=2023, seed=6)
     b = simulate_match(ind, aus, fmt="test", year=2023, seed=6, use_matchups=False)

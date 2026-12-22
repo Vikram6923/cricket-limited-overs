@@ -4,10 +4,13 @@ members = ["cricket-core", "cricket-app", "cricket-cli", "cricket-wasm"]
 resolver = "3"
 
 [workspace.package]
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 license = "MIT"
 publish = false
+
+[profile.dev]
+opt-level = 1      # without it a career needs more stack than Windows gives (1 MB), and the comparisons with Python crawl
 
 [profile.release]
 debug = 1          # symbols for profiling; no effect on speed

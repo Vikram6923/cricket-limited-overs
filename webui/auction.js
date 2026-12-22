@@ -225,8 +225,8 @@ function questionHTML(q, st) {      // the questions that are not about the play
 function setHTML(q, st) {
   return `<h3>Coming up: ${esc(q.name)}</h3>
     <p class="muted small" style="margin:4px 0 8px">You are bidding by your wishlist. Change top bids for this set, then go on.</p>
-    <table class="mini"><tr><th>Player</th><th>Role</th><th>Base</th><th>Expected</th><th>To you</th><th>Top bid</th></tr>
-    ${q.players.map(c => { const p = APOOL.get(c.id) || c; return `<tr><td>${esc(p.name)}${osTag(p)}${seenTag(p)}${p.prev === st.user ? ' <span class="w small">your RTM</span>' : ''}</td>
+    <table class="mini au-list au-set"><tr><th class="nm">Player</th><th>Role</th><th>Base</th><th>Expected</th><th>To you</th><th>Top bid</th></tr>
+    ${q.players.map(c => { const p = APOOL.get(c.id) || c; return `<tr><td class="nm">${esc(p.name)}${osTag(p)}${seenTag(p)}${p.prev === st.user ? ' <span class="w small">your RTM</span>' : ''}</td>
       <td>${esc(p.role)}</td><td>${cr(p.base)}</td><td>${cr(p.est)}</td><td>${toYou(p)}</td><td>${wishCell(p)}</td></tr>`; }).join('')}</table>
     <div class="au-act"><button class="btn go" data-a="go">Start the set</button><button class="btn sec" data-a="self">Bid myself from here</button>
       <label class="small"><input type="checkbox" id="au-pause-q" ${st.pause_sets ? 'checked' : ''}> stop before each set</label></div>`;
@@ -237,9 +237,9 @@ function nominateHTML(q, st) {
     <p class="muted small" style="margin:4px 0 8px">These players went unsold. Tick the ones you want brought back; the other teams name theirs too,
     and every named player is auctioned again. Ticked: ${st.user_auto === 'wish' ? 'your wishlist' : "the computer's choice (worth his base price to you)"}.
     Teams short of ${st.squad_min} players then fill up at ₹30 L each.</p>
-    <table class="mini"><tr><th></th><th>Player</th><th>Role</th><th>Base</th><th>Expected</th><th>To you</th></tr>
+    <table class="mini au-list"><tr><th></th><th class="nm">Player</th><th>Role</th><th>Base</th><th>Expected</th><th>To you</th></tr>
     ${q.players.map(c => `<tr><td><input type="checkbox" class="au-nom" value="${esc(c.id)}" ${sug.has(c.id) ? 'checked' : ''}></td>
-      <td>${esc(c.name)}${osTag(c)}</td><td>${esc(c.role)}</td><td>${cr(c.base)}</td><td>${cr(c.est)}</td><td>${toYou(c)}</td></tr>`).join('')}</table>
+      <td class="nm">${esc(c.name)}${osTag(c)}</td><td>${esc(c.role)}</td><td>${cr(c.base)}</td><td>${cr(c.est)}</td><td>${toYou(c)}</td></tr>`).join('')}</table>
     <div class="au-act"><button class="btn go" data-a="nominate">Bring these back</button></div>`;
 }
 function retainHTML(q, st) {
@@ -247,9 +247,9 @@ function retainHTML(q, st) {
   return `<h3>Retentions</h3>
     <p class="muted small" style="margin:4px 0 8px">Keep up to 6 players from your last squad: at most 5 capped (₹18, 14, 11, 18 and 14 cr in turn) and 2 uncapped (₹4 cr each).
     Each slot you don't use is a Right to Match card for the auction. Ticked: the computer's choice (players expected to fetch more than their slot costs).</p>
-    <table class="mini"><tr><th></th><th>Player</th><th>Role</th><th></th><th>Expected price</th></tr>
+    <table class="mini au-list"><tr><th></th><th class="nm">Player</th><th>Role</th><th></th><th>Expected price</th></tr>
     ${q.candidates.map(c => `<tr><td><input type="checkbox" class="au-ret" value="${esc(c.id)}" data-capped="${c.capped ? 1 : 0}" ${sug.has(c.id) ? 'checked' : ''}></td>
-      <td>${esc(c.name)}${osTag(c)}</td><td>${esc(c.role)}</td><td>${c.capped ? 'capped' : 'uncapped'}</td><td>${cr(c.est)}</td></tr>`).join('')}</table>
+      <td class="nm">${esc(c.name)}${osTag(c)}</td><td>${esc(c.role)}</td><td>${c.capped ? 'capped' : 'uncapped'}</td><td>${cr(c.est)}</td></tr>`).join('')}</table>
     <div class="au-act"><button class="btn go" data-a="retain">Confirm retentions</button><span class="muted small" id="au-ret-cost"></span></div>`;
 }
 function releaseHTML(q, st) {
@@ -258,9 +258,9 @@ function releaseHTML(q, st) {
     <p class="muted small" style="margin:4px 0 8px">Keep any of your players at their contract prices (they come off your ₹120 cr purse), at most 25 and 8 overseas,
     or release them into the auction (no Right to Match on them).
     Ticked: the computer's choice (players now expected to fetch less than ${Math.round(75)}% of their contract). Ages and form have moved on since they were bought.</p>
-    <table class="mini"><tr><th>Release</th><th>Player</th><th>Role</th><th>Contract</th><th>Expected now</th></tr>
+    <table class="mini au-list"><tr><th>Release</th><th class="nm">Player</th><th>Role</th><th>Contract</th><th>Expected now</th></tr>
     ${q.squad.map(c => `<tr><td><input type="checkbox" class="au-rel" value="${esc(c.id)}" data-c="${c.contract || 0}" data-os="${c.overseas ? 1 : 0}" ${sug.has(c.id) ? 'checked' : ''}></td>
-      <td>${esc(c.name)}${osTag(c)}</td><td>${esc(c.role)}</td><td>${cr(c.contract)}</td><td class="${c.est < c.contract ? 'l' : 'w'}">${cr(c.est)}</td></tr>`).join('')}</table>
+      <td class="nm">${esc(c.name)}${osTag(c)}</td><td>${esc(c.role)}</td><td>${cr(c.contract)}</td><td class="${c.est < c.contract ? 'l' : 'w'}">${cr(c.est)}</td></tr>`).join('')}</table>
     <div class="au-act"><button class="btn go" data-a="release">Confirm releases</button><span class="muted small" id="au-rel-cost"></span></div>`;
 }
 function relCost() {

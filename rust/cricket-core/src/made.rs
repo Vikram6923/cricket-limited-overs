@@ -50,7 +50,6 @@ impl Made {
     pub fn player(&self, data: &Data, fmt: Fmt) -> Player {
         let mut p = data.player(fmt, &self.src, None, None, None, Mode::Blend);
         p.id = self.id.clone();
-        p.made_up = self.id != self.src;
         p.name = self.name.clone();
         p.overseas = self.overseas;
         if let Some(t) = &self.team {

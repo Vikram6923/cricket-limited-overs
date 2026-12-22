@@ -250,7 +250,7 @@ class TestInnings(Scorebook):
                     cell = sit.cell(4, self.wkts, 0, self.target - self.runs, left)
                 mult = sit.multipliers(cell, self.striker.balls, btype, m.overs_bowled, age)
                 if m.use_matchups:
-                    mult = sit.with_matchup(mult, striker.p.bat_hand, bowler.id)
+                    mult = sit.with_matchup(mult, striker.p.bat_hand, bowler)
                 if m.use_tail and self.wkts >= m.tail_wkts and (not desk or desk.farms(self)):
                     mult = sit.with_tail(mult, tail_role(striker.pos, self.non_striker.pos, self.wkts),
                                          self.wkts, balls)

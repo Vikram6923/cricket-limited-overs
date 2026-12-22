@@ -287,6 +287,25 @@ def test_bars():
     assert attack[0] > contain[0] * 1.08 and attack[1] < contain[1], (attack, contain)
 
 
+def test_the_field_replay_numbers_the_balls():
+    """The balls shown again on the field: the first is over 1, ball 1; a wide or a no-ball does not count."""
+    cap = Captain("India", manual={"ball"})
+    play(2, {"India": cap})
+    log = {}
+    for q in cap.questions:
+        for b in q.get("since") or []:
+            log[b["innings"], b["n"]] = b
+    pairs = 0
+    for (inn, n), b in log.items():
+        at = 6 * (b["over"] - 1) + b["ball"]
+        assert n or at == 1, b
+        if (inn, n - 1) in log:
+            a = log[inn, n - 1]
+            assert at == 6 * (a["over"] - 1) + a["ball"] + (a["extra"] not in ("w", "nb")), (a, b)
+            pairs += 1
+    assert pairs > 500 and any(b["extra"] in ("w", "nb") for b in log.values()), pairs
+
+
 def test_pace_and_key_moments():
     def run(until, seed=5):
         cap = Captain("India", manual={"ball"}, ball=lambda q: {"until": until})

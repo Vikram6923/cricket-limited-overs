@@ -954,9 +954,9 @@ class Auction:
             x = self.lots[self.lot["id"]]
             if x.status in ("pool", "unsold") and self.can_buy(t, x):
                 t2, p2 = self._xi_pick(self.squad[t] + [x.id])
-                before = {i for _, i in picks if i}
                 slot = next((sl for sl, i in p2 if i == x.id), None)
-                out_ = [self.lots[i].name for i in before - {i for _, i in p2 if i}]
+                stay = {i for _, i in p2}
+                out_ = [self.lots[i].name for _, i in picks if i and i not in stay]
                 out["lot"] = {"name": x.name, "gain": round(t2 - total, 1), "slot": slot,
                               "replaces": out_[0] if out_ else ("an open place" if slot else None)}
         return out
