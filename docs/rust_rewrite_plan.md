@@ -6,8 +6,8 @@ seed, ball by ball, so `tests/test_golden.py` keeps guarding both and every diff
 
 Status: **approved on 2026-12-21, in the recommended order: phases 0-6, then 9, then 7 and 8** (decisions in
 section 9). **All phases written: the whole game but two-player rooms runs in Rust, with the same results as Python in
-every comparison, and the website runs in a browser as WebAssembly without a server** (build log in section 10). Not yet
-tried on a phone.
+every comparison, and the website runs in a browser as WebAssembly without a server** (build log in section 10). Tried on
+an imitated phone, not yet on a real one.
 Branch `rust-rewrite` (worktree `.claude/worktrees/rust-rewrite`, made from `main` at 9f04dd0).
 
 Everything below marked *measured* was measured on this laptop on 2026-12-21 (Python 3.10.11, Windows 11; timings
@@ -901,8 +901,8 @@ WebAssembly build" at the end of this section. Still to do: a phone.
   - A match started with Play (toss called, 20 balls, the 3D view) and reloaded at 18/0 went on at the same question.
   - The only errors on the page were three files that need not be there: `favicon.ico`, `ui/b3bowl.json` (captured bowling
     actions, added by each user) and `data/looks.json` (looks someone has set).
-- Not tried: a phone, other browsers than the built-in one (Chromium), a captained match played to its end by clicking,
-  and drafts, auctions and careers in WebAssembly (they were tried through `scripts/offline_bridge.py`).
+- Not tried then: a phone, other browsers, a captained match to its end by hand, and drafts, auctions and careers in
+  WebAssembly. See "On a phone's screen" below.
 
 ### Without a network, and Rust in the GitHub tests (2026-12-22)
 
@@ -918,5 +918,23 @@ WebAssembly build" at the end of this section. Still to do: a phone.
 - `scripts/offline_bridge.py` moved to port 8079, so that a kept site on 8077 does not answer in its place.
 - `.github/workflows/tests.yml` has two new jobs. `rust`: format, clippy for both maths builds, the 38 Rust tests, a
   release build, the golden matches and the offline site's tests. `website`: the WebAssembly build. The `rust` job's
-  commands were run on this computer (Windows), the tests and golden matches from a clean copy of what is in git. **They
-  have not run on GitHub's Linux yet: that starts with the first push.**
+  commands were run on this computer (Windows), the tests and golden matches from a clean copy of what is in git, and
+  the first push (1d4f9ce) passed all three jobs on GitHub's Linux.
+
+### On a phone's screen (2026-12-22)
+
+Chrome driven by a script as a Pixel 7 (412 px wide, touch), an empty profile, the WebAssembly build:
+
+- Played to the result by taps on the buttons, no errors on the pages: two T20s (one cut to 5 overs by rain, one full), an
+  ODI (ended by rain) and a Test (India won on 332 & 271/5; the new ball taken). Most overs were simulated ("Sim over",
+  "Sim session"), some played ball by ball in the 2D view. The match screens fit the width.
+- A career season with its auction to the end (releases, bids, passes, the rest by the computer), and a draft.
+- The engine alone in Node: five whole career auctions, slowest answer 70 ms, 65 MB of memory. The browser tab in a match:
+  up to 351 MB.
+- First visit 6-7 s, offline 3-4 s, a season of 34 matches about 2 s, on this busy laptop; the same in Edge (as a desktop).
+- **Found and mended:** `python -m http.server`, which the README gave for trying the site, refuses connections when a
+  first visit asks for many files at once, so a script could be missing. `scripts/serve_web.py` takes its place (`--lan` for a
+  phone).
+- Found, not mended: the auction's Release table is 19 px too wide for a phone.
+- A real phone is still to try: its speed (the browser's slowed processor does not slow the engine's worker), its 3D view,
+  and Safari.

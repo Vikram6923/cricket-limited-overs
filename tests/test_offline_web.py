@@ -10,12 +10,17 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
+import urllib.request
+from concurrent.futures import ThreadPoolExecutor
+from functools import partial
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 
 import build_web  # noqa: E402
+import serve_web  # noqa: E402
 
 EXE = ROOT / "rust" / "target" / "release" / ("cricket.exe" if sys.platform == "win32" else "cricket")
 
@@ -43,6 +48,21 @@ def test_the_site_without_a_network():
         p = subprocess.run(["node", str(ROOT / "tests" / "offline_sw.js"), d], capture_output=True, text=True,
                            encoding="utf-8", timeout=120)
     assert p.returncode == 0 and p.stdout.startswith("ok"), p.stdout + p.stderr
+
+
+def test_the_server_for_trying_it():
+    """A first visit asks for many files at once: none is refused, and the browser asks again whether one changed."""
+    with tempfile.TemporaryDirectory() as d:
+        (Path(d) / "a.js").write_text("1", encoding="utf-8")
+        with serve_web.Server(("127.0.0.1", 0), partial(serve_web.Handler, directory=d)) as server:
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+
+            def get(_):
+                with urllib.request.urlopen(f"http://127.0.0.1:{server.server_port}/a.js", timeout=20) as r:
+                    return r.status, r.headers["Cache-Control"], r.headers["Content-Type"]
+            with ThreadPoolExecutor(64) as pool:
+                assert set(pool.map(get, range(300))) == {(200, "no-cache", "text/javascript")}
+            server.shutdown()
 
 
 def test_the_page_loads_the_worker_first():

@@ -879,14 +879,14 @@ there. Two players still need the Python server.
 ```
 rustup target add wasm32-unknown-unknown      once
 python scripts/build_web.py                   writes dist/web: serve that folder from a site's root
-python -m http.server 8077 --bind 127.0.0.1 -d dist/web      to try it: http://localhost:8077
+python scripts/serve_web.py                   to try it: http://localhost:8077
 ```
 
 After the first visit it works without a network, and a new build fetches only the files that changed (it is used once
 the site's open pages are closed). Browsers allow that on https and on `localhost` only.
 
-To try it on a phone on the same Wi-Fi, leave out `--bind 127.0.0.1` and open `http://<this computer's IP>:8077` there;
-other devices on that Wi-Fi can open it too while it runs.
+To try it on a phone on the same Wi-Fi: `python scripts/serve_web.py --lan`, and open the address it prints; other
+devices on that Wi-Fi can open it too while it runs.
 
 Without the WebAssembly target, `python scripts/build_web.py --no-wasm` and `python scripts/offline_bridge.py` try the
 same pages with the engine as a process on this computer. `python scripts/rust_app.py` compares every answer the pages
