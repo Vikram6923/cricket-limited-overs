@@ -29,6 +29,7 @@ sys.path.insert(0, str(ROOT / "tests"))
 from engine import simulate_match  # noqa: E402
 from engine.control import KINDS, Controller  # noqa: E402
 from engine.judge import season_report  # noqa: E402
+from engine import first_class  # noqa: E402
 from engine.test_series import play_test_series  # noqa: E402
 from engine.test_tournament import play_wtc  # noqa: E402
 from engine.tournament import play_series, play_tournament  # noqa: E402
@@ -293,6 +294,9 @@ def test_cases() -> dict:
         "test_cup_semis": ("tournament", dict(cup, knockout="semis", match_kw={"days": 3}, rounds=2), []),
         "test_plate": ("tournament", dict(cup, knockout="final", teams=[a, b, c], plate={
             "teams": [d, s["host"][0]["team_a"]], "knockout": "final", "advance": 1}), []),
+        **{f"first_class_{c}_{y}": ("firstclass", {"season": first_class.season(c, y)}, [(t, None, "wild")] if t else [])
+           for c, y, t in (("ssh", "2025-26", "Victoria"), ("ssh", "2017-18", None), ("pks", "2024-25", "Otago"),
+                           ("pks", "2013-14", None), ("cch", "2024", None))},
         "test_wtc": ("wtc", dict(champs, tests=1), [(c["name"], None, "wild")]),
         "test_wtc_full": ("wtc", dict(champs, tests=2, home_series=3, final_venue=None, days=4), []),
     }
@@ -304,6 +308,9 @@ def play(call: str, args: dict, control: dict | None) -> dict:
         return simulate_match(args["team_a"], args["team_b"], control=control, **kw)
     if call == "wtc":
         return play_wtc(**args, control=control)
+    if call == "firstclass":
+        season, rest = args["season"], {k: v for k, v in args.items() if k != "season"}
+        return first_class.play_first_class(season, **rest, control=control)
     if args["fmt"] == "test" and call == "series":
         return play_test_series(**{k: v for k, v in args.items() if k != "fmt"}, control=control)
     return (play_series if call == "series" else play_tournament)(**args, control=control)

@@ -92,6 +92,18 @@ struct Kinds {
     spin: Vec<bool>,
 }
 
+impl Kinds {
+    fn of(ps: &[&Player]) -> Kinds {
+        let bowler: Vec<bool> = ps.iter().map(|p| group(p) != Group::Part && !p.keeper).collect();
+        let spins = |(p, b): (&&Player, &bool)| *b && p.bowl_type.as_deref() == Some("spin");
+        Kinds {
+            spin: ps.iter().zip(&bowler).map(spins).collect(),
+            keeper: ps.iter().map(|p| p.keeper).collect(),
+            bowler,
+        }
+    }
+}
+
 /// `features` and `utilities`: what each squad player adds to an XI.
 fn utilities(
     ps: &[&Player],
@@ -192,6 +204,24 @@ fn best_xi(u: &[f64], k: &Kinds, idx: &[usize], comp: &Keyed<f64>, mixes: &[[usi
     best.map_or_else(|| order.iter().copied().take(XI).collect(), |b| b.0)
 }
 
+/// How much each player adds to a side anywhere, and the best XI of them (positions in `ps`): a Test career's squads.
+/// Without a fitted model, what he is worth and no XI.
+pub(crate) fn squad_ranking(data: &Data, ps: &[Player], base: &BaselineRates) -> (Vec<f64>, Vec<usize>) {
+    let ps: Vec<&Player> = ps.iter().collect();
+    let Some(m) = data.test_selection().filter(|m| m.features == FEATURES) else {
+        let worth = |p: &&Player| {
+            let (bat, bowl) = value(p, base, None);
+            bat + bowl
+        };
+        return (ps.iter().map(worth).collect(), Vec::new());
+    };
+    let k = Kinds::of(&ps);
+    let u = utilities(&ps, &k, base, 0.0, None, m);
+    let idx: Vec<usize> = (0..ps.len()).collect();
+    let xi = best_xi(&u, &k, &idx, &m.composition, &m.mixes);
+    (u, xi)
+}
+
 /// `choose`: the XI from a squad, or None when there is no fitted model. host: the country it is played in;
 /// max_overseas: a league's limit on overseas players in the XI.
 pub fn choose(
@@ -213,16 +243,7 @@ pub fn choose(
             .map(|p| posterior_sd(data, p).map(|sd| rng.gauss(0.0, sd)))
             .collect()
     });
-    let bowler: Vec<bool> = ps.iter().map(|p| group(p) != Group::Part && !p.keeper).collect();
-    let k = Kinds {
-        spin: ps
-            .iter()
-            .zip(&bowler)
-            .map(|(p, b)| *b && p.bowl_type.as_deref() == Some("spin"))
-            .collect(),
-        keeper: ps.iter().map(|p| p.keeper).collect(),
-        bowler,
-    };
+    let k = Kinds::of(&ps);
     let host_spin = m.host_spin.get(host.unwrap_or("")).copied().unwrap_or(0.0);
     let u = utilities(&ps, &k, base, host_spin, noise.as_deref(), m);
     let mut idx: Vec<usize> = (0..squad.len()).collect();

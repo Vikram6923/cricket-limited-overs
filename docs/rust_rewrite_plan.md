@@ -5,10 +5,10 @@ without Python. **Python stays the reference.** The Rust engine must play the sa
 seed, ball by ball, so `tests/test_golden.py` keeps guarding both and every difference can be traced to a ball.
 
 Status: **approved on 2026-12-21, in the recommended order: phases 0-6, then 9, then 7 and 8** (decisions in
-section 9). **Phases 0-7 done: limited overs and Tests, matches, competitions and captaincy, all identical to Python.
-Phase 9 written and tried in a browser with the Python server stopped, all but the WebAssembly build itself** (build
-log in section 10): that needs `rustup target add wasm32-unknown-unknown`. Phase 8 (auction, draft, careers,
-first-class seasons) is not started.
+section 9). **All phases written: the whole game but two-player rooms runs in Rust, with the same results as Python in
+every comparison. Not done: the WebAssembly build itself** (build log in section 10), which needs
+`rustup target add wasm32-unknown-unknown`; until then the pages were tried in a browser with the same Rust code as a
+program on this computer.
 Branch `rust-rewrite` (worktree `.claude/worktrees/rust-rewrite`, made from `main` at 9f04dd0).
 
 Everything below marked *measured* was measured on this laptop on 2026-12-21 (Python 3.10.11, Windows 11; timings
@@ -490,8 +490,8 @@ Studio (and Xcode on a Mac for iOS) — not needed until then.
     (section 6).
   - 5, the reference Python: 3.10, which made the golden file.
   - 6, floats: `libm` everywhere; the `sysmath` build only for comparing with Python.
-  - 7, what stays on the server: rooms for two players, and until phase 8 drafts, auctions, careers and first-class
-    seasons. Saved runs, teams and the run that is on are kept on the device.
+  - 7, what stays on the server: rooms for two players. Saved runs, teams, careers and the run, draft or auction that is
+    on are kept on the device.
   - 8, the data's terms: **not settled.** Read Cricsheet's and Wikipedia's (CC BY-SA) terms before publishing a
     build: `dist/web/data` holds figures from both.
   - 9, the fits: stay in Python.
@@ -838,7 +838,7 @@ time, in Chrome on a phone too.
   A Test's 24 or so switches and conditions are all there (`TestSpec`).
 - The commands take Tests ("fmt": "test"), and `cricket wtc` plays a Championship.
 - The pages without a server play and captain Tests: match or series (host, length, day-night), classic sides,
-  tournaments, the Championship, league seasons as Tests. First-class seasons come with phase 8.
+  tournaments, the Championship, league seasons as Tests.
 - Checks, *measured* (Python v Rust, the `sysmath` build):
   - `scripts/rust_tests.py`: 926 Tests, 1.7 million balls, traced: every ball, every random stream's count, and then the
     whole scorecards equal, every key in order and every float. 900 of them were drawn at random: sides of 1900-2025,
@@ -859,3 +859,32 @@ time, in Chrome on a phone too.
 - Python oddity kept as it is: in the field, the ball log a captain replays numbers each ball of a Test one too low
   (the first is over 0, ball 6), because `Desk.ball` in `engine/test_control.py` takes the ball away before it is
   counted. It is only shown, nothing is decided by it.
+
+### Phase 8: first-class seasons, drafts, auctions and careers (2026-12-22, overnight run)
+
+- New in `cricket-core`: `first_class.rs`, `draft.rs`, `auction.rs`, `belief.rs`, `aging.rs`, `career.rs`,
+  `state_career.rs`, `test_career.rs` and `ipl_link.rs`, a file per Python module; `made.rs` (a player in a squad who is
+  aged, or made up, from another's ratings), `careers.rs` (any of the three careers) and `exact.rs` (Python's
+  `statistics` functions in exact fractions, section 2.2).
+- The pages without a server have every mode now but two-player rooms. A draft or an auction is kept as its settings and
+  the moves made, and played again on opening; a career as Python's `career.json`, with its seasons' results beside it.
+- Data for the pages: 66 files, 34.1 MB, 7.2 MB gzipped (*measured*; 28.0 and 5.5 MB in phase 9, before Tests and this).
+- Found by the comparison: in a Test, Python looks a bowler's match-up (his kind v the batter's hand) up by his id, so a
+  career's made-up bowler has none, though the player whose ratings he has does. Rust now does the same. It looks like
+  an oversight in `engine/test_situation.py` `matchup_kind`; if it is mended there, drop `Player.made_up` here.
+- Known difference: a held auction is only taken for the season it was opened for. Python's server would take last
+  season's finished auction again if asked to save it a second time a year later; the pages never ask that.
+- Checks, *measured* (Python v Rust, the `sysmath` build):
+  - `scripts/rust_manage.py`, 24 cases: a person who picks, bids, retains, releases and keeps wishlists, sensibly and not;
+    careers of some seasons in leagues, states (with the IPL alongside) and Tests, from real seasons and from past the
+    last real one. After every move all that a page would show is equal, key by key. 154 drafts and
+    auctions, and 71 careers (three of those only after the match-up above was put right).
+  - `scripts/rust_captain.py`: 5 first-class seasons captained, 398 questions; and 48 other runs with new seeds, 7,819
+    questions, on the final code.
+  - `scripts/rust_app.py`: 25 cases, 6,105 calls, all equal, with the slimmed data of `dist/web`: 7 new cases for these
+    modes, the Rust side stopped and started again half-way through runs, drafts and auctions.
+  - 176 random and golden Tests traced ball by ball; `tests/test_golden_rust.py` identical with both maths builds; 38 Rust
+    tests; fmt and clippy clean with both; the project's Python tests: 43 of 43 scripts.
+  - In the built-in browser through `scripts/offline_bridge.py`: a career in Major League Cricket started, its season
+    simulated (34 matches), releases and 14 bids in its auction, the page reloaded (it went on at the same bid), the
+    auction finished; a draft started. No errors on the pages. Captaining a whole career season by hand was not tried.

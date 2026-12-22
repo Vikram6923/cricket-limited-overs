@@ -20,6 +20,11 @@
 //!     cricket tournament [--data DIR]
 //!                                    play tournaments: one JSON line of play_tournament's arguments, one result
 //!     cricket wtc [--data DIR]       a World Test Championship: one JSON line of play_wtc's arguments, one result
+//!     cricket firstclass [--data DIR]
+//!                                    a domestic first-class season: one JSON line of play_first_class's arguments
+//!                                    (the season as "season"), one result
+//!     cricket manage [--data DIR]    drafts and auctions: one JSON line each with everything done in it, the states
+//!                                    after every step out (src/manage.rs; scripts/rust_manage.py compares)
 //!     cricket captain [--data DIR]   play with people captaining: one JSON line a run on stdin, {"call": "match",
 //!                                    "series", "tournament" or "wtc", "args": {.., "control": {team: {"manual": [kinds]}}},
 //!                                    "answers": [{"choice", "auto", "skip"}, ..]}; out, one JSON line a question as
@@ -39,6 +44,8 @@
 //! DIR is the repository's `data` folder (default: found from the current folder upwards). A later phase adds
 //! `bench`.
 
+mod manage;
+
 use cricket_core::data::{Data, Fmt, Mode, Source};
 use cricket_core::r#match::{Match, MatchSpec};
 use cricket_core::test_match::{TestMatch, TestSpec};
@@ -50,7 +57,7 @@ use std::process::ExitCode;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Instant;
 
-const USAGE: &str = "usage: cricket version | players [--data DIR] | load [--data DIR] [--repeat N] [--tsv] | play [--data DIR] [--trace FILE] [--time] | series [--data DIR] | tournament [--data DIR] | wtc [--data DIR] | captain [--data DIR] | app [--data DIR] | history [--data DIR] | render | run CONFIG [--seed N] [--data DIR] [--json]";
+const USAGE: &str = "usage: cricket version | players [--data DIR] | load [--data DIR] [--repeat N] [--tsv] | play [--data DIR] [--trace FILE] [--time] | series [--data DIR] | tournament [--data DIR] | wtc [--data DIR] | firstclass [--data DIR] | manage [--data DIR] | captain [--data DIR] | app [--data DIR] | history [--data DIR] | render | run CONFIG [--seed N] [--data DIR] [--json]";
 
 // ------------------------------------------------------------------------------------------------ heap counter
 
@@ -345,6 +352,18 @@ fn competition(
     Ok(())
 }
 
+/// `manage`: a draft or auction a line.
+fn manage_all(dir: &Path) -> Result<(), String> {
+    let data = Data::new(DirSource(dir.to_path_buf()));
+    let mut out = BufWriter::new(std::io::stdout().lock());
+    for (k, line) in std::io::stdin().lock().lines().enumerate() {
+        let line = line.map_err(|e| e.to_string())?;
+        manage::run(&data, &line, &mut out).map_err(|e| format!("line {k}: {e}"))?;
+        out.flush().map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
 /// `captain`: runs with people captaining, their answers given beforehand.
 fn captain(dir: &Path) -> Result<(), String> {
     use cricket_core::control::{Answer, Run, Step};
@@ -391,6 +410,11 @@ fn captain(dir: &Path) -> Result<(), String> {
             Some("series") => drive(tournament::start_series(&data, &args)?, answers, &mut out)??,
             Some("wtc") => drive(
                 cricket_core::test_tournament::start_wtc(&data, &args)?,
+                answers,
+                &mut out,
+            )??,
+            Some("firstclass") => drive(
+                cricket_core::first_class::start_first_class(&data, &args)?,
                 answers,
                 &mut out,
             )??,
@@ -521,6 +545,10 @@ fn main() -> ExitCode {
         Some("series") => data_dir(&args).and_then(|d| competition(&d, tournament::play_series)),
         Some("tournament") => data_dir(&args).and_then(|d| competition(&d, tournament::play_tournament)),
         Some("wtc") => data_dir(&args).and_then(|d| competition(&d, cricket_core::test_tournament::play_wtc)),
+        Some("firstclass") => {
+            data_dir(&args).and_then(|d| competition(&d, cricket_core::first_class::play_first_class))
+        }
+        Some("manage") => data_dir(&args).and_then(|d| manage_all(&d)),
         Some("captain") => data_dir(&args).and_then(|d| captain(&d)),
         Some("app") => data_dir(&args).and_then(|d| app(&d)),
         Some("run") => data_dir(&args).and_then(|d| run_config(&d, &args)),

@@ -6,7 +6,8 @@ kept, as when a browser tab is closed.
     python scripts/rust_app.py [--cli PATH] [--procs 3] [--only NAME] [--n 1] [--data DIR]
 
 Give it a build with the system's maths, as Python's (scripts/rust_captain.py says how). Not compared: times, and what
-the app says about the modes it does not have (its own answers are checked in rust/cricket-app/tests).
+the app says about the modes it does not have (its own answers are checked in rust/cricket-app/tests). A career's id is
+the time it was started: the Rust side's is read as Flask's.
 """
 from __future__ import annotations
 
@@ -95,6 +96,7 @@ class Rust:
             self.send(op="text", key=r["body"], text=self.kept[r["body"]])
 
     def settle(self) -> dict:
+        self.call("/api/status")                               # after a start: what the run needs to go on is fetched
         while self.more:
             self.send(op="work")
         return self.call("/api/status")[1]
@@ -107,8 +109,8 @@ def drop(v, *keys):
 def tidy(url: str, body):
     """An answer without what is not compared."""
     if url.startswith("/api/meta"):
-        body = drop(body, "first_class", "careers", "test_career", "modes")
-        body["domestic"] = [drop(c, "career_seasons") for c in body["domestic"]]
+        body = drop(body, "modes")
+        body["careers"] = [drop(c, "updated") for c in body["careers"]]
         for s in body["saved"]:
             del s["saved"]
         if body["job"]:
@@ -118,20 +120,35 @@ def tidy(url: str, body):
     elif url.startswith("/api/saved") and isinstance(body, (dict, list)):
         for s in body if isinstance(body, list) else body.get("saved", []):
             del s["saved"]
+    elif url.startswith("/api/career") and body:
+        rows = body if isinstance(body, list) else body.get("careers", [])
+        for c in rows:
+            c.pop("updated", None)
     return body
 
 
 def same(v):
-    """As both send it: keys sorted (what order they are written in does not reach the pages)."""
-    return json.loads(json.dumps(v, sort_keys=True))
+    """As a page reads it: keys sorted (what order they are written in does not reach it), 27.0 the same as 27."""
+    return json.loads(json.dumps(v, sort_keys=True), parse_float=lambda t: int(float(t)) if float(t).is_integer() else float(t))
 
 
 class Pair:
     def __init__(self, exe: str, data: str, folder: Path):
         self.py, self.rs, self.calls = Flask(folder), Rust(exe, data), 0
+        self.ids = {}                                          # a career's id: Flask's -> Rust's
 
     def call(self, url: str, body=None):
-        a, b = self.py.call(url, body), self.rs.call(url, body)
+        theirs, back = [url, json.dumps(body)], {v: k for k, v in self.ids.items()}
+        for k, v in self.ids.items():
+            theirs = [x.replace(k, v) for x in theirs]
+        a, b = self.py.call(url, body), self.rs.call(theirs[0], json.loads(theirs[1]))
+        if url == "/api/career/new" and a[0] == b[0] == 200:
+            self.ids[a[1]["id"]] = b[1]["id"]
+            back[b[1]["id"]] = a[1]["id"]
+        text = json.dumps(b[1])
+        for k, v in back.items():
+            text = text.replace(k, v)
+        b = b[0], json.loads(text)
         self.calls += 1
         self.check(url, a, b)
         return a[1]
@@ -409,7 +426,183 @@ def looks(x: Pair, seed: int):
         x.call(f"/api/look/{pid}")
 
 
-CASES = [catalogue, looks, teams, refusals, saved, series, tournaments, league, league_odi, cup, captain, captain_league,
+def first_class(x: Pair, seed: int):
+    x.call("/api/run", {"mode": "firstclass", "cup": "nope"})
+    x.call("/api/run", {"mode": "firstclass", "cup": "ssh", "season": "1901-02"})
+    x.call("/api/run", {"mode": "firstclass", "cup": "ssh", "captain": "Nowhere"})
+    x.play({"mode": "firstclass", "cup": "ssh", "season": None, "seed": str(seed)})
+    x.play({"mode": "firstclass", "cup": "pks", "season": "2024-25", "seed": str(seed), "captain": "Otago",
+            "opponents": "average"}, seed=seed, restart=60)
+
+
+def pick_all(x: Pair, r: random.Random, fmt: str, restart: int = 0):
+    """A person's draft to its end: some of their own picks, some the computer's."""
+    y1, y2 = {"t20": (2010, 2016), "odi": (1992, 2003), "test": (1950, 1975)}[fmt]
+    teams = ["London", "Mumbai ", "Perth", "Dhaka", "Lahore"]
+    st = x.call("/api/draft/start", {"fmt": fmt, "y1": y1, "y2": str(y2), "teams": teams, "user": "Perth", "seed": "11",
+                                     "source": r.choice(["full", "intl", "leagues"]), "years_mode": "only"})["state"]
+    n = 0
+    while not st["done"]:
+        n += 1
+        if n == restart:
+            x.restart()
+            x.call("/api/draft")
+        if r.random() < 0.1:
+            x.call("/api/draft/pick", {"id": r.choice([*st["taken"], "nobody"])})
+        body = {"auto": True} if r.random() < 0.3 else {"id": r.choice(st["suggestions"])}
+        st = x.call("/api/draft/pick", {"auto": "rest"} if n > 11 else body)["state"]
+    x.call("/api/draft/pick", {"auto": True})
+    x.call("/api/draft")
+
+
+def draft(x: Pair, seed: int):
+    r = random.Random(seed)
+    ok = {"fmt": "t20", "y1": 2010, "y2": 2016, "teams": ["A", "B"], "seed": "1"}
+    x.call("/api/draft")
+    x.call("/api/draft/pick", {"auto": True})
+    x.call("/api/run", {**T20, "mode": "draft"})
+    for body in ({"fmt": "t10"}, {**ok, "y1": "x"}, {**ok, "y1": 2017}, {**ok, "y2": 2050}, {**ok, "teams": ["A"]},
+                 {**ok, "teams": ["A", " "]}, {**ok, "teams": ["A", "a"]}, {**ok, "user": "C"},
+                 {**ok, "teams": [str(i) for i in range(17)]}, {**ok, "fmt": "odi", "y1": 1971, "y2": 1971}):
+        x.call("/api/draft/start", body)
+    pick_all(x, r, "t20", 4)
+    x.call("/api/run", {**ODI, "mode": "draft"})
+    x.call("/api/run", {**T20, "mode": "draft", "knockout": "qf"})
+    x.play({**T20, "mode": "draft", "seed": "5", "knockout": "final", "captain_i": "2"}, seed=seed, restart=20)
+    x.call("/api/saved", {"name": "My draft"})
+    pick_all(x, r, "test")
+    x.play({**TEST, "mode": "draft", "seed": "5", "length": "4"})
+    x.call("/api/meta?quick=1")
+
+
+def bid_all(x: Pair, r: random.Random, restart: int = 0, own: int = 60):
+    """A person's auction to its end (scripts/rust_manage.py `answer`), the computer bidding for them after `own`
+    answers."""
+    from rust_manage import answer
+    a, n = x.call("/api/auction"), 0
+    pool = [p["id"] for p in a["pool"]]
+    while not a["state"]["done"]:
+        n += 1
+        if n == restart:
+            x.restart()
+            x.call("/api/auction")
+        q = a["state"]["question"]
+        if r.random() < 0.1:
+            x.call("/api/auction/wish", {"id": r.choice(pool), "max": r.choice([None, "", 400, "900"]), "ask": r.random() < 0.3})
+        if r.random() < 0.03:
+            x.call("/api/auction/wish", {"pause": r.random() < 0.5})
+        body = {"answer": answer(r, q)} if n < own else {"auto": "all"} if n == own else {"answer": {"ids": q.get("suggested", [])}}
+        got = x.call("/api/auction/act", body if r.random() > 0.05 or n >= own else {"auto": r.choice(["set", "wish", "ask"])})
+        a = got if "state" in got else x.call("/api/auction")
+    x.call("/api/auction/act", {"answer": {}})
+    x.call("/api/auction/last")
+
+
+def auction(x: Pair, seed: int):
+    r = random.Random(seed)
+    lg = {"pool": "season", "league": "ipl", "season": "2023", "user": "Punjab Kings", "seed": "21"}
+    yr = {"pool": "years", "fmt": "t20", "y1": 2014, "y2": 2019, "teams": ["A", "B", "C", "D"], "user": "B", "seed": "3"}
+    x.call("/api/auction")
+    x.call("/api/auction/last")
+    x.call("/api/auction/act", {"auto": "all"})
+    x.call("/api/auction/wish", {"pause": True})
+    x.call("/api/run", {**T20, "mode": "auction"})
+    for body in ({**lg, "season": "1999"}, {**lg, "league": "x"}, {**lg, "kind": "mini"}, {**lg, "retain": "last"},
+                 {**lg, "retain": "saved:Nothing"}, {**lg, "user": "Nobody"}, {**yr, "fmt": "x"}, {**yr, "y1": 1950},
+                 {**lg, "season": "2007/08", "retain": "previous", "kind": "mini"}, {**yr, "teams": ["A", "A"]},
+                 {**yr, "teams": ["A"]}, {**yr, "teams": ["A", "B" * 41]}):
+        x.call("/api/auction/start", body)
+    x.call("/api/auction/start", {**lg, "retain": "previous"})
+    bid_all(x, r, restart=30)
+    x.call("/api/run", {"mode": "auction", "captain": "Delhi Capitals"})
+    x.play({"mode": "auction", "fmt": "t20", "seed": "4"})
+    x.call("/api/saved", {"name": "Sold"})
+    x.call("/api/auction/start", {**lg, "season": "2024", "retain": "last", "kind": "mini", "knowledge": "hindsight"})
+    bid_all(x, r, own=25)
+    x.call("/api/auction/start", {**lg, "season": "2024", "retain": "saved:Sold", "kind": r.choice(["mini", "mega"])})
+    bid_all(x, r, own=10)
+
+
+def auction_years(x: Pair, seed: int):
+    r = random.Random(seed)
+    names = ["London", "Mumbai", "Perth", "Dhaka", "Lahore"]
+    for fmt, y1, y2 in (("odi", 1996, 2003), ("test", 1960, 1980)):
+        x.call("/api/auction/start", {"pool": "years", "fmt": fmt, "y1": y1, "y2": y2, "teams": names, "user": "Perth",
+                                      "seed": str(seed), "home": "India", "source": "intl", "years_mode": "only"})
+        bid_all(x, r, own=30)
+        base = ODI if fmt == "odi" else TEST
+        x.call("/api/run", {**(TEST if fmt == "odi" else ODI), "mode": "auction"})
+        x.play({**base, "mode": "auction", "knockout": "final", "seed": "9"})
+    x.call("/api/auction/start", {"pool": "years", "fmt": "t20", "y1": 2015, "y2": 2020, "teams": names, "seed": str(seed),
+                                  "retain": "last", "user": "London"})
+    bid_all(x, r, own=20)
+    x.play({**T20, "mode": "auction", "knockout": "none", "seed": "9", "captain": "London"}, seed=seed, restart=25)
+
+
+def seasons(x: Pair, cid: str, n: int, captain: bool = False, seed: int = 0):
+    """n seasons of a career, every answer looked at; its auctions the person's own, then the computer's."""
+    r = random.Random(seed)
+    for i in range(n):
+        x.play({"mode": "career", "career": cid, "captain": captain, "opponents": "average", "manual": ["toss", "bowler", "result"]},
+               seed=seed, restart=15 if i else 40)
+        st = x.call(f"/api/career?id={cid}")["state"]
+        for h in st["history"]:
+            for run in (h["run"], (h.get("ipl") or {}).get("run")):
+                if run:
+                    x.results(run)
+        x.call("/api/careers")
+        if st["phase"] == "auction":
+            x.call("/api/run", {"mode": "career", "career": cid})
+            if i % 2 or not st["user"]:
+                x.call("/api/career/auction", {"id": cid, "auto": True})
+            else:
+                if not i:                                       # later, Flask would take the last season's auction
+                    x.call("/api/career/auction_done", {"id": cid})
+                x.call("/api/career/auction", {"id": cid})
+                bid_all(x, r, restart=12, own=20)
+                x.call("/api/career/auction_done", {"id": cid})
+                x.call("/api/career/auction_done", {"id": cid})
+        x.call("/api/career/auction", {"id": cid})
+
+
+def career_league(x: Pair, seed: int):
+    for body in ({"league": "nope", "season": "1"}, {"league": "mlc", "season": "1999"},
+                 {"league": "mlc", "season": "2024", "user": "Nobody"}):
+        x.call("/api/career/new", body)
+    x.call("/api/career?id=nothing")
+    x.call("/api/career/rename", {"id": "nothing", "name": "x"})
+    x.call("/api/run", {"mode": "career", "career": "nothing"})
+    user = x.call("/api/meta?quick=1")["leagues"]
+    user = next(lg for lg in user if lg["id"] == "mlc")["seasons"][0]["teams"][1]["franchise"]
+    cid = x.call("/api/career/new", {"league": "mlc", "season": "2024", "user": user, "seed": str(seed), "mega_every": "2",
+                                     "name": " My   career "})["id"]
+    x.call("/api/career/rename", {"id": cid, "name": "  A new  name"})
+    seasons(x, cid, 3, True, seed)
+    x.call("/api/meta?quick=1")
+    x.call("/api/career/delete", {"id": cid})
+    x.call(f"/api/career?id={cid}")
+
+
+def career_state(x: Pair, seed: int):
+    x.call("/api/career/new", {"league": "sma", "season": "2012-13"})
+    x.call("/api/career/new", {"league": "sma", "season": "2021-22", "user": "Nobody"})
+    s = x.call("/api/meta?quick=1")["domestic"][0]["career_seasons"][0]
+    cid = x.call("/api/career/new", {"league": "sma", "season": s, "user": "Mumbai", "seed": str(seed), "ipl": True})["id"]
+    seasons(x, cid, 2, True, seed)
+
+
+def career_test(x: Pair, seed: int):
+    for body in ({"season": "1999"}, {"season": "2010", "nations": ["India", "Australia"]},
+                 {"season": "2010", "user": "Peru"}, {"season": "2010", "rounds": 3}):
+        x.call("/api/career/new", {"league": "test", **body})
+    year = str(max(x.call("/api/meta?quick=1")["test_career"]["years"]))
+    cid = x.call("/api/career/new", {"league": "test", "season": year, "user": "India", "seed": str(seed), "rounds": 1,
+                                     "nations": ["India", "Australia", "England"]})["id"]
+    seasons(x, cid, 3, True, seed)
+
+
+CASES = [first_class, draft, auction, auction_years, career_league, career_state, career_test,
+         catalogue, looks, teams, refusals, saved, series, tournaments, league, league_odi, cup, captain, captain_league,
          captain_cup, tests, test_cups, championship, league_test, captain_test]
 
 

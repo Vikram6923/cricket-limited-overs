@@ -10,7 +10,7 @@ importScripts('engine.js');
 const under = p => IDBKeyRange.bound(p, p + '\uffff');
 const done = r => new Promise((ok, no) => { r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
 const isSmall = k => !k.includes('/') || k.endsWith('/meta.json');      // cricket_app::small: the engine holds these
-const RUN = 'running.json';
+const RUN = 'running';                                                 // the run that is on: running.json, running_answers.json
 
 async function openStore() {
   const open = indexedDB.open('cricket', 1);

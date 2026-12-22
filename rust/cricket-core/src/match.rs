@@ -12,6 +12,7 @@ use crate::data::{BaselineRates, Data, Fmt, Mode, Player, phase_at};
 use crate::decisions::{Captaincy, Unlogged};
 use crate::impact::{self, Cx};
 use crate::judge;
+use crate::made::Made;
 use crate::py;
 use crate::pyrand::PyRandom;
 use crate::rain::{self, Dls};
@@ -39,6 +40,14 @@ pub enum PlayerSpec {
     },
 }
 
+/// A player of a squad: an id, or one a career made.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(untagged)]
+pub enum SquadSpec {
+    Id(String),
+    Made(Box<Made>),
+}
+
 /// A side (`make_team`'s spec).
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -62,7 +71,7 @@ pub struct TeamSpec {
     pub team_level_as: Option<String>,
     /// pick the XI from a squad
     #[serde(default)]
-    pub squad: Option<Vec<String>>,
+    pub squad: Option<Vec<SquadSpec>>,
     /// players who count toward a league's overseas limit
     #[serde(default)]
     pub overseas: Option<Vec<String>>,
@@ -1159,8 +1168,11 @@ pub fn make_team(
     let mut squad: Vec<Pid> = Vec::new();
     if let Some(ids) = squad_spec {
         let overseas: Vec<&String> = spec.overseas.iter().flatten().collect();
-        for id in ids {
-            let mut p = data.player(fmt, id, None, None, spec.years, mode);
+        for x in ids {
+            let mut p = match x {
+                SquadSpec::Id(id) => data.player(fmt, id, None, None, spec.years, mode),
+                SquadSpec::Made(m) => m.player(data, fmt),
+            };
             p.overseas = overseas.contains(&&p.id);
             pool.push(p);
             squad.push(pool.len() - 1);

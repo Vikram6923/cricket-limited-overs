@@ -11,6 +11,21 @@ use indexmap::IndexMap;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+/// Full members of the ICC (scripts/build_ratings.py has the same list).
+pub const FULL_MEMBERS: [&str; 12] = [
+    "Afghanistan",
+    "Australia",
+    "Bangladesh",
+    "England",
+    "India",
+    "Ireland",
+    "New Zealand",
+    "Pakistan",
+    "South Africa",
+    "Sri Lanka",
+    "West Indies",
+    "Zimbabwe",
+];
 /// The default squad: the 20 most-capped players of the period.
 pub const SQUAD_SIZE: usize = 20;
 /// A nation needs this many players in the period to be offered.
@@ -59,7 +74,7 @@ struct TestCareer {
 /// `_intl_years(fmt)`: player -> year -> team -> matches, international matches only (in Python's dict order).
 pub struct IntlYears {
     fmt: Fmt,
-    by: IndexMap<String, IndexMap<i64, IndexMap<String, f64>>>,
+    pub(crate) by: IndexMap<String, IndexMap<i64, IndexMap<String, f64>>>,
 }
 
 fn years(first: i64, last: i64) -> Vec<i64> {

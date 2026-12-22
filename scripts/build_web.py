@@ -23,7 +23,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 FMTS = ("t20", "odi", "test")
-WHOLE = ("league_seasons.json", "domestic_seasons.json", "home_grounds.json", "teams_default.json")
+WHOLE = ("league_seasons.json", "domestic_seasons.json", "first_class_seasons.json", "home_grounds.json",
+         "teams_default.json", "ratings_t20_comps.json")
 STYLE = ("matches", "runs", "bat_avg", "balls", "wkts", "bowl_avg")
 
 
@@ -37,7 +38,8 @@ def career(r: dict) -> dict:
 
 
 def styles(r: dict) -> dict:
-    return {c: {k: r[c][k] for k in STYLE if r[c].get(k) is not None} for c in ("first_class", "list_a") if r.get(c)}
+    out = {c: {k: r[c][k] for k in STYLE if r[c].get(k) is not None} for c in ("first_class", "list_a") if r.get(c)}
+    return out | ({"dob": r["dob"]} if r.get("dob") else {})
 
 
 def slim(name: str, d):
@@ -47,18 +49,19 @@ def slim(name: str, d):
         return {p: s for p, r in d.items() if (s := styles(r))}
     if name == "raw_stats/pre2002_players.json":
         return {p: {k: r.get(k) for k in ("nation", "first", "last", "matches")} for p, r in d.items()}
+    if name == "raw_stats/afghanistan_players.json":
+        return [{"cricsheet_id": r["cricsheet_id"]} for r in d if r.get("cricsheet_id")]
     return d
 
 
 def data_files() -> list[str]:
     """The data files the three formats read."""
     out = [*WHOLE, "raw_stats/styles.json", "raw_stats/pre2002_players.json", "raw_stats/players_t20_league.json",
-           "raw_stats/test_careers.json"]
+           "raw_stats/test_careers.json", "raw_stats/afghanistan_players.json"]
     out += [f"engine/{p.name}" for p in sorted((ROOT / "data" / "engine").glob("test_*.json"))]
     for f in FMTS:
         out += [f"ratings_{f}.json", f"ratings_{f}_years.json", f"raw_stats/players_{f}.json"]
-        out += [f"engine/{p.name}" for p in sorted((ROOT / "data" / "engine").glob(f"*_{f}.json"))
-                if not p.name.startswith(("auction_", "career_"))]
+        out += [f"engine/{p.name}" for p in sorted((ROOT / "data" / "engine").glob(f"*_{f}.json"))]
     return out
 
 

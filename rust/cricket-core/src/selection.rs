@@ -26,7 +26,7 @@ const FEATURES: [&str; 7] = [
 /// the user's decision: keep experience, at half its fitted weight
 const EXPERIENCE_WEIGHT: f64 = 0.5;
 
-fn quota(fmt: Fmt) -> f64 {
+pub(crate) fn quota(fmt: Fmt) -> f64 {
     fmt.quota().expect("a limited-overs format") as f64
 }
 
@@ -97,6 +97,29 @@ fn runs_value(p: &Player, fmt: Fmt, base: &[BaselineRates], sb: &[f64], z: &[f64
         bowl += ws * (b0.runs * (1.0 - wi.runs * gr) + b0.wkt * (wi.wkt * gw - 1.0) * dv);
     }
     slot_balls(p, sb) * bat + share(p, fmt) * quota(fmt) * 6.0 * bowl
+}
+
+/// `value_parts`: (batting, bowling) runs value per match, relative to an average player.
+pub fn value_parts(data: &Data, p: &Player, fmt: Fmt, base: &[BaselineRates]) -> (f64, f64) {
+    let sb = data
+        .selection(fmt)
+        .map(|m| m.balls_by_slot.clone())
+        .filter(|v| !v.is_empty());
+    let sb = sb.unwrap_or_else(|| vec![20.0; 11]);
+    let zero = [0.0; 4];
+    let total = runs_value(p, fmt, base, &sb, &zero);
+    let no_bowling = Player {
+        bowl_overs_per_match: 0.0,
+        sel_opm: Some(0.0),
+        ..p.clone()
+    };
+    let bat = runs_value(&no_bowling, fmt, base, &sb, &zero);
+    (bat, total - bat)
+}
+
+/// `is_bowler`: he counts as a bowling option when an XI is picked.
+pub fn is_bowler(p: &Player, fmt: Fmt) -> bool {
+    share(p, fmt) >= 0.5
 }
 
 /// `features`: one row per squad player, in the order of FEATURES.

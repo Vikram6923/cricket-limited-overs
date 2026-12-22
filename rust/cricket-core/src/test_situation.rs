@@ -17,8 +17,12 @@ fn bucket(edges: &[f64], x: f64) -> usize {
     py::bisect_right(edges, x, 0, edges.len())
 }
 
-/// `matchup_kind`: a bowler's name in the matchup table: pace by arm, spin by its kind.
+/// `matchup_kind`: a bowler's name in the matchup table: pace by arm, spin by its kind. Python looks them up by id, so
+/// a career's made-up bowler has none.
 fn matchup_kind(p: &Player) -> Option<&str> {
+    if p.made_up {
+        return None;
+    }
     let kind = p.bowl_kind.as_deref().filter(|k| !k.is_empty())?;
     if PACE_KINDS.contains(&kind) {
         return Some(if p.bowl_arm.as_deref() == Some("left") {

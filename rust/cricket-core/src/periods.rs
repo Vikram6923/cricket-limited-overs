@@ -23,7 +23,7 @@ fn tau_scale(fmt: Fmt, side: &str) -> f64 {
 }
 
 /// Sampling variance of A/E for metric k in an aggregated row (`_noise`).
-fn noise(k: usize, row: &[f64], prior: f64) -> f64 {
+pub(crate) fn noise(k: usize, row: &[f64], prior: f64) -> f64 {
     let (e, n) = (row[2 + 2 * k], row[0]);
     if e <= 0.0 || n <= 0.0 {
         return 1.0;

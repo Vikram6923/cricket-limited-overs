@@ -832,9 +832,9 @@ python tests/test_animation.py         # 3D poses: the bat meets the ball, the b
 Optional checks: `python scripts/validate_ratings.py` (out-of-sample test of the ratings) and
 `python scripts/verify_players.py` (raw stats v Wikipedia career figures).
 
-## Rust port (in progress)
+## Rust port
 
-The engine is being ported to Rust so it can run in phone apps and in the browser without Python
+The engine is ported to Rust so it can run in phone apps and in the browser without Python
 (`docs/rust_rewrite_plan.md`). Python stays the reference: for the same seed the Rust engine has to play the same
 match, ball by ball, checked against the golden file. Done so far: the workspace (phase 0); Python's `random`
 module and number rules (`round`, `//`, `%`, `sum`, `max`), reproduced bit for bit against 14 million draws that
@@ -845,7 +845,8 @@ by ball (phases 3a and 3b); and series and tournaments with points tables and kn
 are identical, 6-17 times faster than Python (phase 4); and competitions in full: every knockout format, the Plate,
 statistics and records, historical teams, the text scorecard and match report (phase 5); and captaining: every
 question a person is asked and every answer, ball by ball, one side or both (phase 6); and Test matches: series,
-tournaments, the World Test Championship and captaining them (phase 7). To build it you need Rust
+tournaments, the World Test Championship and captaining them (phase 7); and first-class seasons, drafts, auctions and
+careers in leagues, state cricket and Tests (phase 8). To build it you need Rust
 (https://rustup.rs) and, on Windows, the Visual Studio Build Tools' C++ workload:
 
 ```
@@ -862,6 +863,7 @@ only; about 4 minutes in full), and `python scripts/rust_bench_load.py` compares
 `cricket series` / `cricket tournament` take `play_series` / `play_tournament`'s arguments as a JSON line,
 `cricket run examples/t20_world_cup_style.json` plays a config file;
 `python scripts/rust_captain.py` has made-up people captain in both engines and compares every question and result;
+`python scripts/rust_manage.py` does the same for drafts, auctions and careers;
 `python scripts/trace_diff.py` plays the ported golden matches in both engines and shows the first ball where
 they differ (`python scripts/rust_tests.py` for Tests), `python tests/test_golden_rust.py` checks the Rust build against the golden files, and
 `python scripts/rust_bench_match.py` compares match speed. The engine uses
@@ -870,9 +872,9 @@ the pure-Rust `libm` maths library by default (the same results on every device)
 
 ### The website without a server (phase 9)
 
-T20, ODI and Test matches, series, tournaments, the World Test Championship, league seasons, the Mushtaq Ali Trophy
-and the classic modes, played or captained, run in the browser alone; teams, results and the match that is on are kept
-there. Careers, drafts, auctions, first-class seasons and two players still need the Python server.
+Everything but two-player rooms runs in the browser alone: matches, series, tournaments, seasons, the classic modes,
+drafts, auctions and careers, played or captained. Teams, results, careers and the match or auction that is on are kept
+there. Two players still need the Python server.
 
 ```
 rustup target add wasm32-unknown-unknown      once
@@ -950,7 +952,7 @@ docs/              design document and calibration/progress log
 examples/          tournament and series configs
 tests/             engine, tournament, mode and server tests; run_all.py runs them all (also on every push,
                    .github/workflows/tests.yml)
-rust/              the Rust port of the engine, in progress (see "Rust port" above): cricket-core (the engine;
+rust/              the Rust port of the engine (see "Rust port" above): cricket-core (the engine;
                    pyrand.rs = Python's random, py.rs = Python's number rules, data.rs = ratings and
                    data.player, tables.rs = the engine tables, match.rs and the modules it uses = a
                    limited-overs match, control.rs + decisions.rs = a person captaining), cricket-app (the server's calls for a page

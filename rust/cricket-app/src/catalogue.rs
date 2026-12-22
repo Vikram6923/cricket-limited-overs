@@ -1,13 +1,16 @@
 //! What the pages offer (server/core.py, `api_meta`): competitions, venues, seasons, players.
 
 use crate::{Answer, App, FMTS, Fail, Host, MODES, Query, len, names, refuse};
-use cricket_core::data::Fmt;
+use cricket_core::data::{Data, Fmt};
+use cricket_core::first_class;
 use cricket_core::leagues::{FIRST_CLASS, LEAGUES};
+use cricket_core::state_career;
+use cricket_core::test_career;
 use cricket_core::test_series::home_grounds;
 use cricket_core::tournament::match_count;
 use indexmap::IndexMap;
 use serde::Deserialize;
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 /// `KNOCKOUTS`
 pub(crate) const KNOCKOUTS: [(&str, &str); 5] = [
@@ -106,20 +109,6 @@ pub(crate) fn cup_matches(s: &Value) -> Answer<i64> {
 }
 
 impl<H: Host> App<H> {
-    pub(crate) fn league_seasons(&mut self) -> &Value {
-        if self.leagues.is_none() {
-            self.leagues = Some(self.file("league_seasons.json"));
-        }
-        self.leagues.as_ref().expect("read")
-    }
-
-    pub(crate) fn cups(&mut self) -> &Value {
-        if self.cups.is_none() {
-            self.cups = Some(self.file("domestic_seasons.json"));
-        }
-        self.cups.as_ref().expect("read")
-    }
-
     /// `competitions`
     fn competitions(&self, fmt: Fmt) -> Value {
         let labels = comp_labels();
@@ -177,15 +166,14 @@ impl<H: Host> App<H> {
             "knockouts": KNOCKOUTS.map(|(k, v)| json!({"id": k, "label": v})),
             "draft_teams": DRAFT_TEAMS,
             "league_info": info,
-            "leagues": league_list(self.league_seasons()),
-            "domestic": cup_list(self.cups())?,
-            "first_class": [],
+            "leagues": league_list(self.data.league_data()),
+            "domestic": cup_list(self.data)?,
+            "first_class": first_class_list(self.data)?,
             "years": years,
-            "test_hosts": [],
             "teams": teams,
             "has_results": has_results, "saved": saved,
-            "careers": [],
-            "test_career": {"years": [], "nations": {}},
+            "careers": self.careers_list()?,
+            "test_career": test_careers(self.data),
             "job": self.job.as_ref().map(|j| j.to_value(self.host.now())),
             "public": false,
             "test_hosts": hosts,
@@ -286,7 +274,43 @@ fn league_list(all: &Value) -> Value {
         .collect()
 }
 
-fn cup_list(all: &Value) -> Answer<Value> {
+/// Domestic first-class seasons, with their divisions, real outcome and points.
+fn first_class_list(data: &Data) -> Answer<Value> {
+    let mut out = Vec::new();
+    for (k, c) in data.first_class_data().as_object().into_iter().flatten() {
+        let mut list = Vec::new();
+        for s in seasons(c) {
+            let mut one = s.clone();
+            one["comp"] = k.as_str().into();
+            let err = |e| Fail::Http(500, e);
+            let rules = first_class::rules(k, s["year"].as_i64().unwrap_or(0)).map_err(err)?;
+            let sides: Vec<Value> = teams(s)
+                .map(|t| json!({"name": t["name"], "n": len(&t["players"])}))
+                .collect();
+            let or0 = |k: &str| s.get(k).cloned().unwrap_or(0.into());
+            list.push(
+                json!({"season": s["season"], "year": s["year"], "divisions": s["divisions"],
+                "games": s["games"], "matches": first_class::match_total(&one).map_err(err)?, "up": or0("up"),
+                "down": or0("down"), "real": s["real"], "final": crate::truthy(rules.get("final")), "teams": sides}),
+            );
+        }
+        out.push(json!({"id": k, "label": c["label"], "long": c["long"], "seasons": list}));
+    }
+    Ok(Value::Array(out))
+}
+
+/// The years a Test career can start in, and the nations there were.
+fn test_careers(data: &Data) -> Value {
+    let years = test_career::start_years(data);
+    let nations: Map<String, Value> = years
+        .iter()
+        .map(|y| (y.to_string(), test_career::nations_in(data, *y).into()))
+        .collect();
+    json!({"years": years, "nations": nations})
+}
+
+fn cup_list(data: &Data) -> Answer<Value> {
+    let all = data.cup_data();
     let mut out = Vec::new();
     for (k, c) in all.as_object().into_iter().flatten() {
         let mut list = Vec::new();
@@ -308,8 +332,13 @@ fn cup_list(all: &Value) -> Answer<Value> {
                 "knockout": f["knockout"], "groups": groups, "plate": plate.len(), "matches": cup_matches(s)?,
                 "real": s["real"], "teams": sides}));
         }
+        let careers = if k == state_career::COMP {
+            state_career::start_seasons(data)
+        } else {
+            Vec::new()
+        };
         let short = c.get("short").cloned().unwrap_or(k.to_uppercase().into());
-        out.push(json!({"id": k, "label": c["label"], "short": short, "seasons": list, "career_seasons": []}));
+        out.push(json!({"id": k, "label": c["label"], "short": short, "seasons": list, "career_seasons": careers}));
     }
     Ok(Value::Array(out))
 }

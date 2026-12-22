@@ -17,13 +17,17 @@ fn words(v: &Value, k: &str) -> String {
 }
 
 impl<H: Host> App<H> {
-    /// `_run_dir`: the last run, or a saved one by its id.
+    /// `_run_dir`: the last run, a saved one by its id, or a career's season ("career/<id>/<season>").
     pub(crate) fn run_dir(&self, run: Option<&str>) -> Answer<String> {
         let Some(run) = run.filter(|r| !r.is_empty()) else {
             return Ok("last/".into());
         };
-        let dir = format!("saved/{run}/");
-        if run.contains('/') || self.host.keys(&format!("{dir}summary.json")).is_empty() {
+        let season = run.strip_prefix("career/").and_then(|r| r.split_once('/'));
+        let dir = match season {
+            Some((id, s)) if !s.contains('/') => format!("careers/{id}/seasons/{s}/"),
+            _ => format!("saved/{run}/"),
+        };
+        if (run.contains('/') && season.is_none()) || self.host.keys(&format!("{dir}summary.json")).is_empty() {
             return Err(Fail::Http(404, "Not found".into()));
         }
         Ok(dir)
@@ -38,8 +42,22 @@ impl<H: Host> App<H> {
         let s = self
             .kept_json(&format!("saved/{id}/summary.json"))?
             .unwrap_or(Value::Null);
+        let dr = &s["draft"];
         let mut squads = json!({});
-        for r in ["batting", "bowling"].iter().filter_map(|k| s[k].as_array()).flatten() {
+        for (t, ps) in dr["board"].as_object().into_iter().flatten() {
+            let ids = ps.as_array().into_iter().flatten().map(|p| p["id"].clone());
+            squads[t] = ids.collect();
+        }
+        let played = if crate::truthy(dr.get("board")) {
+            Value::Null
+        } else {
+            s.clone()
+        };
+        for r in ["batting", "bowling"]
+            .iter()
+            .filter_map(|k| played[k].as_array())
+            .flatten()
+        {
             let team = base_team(r["team"].as_str().unwrap_or(""));
             if squads[team].is_null() {
                 squads[team] = json!([]);
@@ -56,7 +74,7 @@ impl<H: Host> App<H> {
         };
         let meta = json!({"id": id, "name": id, "saved": self.host.local_time(self.host.now()), "mode": s["mode"],
             "fmt": s["format"], "comp": s["competition"], "year": s["year"], "title": s["title"], "winner": won,
-            "user": null, "squads": squads});
+            "user": dr["user"], "squads": squads});
         self.host.put(&key, meta.to_string());
         Ok(meta)
     }
@@ -107,9 +125,23 @@ impl<H: Host> App<H> {
         Ok(json!({"saved": self.saved_runs()?}))
     }
 
+    /// Every side's squad in a saved run, and an auction's squads with what was paid; None: there is no such run.
+    pub(crate) fn saved_squads(&mut self, id: &str) -> Answer<Option<(Value, Value)>> {
+        if id.contains('/') || self.host.keys(&format!("saved/{id}/summary.json")).is_empty() {
+            return Ok(None);
+        }
+        let meta = self.run_meta(id)?;
+        let mut board = Value::Null;
+        if meta["mode"] == "auction" {
+            let s = self.kept_json(&format!("saved/{id}/summary.json"))?;
+            board = s.map_or(Value::Null, |s| s["draft"]["board"].clone());
+        }
+        Ok(Some((meta["squads"].clone(), board)))
+    }
+
     /// The saved run a request wants to change.
     fn saved_id(&self, d: &Value) -> Answer<String> {
-        let Some(id) = text(d, "id") else {
+        let Some(id) = text(d, "id").filter(|i| !i.starts_with("career/")) else {
             return refuse("Choose a saved run.");
         };
         self.run_dir(Some(id))?;

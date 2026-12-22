@@ -30,6 +30,9 @@ mod imp {
     pub fn cos(x: f64) -> f64 {
         libm::cos(x)
     }
+    pub fn erf(x: f64) -> f64 {
+        libm::erf(x)
+    }
 }
 
 #[cfg(feature = "sysmath")]
@@ -52,12 +55,19 @@ mod imp {
     pub fn cos(x: f64) -> f64 {
         x.cos()
     }
+    pub fn erf(x: f64) -> f64 {
+        // std has no erf: the C library's, as Python's `math.erf` (checked on every value an auction needs)
+        unsafe extern "C" {
+            safe fn erf(x: f64) -> f64;
+        }
+        erf(x)
+    }
 }
 
 #[cfg(not(any(feature = "libm", feature = "sysmath")))]
 compile_error!("cricket-core needs a maths library: the `libm` feature (default) or `sysmath`");
 
-pub use imp::{cos, exp, log, log1p, pow, sin};
+pub use imp::{cos, erf, exp, log, log1p, pow, sin};
 
 /// `math.sqrt`: correctly rounded on every target.
 pub fn sqrt(x: f64) -> f64 {

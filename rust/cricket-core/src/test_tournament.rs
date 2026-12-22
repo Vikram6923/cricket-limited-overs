@@ -119,17 +119,20 @@ fn first_innings_lead(card: &Value) -> Option<String> {
 
 /// What a runner of Tests keeps besides (`TestRunner`).
 pub(crate) struct Tests {
+    /// first-class sides: each one's grounds in rotation, and the country they are all in
+    pub(crate) own_grounds: Option<(IndexMap<String, Vec<String>>, String)>,
     /// host -> its Test grounds
     grounds: Map<String, Value>,
     /// home Tests so far, by side (its grounds in rotation)
     hosted: IndexMap<String, usize>,
     /// every Test's conditions: days, timeless, day_night
-    match_kw: Map<String, Value>,
+    pub(crate) match_kw: Map<String, Value>,
 }
 
 impl Tests {
     pub(crate) fn new(data: &Data, match_kw: Map<String, Value>) -> Self {
         Tests {
+            own_grounds: None,
             grounds: home_grounds(data),
             hosted: IndexMap::new(),
             match_kw,
@@ -149,19 +152,29 @@ impl Runner<'_> {
     /// `ground`: (venue, host): a ground given by hand decides its own country; otherwise a league Test is in the
     /// home side's country, on its grounds in rotation, and a knockout is on neutral ground.
     fn ground(&mut self, home: &Value, knockout: bool) -> (Option<String>, Option<String>) {
+        if let Some((own, country)) = self.tests.as_ref().and_then(|t| t.own_grounds.as_ref()) {
+            let (pool, country) = (own.get(&name(home)).cloned().unwrap_or_default(), country.clone());
+            return (self.next_ground(home, &pool), Some(country));
+        }
         let venue = self.venue_for(&name(home), knockout);
         if venue.is_some() || knockout {
             return (venue, None);
         }
         let nation = home["nation"].as_str().unwrap_or_default();
-        let t = self.tests.as_mut().expect("a runner of Tests");
-        let pool = strings(t.grounds.get(nation));
+        let t = self.tests.as_ref().expect("a runner of Tests");
+        let venue = self.next_ground(home, &strings(t.grounds.get(nation)));
+        let host = venue.is_some().then(|| nation.to_string());
+        (venue, host)
+    }
+
+    /// The home side's next ground of `pool`, in rotation.
+    fn next_ground(&mut self, home: &Value, pool: &[String]) -> Option<String> {
         if pool.is_empty() {
-            return (None, None);
+            return None;
         }
-        let k = t.hosted.entry(name(home)).or_insert(0);
+        let k = self.tests.as_mut()?.hosted.entry(name(home)).or_insert(0);
         *k += 1;
-        (Some(pool[(*k - 1) % pool.len()].clone()), Some(nation.to_string()))
+        Some(pool[(*k - 1) % pool.len()].clone())
     }
 
     /// `TestRunner.play`: the next Test. A knockout needs a winner: a drawn or tied one goes to the side that led on

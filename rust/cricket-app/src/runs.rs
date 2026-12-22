@@ -1,19 +1,23 @@
 //! A run (server/runs.py): a series, tournament, league or cup season, from what the set-up page asks for to its
-//! results.
+//! results. A career's season goes on into its career, with the IPL alongside if it has one.
 //!
 //! The server plays a run on a thread; here `App::work` takes it one step on, a match or a question at a time. What
-//! it is and the answers given so far are kept under "running.json", so a run the host was closed on goes on where it
+//! it is and the answers given so far are kept ("running.json", "running_answers.json"), so a run the host was closed on goes on where it
 //! was (`App::resume`): the same answers give the same matches.
 
+use crate::careers::safe;
 use crate::catalogue::{KNOCKOUTS, cup_matches};
 use crate::{Answer as Reply, App, Fail, Host, int, int_or, len, names, refuse, text, truthy};
+use cricket_core::careers::AnyCareer;
 use cricket_core::conditions::venue_key;
 use cricket_core::control::{Answer, KINDS, Run, Step, take_seen_card};
 use cricket_core::data::Fmt;
+use cricket_core::first_class;
 use cricket_core::history::{SQUAD_SIZE, team_name};
 use cricket_core::judge::season_report;
 use cricket_core::leagues::LEAGUES;
 use cricket_core::render::{full_text, match_report};
+use cricket_core::state_career::IplSeason;
 use cricket_core::test_report::day_strip;
 use cricket_core::test_series::{home_grounds, nation_of};
 use cricket_core::test_tournament::{start_wtc, wtc_match_count};
@@ -28,9 +32,11 @@ const SERIES_MAX: i64 = 10;
 /// Tests in a series, or in each series of a Championship, at most.
 const TESTS_MAX: i64 = 6;
 const RUNNING: &str = "running.json";
+/// The answers given in it so far.
+const ANSWERS: &str = "running_answers.json";
 
 /// The engine a kept run belongs to: another one may not play it the same.
-fn engine() -> String {
+pub(crate) fn engine() -> String {
     format!("{} {}", cricket_core::VERSION, synced_with())
 }
 
@@ -58,12 +64,17 @@ pub struct Job {
     play: Option<Play>,
     answer: Option<Answer>,
     replay: VecDeque<Value>,
-    /// what it takes to play it again: {"engine", "call", "args", "mode", "title", "total", .., "answers"}
+    /// what it takes to play it again: {"engine", "call", "args", "mode", "title", "total", ..}
     record: Value,
+    answers: Vec<Value>,
+    /// a career's season: the career it goes into
+    career: Option<AnyCareer>,
+    /// the season is over and the IPL alongside it is on
+    ipl: Option<IplSeason>,
 }
 
 impl Job {
-    fn new(record: Value, now: f64) -> Job {
+    fn new(record: Value, answers: Vec<Value>, career: Option<AnyCareer>, now: f64) -> Job {
         Job {
             title: record["title"].as_str().unwrap_or("").into(),
             total: record["total"].as_i64().unwrap_or(0),
@@ -82,9 +93,17 @@ impl Job {
             seen: Vec::new(),
             play: None,
             answer: None,
-            replay: record["answers"].as_array().cloned().unwrap_or_default().into(),
+            replay: answers.clone().into(),
             record,
+            answers,
+            career,
+            ipl: None,
         }
+    }
+
+    /// The career whose season it is.
+    pub(crate) fn career_id(&self) -> Option<&str> {
+        self.record["career"].as_str()
     }
 
     /// `Job.to_dict`
@@ -355,7 +374,7 @@ fn augment(res: &mut Value) {
 }
 
 impl<H: Host> App<H> {
-    fn busy(&self) -> bool {
+    pub(crate) fn busy(&self) -> bool {
         self.job.as_ref().is_some_and(|j| j.status == "running")
     }
 
@@ -365,7 +384,14 @@ impl<H: Host> App<H> {
             return Err(Fail::Http(409, "A simulation is already running.".into()));
         }
         let mode = p["mode"].as_str().unwrap_or("");
+        let id = text(p, "career").unwrap_or("");
+        let mut career = if mode == "career" { self.load_career(id)? } else { None };
+        if mode == "career" && career.is_none() {
+            return refuse("Unknown career.");
+        }
         let fmt = match (mode, p["fmt"].as_str()) {
+            ("career", _) => career.as_ref().map(AnyCareer::fmt),
+            ("firstclass", _) => Some(Fmt::Test),
             ("domestic", _) | ("league", None) => Some(Fmt::T20),
             ("wtc", _) => Some(Fmt::Test),
             (_, f) => f.and_then(Fmt::parse),
@@ -376,19 +402,13 @@ impl<H: Host> App<H> {
         let test = fmt == Fmt::Test;
         let (test_kw, test_words) = if test { test_options(p)? } else { Default::default() };
         let captained = |s: &Value| match text(p, "captain") {
-            Some(c) if !names(&s["teams"]).contains(&c) => refuse("Choose a team from this season to captain."),
+            Some(c) if !names(&s["teams"]).contains(&c) => {
+                let side = if mode == "firstclass" { "side" } else { "team" };
+                refuse(format!("Choose a {side} from this season to captain."))
+            }
             c => Ok(c.map(String::from)),
         };
-        let seed = match text(p, "seed").map(str::trim).filter(|s| !s.is_empty()) {
-            Some(s) => s.parse().ok(),
-            None => p["seed"]
-                .as_i64()
-                .filter(|s| *s != 0)
-                .or_else(|| Some(self.host.new_seed())),
-        };
-        let Some(seed) = seed else {
-            return refuse("The seed must be a whole number.");
-        };
+        let seed = self.seed_of(p)?;
         // what every mode shares; each adds its own
         let mut args = json!({"fmt": fmt.name(), "comp": p["comp"], "year": int_or(p, "year", 2025)?, "seed": seed,
                               "rain": truthy(p.get("rain")), "venues": p["venues"]});
@@ -438,7 +458,7 @@ impl<H: Host> App<H> {
             }
             "league" => {
                 let id = text(p, "league").unwrap_or("");
-                let Some(s) = season(self.league_seasons(), id, text(p, "season")) else {
+                let Some(s) = season(self.data.league_data(), id, text(p, "season")) else {
                     return refuse("Unknown league or season.");
                 };
                 let teams = s["teams"].as_array().cloned().unwrap_or_default();
@@ -489,7 +509,7 @@ impl<H: Host> App<H> {
             }
             "domestic" => {
                 let id = text(p, "cup").unwrap_or("sma");
-                let Some(s) = season(self.cups(), id, text(p, "season")) else {
+                let Some(s) = season(self.data.cup_data(), id, text(p, "season")) else {
                     return refuse("Unknown season.");
                 };
                 (call, total) = ("tournament", cup_matches(&s)?);
@@ -501,6 +521,95 @@ impl<H: Host> App<H> {
                 (args["seed"], args["rain"]) = (seed, rain);
                 extra["domestic"] = json!({"cup": id, "label": s["label"], "season": s["season"],
                                            "squads": s["squads"], "real": s["real"]});
+            }
+            "firstclass" => {
+                let Some(s) = first_class::season(self.data, text(p, "cup").unwrap_or("cch"), text(p, "season")) else {
+                    return refuse("Unknown competition or season.");
+                };
+                (call, total) = (
+                    "firstclass",
+                    first_class::match_total(&s).map_err(|e| Fail::Http(500, e))?,
+                );
+                let (l, y) = (s["label"].as_str().unwrap_or(""), s["season"].as_str().unwrap_or(""));
+                title = format!("{l} {y} - {} sides, four-day matches", len(&s["teams"]));
+                cap = captained(&s)?;
+                args = json!({"season": s, "seed": seed});
+            }
+            "draft" => {
+                let Some(d) = self.the_draft()?.map(|h| &h.it).filter(|d| d.done()) else {
+                    return refuse("Finish the draft first.");
+                };
+                if d.fmt != fmt {
+                    return refuse(format!("The squads were drafted for {}.", d.fmt.name().to_uppercase()));
+                }
+                let (specs, teams, years) = (d.team_specs(), d.teams.clone(), [d.y1, d.y2]);
+                extra["draft"] = json!({"teams": d.teams, "user": d.user, "board": d.state()["board"], "years": years});
+                let (rounds, groups) = (int_or(p, "rounds", 1)?, int_or(p, "groups", 1)?);
+                let ko = text(p, "knockout").unwrap_or("semis");
+                league_format(teams.len(), rounds, groups, ko)?;
+                let g = (groups > 1).then_some(groups);
+                (call, total) = ("tournament", self.count(teams.len(), rounds, g, ko)?);
+                title = format!(
+                    "Fantasy draft league - {} teams, players from {}-{}{test_words}",
+                    teams.len(),
+                    years[0],
+                    years[1]
+                );
+                sides = teams;
+                args["teams"] = specs.into();
+                args["rounds"] = rounds.into();
+                args["groups"] = g.into();
+                args["knockout"] = ko.into();
+                args["match_kw"] = test_kw.into();
+            }
+            "auction" => {
+                let Some(a) = self.the_auction()?.map(|h| &h.it).filter(|a| a.done()) else {
+                    return refuse("Finish the auction first.");
+                };
+                let (n, specs) = (a.teams.len(), a.team_specs());
+                let (user, sm) = (a.user.clone(), a.summary());
+                title = format!("Auction league - {}, {n} teams{test_words}", a.label);
+                extra["draft"] = json!({"teams": sm["teams"], "user": sm["user"], "board": sm["board"], "auction": true,
+                                        "purse": sm["purse"]});
+                let (mut rounds, mut ko) = (2, "ipl");
+                if let Some(comp) = &a.comp {
+                    // a real season: its conditions, home grounds and IPL playoffs
+                    let homes = a.homes.iter().filter(|(_, h)| truthy(Some(h)));
+                    let homes: Map<String, Value> = homes.map(|(t, h)| (t.clone(), h.clone())).collect();
+                    let rain = args["rain"].take();
+                    args = json!({"fmt": "t20", "comp": comp, "year": a.year, "home_venues": homes, "seed": seed,
+                                  "rain": rain});
+                } else {
+                    if a.fmt != fmt {
+                        return refuse(format!("The squads were bought for {}.", a.fmt.name().to_uppercase()));
+                    }
+                    (rounds, ko) = (int_or(p, "rounds", 1)?, text(p, "knockout").unwrap_or("semis"));
+                    league_format(n, rounds, 1, ko)?;
+                    args["match_kw"] = test_kw.into();
+                }
+                (call, total) = ("tournament", self.count(n, rounds, None, ko)?);
+                args["teams"] = specs.into();
+                args["rounds"] = rounds.into();
+                args["knockout"] = ko.into();
+                cap = text(p, "captain").map(String::from);
+                if cap.is_some() && cap != user {
+                    return refuse("You can captain the team you bought for.");
+                }
+            }
+            "career" => {
+                let c = career.as_ref().expect("read above");
+                if c.phase() != "season" {
+                    return refuse("Hold the auction before the season.");
+                }
+                let alongside = c.background_matches(self.data);
+                (call, total) = ("tournament", c.match_total() + alongside);
+                let ipl = if alongside > 0 { " and the IPL" } else { "" };
+                title = format!("{} - season {}{ipl}", c.name(), c.season_label());
+                cap = c.user().filter(|_| truthy(p.get("captain"))).map(String::from);
+                extra["career"] = json!({"id": id, "name": c.name(), "season": c.season_label()});
+                let rain = args["rain"].take();
+                args = c.play_args(self.data);
+                args["rain"] = rain;
             }
             "tournament" => {
                 let entries = p["teams"].as_array().cloned().unwrap_or_default();
@@ -586,6 +695,7 @@ impl<H: Host> App<H> {
                 let all = [
                     &args["teams"],
                     &args["plate"]["teams"],
+                    &args["season"]["teams"],
                     &json!([args["team_a"], args["team_b"]]),
                 ]
                 .into_iter()
@@ -597,8 +707,11 @@ impl<H: Host> App<H> {
             }
         }
         let record = json!({"engine": engine(), "call": call, "args": args, "mode": mode, "title": title,
-            "total": total, "captain": cap, "opponents": opponents, "extra": extra, "answers": []});
-        self.begin(record);
+            "total": total, "captain": cap, "opponents": opponents, "extra": extra,
+            "career": career.is_some().then(|| safe(id))});
+        self.host.put(RUNNING, record.to_string());
+        self.host.remove(ANSWERS);
+        self.begin(record, Vec::new(), career.take());
         Ok(json!({"ok": true}))
     }
 
@@ -623,16 +736,16 @@ impl<H: Host> App<H> {
         entries.iter().map(|e| self.team_spec(e, fmt, size, years)).collect()
     }
 
-    fn begin(&mut self, record: Value) {
+    fn begin(&mut self, record: Value, answers: Vec<Value>, career: Option<AnyCareer>) {
         let now = self.host.now();
         let start = match record["call"].as_str() {
             Some("series") => start_series,
             Some("wtc") => start_wtc,
+            Some("firstclass") => first_class::start_first_class,
             _ => start_tournament,
         };
         let play = start(self.data, &record["args"]);
-        self.host.put(RUNNING, record.to_string());
-        let mut job = Job::new(record, now);
+        let mut job = Job::new(record, answers, career, now);
         match play {
             Ok(mut play) => {
                 play.report_matches(true);
@@ -641,7 +754,7 @@ impl<H: Host> App<H> {
             }
             Err(e) => {
                 job.fail(friendly(&e), e, now);
-                self.host.remove(RUNNING);
+                self.forget();
             }
         }
         self.job = Some(job);
@@ -651,14 +764,35 @@ impl<H: Host> App<H> {
     /// same. The host calls it once, at the start.
     pub fn resume(&mut self) {
         self.load_looks();
-        let Ok(Some(record)) = self.kept_json(RUNNING) else {
-            return;
-        };
-        if record["engine"] == engine() {
-            self.begin(record);
-        } else {
-            self.host.remove(RUNNING);
+        self.resuming = true;
+        self.go_on().ok(); // a text it needs first: with the first call
+    }
+
+    /// Go on with the run the host was closed on.
+    pub(crate) fn go_on(&mut self) -> Reply<()> {
+        if let Some(record) = self.kept_json(RUNNING)? {
+            let answers = self
+                .kept_json(ANSWERS)?
+                .and_then(|a| a.as_array().cloned())
+                .unwrap_or_default();
+            let career = match record["career"].as_str() {
+                Some(id) => self.load_career(id)?,
+                None => None,
+            };
+            if record["engine"] == engine() && career.is_some() == record["career"].is_string() {
+                self.begin(record, answers, career);
+            } else {
+                self.forget();
+            }
         }
+        self.resuming = false;
+        Ok(())
+    }
+
+    /// No run is on any more.
+    fn forget(&mut self) {
+        self.host.remove(RUNNING);
+        self.host.remove(ANSWERS);
     }
 
     /// Take the run one step on: to the next question, the end of a match, or its end. False: nothing to do until
@@ -693,7 +827,7 @@ impl<H: Host> App<H> {
             }
             Ok(Ok(Step::Played(card))) => {
                 job.done += 1;
-                if job.captain.is_some() {
+                if job.captain.is_some() && job.ipl.is_none() {
                     job.last_card = Some(card);
                 }
                 job.note_captain();
@@ -701,13 +835,13 @@ impl<H: Host> App<H> {
             Ok(Ok(Step::Done(Ok(res)))) => self.finish(res),
             Ok(Ok(Step::Done(Err(e))) | Err(e)) => {
                 job.fail(friendly(&e), e, self.host.now());
-                self.host.remove(RUNNING);
+                self.forget();
             }
             Err(panic) => {
                 let what = panic.downcast_ref::<String>().cloned();
                 let what = what.or_else(|| panic.downcast_ref::<&str>().map(|s| s.to_string()));
                 job.fail(inside(), what.unwrap_or_default(), self.host.now());
-                self.host.remove(RUNNING);
+                self.forget();
             }
         }
         self.working()
@@ -720,9 +854,24 @@ impl<H: Host> App<H> {
             .is_some_and(|j| j.status == "running" && j.pending.is_none())
     }
 
-    /// The results of a finished run, for the pages, kept as the last run.
-    fn finish(&mut self, mut res: Value) {
-        let Some(job) = self.job.as_mut() else { return };
+    /// The results of a finished run.
+    fn finish(&mut self, res: Value) {
+        let Some(mut job) = self.job.take() else { return };
+        let went = match job.ipl.take() {
+            Some(x) => self.finish_ipl(&mut job, x, res),
+            None => self.finish_run(&mut job, res),
+        };
+        if let Err(e) = went {
+            job.fail(friendly(&e), e, self.host.now());
+        }
+        if job.status != "running" {
+            self.forget();
+        }
+        self.job = Some(job);
+    }
+
+    /// Kept as the last run, for the pages, and a career's season in its career.
+    fn finish_run(&mut self, job: &mut Job, mut res: Value) -> Result<(), String> {
         for (k, v) in job.record["extra"].as_object().into_iter().flatten() {
             res[k] = v.clone();
         }
@@ -743,15 +892,62 @@ impl<H: Host> App<H> {
         }
         res["matches"] = cards.into();
         augment(&mut res);
+        let (Some(mut c), Some(id)) = (job.career.take(), job.career_id().map(String::from)) else {
+            self.keep("last/", res);
+            job.end("done", self.host.now());
+            return Ok(());
+        };
+        let label = safe(&c.season_label());
+        c.record(self.data, &res, Some(&format!("career/{id}/{label}")));
+        self.keep("last/", res);
+        let dir = format!("careers/{id}/seasons/{label}/");
+        self.host.remove(&dir);
+        self.host.copy("last/", &dir);
+        // the IPL alongside a state career: its auction and season, unwatched
+        if let Some(x) = c.ipl_season(self.data)? {
+            let mut args = x.args.clone();
+            args["rain"] = job.record["args"]["rain"].clone();
+            let mut play = start_tournament(self.data, &args)?;
+            play.report_matches(true);
+            (job.play, job.ipl, job.career) = (Some(play), Some(x), Some(c));
+            return Ok(());
+        }
+        self.next_season(job, c, &id);
+        Ok(())
+    }
+
+    fn finish_ipl(&mut self, job: &mut Job, x: IplSeason, mut res: Value) -> Result<(), String> {
+        let (Some(mut c), Some(id)) = (job.career.take(), job.career_id().map(String::from)) else {
+            return Ok(());
+        };
+        let label = c.ipl_label(self.data).unwrap_or_default();
+        let folder = safe(&format!("IPL-{label}"));
+        c.ipl_played(self.data, x, &res, Some(&format!("career/{id}/{folder}")));
+        res["title"] = format!("{} - IPL {label}", c.name()).into();
+        res["mode"] = "career".into();
+        res["career"] = json!({"id": id, "name": c.name(), "season": format!("IPL {label}")});
+        augment(&mut res);
+        self.keep(&format!("careers/{id}/seasons/{folder}/"), res);
+        self.next_season(job, c, &id);
+        Ok(())
+    }
+
+    /// A year passes in the career whose season is over.
+    fn next_season(&mut self, job: &mut Job, mut c: AnyCareer, id: &str) {
+        c.advance(self.data);
+        self.save_career(id, &c);
+        job.end("done", self.host.now());
+    }
+
+    /// Results under a folder: summary.json and a card a match.
+    fn keep(&mut self, dir: &str, mut res: Value) {
         let cards = res.as_object_mut().and_then(|r| r.shift_remove("matches"));
-        self.host.remove("last/");
+        self.host.remove(dir);
         for c in cards.as_ref().and_then(Value::as_array).into_iter().flatten() {
-            let key = format!("last/matches/{:03}.json", c["match_no"].as_i64().unwrap_or(0));
+            let key = format!("{dir}matches/{:03}.json", c["match_no"].as_i64().unwrap_or(0));
             self.host.put(&key, c.to_string());
         }
-        self.host.put("last/summary.json", res.to_string());
-        self.host.remove(RUNNING);
-        job.end("done", self.host.now());
+        self.host.put(&format!("{dir}summary.json"), res.to_string());
     }
 
     /// GET /api/status
@@ -762,9 +958,10 @@ impl<H: Host> App<H> {
 
     /// POST /api/stop
     pub(crate) fn stop(&mut self) -> Value {
-        if let Some(job) = self.job.as_mut().filter(|j| j.status == "running") {
+        // a career's season that is over goes on through the IPL alongside it: stopped there, it would be lost
+        if let Some(job) = self.job.as_mut().filter(|j| j.status == "running" && j.ipl.is_none()) {
             job.end("stopped", self.host.now());
-            self.host.remove(RUNNING);
+            self.forget();
         }
         json!({"ok": true})
     }
@@ -786,10 +983,8 @@ impl<H: Host> App<H> {
         let auto = p["auto"].as_object().into_iter().flatten();
         let auto: Map<String, Value> = auto.map(|(k, v)| (k.clone(), truthy(Some(v)).into())).collect();
         let a = json!({"choice": p["choice"], "auto": auto, "skip": text(p, "skip")});
-        if let Some(l) = job.record["answers"].as_array_mut() {
-            l.push(a.clone());
-        }
-        self.host.put(RUNNING, job.record.to_string());
+        job.answers.push(a.clone());
+        self.host.put(ANSWERS, json!(job.answers).to_string());
         job.answer = serde_json::from_value(a).ok();
         job.pending = None;
         self.work(); // so the next status already knows what was handed over

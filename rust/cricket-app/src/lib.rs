@@ -1,20 +1,23 @@
 //! The simulator's pages without a server: `App::handle` answers the `/api/...` calls the pages make (server/core.py,
-//! server/runs.py and server/saved.py, limited overs), and `App::work` plays the run that is on, one match or one
+//! server/runs.py, server/saved.py, server/draft.py, server/auction.py and server/careers.py), and `App::work` plays the run that is on, one match or one
 //! question at a time, so the host decides when.
 //!
-//! What touches the outside (the clock, a random seed, the files a person keeps) is the `Host`'s. Not here: drafts,
-//! auctions, careers, first-class seasons and Tests (phases 7 and 8), and two players on two devices, which need a
-//! server between them. Their calls answer with an error a person can read, and `/api/meta` lists the modes there are
-//! ("modes"), so the pages offer no others.
+//! What touches the outside (the clock, a random seed, the files a person keeps) is the `Host`'s. Not here: two players
+//! on two devices, which need a server between them. Their calls answer with an error a person can read, and
+//! `/api/meta` lists the modes there are ("modes"), so the pages offer no others.
 
+mod careers;
 mod catalogue;
 mod looks;
 mod runs;
 mod saved;
 mod shelf;
+mod squads;
 mod teams;
 
+use cricket_core::auction::Auction;
 use cricket_core::data::{Data, Fmt};
+use cricket_core::draft::Draft;
 use cricket_core::history::IntlYears;
 pub(crate) use cricket_core::py::repr;
 use serde_json::{Value, json};
@@ -74,12 +77,16 @@ pub(crate) fn refuse<T>(text: impl Into<String>) -> Answer<T> {
 pub(crate) const FMTS: [Fmt; 3] = [Fmt::T20, Fmt::Odi, Fmt::Test];
 
 /// The pages' run modes that work here (webui/home.js MODES).
-const MODES: [&str; 9] = [
+const MODES: [&str; 13] = [
     "series",
     "tournament",
     "wtc",
     "league",
     "domestic",
+    "firstclass",
+    "draft",
+    "auction",
+    "career",
     "classic",
     "classic_t",
     "builder",
@@ -94,8 +101,10 @@ pub struct App<H: Host> {
     pub host: H,
     pub(crate) job: Option<Job>,
     history: HashMap<Fmt, IntlYears>,
-    leagues: Option<Value>,
-    cups: Option<Value>,
+    pub(crate) draft: Option<squads::Held<Draft>>,
+    pub(crate) auction: Option<squads::Held<Auction>>,
+    /// the run the host was closed on waits for a kept text before it can go on
+    resuming: bool,
     grounds: Option<Value>,
     players: HashMap<Fmt, String>,
 }
@@ -108,8 +117,9 @@ impl<H: Host> App<H> {
             host,
             job: None,
             history: HashMap::new(),
-            leagues: None,
-            cups: None,
+            draft: None,
+            auction: None,
+            resuming: false,
             grounds: None,
             players: HashMap::new(),
         }
@@ -131,6 +141,9 @@ impl<H: Host> App<H> {
     }
 
     fn route(&mut self, method: &str, path: &str, q: &Query, b: &Value) -> Answer<String> {
+        if self.resuming {
+            self.go_on()?;
+        }
         let v = match (method, path) {
             ("GET", "/api/meta") => self.meta(q.get("quick") == Some("1"))?,
             ("GET", "/api/players") => return self.players(q.fmt()?),
@@ -154,6 +167,21 @@ impl<H: Host> App<H> {
             ("POST", "/api/saved") => self.save_run(b)?,
             ("POST", "/api/saved/rename") => self.saved_rename(b)?,
             ("POST", "/api/saved/delete") => self.saved_delete(b)?,
+            ("GET", "/api/draft") => self.draft_all()?,
+            ("POST", "/api/draft/start") => self.draft_start(b)?,
+            ("POST", "/api/draft/pick") => self.draft_pick(b)?,
+            ("GET", "/api/auction") => self.auction_all()?,
+            ("GET", "/api/auction/last") => self.auction_last()?,
+            ("POST", "/api/auction/start") => self.auction_start(b)?,
+            ("POST", "/api/auction/act") => self.auction_act(b)?,
+            ("POST", "/api/auction/wish") => self.auction_wish(b)?,
+            ("GET", "/api/careers") => self.careers_list()?,
+            ("GET", "/api/career") => self.career(q.get("id"))?,
+            ("POST", "/api/career/new") => self.career_new(b)?,
+            ("POST", "/api/career/rename") => self.career_rename(b)?,
+            ("POST", "/api/career/delete") => self.career_delete(b)?,
+            ("POST", "/api/career/auction") => self.career_auction_open(b)?,
+            ("POST", "/api/career/auction_done") => self.career_auction_done(b)?,
             // as it was saved: the tables' order matters
             ("GET", "/api/results") => return self.results(q.get("run")),
             ("GET", "/api/captain/card") => self.captain_card()?,

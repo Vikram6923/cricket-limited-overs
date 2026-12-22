@@ -331,6 +331,8 @@ pub struct Rec {
     #[serde(default)]
     pub keeper: Option<bool>,
     #[serde(default)]
+    pub born: Option<i64>,
+    #[serde(default)]
     pub estimated_from: Option<String>,
     /// an estimate's domestic record that also informed it: "first_class", "list_a"
     #[serde(skip)]
@@ -509,6 +511,7 @@ pub struct Data {
     looks: Mutex<Option<Arc<Value>>>,
     pub(crate) tables: crate::tables::TableCache,
     pub(crate) tests: crate::test_tables::TestTables,
+    pub(crate) careers: crate::aging::CareerCache,
     pub(crate) mappings: Memo<(Fmt, Fmt), Arc<stand_in::Mapping>>,
     pub(crate) records: Memo<(Fmt, String), Option<Arc<Rec>>>,
     pub(crate) periods: Memo<(Fmt, i64, i64, Mode), Arc<periods::PeriodRatios>>,
@@ -524,6 +527,7 @@ impl Data {
             looks: Mutex::default(),
             tables: Default::default(),
             tests: Default::default(),
+            careers: Default::default(),
             mappings: Mutex::default(),
             records: Mutex::default(),
             periods: Mutex::default(),
@@ -1111,6 +1115,8 @@ pub struct Player {
     pub bowl_type: Option<String>,
     pub bowl_kind: Option<String>,
     pub bowl_arm: Option<String>,
+    /// a career's invention, with another player's ratings: nothing is known under his own id
+    pub made_up: bool,
     pub keeper: bool,
     pub rated_bat: bool,
     pub rated_bowl: bool,
@@ -1160,6 +1166,7 @@ impl Player {
             bowl_type: None,
             bowl_kind: None,
             bowl_arm: None,
+            made_up: false,
             keeper: false,
             rated_bat: true,
             rated_bowl: true,

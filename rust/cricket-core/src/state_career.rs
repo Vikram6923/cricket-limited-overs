@@ -1,0 +1,878 @@
+//! Port of engine/state_career.py: one Mushtaq Ali Trophy state (or all of them, watched) season after season, Elite
+//! and Plate, with the IPL alongside if wanted (ipl_link.rs).
+
+use crate::aging::{first_year, seasons};
+use crate::career::{
+    Club, FMT, Players, Rec, Start, check_knowledge, knowledge_name, new_name, players_of, season_leaders, sort_desc,
+    taken_names, titles,
+};
+use crate::data::Data;
+use crate::ipl_link::{self, Year};
+use crate::selection::value_parts;
+use crate::tournament::{int, list, match_count, s, strings, truthy};
+use indexmap::{IndexMap, IndexSet};
+use serde_json::{Map, Value, json};
+use std::cmp::Ordering;
+use std::collections::{HashMap, HashSet};
+
+pub const COMP: &str = "sma";
+const SQUAD_MIN: usize = 16;
+const SQUAD_MAX: usize = 22;
+/// made-up newcomers per state a season
+const NEWCOMERS: i64 = 3;
+/// made-up seasons: players who change state
+const MOVES: usize = 12;
+/// this age or younger: never dropped
+const PROSPECT: i64 = 23;
+/// Made-up newcomers copy debutants from seasons Cricsheet covers fully.
+const DEBUT_FROM: i64 = 2019;
+const MOVE_AGES: std::ops::RangeInclusive<i64> = 24..=33;
+/// IPL scouts: a Plate player's MVP points count this much
+const PLATE_NOTICE: f64 = 0.6;
+
+/// The year a season starts in ("2021-22").
+fn year_of(season: &str) -> i64 {
+    season.get(..4).and_then(|y| y.parse().ok()).unwrap_or(0)
+}
+
+/// `_presets`: the Trophy's seasons in the data, as they stand there.
+fn presets(data: &Data) -> &[Value] {
+    list(&data.cup_data()[COMP]["seasons"])
+}
+
+fn preset<'d>(data: &'d Data, season: &str) -> Option<&'d Value> {
+    presets(data).iter().find(|x| x["season"] == season)
+}
+
+/// `start_seasons`: seasons a state career can start from: those with a Plate.
+pub fn start_seasons(data: &Data) -> Vec<String> {
+    presets(data)
+        .iter()
+        .filter(|x| truthy(x["format"].get("plate")))
+        .map(|x| s(&x["season"]))
+        .collect()
+}
+
+/// `_debutants`: (player, first T20 year) for every player whose first Trophy season in the data is DEBUT_FROM or later.
+pub fn debutants(data: &Data) -> &[(String, i64)] {
+    data.careers.state_debuts.get_or_init(|| {
+        let mut all: Vec<(String, &Value)> = presets(data).iter().map(|x| (s(&x["season"]), x)).collect();
+        all.sort_by(|a, b| a.0.cmp(&b.0));
+        let (mut seen, mut out) = (HashSet::new(), Vec::new());
+        for (k, x) in all {
+            for pid in list(&x["teams"]).iter().flat_map(|t| list(&t["players"])) {
+                if seen.insert(pid) && year_of(&k) >= DEBUT_FROM {
+                    let id = s(pid);
+                    let y = first_year(data, &id).unwrap_or_else(|| year_of(&k));
+                    out.push((id, y));
+                }
+            }
+        }
+        out
+    })
+}
+
+fn money(lakh: i64) -> String {
+    if lakh >= 100 {
+        format!("Rs {:.2} crore", lakh as f64 / 100.0)
+    } else {
+        format!("Rs {lakh} lakh")
+    }
+}
+
+fn nth(n: usize) -> String {
+    let end = match (n % 100, n % 10) {
+        (10..=13, _) => "th",
+        (_, 1) => "st",
+        (_, 2) => "nd",
+        (_, 3) => "rd",
+        _ => "th",
+    };
+    format!("{n}{end}")
+}
+
+/// `_deal`: teams in finishing order into groups of the given sizes, snake order (A B C .. C B A ..).
+fn deal(order: &[String], labels: &[String], sizes: &[usize]) -> IndexMap<String, Vec<String>> {
+    let mut groups: Vec<Vec<String>> = vec![Vec::new(); labels.len()];
+    let k = labels.len();
+    let mut snake = (0..).flat_map(|r| (0..k).map(move |i| if r % 2 == 0 { i } else { k - 1 - i }));
+    let room: usize = sizes.iter().sum();
+    for t in order.iter().take(room) {
+        let i = snake
+            .by_ref()
+            .find(|i| groups[*i].len() < sizes[*i])
+            .expect("a group with room");
+        groups[i].push(t.clone());
+    }
+    labels.iter().cloned().zip(groups).collect()
+}
+
+/// `_order`: finishing order: champions, runners-up, knockout games played, Super League points and NRR, group points
+/// and NRR.
+fn order(teams: &[String], tabs: &Value, kos: &[&Value], champ: &Value, ru: &Value, extra: &Value) -> Vec<String> {
+    let rows = |v: &Value| -> HashMap<String, (f64, f64)> {
+        let all = v.as_object().into_iter().flat_map(|o| o.values()).flat_map(list);
+        all.map(|r| {
+            (
+                s(&r["team"]),
+                (r["points"].as_f64().unwrap_or(0.0), r["nrr"].as_f64().unwrap_or(0.0)),
+            )
+        })
+        .collect()
+    };
+    let (row, xr) = (rows(tabs), rows(extra));
+    let key = |t: &String| {
+        let played = kos.iter().filter(|k| strings(k.get("teams")).contains(t)).count();
+        let (r, x) = (
+            row.get(t).copied().unwrap_or((0.0, 0.0)),
+            xr.get(t).copied().unwrap_or((-1.0, 0.0)),
+        );
+        (*champ == t.as_str(), *ru == t.as_str(), played, [x.0, x.1, r.0, r.1])
+    };
+    let mut out = teams.to_vec();
+    out.sort_by(|a, b| {
+        let (x, y) = (key(b), key(a));
+        let first = (x.0, x.1, x.2).cmp(&(y.0, y.1, y.2));
+        first
+            .then(x.3.partial_cmp(&y.3).unwrap_or(Ordering::Equal))
+            .then(b.cmp(a))
+    });
+    out
+}
+
+/// A state career.
+pub struct StateCareer {
+    pub club: Club,
+    pub players: Players,
+    format: Value,
+    groups: IndexMap<String, Vec<String>>,
+    plate: Vec<String>,
+    /// the last season's [player, MVP points], for the IPL scouts
+    scout: Vec<Value>,
+    pub ipl: Option<Club>,
+}
+
+/// An IPL season about to be played (`play_ipl`), with what its auction brought.
+pub struct IplSeason {
+    /// `play_tournament`'s arguments
+    pub args: Value,
+    news: Vec<String>,
+}
+
+type Moved = Vec<(String, String, String)>;
+
+impl StateCareer {
+    /// ipl: play the IPL alongside. (`a.league` and `a.mega_every` are not used.)
+    pub fn new(data: &Data, a: &Start, ipl: bool) -> Result<StateCareer, String> {
+        let realistic = check_knowledge(a.knowledge.as_deref())?;
+        let pre = preset(data, &a.season)
+            .filter(|x| truthy(x["format"].get("plate")))
+            .ok_or_else(|| {
+                format!(
+                    "A state career starts from a season with a Plate: {}.",
+                    start_seasons(data).join(", ")
+                )
+            })?;
+        let (f, pl) = (&pre["format"], &pre["format"]["plate"]);
+        let teams = list(&pre["teams"]);
+        let mut franchises: Vec<String> = teams.iter().map(|t| s(&t["name"])).collect();
+        franchises.sort();
+        let user = a.user.clone().filter(|u| !u.is_empty());
+        if user.as_ref().is_some_and(|u| !franchises.contains(u)) {
+            return Err("Your side must be one of the season's states.".into());
+        }
+        let whose = user.as_ref().map_or(String::new(), |u| format!(" - {u}"));
+        let name = a.name.clone().filter(|n| !n.is_empty());
+        let mut club = Club {
+            league: COMP.into(),
+            league_label: s(&data.cup_data()[COMP]["label"]),
+            franchises,
+            max_overseas: Some(0),
+            mega_every: 1,
+            seed: a.seed,
+            start_season: a.season.clone(),
+            season_label: a.season.clone(),
+            year: year_of(&a.season),
+            name: name.unwrap_or_else(|| format!("Mushtaq Ali Trophy career from {}{whose}", a.season)),
+            phase: "season".into(),
+            user,
+            realistic,
+            ..Club::default()
+        };
+        let groups: IndexMap<String, Vec<String>> = f["groups"]
+            .as_object()
+            .into_iter()
+            .flatten()
+            .map(|(k, v)| (k.clone(), strings(Some(v))))
+            .collect();
+        let or = |v: &Value, d: Value| if v.is_null() { d } else { v.clone() };
+        let format = json!({"labels": groups.keys().collect::<Vec<_>>(),
+                            "sizes": groups.values().map(Vec::len).collect::<Vec<_>>(),
+                            "advance": f["advance"], "knockout": f["knockout"],
+                            "plate_knockout": or(&pl["knockout"], "final".into()),
+                            "plate_advance": or(&pl["advance"], 0.into())});
+        let mut players = Players::new();
+        for t in teams {
+            let ids = strings(t.get("players"));
+            for pid in &ids {
+                club.add_real(data, &mut players, pid, false);
+            }
+            club.squads
+                .insert(s(&t["name"]), ids.into_iter().map(|p| (p, 0)).collect());
+        }
+        let ipl = match ipl {
+            true => Some(ipl_link::start(
+                data,
+                &mut players,
+                club.year + 1,
+                club.seed,
+                realistic,
+            )?),
+            false => None,
+        };
+        club.draw_form(data, &mut players);
+        let plate = strings(pl.get("teams"));
+        Ok(StateCareer {
+            club,
+            players,
+            format,
+            groups,
+            plate,
+            scout: Vec::new(),
+            ipl,
+        })
+    }
+
+    // ---------------------------------------------------------------- a season
+    /// `_ref`: the real season whose conditions and grounds are used: this one, else the newest before it.
+    fn reference<'d>(&self, data: &'d Data) -> &'d Value {
+        let all = presets(data);
+        let here = all
+            .iter()
+            .filter(|x| x["season"].as_str() <= Some(self.club.season_label.as_str()));
+        let newest = here.max_by_key(|x| x["season"].as_str());
+        newest
+            .or_else(|| all.iter().min_by_key(|x| x["season"].as_str()))
+            .expect("Trophy seasons")
+    }
+
+    fn cond_year(&self, data: &Data) -> i64 {
+        int(&self.reference(data)["year"])
+    }
+
+    fn spec(&self, data: &Data, t: &String) -> Value {
+        let squad = self.club.squads[t]
+            .keys()
+            .map(|i| self.club.match_player(data, &self.players[i]));
+        json!({"name": t, "squad": squad.collect::<Vec<_>>()})
+    }
+
+    fn elite(&self) -> Vec<String> {
+        self.groups.values().flatten().cloned().collect()
+    }
+
+    /// The arguments of the season's `play_tournament`, its teams included.
+    pub fn play_args(&self, data: &Data) -> Value {
+        let (f, r) = (&self.format, self.reference(data));
+        let or_none = |k: &str| r.get(k).filter(|v| truthy(Some(v))).cloned();
+        let specs = |ts: &[String]| ts.iter().map(|t| self.spec(data, t)).collect::<Vec<_>>();
+        json!({"teams": specs(&self.elite()), "fmt": FMT.name(), "comp": COMP, "year": r["year"], "rounds": 1,
+               "groups": self.groups.values().collect::<Vec<_>>(), "advance": f["advance"], "knockout": f["knockout"],
+               "win_points": 4, "venues": or_none("venues"), "knockout_venues": or_none("knockout_venues"),
+               "plate": {"teams": specs(&self.plate), "knockout": f["plate_knockout"], "advance": f["plate_advance"]},
+               "seed": self.club.season_seed()})
+    }
+
+    pub fn match_total(&self) -> i64 {
+        let f = &self.format;
+        let n: i64 = list(&f["sizes"]).iter().map(int).sum();
+        let plate = json!({"teams": self.plate.len(), "knockout": f["plate_knockout"], "advance": f["plate_advance"]});
+        let groups = json!(self.groups.values().collect::<Vec<_>>());
+        let ko = s(&f["knockout"]);
+        match_count(n as usize, 1, Some(&groups), &ko, f.get("advance"), Some(&plate)).unwrap_or(0)
+    }
+
+    /// The person's place in a season, in words.
+    fn position(&self, me: &str, res: &Value, elite: bool) -> String {
+        let p = &res["plate"];
+        let mut pos = if res["winner"] == me {
+            "Champions".to_string()
+        } else if res["runner_up"] == me {
+            "Runners-up".to_string()
+        } else {
+            let tabs = if elite { &res["tables"] } else { &p["tables"] };
+            let find = |(lab, rows): (&String, &Value)| {
+                Some((lab.clone(), list(rows).iter().position(|r| r["team"] == me)? + 1))
+            };
+            let (lab, n) = tabs
+                .as_object()
+                .into_iter()
+                .flatten()
+                .find_map(find)
+                .unwrap_or_default();
+            let place = if elite {
+                format!("Group {lab}")
+            } else {
+                "the Plate".into()
+            };
+            let lost = |k: &&Value| strings(k.get("teams")).iter().any(|t| t == me) && k["winner"] != me;
+            match list(&res["knockouts"]).iter().rfind(lost) {
+                Some(k) => {
+                    let stage = s(&k["stage"]);
+                    let bare = stage.trim_end_matches(|c: char| c.is_ascii_digit());
+                    let bare = bare
+                        .strip_suffix(' ')
+                        .filter(|b| b.len() + 1 < stage.len())
+                        .unwrap_or(&stage);
+                    format!("Out in the {bare} ({} in {place})", nth(n))
+                }
+                None => format!("{} in {place}", nth(n)),
+            }
+        };
+        if res["promoted"] == me {
+            pos += ", promoted";
+        } else if res["relegated"] == me {
+            pos += ", relegated";
+        }
+        pos
+    }
+
+    /// `record`: a played season into the history and statistics; promotion, relegation and next season's groups.
+    pub fn record(&mut self, data: &Data, res: &Value, run: Option<&str>) -> Value {
+        let (elite, plate) = (self.elite(), self.plate.clone());
+        let is_plate = |k: &&Value| k["stage"].as_str().is_some_and(|x| x.starts_with("Plate"));
+        let (pko, ko): (Vec<&Value>, Vec<&Value>) = list(&res["knockouts"]).iter().partition(is_plate);
+        let p = &res["plate"];
+        let e_order = order(
+            &elite,
+            &res["tables"],
+            &ko,
+            &res["winner"],
+            &res["runner_up"],
+            &res["super_league"],
+        );
+        let p_order = order(&plate, &p["tables"], &pko, &p["winner"], &p["runner_up"], &Value::Null);
+        let (up, down) = (&res["promoted"], &res["relegated"]);
+        let me = self.club.user.clone();
+        let pos = me.as_ref().map(|me| self.position(me, res, elite.contains(me)));
+        let tier = me.as_ref().map(|me| if plate.contains(me) { "Plate" } else { "Elite" });
+        let mut h = match json!({"season": self.club.season_label, "year": self.club.year, "champion": res["winner"],
+                                 "runner_up": res["runner_up"], "plate_winner": p["winner"], "promoted": up,
+                                 "relegated": down, "user_pos": pos, "user_tier": tier, "run": run, "table": e_order})
+        {
+            Value::Object(h) => h,
+            _ => Map::new(),
+        };
+        season_leaders(&mut h, res);
+        self.club.history.push(Value::Object(h.clone()));
+        self.club.add_season(&mut self.players, res);
+        let year = self.cond_year(data);
+        self.club.observe(data, &mut self.players, res, year);
+        self.scout = list(&res["mvp"]["balanced"])
+            .iter()
+            .map(|r| json!([r["id"], r["balanced"]]))
+            .collect();
+        let (up, down) = (s(up), s(down));
+        let mut new_elite: Vec<String> = e_order.into_iter().filter(|t| *t != down).collect();
+        new_elite.push(up.clone());
+        self.plate = std::iter::once(down)
+            .chain(p_order.into_iter().filter(|t| *t != up))
+            .collect();
+        let sizes: Vec<usize> = list(&self.format["sizes"]).iter().map(|n| int(n) as usize).collect();
+        self.groups = deal(&new_elite, &strings(self.format.get("labels")), &sizes);
+        self.club.phase = "advance".into();
+        Value::Object(h)
+    }
+
+    // ---------------------------------------------------------------- between seasons
+    /// `advance`: a year passes: ageing, form, retirements; debutants and moves; squads trimmed.
+    pub fn advance(&mut self, data: &Data) {
+        self.club.year += 1;
+        self.club.season_no += 1;
+        self.club.season_label = format!("{}-{:02}", self.club.year, (self.club.year + 1) % 100);
+        let last = self.club.history.last();
+        let mut news = last.map_or(Vec::new(), |h| strings(h["ipl"].get("news")));
+        let mut everyone: IndexSet<String> = self.club.active().into_iter().collect();
+        everyone.extend(self.ipl.iter().flat_map(Club::active)); // IPL-only players too
+        let mut gone = Vec::new();
+        for pid in everyone {
+            let r = &self.players[&pid];
+            if r.retired.is_none() && self.club.retires(data, r) {
+                if let Some(t) = self.club.team_of(&pid) {
+                    gone.push((pid.clone(), t.clone(), self.club.age(r)));
+                }
+                self.club.leave(&mut self.players, &pid, "retired");
+            }
+        }
+        news.extend(self.retire_news(&gone));
+        news.extend(match preset(data, &self.club.season_label) {
+            Some(pre) => self.real_season(data, pre),
+            None => self.made_up_season(data),
+        });
+        self.club.draw_form(data, &mut self.players);
+        news.extend(self.trim(data));
+        self.club.news = news;
+        self.club.phase = "season".into();
+    }
+
+    fn career_score(&self, pid: &str) -> i64 {
+        self.club.stats.get(pid).map_or(0, |x| x.runs + 20 * x.wkts)
+    }
+
+    fn retire_news(&self, gone: &[(String, String, i64)]) -> Vec<String> {
+        let me = self.club.user.as_deref();
+        let (mine, mut others): (Vec<_>, Vec<_>) = gone.iter().partition(|g| Some(g.1.as_str()) == me);
+        let said = |g: &&(String, String, i64)| format!("{} retires at {} ({}).", self.players[&g.0].name, g.2, g.1);
+        let mut out: Vec<String> = mine.iter().map(said).collect();
+        if !others.is_empty() {
+            let n = others.len();
+            others.sort_by_key(|g| -self.career_score(&g.0));
+            let named: Vec<&str> = others
+                .iter()
+                .take(4)
+                .map(|g| self.players[&g.0].name.as_str())
+                .collect();
+            let other = if mine.is_empty() { "" } else { "other " };
+            let (many, one) = if n > 1 { ("s", "") } else { ("", "s") };
+            out.push(format!(
+                "{n} {other}player{many} retire{one}, including {}.",
+                named.join(", ")
+            ));
+        }
+        out
+    }
+
+    fn move_to(&mut self, pid: &str, a: &str, b: &str) {
+        self.club.squads[a].shift_remove(pid);
+        self.club.squads[b].insert(pid.into(), 0);
+    }
+
+    fn move_news(&self, mut moved: Moved) -> Vec<String> {
+        let me = self.club.user.as_ref();
+        moved.sort_by_key(|(p, a, b)| (Some(a) != me && Some(b) != me, -self.career_score(p)));
+        let said = |(p, a, b): &(String, String, String)| format!("{} moves from {a} to {b}.", self.players[p].name);
+        let mut out: Vec<String> = moved.iter().take(8).map(said).collect();
+        if moved.len() > 8 {
+            out.push(format!("{} more players change state.", moved.len() - 8));
+        }
+        out
+    }
+
+    fn new_in(&self, names: &[String]) -> Option<String> {
+        let me = self.club.user.as_ref()?;
+        (!names.is_empty()).then(|| format!("New in {me}: {}.", names.join(", ")))
+    }
+
+    /// `_real_season`: the real season's debutants join their states; players who really changed state move.
+    fn real_season(&mut self, data: &Data, pre: &Value) -> Vec<String> {
+        let (mut joined, mut moved) = (Vec::new(), Moved::new());
+        for t in list(&pre["teams"]) {
+            let st = s(&t["name"]);
+            if !self.club.squads.contains_key(&st) {
+                continue;
+            }
+            for pid in strings(t.get("players")) {
+                let cur = self.club.team_of(&pid).cloned();
+                match self.players.get_mut(&pid) {
+                    None => self.club.add_real(data, &mut self.players, &pid, false),
+                    Some(r) if r.retired.is_some() => {
+                        if r.left.as_deref() != Some("dropped") {
+                            continue;
+                        }
+                        (r.retired, r.left) = (None, None);
+                    }
+                    Some(_) => match cur {
+                        Some(cur) if cur != st => {
+                            self.move_to(&pid, &cur, &st);
+                            moved.push((pid, cur, st.clone()));
+                            continue;
+                        }
+                        Some(_) => continue,
+                        None => {} // an IPL-only player who now plays for a state
+                    },
+                }
+                self.club.squads[&st].insert(pid.clone(), 0);
+                joined.push((pid, st.clone()));
+            }
+        }
+        let change = if moved.is_empty() {
+            ".".into()
+        } else {
+            format!(", {} change state.", moved.len())
+        };
+        let (n, label) = (joined.len(), s(&pre["season"]));
+        let mut out = vec![format!(
+            "The real {label} season: {n} players join or rejoin their state squads{change}"
+        )];
+        let mine = joined.iter().filter(|(_, st)| Some(st) == self.club.user.as_ref());
+        let mine: Vec<String> = mine.map(|(p, _)| self.players[p].name.clone()).collect();
+        out.extend(self.new_in(&mine));
+        out.extend(self.move_news(moved));
+        out
+    }
+
+    /// `_made_up_season`: made-up players for every state (more where a squad is short); some players change state.
+    fn made_up_season(&mut self, data: &Data) -> Vec<String> {
+        let club = &mut self.club;
+        let mut rng = club.rng(&format!("newcomers|{}", club.year));
+        let mut names: IndexMap<String, Vec<String>> = IndexMap::new();
+        for r in self.players.values() {
+            for st in r.teams.values().collect::<IndexSet<_>>() {
+                names.entry(st.clone()).or_default().push(r.name.clone());
+            }
+        }
+        for st in &club.franchises {
+            let here = club.squads[st].keys().map(|p| self.players[p].name.clone());
+            names.entry(st.clone()).or_default().extend(here);
+        }
+        let mut taken = taken_names(data, FMT, self.players.values().map(|r| &r.name));
+        let deb = debutants(data);
+        let (mut mine, mut k) = (Vec::new(), 0);
+        for st in club.franchises.clone() {
+            let extra = *rng.choice(&[-1, 0, 0, 1]).expect("one of four");
+            let n = (NEWCOMERS + extra).max(SQUAD_MIN as i64 - club.squads[&st].len() as i64);
+            let full = |v: &'_ Vec<String>| v.iter().filter(|x| x.contains(' ')).cloned().collect::<Vec<_>>();
+            let mut pool = full(&names[&st]);
+            if pool.is_empty() {
+                pool = names.values().flat_map(full).collect();
+            }
+            let pool: Vec<&str> = pool.iter().map(String::as_str).collect();
+            for _ in 0..n {
+                let (src, y) = rng.choice(deb).expect("a debutant");
+                let pid = format!("sx{}{k:04}", club.year);
+                k += 1;
+                let mut r = Rec::new(data, &pid, src, *y, false);
+                r.name = new_name(&mut rng, &pool, &taken);
+                r.nation = "India".into();
+                r.born = club.year - (y - r.born);
+                (r.cap_year, r.joined, r.made_up) = (None, club.year, true);
+                taken.insert(r.name.clone());
+                if Some(&st) == club.user.as_ref() {
+                    mine.push(r.name.clone());
+                }
+                self.players.insert(pid.clone(), r);
+                club.squads[&st].insert(pid, 0);
+            }
+        }
+        let mut out = vec![format!("{k} young players make their state debuts.")];
+        out.extend(self.new_in(&mine));
+        let club = &self.club;
+        let can_move = |p: &&String| {
+            let r = &self.players[*p];
+            MOVE_AGES.contains(&club.age(r)) && !club.capped(r)
+        };
+        let all = club.franchises.iter().flat_map(|st| club.squads[st].keys());
+        let mut cands: Vec<String> = all.filter(can_move).cloned().collect();
+        rng.shuffle(&mut cands);
+        let mut moved = Moved::new();
+        for pid in cands {
+            if moved.len() >= MOVES {
+                break;
+            }
+            let club = &self.club;
+            let a = club.team_of(&pid).cloned().unwrap_or_default();
+            let room = |b: &&String| **b != a && club.squads[*b].len() < SQUAD_MAX;
+            let to: Vec<String> = club.franchises.iter().filter(room).cloned().collect();
+            if club.squads[&a].len() <= SQUAD_MIN || to.is_empty() {
+                continue;
+            }
+            let b = rng.choice(&to).expect("a state").clone();
+            self.move_to(&pid, &a, &b);
+            moved.push((pid, a, b));
+        }
+        out.extend(self.move_news(moved));
+        out
+    }
+
+    /// `_trim`: squads over SQUAD_MAX drop their least valuable players older than PROSPECT.
+    fn trim(&mut self, data: &Data) -> Option<String> {
+        let base = self.club.base(data, self.cond_year(data));
+        let held = self.ipl.as_ref().map(Club::contracted).unwrap_or_default();
+        let mut mine = Vec::new();
+        for st in self.club.franchises.clone() {
+            let club = &self.club;
+            let extra = club.squads[&st].len().saturating_sub(SQUAD_MAX);
+            if extra == 0 {
+                continue;
+            }
+            let old = |p: &&String| club.age(&self.players[*p]) > PROSPECT && !held.contains_key(*p);
+            let value = |p: &String| {
+                let (bat, bowl) = value_parts(data, &club.seen_player(data, &self.players[p]), FMT, &base);
+                (bat + bowl, p.clone())
+            };
+            let mut cands: Vec<(f64, String)> = club.squads[&st].keys().filter(old).map(value).collect();
+            cands.sort_by(|a, b| a.0.total_cmp(&b.0));
+            for (_, pid) in cands.into_iter().take(extra) {
+                self.club.leave(&mut self.players, &pid, "dropped");
+                if Some(&st) == self.club.user.as_ref() {
+                    mine.push(self.players[&pid].name.clone());
+                }
+            }
+        }
+        let me = self.club.user.as_ref()?;
+        (!mine.is_empty()).then(|| format!("Leaving the {me} squad: {}.", mine.join(", ")))
+    }
+
+    // ---------------------------------------------------------------- the IPL alongside
+    /// `background_matches`
+    pub fn background_matches(&self, data: &Data) -> i64 {
+        let n = self.ipl.as_ref().map(|c| c.next_teams(data));
+        n.map_or(0, |n| match_count(n, 2, None, "ipl", None, None).unwrap_or(0))
+    }
+
+    /// player -> his state this season
+    fn states(&self) -> HashMap<String, String> {
+        let club = &self.club;
+        let of = |st: &String| {
+            club.squads[st]
+                .keys()
+                .map(|p| (p.clone(), st.clone()))
+                .collect::<Vec<_>>()
+        };
+        club.franchises.iter().flat_map(of).collect()
+    }
+
+    /// The first half of `play_ipl` (call between record and advance): the IPL's year, newcomers and auction, then the
+    /// season to play; None if there is none. `ipl_played` takes its result.
+    pub fn ipl_season(&mut self, data: &Data) -> Result<Option<IplSeason>, String> {
+        let after_season =
+            self.club.phase == "advance" && self.club.history.last().is_some_and(|h| h.get("ipl").is_none());
+        let Some(mut c) = self.ipl.take_if(|_| after_season) else {
+            return Ok(None);
+        };
+        let mut news = Vec::new();
+        if c.phase == "advance" {
+            let state_of = self.states();
+            let before = c.contracted();
+            let noticed = self.noticed(&state_of);
+            let got = c.advance_ipl(data, &mut self.players, &noticed);
+            c.auto_auction(data, &mut self.players)?;
+            news = self.auction_news(&c, &got, &before, &state_of);
+        }
+        let args = c.play_args(data, &self.players);
+        self.ipl = Some(c);
+        Ok(Some(IplSeason { args, news }))
+    }
+
+    /// A player with his state.
+    fn who(&self, pid: &str, state_of: &HashMap<String, String>) -> String {
+        let name = &self.players[pid].name;
+        state_of
+            .get(pid)
+            .map_or_else(|| name.clone(), |st| format!("{name} ({st})"))
+    }
+
+    fn auction_news(
+        &self,
+        c: &Club,
+        got: &Year,
+        before: &IndexMap<String, (String, i64)>,
+        state_of: &HashMap<String, String>,
+    ) -> Vec<String> {
+        let me = self.club.user.as_ref();
+        let who = |p: &String| self.who(p, state_of);
+        let is_mine = |p: &String| me.is_some() && state_of.get(p) == me;
+        let mut news = Vec::new();
+        if !got.joined.is_empty() {
+            let (n, new) = (c.franchises.len(), got.joined.join(" and "));
+            news.push(format!("The IPL grows to {n} teams: {new} join."));
+        }
+        if !got.noticed.is_empty() {
+            let (mine, others): (Vec<&String>, Vec<&String>) = got.noticed.iter().partition(|p| is_mine(p));
+            let named: Vec<String> = mine.into_iter().chain(others).take(4).map(who).collect();
+            news.push(format!(
+                "Noticed at the Trophy: {} uncapped players enter the IPL {} auction, including {}.",
+                got.noticed.len(),
+                c.season_label,
+                named.join(", ")
+            ));
+        }
+        let mut buys: Vec<(String, String, i64)> = Vec::new();
+        for (p, (t, v)) in c.contracted() {
+            let new = before.get(&p).is_none_or(|b| b.0 != t);
+            if state_of.contains_key(&p) && !c.capped(&self.players[&p]) && new {
+                buys.push((p, t, v));
+            }
+        }
+        buys.sort_by_key(|b| -b.2);
+        let (mine, rest): (Vec<_>, Vec<_>) = buys.into_iter().partition(|b| is_mine(&b.0));
+        let kind = if got.mega { "mega auction" } else { "auction" };
+        for (p, t, v) in mine.iter().take(6) {
+            news.push(format!("{} bought by {t} for {} at the IPL {kind}.", who(p), money(*v)));
+        }
+        if !rest.is_empty() {
+            let big = if mine.is_empty() { "Biggest" } else { "Other big" };
+            let each = |(p, t, v): &(String, String, i64)| format!("{} to {t}, {}", who(p), money(*v));
+            let each: Vec<String> = rest.iter().take(3).map(each).collect();
+            news.push(format!("{big} uncapped buys at the IPL {kind}: {}.", each.join("; ")));
+        }
+        news
+    }
+
+    /// The second half of `play_ipl`: the IPL season's result into both careers.
+    pub fn ipl_played(&mut self, data: &Data, x: IplSeason, res: &Value, run: Option<&str>) {
+        let Some(mut c) = self.ipl.take() else { return };
+        let state_of = self.states();
+        c.local = state_of.keys().cloned().collect();
+        let hc = c.record(data, &mut self.players, res, run);
+        let mut news = x.news;
+        let rows = || list(&res["batting"]).iter().chain(list(&res["bowling"]));
+        let ids: HashMap<String, String> = rows().map(|r| (s(&r["name"]), s(&r["id"]))).collect();
+        let (win, ru) = (s(&res["winner"]), s(&res["runner_up"]));
+        let mut line = format!("IPL {}: {win} beat {ru} in the final.", c.season_label);
+        let (o, w) = (&hc["orange"], &hc["purple"]);
+        if truthy(Some(o)) && truthy(Some(w)) {
+            let who = |r: &Value| self.who(&ids[&s(&r["name"])], &state_of);
+            line += &format!(
+                " Most runs: {} {}; most wickets: {} {}.",
+                who(o),
+                o["runs"],
+                who(w),
+                w["wkts"]
+            );
+        }
+        news.push(line);
+        if let Some(me) = &self.club.user {
+            let mut figs: IndexMap<String, (String, i64, i64)> = IndexMap::new();
+            for (side, k) in [("batting", "runs"), ("bowling", "wickets")] {
+                for r in list(&res[side])
+                    .iter()
+                    .filter(|r| state_of.get(&s(&r["id"])) == Some(me))
+                {
+                    let f = figs.entry(s(&r["id"])).or_insert_with(|| (s(&r["team"]), 0, 0));
+                    *(if side == "batting" { &mut f.1 } else { &mut f.2 }) += int(&r[k]);
+                }
+            }
+            let mut top: Vec<_> = figs.into_iter().collect();
+            top.sort_by_key(|(_, f)| -(f.1 + 20 * f.2));
+            let some = |n: i64, what: &str| (n != 0).then(|| format!("{n} {what}{}", if n == 1 { "" } else { "s" }));
+            let fig = |(p, (t, r, k)): &(String, (String, i64, i64))| {
+                let bits: Vec<String> = [some(*r, "run"), some(*k, "wicket")].into_iter().flatten().collect();
+                let did = if bits.is_empty() {
+                    "played".into()
+                } else {
+                    bits.join(", ")
+                };
+                format!("{} ({t}) {did}", self.players[p].name)
+            };
+            let top: Vec<String> = top.iter().take(6).map(fig).collect();
+            if !top.is_empty() {
+                news.push(format!("{me} players in the IPL: {}.", top.join("; ")));
+            }
+        }
+        if let Some(h) = self.club.history.last_mut() {
+            h["ipl"] = json!({"season": c.season_label, "champion": res["winner"], "runner_up": res["runner_up"],
+                              "orange": o, "purple": w, "mvp": hc["mvp"], "run": run, "news": news});
+        }
+        self.ipl = Some(c);
+    }
+
+    /// `_noticed`: the last season's players in order of merit for the IPL scouts.
+    fn noticed(&self, state_of: &HashMap<String, String>) -> Vec<String> {
+        let last = self.club.history.last().unwrap_or(&Value::Null);
+        // the Plate as it was
+        let was_plate =
+            |t: &String| last["promoted"] == t.as_str() || (self.plate.contains(t) && last["relegated"] != t.as_str());
+        let points = |x: &Value| x[1].as_f64().unwrap_or(0.0);
+        let mut pts: IndexMap<String, f64> = self.scout.iter().map(|x| (s(&x[0]), points(x))).collect();
+        for (p, v) in &mut pts {
+            *v *= if state_of.get(p).is_some_and(was_plate) {
+                PLATE_NOTICE
+            } else {
+                1.0
+            };
+        }
+        let mut out: Vec<(String, f64)> = pts.into_iter().collect();
+        sort_desc(&mut out, |x| x.1);
+        out.into_iter().map(|x| x.0).collect()
+    }
+
+    /// `ipl_label`: the IPL season that follows the current state season.
+    pub fn ipl_label(&self, data: &Data) -> Option<String> {
+        let c = self.ipl.as_ref()?;
+        if c.phase == "season" {
+            return Some(c.season_label.clone());
+        }
+        let ss = seasons(data, &c.league);
+        Some(
+            ss.get(c.real_i + 1)
+                .map_or_else(|| (c.year + 1).to_string(), |x| s(&x["season"])),
+        )
+    }
+
+    // ---------------------------------------------------------------- views
+    fn squad_rows(&self, data: &Data, t: &str, held: &IndexMap<String, (String, i64)>) -> Vec<Value> {
+        let mut rows = self.club.squad_rows(data, &self.players, t);
+        for r in &mut rows {
+            r.as_object_mut().and_then(|o| o.shift_remove("price"));
+            r["nation"] = "".into();
+            if let Some(c) = &self.ipl {
+                let id = s(&r["id"]);
+                let (h, x) = (held.get(&id), c.stats.get(&id));
+                r["ipl"] = json!(h.map(|h| &h.0));
+                r["ipl_price"] = json!(h.map(|h| h.1));
+                r["ipl_m"] = x.map_or(0, |x| x.matches).into();
+                r["ipl_runs"] = x.map_or(0, |x| x.runs).into();
+                r["ipl_wkts"] = x.map_or(0, |x| x.wkts).into();
+            }
+        }
+        rows.sort_by_key(|r| (-int(&r["seasons"]), int(&r["age"])));
+        rows
+    }
+
+    pub fn state(&self, data: &Data) -> Value {
+        let c = &self.club;
+        let held = self.ipl.as_ref().map(Club::contracted).unwrap_or_default();
+        let rows = |t: &String| (t.clone(), self.squad_rows(data, t, &held).into());
+        let squads: Map<String, Value> = c.franchises.iter().map(rows).collect();
+        json!({"kind": "state", "name": c.name, "league": c.league, "league_label": c.league_label, "user": c.user,
+               "start": c.start_season, "season": c.season_label, "year": c.year, "phase": c.phase,
+               "teams": c.franchises, "groups": self.groups, "plate": self.plate, "format": self.format,
+               "history": c.history, "titles": titles(&c.history), "news": c.news, "squads": squads,
+               "leaders": c.leaders(&self.players, 15), "real": preset(data, &c.season_label).is_some(),
+               "pool_size": c.active().len(), "matches": self.match_total(),
+               "knowledge": knowledge_name(c.realistic), "ipl": self.ipl_state(data, &held)})
+    }
+
+    fn ipl_state(&self, data: &Data, held: &IndexMap<String, (String, i64)>) -> Option<Value> {
+        let c = self.ipl.as_ref()?;
+        let here = |st: &String| self.club.squads[st].keys().filter(|p| held.contains_key(*p)).count();
+        let by_state: IndexMap<&String, usize> = self.club.franchises.iter().map(|st| (st, here(st))).collect();
+        Some(
+            json!({"next": self.ipl_label(data), "matches": self.background_matches(data), "last": c.history.last(),
+                    "titles": titles(&c.history), "contracted": held.len(), "by_state": by_state,
+                    "leaders": c.leaders(&self.players, 10)}),
+        )
+    }
+
+    // ---------------------------------------------------------------- storage
+    pub fn to_json(&self) -> Value {
+        let mut v = self.club.to_json(Some(&self.players));
+        v["kind"] = "state".into();
+        v["format"] = self.format.clone();
+        v["groups"] = json!(self.groups);
+        v["plate"] = json!(self.plate);
+        v["scout"] = json!(self.scout);
+        v["ipl"] = json!(self.ipl.as_ref().map(|c| c.to_json(None)));
+        v
+    }
+
+    pub fn from_json(v: &Value) -> Result<StateCareer, String> {
+        let ipl = match v.get("ipl").filter(|x| truthy(Some(x))) {
+            Some(x) => Some(Club {
+                linked: true,
+                ..Club::from_json(x)?
+            }),
+            None => None,
+        };
+        Ok(StateCareer {
+            club: Club::from_json(v)?,
+            players: players_of(&v["players"]),
+            format: v["format"].clone(),
+            groups: serde_json::from_value(v["groups"].clone()).map_err(|e| e.to_string())?,
+            plate: strings(v.get("plate")),
+            scout: list(&v["scout"]).to_vec(),
+            ipl,
+        })
+    }
+}

@@ -114,13 +114,13 @@ fn what_is_not_here_says_so() {
         .iter()
         .filter_map(Value::as_str)
         .collect();
-    assert!(modes.contains(&"series") && !modes.contains(&"career") && !modes.contains(&"mp"));
+    assert!(modes.contains(&"series") && modes.contains(&"career") && !modes.contains(&"mp"));
     assert!(meta["formats"].get("test").is_some());
-    for body in [
-        json!({"mode": "draft", "fmt": "t20"}),
-        json!({"mode": "firstclass", "fmt": "test"}),
+    for (url, body) in [
+        ("/api/run", json!({"mode": "mp", "fmt": "t20"})),
+        ("/api/room/new", json!({})),
     ] {
-        let (status, e) = b.call("/api/run", Some(body));
+        let (status, e) = b.call(url, Some(body));
         assert!(
             status == 400 && e["error"].as_str().unwrap().contains("Python server"),
             "{e}"
@@ -180,6 +180,65 @@ fn stopping_keeps_the_last_results() {
     assert_eq!(b.settle()["status"], "stopped");
     assert_eq!(b.kept["last/summary.json"], last);
     assert!(!b.kept.contains_key("running.json"));
+}
+
+/// A draft, and a career whose auction and season are left half-way: all go on after the app is opened again.
+#[test]
+fn drafts_auctions_and_careers_go_on() {
+    let mut b = Browser::open(BTreeMap::new());
+    let start = json!({"fmt": "t20", "y1": 2012, "y2": 2016, "teams": ["A", "B", "C"], "user": "B"});
+    assert_eq!(b.call("/api/draft/start", Some(start)).0, 200);
+    let picked = b.call("/api/draft/pick", Some(json!({"auto": true}))).1;
+    let mut b = Browser::open(b.kept);
+    assert_eq!(b.call("/api/draft", None).1["state"], picked["state"]);
+    b.call("/api/draft/pick", Some(json!({"auto": "rest"})));
+    let mut b = Browser::open(b.kept);
+    assert_eq!(b.call("/api/draft", None).1["state"]["done"], true);
+
+    let new = json!({"league": "mlc", "season": "2023", "user": "MI New York", "seed": 3});
+    let (status, c) = b.call("/api/career/new", Some(new));
+    assert_eq!(status, 200, "{c}");
+    let id = c["id"].as_str().unwrap().to_string();
+    assert!(id.starts_with("mlc-2023-20251222-0503"), "{id}");
+    let url = format!("/api/career?id={id}");
+    let season = json!({"mode": "career", "career": id, "captain": true, "manual": ["toss", "bowler"], "seed": 1});
+    assert_eq!(b.call("/api/run", Some(season.clone())).0, 200);
+    b.answer(20);
+    assert_eq!(b.call("/api/career/delete", Some(json!({"id": id}))).0, 409);
+    let mut b = Browser::open(b.kept);
+    assert_eq!(b.call("/api/status", None).1["status"], "running");
+    assert_eq!(b.answer(usize::MAX)["status"], "done");
+    let c = b.call(&url, None).1;
+    assert_eq!(
+        (&c["state"]["phase"], &c["careers"][0]["played"]),
+        (&json!("auction"), &json!(1))
+    );
+    assert_eq!(b.call(&format!("/api/results?run=career/{id}/2023"), None).0, 200);
+
+    // the auction: some answers, closed, opened again, finished
+    assert_eq!(b.call("/api/run", Some(season)).0, 400);
+    b.call("/api/career/auction", Some(json!({"id": id})));
+    let sofar = b.call("/api/auction/act", Some(json!({"auto": "set"}))).1;
+    let mut b = Browser::open(b.kept);
+    assert_eq!(b.call("/api/auction", None).1["state"], sofar["state"]);
+    assert_eq!(b.call("/api/career/auction_done", Some(json!({"id": id}))).0, 400);
+    b.call("/api/auction/act", Some(json!({"auto": "all"})));
+    for _ in 0..200 {
+        let q = b.call("/api/auction", None).1["state"]["question"].clone();
+        if q.is_null() {
+            break;
+        }
+        let ids = if q["suggested"].is_array() {
+            q["suggested"].clone()
+        } else {
+            json!([])
+        };
+        b.call("/api/auction/act", Some(json!({"answer": {"ids": ids}})));
+    }
+    let (status, c) = b.call("/api/career/auction_done", Some(json!({"id": id})));
+    assert_eq!((status, &c["state"]["phase"]), (200, &json!("season")), "{c}");
+    b.call("/api/career/delete", Some(json!({"id": id})));
+    assert!(!b.kept.keys().any(|k| k.starts_with("careers/")));
 }
 
 #[test]
