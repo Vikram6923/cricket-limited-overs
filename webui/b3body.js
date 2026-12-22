@@ -85,7 +85,7 @@ const B3BODY = (() => {
     f.pelvis.rotation.set(0, P.yaw || 0, 0);
     f.spine.rotation.set(P.lean || 0, P.twist || 0, P.roll || 0, 'YXZ');
     f.head.rotation.set(0, 0, 0);
-    g.updateMatrixWorld(true);
+    g.updateWorldMatrix(true,false);
     const gq = g.getWorldQuaternion(new T.Quaternion()), Y = V(0, 1, 0);
     for (const [s, side] of SIDES) {
       const fy = P['fyaw' + s] ?? (P.yaw || 0);
@@ -93,7 +93,6 @@ const B3BODY = (() => {
       const pole = V(Math.sin(fy) + side * 0.12, 0.05, Math.cos(fy)).transformDirection(g.matrixWorld);
       ik2(f['hip' + s], f['knee' + s], g.localToWorld(foot.clone()), pole, L.thigh, L.shin);
       const an = f['ankle' + s];
-      an.parent.updateWorldMatrix(true, false);
       const pq = an.parent.getWorldQuaternion(new T.Quaternion()).invert();
       // flat on the ground; fpitch tips the toe down (up on the toes, as the back foot of a sweep)
       const fq = new T.Quaternion().setFromAxisAngle(Y, fy), fp = P['fpitch' + s] || 0;
@@ -107,12 +106,17 @@ const B3BODY = (() => {
       const pole = P['pole' + s] || (P['pole' + s + 's'] || V(side * 0.5, -0.2, -1)).clone().transformDirection(f.spine.matrixWorld);
       ik2(f['sh' + s], f['el' + s], hand, pole, L.upper, L.fore);
     }
-    if (P.look) {
-      const lp = f.spine.worldToLocal(P.look.clone()).sub(f.head.position);
+    aimHead(f,P.look);
+    g.updateWorldMatrix(true,false);
+    f.pelvis.updateMatrixWorld(true);
+  }
+
+  function aimHead(f,look) {
+    if (look) {
+      const lp = f.spine.worldToLocal(look.clone()).sub(f.head.position);
       const yaw = clamp(Math.atan2(lp.x, lp.z), -1.3, 1.3), nod = clamp(Math.atan2(-lp.y, Math.hypot(lp.x, lp.z)), -0.6, 0.8);
       f.head.rotation.set(nod, yaw, 0, 'YXZ');
     }
-    g.updateMatrixWorld(true);
   }
 
   /* motion capture (webui/b3moves.json, made by scripts/build_moves.py from CMU clips; the bowling actions in
@@ -250,6 +254,38 @@ const B3BODY = (() => {
     behind: [0.05, 0.02, -0.15, 0.7],
     cheer: [0.3, 0.95, 0.14, 1.2],                   // a wicket: both arms up and apart                // or clasped behind the back
   };
+  const fieldStances = [{}, {hands:'ready',crouch:.28}, {hands:'keeper',crouch:.62}];
+  const work = {uses:0, reuse:0, batches:0};
+  let poses;
+  function fieldPoses() {
+    return fieldStances.map(opts => {
+      const f=rig(), data=new Float64Array(3+4*JOINTS.length);
+      stand(f,opts);
+      f.pelvis.position.toArray(data);
+      JOINTS.forEach((j,i)=>f[j].quaternion.toArray(data,3+i*4));
+      return data;
+    });
+  }
+  function startPoses() {
+    if(poses || typeof Worker==='undefined')return;
+    try {
+      const worker=new Worker('/ui/b3stances.js');
+      worker.onmessage=e=>{poses=e.data;worker.terminate();};
+      worker.onerror=()=>worker.terminate();
+    } catch { /* stand() remains available without workers */ }
+  }
+  function fieldStand(f,index,look) {
+    const pose=poses?.[index];
+    // Player records can move the shoulders. Their IK must be solved
+    // against the individual skeleton, not the generic worker rig.
+    if(!pose || f.shL.position.x!==L.shW || f.shR.position.x!==-L.shW)return stand(f,{...fieldStances[index],look});
+    work.uses++;
+    f.pelvis.position.fromArray(pose);
+    for(let i=0;i<JOINTS.length;i++)f[JOINTS[i]].quaternion.fromArray(pose,3+i*4);
+    aimHead(f,look);
+    f.g.updateWorldMatrix(true,false);
+    f.pelvis.updateMatrixWorld(true);
+  }
   function stand(f, o = {}) {
     const c = o.crouch || 0, w = o.spread ?? (0.12 + 0.22 * c), fz = o.fz || 0, st = o.stagger || 0;
     const feet = {L: V(w, L.ankle, fz + st), R: V(-w, L.ankle, fz - st)};
@@ -733,8 +769,40 @@ const B3BODY = (() => {
     // the bones wear() moves: those with a joint, and their parents (the fingers and toes keep their bind pose)
     const need = new Set();
     for (const name of Object.keys(MAP)) for (let i = idx[name]; i !== undefined && i >= 0; i = B[i].parent) need.add(i);
+    // A half-angle joint under each sleeve keeps volume when a bowling
+    // arm swings overhead. Only the jersey uses these extra influences.
+    // Keep the original bones and their indices intact for animation/gear.
+    const sleeves=[];
+    const chest=idx.spine_03;
+    for(const side of ['l','r']){
+      const arm=idx['upperarm_'+side];
+      if(arm==null || chest==null) continue;
+      const helper=B.length+sleeves.length;
+      sleeves.push({arm,chest,helper,rest:wq[chest].clone().invert().multiply(wq[arm])});
+    }
+    if(sleeves.length===2){
+      const shirt=geo.groups.find(g=>H.regions[g.materialIndex]==='shirt');
+      const verts=new Set(ix.subarray(shirt.start,shirt.start+shirt.count));
+      const J=geo.attributes.skinIndex.array,W=geo.attributes.skinWeight.array;
+      for(const v of verts){
+        const x=Math.abs(pos[3*v]),y=pos[3*v+1];
+        if(y<1.18 || x>.34) continue;
+        const {arm,helper}=sleeves[pos[3*v]>0?0:1];
+        let w=0;
+        for(let j=4*v;j<4*v+4;j++) if(J[j]===arm) w+=W[j];
+        // Anchor the neck rib to the chest, fading out at the shoulder.
+        if(y>1.34 && x<.14) w*=clamp((x-.085)/.055,0,1);
+        if(w===0 && (x>=.14 || y<=1.34)) continue;
+        if(w>.998) continue;
+        const neck=clamp((y-1.407)/.075,0,1)*clamp((.145-x)/.06,0,1)*.32;
+        const mid=.66*Math.min(w,1-w);
+        const torso=1-w-mid*.5;
+        J.set([chest,helper,arm,idx.neck_01],4*v);
+        W.set([torso*(1-neck),mid,w-mid*.5,torso*neck],4*v);
+      }
+    }
     if (typeof B3PRO !== 'undefined') B3PRO?.bind(geo,morph);
-    MODEL = {geo, bones: B, ibm, OFF, idx, regions: H.regions, need: [...need].sort((a, b) => a - b), keys, morph, tex, mean: H.mean, ready: Promise.all(wait), shapes: new Map(),
+    MODEL = {geo, sleeves, shirtVertices:[...new Set(ix.subarray(H.groups[0][0],H.groups[0][0]+H.groups[0][1]))], bones: B, ibm, OFF, idx, regions: H.regions, need: [...need].sort((a, b) => a - b), keys, morph, tex, mean: H.mean, ready: Promise.all(wait), shapes: new Map(),
       bq: B.map(b => new T.Quaternion(...b.r)), bt: B.map(b => V(...b.t))};
     return MODEL;
   }
@@ -802,6 +870,17 @@ const B3BODY = (() => {
     const base = MODEL.geo, n = base.attributes.position.count, g = new T.BufferGeometry();
     const pos = new Float32Array(3 * n), nor = new Float32Array(3 * n);
     mix(keys, pos, nor);
+    // Ease the sleeve cap into the shoulder. Use the same fitted surface
+    // for the close mesh, far mesh and shadows, leaving the arm untouched.
+    if(keys.matchFit) for(const i of MODEL.shirtVertices){
+      const o=i*3,x=Math.abs(pos[o]),y=pos[o+1];
+      if(x<.09 || y<1.19) continue;
+      const cap=Math.exp(-(((x-.213)/.082)**2+((y-1.415)/.101)**2));
+      const sleeve=T.MathUtils.smoothstep(x,.14,.232);
+      pos[o+1]-=.021*cap+.007*sleeve*nor[o+1];
+      pos[o]-=.009*sleeve*nor[o];
+      pos[o+2]-=.009*sleeve*nor[o+2];
+    }
     g.setAttribute('position', new T.BufferAttribute(pos, 3));
     g.setAttribute('normal', new T.BufferAttribute(nor, 3));
     for (const a of ['uv', 'skinIndex', 'skinWeight']) g.setAttribute(a, base.attributes[a]);
@@ -816,7 +895,7 @@ const B3BODY = (() => {
     if (S.has(id)) { const g = S.get(id); S.delete(id); S.set(id, g); return g; }
     const g = copy(keys);
     S.set(id, g);
-    if (S.size > 40) { const [old, og] = S.entries().next().value; S.delete(old); for (const k of ['low', 'flat']) if (og.userData[k]) og.userData[k].dispose(); og.dispose(); }
+    if (S.size > 40) { const [old, og] = S.entries().next().value; S.delete(old); for (const k of ['low', 'flat', 'joined']) if (og.userData[k]) og.userData[k].dispose(); og.dispose(); }
     return g;
   }
   /* a skinned piece of gear (b3gear.bin: the gloves, the arm guards) on this figure's body: each vertex moved by as
@@ -838,7 +917,10 @@ const B3BODY = (() => {
   /* a figure taken out of the scene: its skeleton's bone texture and its fitted gear's buffers */
   function undress(f) {
     if (!f.body) return;
-    for (const part of f.equipment || []) part.o.geometry = part.full;
+    for (const part of f.equipment || []) {
+      part.o.geometry = part.full;
+      if(part.original?.userData.fitted)part.original.dispose();
+    }
     f.body.flat?.material.dispose();
     f.body.mesh.skeleton.dispose();
     f.g.traverse(o => { if (o.isMesh && o.geometry.userData.fitted) o.geometry.dispose(); });
@@ -895,18 +977,25 @@ const B3BODY = (() => {
     return mesh;
   }
   /* The far body: the same vertices (so every player's shaped copy can use it as it is), fewer triangles. The base
-     body's vertices are gathered into LOW_CELL cubes; each cube's vertex nearest its middle stands for all of it,
+     body's vertices are gathered into grid cells; each cube's vertex nearest its middle stands for all of it,
      and the triangles left with three different corners are kept (each once), in their own parts; the eyes, brows
      and lashes are left out. 31,677 triangles become about 6,600. A figure under LOW_PX pixels tall on the screen
      wears it: there a cube is a pixel or two. Worked out once, from the base. */
-  const LOW_CELL = 0.025;
-  let LOW = null;
-  function lowIndex() {
-    if (LOW) return LOW;
+  // The one-draw distant body and the depth pass share a coarser
+  // silhouette. Keep material seams and all original bone influences.
+  const lowIndices = new Map();
+  function lowIndex(flat) {
+    const cellSize = flat ? .043 : .025;
+    if (lowIndices.has(cellSize)) return lowIndices.get(cellSize);
     const g = MODEL.geo, P = g.attributes.position.array, ix = g.index.array, n = P.length / 3, cell = new Int32Array(n);
+    // Keep colour and skin boundaries separate when simplifying adjacent
+    // surfaces (sleeve/arm, waist and hairline).
+    const region=new Uint8Array(n);
+    for(const g0 of g.groups)
+      for(let i=g0.start;i<g0.start+g0.count;i++) region[ix[i]]=g0.materialIndex;
     const key = new Map(), sum = [];
     for (let i = 0, o = 0; i < n; i++, o += 3) {
-      const k = Math.floor(P[o] / LOW_CELL) + ',' + Math.floor(P[o + 1] / LOW_CELL) + ',' + Math.floor(P[o + 2] / LOW_CELL);
+      const k = region[i]+':'+Math.floor(P[o] / cellSize) + ',' + Math.floor(P[o + 1] / cellSize) + ',' + Math.floor(P[o + 2] / cellSize);
       let c = key.get(k);
       if (c === undefined) { c = sum.length; key.set(k, c); sum.push([0, 0, 0, 0]); }
       cell[i] = c;
@@ -935,17 +1024,38 @@ const B3BODY = (() => {
     // each vertex's part, for the one-piece body (flatMat): the last part to use it
     const reg = new Float32Array(n);
     for (const [s0, c, r] of groups) for (let k = s0; k < s0 + c; k++) reg[out[k]] = r;
-    return (LOW = {index: new T.BufferAttribute(Uint16Array.from(out), 1), groups, reg: new T.BufferAttribute(reg, 1)});
+    const result = {index: new T.BufferAttribute(Uint16Array.from(out), 1), groups, reg: new T.BufferAttribute(reg, 1)};
+    lowIndices.set(cellSize,result);
+    return result;
   }
   /* a body's far copy: its own attributes (shared, not copied) with the far triangles; kept on the body. With flat,
      the farthest copy: the same triangles in one piece (no parts), each vertex carrying its part's number (kReg) */
-  function lowOf(geo, flat) {
-    const key = flat ? 'flat' : 'low';
+  function lowOf(geo, flat, mats) {
+    // Bare hands use the exact same material as skin. Reorder indices
+    // once per shape, retaining the original vertex and skin buffers.
+    const skin=MODEL.regions.indexOf('skin'), hand=MODEL.regions.indexOf('hand');
+    const join=mats && mats[skin] && mats[skin]===mats[hand];
+    const key = flat ? 'flat' : join ? 'joined' : 'low';
     if (geo.userData[key]) return geo.userData[key];
-    const L = lowIndex(), g = new T.BufferGeometry();
+    const L = lowIndex(flat), g = new T.BufferGeometry();
     for (const [k, a] of Object.entries(geo.attributes)) g.setAttribute(k, a);
     g.setIndex(L.index);
     if (flat) g.setAttribute('kReg', L.reg);
+    else if(join){
+      const indices=[], parts=new Map();
+      for(const [s,c,m] of L.groups){
+        const region=m===hand?skin:m;
+        if(!parts.has(region))parts.set(region,[]);
+        parts.get(region).push(L.index.array.subarray(s,s+c));
+      }
+      for(const [m,ranges] of parts){
+        const start=indices.length;
+        for(const range of ranges)for(const i of range)indices.push(i);
+        g.addGroup(start,indices.length-start,m);
+      }
+      g.setIndex(indices);
+      work.batches+=L.groups.length-parts.size;
+    }
     else for (const [s, c, m] of L.groups) g.addGroup(s, c, m);
     g.boundingSphere = geo.boundingSphere ? geo.boundingSphere.clone() : null;
     return (geo.userData[key] = g);
@@ -976,7 +1086,18 @@ const B3BODY = (() => {
     const m = new T.MeshPhysicalMaterial({roughness: 0.75, metalness: 0, sheen: 1, sheenRoughness: 0.7, sheenColor: 0xffffff});
     m.onBeforeCompile = sh => {
       sh.uniforms.kCols = {value: cols}; sh.uniforms.kSheen = {value: sheen};
-      sh.vertexShader = sh.vertexShader.replace('void main() {', FLAT_VS[0]);
+      sh.uniforms.kTrim={value:mats[0].userData.trimColour || cols[0]};
+      sh.vertexShader = 'uniform vec3 kTrim;\n' + sh.vertexShader.replace('void main() {', FLAT_VS[0]+`
+        // Carry the shoulder yoke, neck, cuffs and trouser stripe into
+        // the one-draw boundary players using bind-space vertex colours.
+        float x=abs(position.x), y=position.y;
+        if(kReg<.5) {
+          float panel=smoothstep(1.438,1.477,y+.47*x);
+          float neck=1.-smoothstep(.085,.11,length(vec2(x,position.z-.015)));
+          float cuff=smoothstep(-.81,-.77,.68*x-.73*y)*step(.205,x);
+          vKCol=mix(vKCol,kTrim,max(max(panel,cuff),neck*step(1.37,y)));
+        } else if(kReg<1.5 && x>.12 && abs(position.z)<.037) vKCol=mix(vKCol,kTrim,.6);
+      `);
       sh.fragmentShader = sh.fragmentShader.replace('void main() {', 'varying vec3 vKCol;\nvarying float vKSheen;\nvoid main() {')
         .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb = vKCol;')
         .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\nmaterial.sheenColor *= vKSheen;');
@@ -1006,8 +1127,9 @@ const B3BODY = (() => {
       if (bd.flat) bd.flat.castShadow = false;
     }
     if (level === 1) {
-      if (!bd.lo) bd.lo = make(lowOf(m.geometry), m.material);
-      bd.lo.material = m.material; bd.lo.geometry = lowOf(m.geometry);
+      const geo=lowOf(m.geometry);
+      if (!bd.lo) bd.lo = make(geo, m.material);
+      bd.lo.material = m.material; bd.lo.geometry = geo;
     }
     if (level === 2) {
       if (!bd.flat || bd.flatOf !== m.material) { if (bd.flat) bd.flat.removeFromParent(); bd.flat = make(lowOf(m.geometry, true), flatMat(m.material)); bd.flatOf = m.material; }
@@ -1017,6 +1139,7 @@ const B3BODY = (() => {
     // children, and with them what is on them (the cap, helmet or hat, the sunglasses), which an invisible parent
     // would hide too
     const close = typeof B3TAILOR !== 'undefined' && B3TAILOR?.detail(f,level,MODEL.regions,compact);
+    if(level===1)bd.lo.geometry=lowOf(m.geometry,false,bd.lo.material);
     if (level === 0 && !close) m.layers.set(0); else m.layers.set(HIDE_LAYER);
     if (bd.lo) bd.lo.visible = level === 1;
     if (bd.flat) bd.flat.visible = level === 2;
@@ -1028,7 +1151,17 @@ const B3BODY = (() => {
     const own = ownMats(lk ? lk.hair : new T.Color(0.2, 0.2, 0.2));
     const mesh = new T.SkinnedMesh(shape(lk && lk.keys), MODEL.regions.map(r => mats[r] || own[r] || mats.skin));
     bones.forEach((b, i) => { if (MODEL.bones[i].parent < 0) mesh.add(b); });
-    mesh.bind(new T.Skeleton(bones, MODEL.ibm.map(m => m.clone())), new T.Matrix4());
+    const skinBones=bones.slice(), inverses=MODEL.ibm.map(m=>m.clone());
+    for(const {arm,chest,rest} of MODEL.sleeves){
+      const sleeve=new T.Bone();
+      sleeve.name='sleeve_'+bones[arm].name;
+      sleeve.quaternion.copy(rest);
+      sleeve.position.setFromMatrixPosition(MODEL.ibm[arm].clone().invert()).applyMatrix4(MODEL.ibm[chest]);
+      bones[chest].add(sleeve);
+      skinBones.push(sleeve);
+      inverses.push(MODEL.ibm[arm].clone());
+    }
+    mesh.bind(new T.Skeleton(skinBones,inverses), new T.Matrix4());
     mesh.castShadow = true; cullRound(mesh);
     f.g.add(mesh);
     const jq = {}, jp = {};
@@ -1148,6 +1281,17 @@ const B3BODY = (() => {
     f.g.updateWorldMatrix(true, false);
     f.pelvis.updateMatrixWorld(true);
     const W = bd.w;
+    // Compare exact world transforms, including the root. Grip controls
+    // write the finger bones independently of this retargeting pass.
+    const last=W.last ||= new Float64Array(16*(JOINTS.length+1));
+    let same=true;
+    for(let i=0;i<=JOINTS.length;i++){
+      const e=(i?f[JOINTS[i-1]]:f.g).matrixWorld.elements;
+      for(let j=0;j<16;j++)if(last[16*i+j]!==e[j]){
+        same=false;last[16*i+j]=e[j];
+      }
+    }
+    if(same){work.reuse++;return;}
     f.g.matrixWorld.decompose(W.gp, W.gq, W.gs);
     const k = W.gs.x, jq = W.jq, jp = W.jp;
     for (const j of JOINTS) f[j].matrixWorld.decompose(jp[j], jq[j], W.s);
@@ -1175,8 +1319,17 @@ const B3BODY = (() => {
       bone.quaternion.copy(inv).multiply(q);
       bone.position.copy(p).sub(pp).applyQuaternion(inv).divideScalar(k);
     }
+    for(const {arm,chest,helper,rest} of MODEL.sleeves){
+      const sleeve=bd.mesh.skeleton.bones[helper];
+      inv.copy(bd.q[chest]).invert();
+      sleeve.position.copy(bd.p[arm]).sub(bd.p[chest]).applyQuaternion(inv).divideScalar(k);
+      tmp.copy(inv).multiply(bd.q[arm]);
+      // Ease through the ambiguous half-turn to avoid flipping a sleeve.
+      const blend=.5*clamp(Math.abs(tmp.dot(rest))/.18,0,1);
+      sleeve.quaternion.copy(rest).slerp(tmp,blend);
+    }
   }
 
-  return {init, rig, ik2, solve, moves, hasMove, moveTime, moveRoot, bowlMove, bowlEvents, runupTime, play, grab, blend, stand, gait, fieldRun, bowl, bowlerAt, fitBowler, batter, throwArm, L, KIND, model, look, kit, dress, reshape, wear, grip, headGroup, capHair, headFit, stature, fitGear, undress, cullRound, detail};
+  return {init, rig, fieldPoses, startPoses, fieldStand, work, ik2, solve, moves, hasMove, moveTime, moveRoot, bowlMove, bowlEvents, runupTime, play, grab, blend, stand, gait, fieldRun, bowl, bowlerAt, fitBowler, batter, throwArm, L, KIND, model, look, kit, dress, reshape, wear, grip, headGroup, capHair, headFit, stature, fitGear, undress, cullRound, detail};
 })();
 if (typeof module !== 'undefined') module.exports = B3BODY;

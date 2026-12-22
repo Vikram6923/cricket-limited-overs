@@ -67,6 +67,16 @@ def sculpt(p, normal, region):
         # Forearm bellies taper into the original wrist and hand sockets.
         bulge=.004*bell(a-.386,.05)*bell(y-1.19,.087)
         bulge+=.003*bell(y-1.46,.05)*bell(a-.058,.018)
+        # Neck tendons fan out towards the ears. Leave the neckline fixed.
+        tendon=bell(a-.031-.36*(y-1.44),.009)*bell(y-1.471,.041)
+        bulge+=.0028*tendon*np.clip((z-.015)*25,0,1)
+        # Brachioradialis following the outside of the forearm, fading to
+        # zero before the wrist. Keep the wrist and bat grip untouched.
+        along=.68*(a-.39)-.73*(y-1.18)
+        across=.73*(a-.39)+.68*(y-1.18)
+        bulge+=bell(along,.071)*bell(across,.085)*(
+            .0038*bell(across-.034+.14*along,.024)
+            +.0026*bell(z-.044,.021)-.0012*bell(across-.011,.012))
         return shift+normal*bulge[:,None]
     if region=='shirt':
         # Extra ease over the chest and deltoids. Fold lines curve up toward
@@ -78,6 +88,17 @@ def sculpt(p, normal, region):
         hem=y-.042*np.sin(x*10+z*7)-.17*a
         for height,amp,width in [(1.009,.006,.012),(1.052,.004,.009),(1.094,.003,.009)]:
             d+=amp*bell(hem-height,width)-amp*.35*bell(hem-height-.012,width)
+        # Tension across the chest, folds running from the underarms
+        # towards the waist, and compression where the sleeve meets its cuff.
+        front=np.clip(z*12,0,1)
+        d+=front*(.006*bell(y-1.331,.058)*bell(a-.088,.057)
+                  -.003*bell(y-1.274-.16*a,.015)*bell(a-.083,.059))
+        for height,slope,width in [(1.202,.57,.012),(1.154,.45,.009),(1.101,.26,.013)]:
+            crease=y-height-slope*(a-.095)-.13*z-.012*np.sin(18*x)
+            d+=bell(a-.134,.058)*(.005*bell(crease,width)-.003*bell(crease+.015,width))
+        cuff=.68*a-.73*y+.767
+        d+=arm*bell(a-.259,.061)*(.004*bell(cuff+.042+.24*z,.013)
+                                 -.0025*bell(cuff+.022+.16*z,.01))
         d+=.005*bell(y-1.18,.14)*bell(a-.14,.045)
         d+=.003*bell(.68*a-.73*y+.767,.009)*arm
         neck=np.hypot(x/.085,(z-.015)/.075)
@@ -89,6 +110,12 @@ def sculpt(p, normal, region):
         d+=.0035*bell(y-.5,.072)*np.sin(104*y+28*a+19*z)
         d+=.003*bell(y-.18,.058)*np.sin(143*y+36*a-26*z)
         d+=.003*bell(y-.72,.11)*np.sin(89*a+5*y+7*z)
+        # Diagonal breaks behind the knees and fabric pooling at the boot.
+        knee=y-.46+.29*(a-.10)+.18*z
+        d+=np.clip(-z*21,0,1)*(.005*bell(knee-.027,.016)
+                               -.004*bell(knee,.012)+.005*bell(knee+.035,.015))
+        ankle=y-.16+.19*z+.16*(a-.11)
+        d+=.005*bell(ankle,.012)-.003*bell(ankle+.019,.012)
         d*=np.clip((.93-y)*19,0,1)
         d*=1-.59*np.clip(z*10,0,1)*np.clip((.56-y)*10,0,1)
     return normal*d[:,None]
@@ -213,7 +240,7 @@ for name,path in [('dark','young_african_male/young_darkskinned_male_diffuse.png
     bpy.data.images.remove(texture)
     bpy.data.images.remove(face)
 
-out=ROOT/'docs/rebuild'
+out=ROOT/'docs/kit'
 out.mkdir(exist_ok=True,parents=True)
 # Show the character in material preview with local, packed maps. The game
 # adds the player's selected colours, facial hair, team print and equipment.
@@ -250,6 +277,25 @@ for name in ('shirt','trousers'):
     shader=mat.node_tree.nodes.get('Principled BSDF')
     shader.inputs['Base Color'].default_value=mat.diffuse_color
     shader.inputs['Roughness'].default_value=.78
+    nodes=mat.node_tree.nodes
+    links=mat.node_tree.links
+    weave=nodes.new('ShaderNodeTexImage')
+    weave.image=bpy.data.images.load(str(UI/'b3tex'/'cotton_jersey_nor_gl_1k.jpg'),check_existing=True)
+    weave.image.colorspace_settings.name='Non-Color'
+    if not weave.image.packed_file:
+        weave.image.pack()
+    uv_in=nodes.new('ShaderNodeTexCoord')
+    tile=nodes.new('ShaderNodeVectorMath')
+    tile.operation='SCALE'
+    tile.inputs['Scale'].default_value=4
+    bump=nodes.new('ShaderNodeNormalMap')
+    bump.inputs['Strength'].default_value=.38 if name=='shirt' else .23
+    for i,node in enumerate([bump,weave,tile,uv_in]):
+        node.location=(-360-i*310,-260)
+    links.new(uv_in.outputs['UV'],tile.inputs[0])
+    links.new(tile.outputs[0],weave.inputs['Vector'])
+    links.new(weave.outputs['Color'],bump.inputs['Color'])
+    links.new(bump.outputs['Normal'],shader.inputs['Normal'])
 
 bpy.context.preferences.filepaths.save_version=0
 for screen in bpy.data.screens:

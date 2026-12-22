@@ -965,6 +965,8 @@ tests/             engine, tournament, mode and server tests; run_all.py runs th
 
 ## Data, credits and licences
 
+Featured player faces incorporate [Infinite, 3D Head Scan](https://sketchfab.com/3d-models/head-lee-perry-smith-4d07eb2030db4406bc7eee971d1d3a97) by Lee Perry-Smith / Infinite-Realities, licensed under [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). The [Three.js sample files](https://github.com/mrdoob/three.js/tree/dev/examples/models/gltf/LeePerrySmith) supplied the geometry, colour and normal maps. The game remaps the scan to its own animation mesh, masks the closed eyes and blends pigmentation with player-specific skin. Body and facial proportions also use the [Blender Studio Human Base Meshes](https://www.blender.org/download/demo-files/) library, CC0.
+
 - Ball-by-ball data: [Cricsheet](https://cricsheet.org). Cricsheet's data is made available under the Open Data
   Commons Attribution License; check cricsheet.org for the current terms. Thanks to Cricsheet for an outstanding
   free resource. Cricsheet currently withholds matches involving the Afghanistan men's team; those players are

@@ -1,7 +1,7 @@
 /* Close meshes from scripts/build_tailoring.py. The existing body remains the
    animation and equipment cage, and supplies the distance and shadow passes. */
 const B3TAILOR = (() => {
-  let T, recipe;
+  let T, recipe, hiddenShoe;
   const faces=new Map();
   const cache = new Map(), materials = new WeakMap();
 
@@ -15,6 +15,7 @@ const B3TAILOR = (() => {
       part.pair = new Uint16Array(buffer,base+part.pair,2*n);
       part.delta = new Int16Array(buffer,base+part.delta,3*n);
       part.normal = new Int8Array(buffer,base+part.normal,3*n);
+      if(part.scan!=null) part.scan=new Uint16Array(buffer,base+part.scan,3*n);
       part.index = new Uint16Array(buffer,base+part.index,3*t);
       if (part.pair.some(i=>i>=info.count) || part.index.some(i=>i>=n)) return;
     }
@@ -75,7 +76,14 @@ const B3TAILOR = (() => {
       }
       compactGroups.push([simpleStart,compact.length-simpleStart,g.materialIndex]);
     }
-    return {count, groups, compactGroups, compact:new T.BufferAttribute(count<65536?new Uint16Array(compact):new Uint32Array(compact),1), indices:new T.BufferAttribute(count<65536?new Uint16Array(indices):new Uint32Array(indices),1),
+    let scanUv;
+    const skin=recipe.parts.skin;
+    if(skin?.scan){
+      const coords=new Uint16Array(3*count);
+      coords.set(skin.scan,skin.first*3);
+      scanUv=new T.BufferAttribute(coords,3,true);
+    }
+    return {count, groups, compactGroups, scanUv, compact:new T.BufferAttribute(count<65536?new Uint16Array(compact):new Uint32Array(compact),1), indices:new T.BufferAttribute(count<65536?new Uint16Array(indices):new Uint32Array(indices),1),
       uv:new T.BufferAttribute(U,2),skinIndex:new T.BufferAttribute(J,4),skinWeight:new T.BufferAttribute(W,4)};
   }
 
@@ -99,6 +107,7 @@ const B3TAILOR = (() => {
     }
     geo.setAttribute('position',new T.BufferAttribute(P,3));
     geo.setAttribute('normal',new T.BufferAttribute(N,3));
+    if(common.scanUv) geo.setAttribute('scanUv',common.scanUv);
     for (const name of ['uv','skinIndex','skinWeight']) geo.setAttribute(name,common[name]);
     geo.setIndex(common.indices);
     for(const group of common.groups) geo.addGroup(...group);
@@ -110,24 +119,147 @@ const B3TAILOR = (() => {
     for(const group of common.compactGroups) simple.addGroup(...group);
     geo.compact=simple;
     cache.set(source,geo);
-    if(cache.size>5){
+    if(cache.size>16){
       const [key,old]=cache.entries().next().value;
       old.compact.dispose();old.dispose();cache.delete(key);
     }
     return geo;
   }
 
+  // Uniforms are isolated by role. One shared eye or skin material may be
+  // worn by both players, who look in different directions on the same frame.
+  const roles=new Map();
+  function actor(f) {
+    const role=f.actorKey || f.faceRole;
+    if(!roles.has(role)) roles.set(role,{
+      state:{value:new T.Vector4()}, eye:{value:new T.Vector3()},
+      mats:new WeakMap(), inverse:new T.Matrix4(), local:new T.Vector3()
+    });
+    return roles.get(role);
+  }
+
+  function fitEyes(f,regions) {
+    const geo=f.body.mesh.geometry;
+    const group=geo.groups.find(g=>g.materialIndex===regions.indexOf('lash'));
+    const min=new T.Vector3(Infinity,Infinity,Infinity), max=min.clone().negate();
+    const v=new T.Vector3();
+    for(let i=group.start;i<group.start+group.count;i++){
+      v.fromBufferAttribute(geo.attributes.position,geo.index.array[i]);
+      v.x=Math.abs(v.x);
+      min.min(v);max.max(v);
+    }
+    // Midpoint of the lashes, and the half width of a custom player's eye.
+    return new T.Vector3((min.x+max.x)*.5,(min.y+max.y)*.5,(max.x-min.x)*.5);
+  }
+
+  function expression(role,stage,time,runup,seed) {
+    const bat=role==='bat';
+    const lead=bat ? .63 : .84, shift=(seed%7)*.023;
+    let elapsed=-1, focus=0;
+    if(stage==='ready'){
+      elapsed=(time+(bat?1.43:2.36)+shift)%3.79-.02;
+    } else if(stage==='runup'){
+      elapsed=time-(runup-lead-shift);
+      focus=T.MathUtils.smoothstep(time,runup-.64,runup-.11);
+    } else if(stage==='flight'||stage==='wait') focus=1;
+    else if(stage==='post'){
+      elapsed=(time+3.9-(bat ? .91 : 1.32)-shift)%3.9;
+      focus=1-T.MathUtils.smoothstep(time,.16,.73);
+    }
+    const blink=T.MathUtils.smoothstep(elapsed,0,.059)*(1-T.MathUtils.smoothstep(elapsed,.082,.193));
+    return [blink,focus];
+  }
+
+  function update(f,s) {
+    if(!f.faceRole || !f.body?.tailored) return;
+    const time=s.st==='ready'?s.idleT:s.st==='runup'?s.realT:s.postT;
+    const [blink,focus]=expression(f.faceRole,s.st,time||0,s.runup||0,Number(s.q?.id)||0);
+    const look=f.lookState;
+    look.z=blink;look.w=focus;
+    // During the approach, follow the other player. Only track the ball
+    // once it is in play. Leave the animated head and hand bones untouched.
+    if(s.ballM.visible && (s.st==='flight'||s.st==='post'||s.st==='wait')) f.gazeTarget.copy(s.ballM.position);
+    else {
+      const other=s.figs[f.faceRole==='bat'?'bowl':'bat'];
+      if(other) f.gazeTarget.copy(other.g.position).y+=1.55;
+    }
+  }
+
+  function drive(f,mesh,regions) {
+    const a=actor(f);
+    f.eyeFit ||= fitEyes(f,regions);
+    f.lookState ||= new T.Vector4(0,0,0,0);
+    f.gazeTarget ||= new T.Vector3();
+    // The renderer has updated the pose hierarchy by this point. Read the
+    // target in skull coordinates, limiting rotation at the socket edges.
+    mesh.onBeforeRender=()=>{
+      const local=a.local.copy(f.gazeTarget).applyMatrix4(a.inverse.copy(f.faceFrame.matrixWorld).invert());
+      const dist=Math.max(.35,local.length());
+      const horizontal=local.x/dist, vertical=(local.y+.016)/dist;
+      const weight=T.MathUtils.smoothstep(local.z/dist,-.25,.25);
+      f.lookState.x=T.MathUtils.clamp(horizontal,-.34,.34)*weight;
+      f.lookState.y=T.MathUtils.clamp(vertical,-.25,.19)*weight;
+      a.state.value.copy(f.lookState);
+      a.eye.value.copy(f.eyeFit);
+    };
+  }
+
+  const motionVS=`
+    uniform vec4 gaze;
+    uniform vec3 eyeFit;
+  `;
+  const lids=`
+    float eyeX=(abs(position.x)-eyeFit.x)/eyeFit.z;
+    float eyeY=position.y-eyeFit.y;
+    float reach=(1.-smoothstep(.72,1.15,abs(eyeX)))*smoothstep(.111,.131,position.z);
+    float upper=smoothstep(-.0016,.0012,eyeY);
+    float closed=-.0024+.0023*eyeX*eyeX;
+    float lid=reach*(1.-smoothstep(.006,.014,abs(eyeY)));
+    float amt=gaze.z+.075*gaze.w*(1.-gaze.z);
+    transformed.y+=lid*(closed-eyeY)*amt;
+    transformed.z+=lid*amt*(.0034+.001*upper);
+    float browArea=reach*smoothstep(.004,.010,eyeY)*(1.-smoothstep(.017,.029,eyeY));
+    transformed.y-=.0018*browArea*gaze.w;
+    transformed.x-=sign(position.x)*.0013*browArea*gaze.w;
+  `;
+
+  function animateShader(sh,region,a) {
+    sh.uniforms.gaze=a.state;
+    sh.uniforms.eyeFit=a.eye;
+    sh.vertexShader=motionVS+sh.vertexShader;
+    if(region==='eye'){
+      // Shift both the sampled iris and the procedural corneal reflection.
+      sh.vertexShader=sh.vertexShader.replace('#include <uv_vertex>',`
+        #include <uv_vertex>
+        #ifdef USE_MAP
+          vMapUv-=gaze.xy*vec2(.19,.155);
+        #endif`);
+    } else {
+      sh.vertexShader=sh.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n'+lids);
+    }
+  }
+
   function detail(f,level,regions,compact) {
     if (!recipe || !f.trim || f.body.mesh.geometry.attributes.position.count!==recipe.count) return false;
     const bd=f.body, m=bd.mesh;
-    if(level===1 || level===0) bd.tailored ||= m.material.map((mat,i)=>finish(mat,regions[i]));
-    if(level===1) bd.lo.material=bd.tailored;
+    if(level===1 || level===0) bd.tailored ||= m.material.map((mat,i)=>finish(mat,regions[i],actor(f)));
+    if(level===1) {
+      bd.lo.material=bd.tailored;
+      if(!bd.lo.userData.gaze) { drive(f,bd.lo,regions); bd.lo.userData.gaze=true; }
+    }
     if (level===0 && !bd.close && m.geometry.attributes.position.count===recipe.count) {
-      const mats=bd.tailored;
+      // Replace the shoe only on the close mesh where the new kit is drawn.
       bd.refined=geometry(m.geometry,regions);
+      const mats=bd.tailored.slice();
+      if(bd.refined.attributes.scanUv){
+        const i=regions.indexOf('skin');
+        mats[i]=scanned(mats[i]);
+      }
+      if(f.matchKit) mats[regions.indexOf('shoe')]=hiddenShoe ||= new T.MeshBasicMaterial({visible:false});
       const o=bd.close=new T.SkinnedMesh(bd.refined,mats);
       o.bind(m.skeleton,m.bindMatrix);
       B3BODY.cullRound(o);
+      drive(f,o,regions);
       m.parent.add(o);
     }
     if (bd.close) {
@@ -150,9 +282,11 @@ const B3TAILOR = (() => {
     float lines=smoothstep(.12,.17,fract(wave*24.))*(1.-smoothstep(.68,.75,fract(wave*24.)));
     vec3 col=dye*mix(.57,1.14,smoothstep(.98,1.33,y));
     col*=1.-.135*lines*(1.-smoothstep(1.15,1.3,y));
-    if (side<.054 && x>.094 && y<1.29) {
+    float vent=side+.019*sin(12.*(y-1.07));
+    if (vent<.069 && x>.094 && y<1.29) {
       col=mix(ink,dye,.24);
-      if(side>.047) col=kAccent;
+      if(vent>.050) col=kAccent;
+      if(abs(vent-.047)<.002) col=mix(kAccent,vec3(1.),.68);
     }
     // Raglan shoulders and two fine seams running down the sleeves.
     float cut=shoulder-.032*smoothstep(.115,.24,x);
@@ -168,10 +302,13 @@ const B3TAILOR = (() => {
       if (abs(cuff+.783)<.002) col=kText;
       if (abs(cuff+.735)<.0022) col=ink;
     }
-    if(y>1.372 && collar<1.26) {
-      col=ink*(1.+.16*cos(420.*x));
-      if(abs(collar-1.19)<.03) col=kAccent;
-      if(abs(collar-1.10)<.02) col=vec3(.88,.63,.24);
+    // Continue the polo facing into the neck under the folded flaps.
+    // Its narrow centre stays clear of the badge and chest lettering.
+    if(y>1.372 && collar<1.24) col=ink*(1.+.11*cos(420.*x));
+    if(p.z>.067 && y>1.361 && x<.011+.021*smoothstep(1.401,1.438,y)) {
+      col=ink*(1.+.27*smoothstep(.008,.010,x));
+      float button=length(vec2(x,abs(y-1.393)-.015));
+      col=mix(col,vec3(.76,.78,.73),1.-smoothstep(.0028,.0044,button));
     }
     if(n.z<-.25 && p.z<-.02 && x<.16 && y>1.1 && y<1.42){
       vec4 label=texture2D(kTex,vec2((.5-p.x/.32)*.5,(y-1.1)/.32));
@@ -190,22 +327,53 @@ const B3TAILOR = (() => {
       float crest=y-abs(p.x+.082)*.56;
       if(abs(p.x+.082)<.018 && (abs(crest-1.339)<.0028 || abs(crest-1.349)<.0028)) col=kText;
     }
-    float grain=cos(1100.*(p.x+p.z))*cos(1060.*p.y);
-    col*=1.+.055*grain*(1.-smoothstep(.001,.004,fwidth(p.y)));
+    // Raised edge along the stitched raglan panel.
+    float seam=cut-1.456;
+    float stitch=1.-smoothstep(.001,.003,abs(seam));
+    col*=1.+.18*stitch-.24*(1.-smoothstep(.001,.004,abs(seam+.004)));
     diffuseColor.rgb=col;`;
+  // The umpire wears a neutral polo, with piping and a small
+  // embroidered pocket mark in place of the team sponsors.
+  const official = `
+    vec3 p=vRest;
+    float x=abs(p.x),y=p.y;
+    vec3 navy=vec3(.015,.031,.051);
+    float cuff=.68*x-.73*y;
+    vec3 cloth=diffuseColor.rgb*(.87+.10*smoothstep(1.,1.36,y));
+    if(x>.21 && y>1.15 && cuff>-.791) cloth=navy;
+    if(x>.21 && y>1.15 && abs(cuff+.781)<.002) cloth=vec3(.7,.55,.26);
+    if(y>1.39 && length(vec2(x,p.z-.014))<.099) cloth=navy;
+    if(p.z>.065 && y>1.34 && x<.012){
+      cloth=navy;
+      if(length(vec2(x,abs(y-1.38)-.016))<.0036) cloth=vec3(.87);
+    }
+    if(p.z>.07 && abs(p.x-.084)<.039 && y>1.24 && y<1.329){
+      if(abs(y-1.319)<.003) cloth=navy;
+      if(abs(p.x-.084)<.031 && y<1.313 && y>1.282){
+        vec4 mark=texture2D(kFront,vec2((p.x-.084)/.062+.5,(y-1.282)/.031));
+        cloth=mix(cloth,mark.rgb,mark.a);
+      }
+    }
+    diffuseColor.rgb=cloth;`;
   const trousers = `
     vec3 p=vRest, n=normalize(vRestN);
     float edge=abs(n.z+.08);
     if(n.x*sign(p.x)>.65 && p.y>.135){
       float width=.14+.13*smoothstep(.32,.86,p.y);
-      if(edge<width) diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.005,.012,.025),.73);
+      float panel=width+.055*sin(9.*p.y+1.6);
+      if(edge<panel) diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.005,.012,.025),.73);
+      if(abs(edge-panel)<.014) diffuseColor.rgb=mix(kAccent,vec3(1.),.42);
+      if(edge<panel && p.y>.47 && p.y<.74) diffuseColor.rgb*=.84+.16*smoothstep(.3,.4,fract(39.*p.y-2.*edge));
       if(abs(edge-width)<.035) diffuseColor.rgb=kAccent;
       if(edge<.05) diffuseColor.rgb=mix(diffuseColor.rgb,kAccent,.52);
     }
     diffuseColor.rgb*=.8+.2*smoothstep(.12,.8,p.y);`;
 
   const face = `
+    // The head moves vertically with player shape keys. Anchor the paint
+    // to the eye line in the same bind space as the eyelids.
     vec3 p=vRest;
+    p.y+=1.610-eyeFit.y;
     float x=abs(p.x), y=p.y, z=p.z;
     #ifdef USE_MAP
       vec2 faceUv=(vMapUv-vec2(.75,.375))*4.;
@@ -230,17 +398,117 @@ const B3TAILOR = (() => {
       vec2 grainUV=vec2(p.x+p.z*.56,y+p.z*.36)*770.;
       float noise=fract(sin(dot(floor(grainUV),vec2(12.9898,78.233)))*43758.5453);
       float fine=1.-smoothstep(.4,1.6,length(fwidth(grainUV)));
-      float line=1.551+.058*smoothstep(.018,.074,x);
+      float line=1.551+.045*smoothstep(.018,.074,x);
+      // Short, directional sideburn and jaw strands in rest coordinates.
+      // Wrap around the jaw so the grain cannot stretch into stripes
+      // where the cheek turns away from a frontal projection.
+      vec2 strandUv=vec2(.078*atan(x,z-.045)+.18*y,y-.22*z)*vec2(1650.,900.);
+      float strandFade=1.-smoothstep(.55,1.5,length(fwidth(strandUv)));
+      float strand=fract(sin(dot(floor(strandUv),vec2(19.83,41.7)))*27621.);
+      float sideburn=smoothstep(.061,.076,x)*smoothstep(1.562,1.612,y)*(1.-smoothstep(.079,.107,z));
+      skinTone=mix(skinTone,kAccent,sideburn*kText.r*(.53+.16*(strand-.5)*strandFade));
       float jaw=(1.-smoothstep(line-.006,line+.012,y))*smoothstep(1.468,1.51,y);
       float moustache=smoothstep(1.546,1.559,y)*(1.-smoothstep(1.558,1.567,y))*(1.-smoothstep(.019,.031,x));
       float beard=max(max(jaw,temple),moustache)*(1.-lip)*smoothstep(.058,.091,z);
-      float amount=clamp(beard*kText.r*(1.08+.21*chin+fine*(noise-.5)*.68),0.,.94);
-      diffuseColor.rgb=mix(skinTone*(1.+.11*(noise-.5)*fine), kAccent*.7+skinTone*.08,amount);
+      // Feather the beard along the jaw, with shorter hairs near the lip
+      // and a soft transition into the scanned follicle detail.
+      float density=smoothstep(.03,.98,kText.r);
+      float hairs=smoothstep(.22,.78,.65*strand+.35*noise);
+      float amount=clamp(beard*density*(.70+.13*chin+strandFade*(hairs-.5)*.25),0.,.87);
+      diffuseColor.rgb=mix(skinTone*(1.+.07*(noise-.5)*fine), kAccent*.68+skinTone*.13,amount);
     }`;
 
-  function finish(base,region) {
-    if(!['shirt','trousers','skin','eye','hair'].includes(region)) return base;
-    if(materials.has(base)) return materials.get(base);
+  // One CC0 Poly Haven Cotton Jersey normal map for both uniforms.
+  // Keep the baked garment folds, layering detail in the same tangent frame.
+  const fabrics=[0,1].map(()=>({knit:{value:null},knitReady:{value:false}}));
+  function fabric(sh,shirt) {
+    const {knit,knitReady}=fabrics[shirt?1:0];
+    if(!knit.value) {
+      knit.value=new T.TextureLoader().load('/ui/b3tex/'+(shirt?'cotton_jersey':'bi_stretch')+'_nor_gl_1k.jpg',tex=>{
+        tex.wrapS=tex.wrapT=T.RepeatWrapping;
+        tex.needsUpdate=true;
+        knitReady.value=true;
+      });
+    }
+    sh.uniforms.knit=knit;
+    sh.uniforms.knitReady=knitReady;
+    sh.fragmentShader='uniform sampler2D knit; uniform bool knitReady;\n'+sh.fragmentShader.replace(
+      '#include <normal_fragment_maps>',`
+      #include <normal_fragment_maps>
+      #ifdef USE_NORMALMAP_TANGENTSPACE
+        if(knitReady){
+          vec2 weaveUV=vNormalMapUv*4.;
+          vec2 thread=texture2D(knit,weaveUV).xy*2.-1.;
+          float detail=1.-smoothstep(.004,.019,length(fwidth(weaveUV)));
+          normal=normalize(normal+tbn*vec3(thread*detail*${shirt?'.38':'.23'},0.));
+        }
+      #endif`);
+  }
+
+  // Infinite 3D Head Scan by Lee Perry-Smith, CC BY 3.0. The fitter
+  // registers both maps in rest space. Live eye and lip boundaries stay
+  // on the player's original animated surface.
+  const scanMats=new WeakMap();
+  const scanMaps={scanColour:{value:null},scanNormal:{value:null},scanReady:{value:false}};
+  function scanned(base) {
+    if(scanMats.has(base)) return scanMats.get(base);
+    if(!scanMaps.scanColour.value){
+      let loaded=0;
+      for(const [key,file] of [['scanColour','colour'],['scanNormal','normal']]){
+        scanMaps[key].value=new T.TextureLoader().load('/ui/b3tex/scan-'+file+'.jpg',tex=>{
+          tex.flipY=false;
+          tex.anisotropy=4;
+          tex.needsUpdate=true;
+          scanMaps.scanReady.value=++loaded===2;
+        });
+      }
+    }
+    const m=base.clone();
+    m.onBeforeCompile=(sh,renderer)=>{
+      base.onBeforeCompile(sh,renderer);
+      Object.assign(sh.uniforms,scanMaps);
+      sh.vertexShader='attribute vec3 scanUv; varying vec3 vScan;\n'+sh.vertexShader.replace(
+        '#include <begin_vertex>','vScan=scanUv;\n#include <begin_vertex>');
+      sh.fragmentShader='varying vec3 vScan; uniform sampler2D scanColour,scanNormal; uniform bool scanReady;\n'+sh.fragmentShader;
+      sh.fragmentShader=sh.fragmentShader.replace('vec3 skinTone=diffuseColor.rgb;',`
+        vec3 skinTone=diffuseColor.rgb;
+        if(scanReady && vScan.z>.01){
+          vec2 st=vScan.xy;
+          vec3 tone=texture2D(scanColour,st).rgb;
+          // Exclude the donor's closed eyes and eyebrow hairs. Use
+          // relative pigmentation to preserve each player's complexion.
+          float eyes=length((vec2(abs(st.x-.5),st.y)-vec2(.073,.282))/vec2(.084,.052));
+          float mask=vScan.z*smoothstep(.80,1.14,eyes);
+          // Do not stamp a beard onto clean-shaven player records.
+          mask*=1.-(1.-smoothstep(.0,.5,kText.r))*smoothstep(.35,.48,st.y);
+          vec3 ratio=clamp(tone/vec3(.83,.669,.61),.52,1.24);
+          skinTone*=mix(vec3(1.),ratio*ratio,.48*mask);
+        }
+      `);
+      sh.fragmentShader=sh.fragmentShader.replace('#include <normal_fragment_maps>',`
+        #include <normal_fragment_maps>
+        vec3 dpX=dFdx(-vViewPosition),dpY=dFdy(-vViewPosition);
+        vec2 dsX=dFdx(vScan.xy), dsY=dFdy(vScan.xy);
+        if(scanReady && vScan.z>.01){
+          vec3 rX=cross(dpY,normal),rY=cross(normal,dpX);
+          vec3 tangent=rX*dsX.x+rY*dsY.x;
+          vec3 bitangent=rX*dsX.y+rY*dsY.y;
+          float scale=inversesqrt(max(1e-14,max(dot(tangent,tangent),dot(bitangent,bitangent))));
+          vec2 fine=texture2D(scanNormal,vScan.xy).xy*2.-1.;
+          normal=normalize(normal+.25*vScan.z*scale*(fine.x*tangent-fine.y*bitangent));
+        }
+      `);
+    };
+    m.customProgramCacheKey=()=>base.customProgramCacheKey()+'-scan1';
+    scanMats.set(base,m);
+    return m;
+  }
+
+  function finish(base,region,a) {
+    const facial=['skin','eye','brow','lash'].includes(region);
+    if(!facial && !['shirt','trousers','hair'].includes(region)) return base;
+    const pool=facial?a.mats:materials;
+    if(pool.has(base)) return pool.get(base);
     const m=base.clone();
     if(region==='shirt'||region==='trousers'){
       m.normalScale.setScalar(.45);
@@ -273,6 +541,9 @@ const B3TAILOR = (() => {
     }
     m.onBeforeCompile=(sh,renderer)=>{
       base.onBeforeCompile(sh,renderer);
+      if(region==='shirt'||region==='trousers') fabric(sh,region==='shirt');
+      if(facial) animateShader(sh,region,a);
+      if(region==='brow'||region==='lash') return;
       if(region==='eye'){
         sh.fragmentShader=sh.fragmentShader.replace('#include <opaque_fragment>',`
           float glint=0.;
@@ -300,7 +571,9 @@ const B3TAILOR = (() => {
           float templeLine=1.612+.046*smoothstep(.072,.117,scalp.z);
           float fade=smoothstep(templeLine-.004,templeLine+.027,scalp.y);
           diffuseColor.a*=clamp(fade+.27*(cutNoise-.5),0.,1.);
-          diffuseColor.rgb*=.10+.20*cutNoise;`);
+          float grain=sin(1760.*(scalp.x+.32*scalp.z)+32.*sin(24.*scalp.y));
+          float strands=1.-smoothstep(.00045,.0028,length(fwidth(scalp)));
+          diffuseColor.rgb*=.17+.09*fade+strands*(.11*(cutNoise-.5)+.05*grain);`);
         return;
       }
       if(region==='skin' && !sh.uniforms.kText){
@@ -312,19 +585,19 @@ const B3TAILOR = (() => {
       if(region==='skin'){
         sh.uniforms.portrait=portrait?.map || {value:base.map};
         sh.uniforms.portraitReady=portrait?.ready || {value:false};
-        sh.fragmentShader='uniform sampler2D portrait; uniform bool portraitReady;\n'+sh.fragmentShader;
+        sh.fragmentShader='uniform vec3 eyeFit; uniform sampler2D portrait; uniform bool portraitReady;\n'+sh.fragmentShader;
       }
-      const brush=region==='shirt'?jersey:region==='trousers'?trousers:face;
+      const brush=region==='shirt'?(base.userData.official?official:jersey):region==='trousers'?trousers:face;
       sh.fragmentShader=sh.fragmentShader.replace(/#include <color_fragment>[\s\S]*?#include <alphamap_fragment>/,
         '#include <color_fragment>\n'+brush+'\n#include <alphamap_fragment>');
       if(region==='skin') sh.fragmentShader=sh.fragmentShader.replace('#include <opaque_fragment>',`
         outgoingLight += diffuseColor.rgb * vec3(.12,.105,.1);
         #include <opaque_fragment>`);
     };
-    m.customProgramCacheKey=()=> 'match-close-'+region+'-'+base.customProgramCacheKey();
-    materials.set(base,m);
+    m.customProgramCacheKey=()=> 'match-close-'+(base.userData.official?'official-':'')+region+'-'+base.customProgramCacheKey();
+    pool.set(base,m);
     return m;
   }
 
-  return {load,detail};
+  return {load,detail,update};
 })();

@@ -44,35 +44,60 @@ const B3PAINT = (() => {
     }
     g.globalAlpha = 1;
   }
-  /* the outfield as on television: mown in bold stripes along the pitch (they run away from the batter's camera
-     to the sightscreen) with fainter ones across, the square a shade paler, the fielding circle painted in white
+  // Resample small seeded luminance fields into the albedo once. Independent
+  // streams keep the same soil underneath the accumulating footmarks.
+  function mottling(g,w,h,nx,ny,strength,seed) {
+    const c=document.createElement('canvas'), r=rng(seed);
+    c.width=nx; c.height=ny;
+    const ctx=c.getContext('2d'), im=ctx.createImageData(nx,ny);
+    for(let i=0;i<im.data.length;i+=4) {
+      const v=Math.floor(256*r());
+      im.data[i]=im.data[i+1]=im.data[i+2]=v; im.data[i+3]=255;
+    }
+    ctx.putImageData(im,0,0);
+    g.save(); g.globalCompositeOperation='overlay'; g.globalAlpha=strength;
+    g.drawImage(c,0,0,w,h); g.restore();
+  }
+  /* the outfield as on television: mown in diagonal stripes with fainter ones across, the square a shade paler, the fielding circle painted in white
      dashes (30 yards from each set of stumps, joined by straight lines), wear and grain. 2048 px over 158 m: about
      13 px a metre. The blades up close are a separate tiled bump map (grassBump). */
   function grassTex(R) {
     return canvasTex(2048, 2048, (g, w, h) => {
       const r = rng('grass'), px = w / (2 * R);              // canvas pixels per metre
       const cx = x => w / 2 + x * px, cz = z => h / 2 + (z - BP.CENTRE_Z) * px;   // canvas top = the bowler's end
-      g.fillStyle = '#377d4c'; g.fillRect(0, 0, w, h);
+      g.fillStyle = '#397539'; g.fillRect(0, 0, w, h);
       // Diagonal return passes of the mower. Paint the square separately
       // in pitch coordinates so its six spare wickets stay parallel to play.
       g.save(); g.translate(w/2, h/2); g.rotate(0.49);
       const band = 5.6 * px;
       for (let i = -18; i < 18; i++) {
-        g.fillStyle = i % 2 ? '#e4ef9220' : '#0129180d';
+        g.fillStyle = i % 2 ? '#dbef8521' : '#0129180d';
         g.fillRect(i*band, -h, band, 2*h);
-        g.fillStyle = i % 2 ? '#eee68714' : '#202e1508';
+        g.fillStyle = i % 2 ? '#eee6870f' : '#202e1508';
         g.fillRect(-w, i*band, 2*w, band);
       }
       g.restore();
       const shade = g.createRadialGradient(w/2,h/2,0,w/2,h/2,w/2);
       shade.addColorStop(0, '#cec85b17'); shade.addColorStop(0.73, '#efde7b07'); shade.addColorStop(1, '#09223766');
       g.fillStyle = shade; g.fillRect(0,0,w,h);
-      g.fillStyle = '#849946a8'; g.fillRect(cx(-11.6), h/2-13*px, 23.2*px, 26*px);
-      const strips = ['#72904c','#a7a368','#829450',null,'#ada16b','#81944a','#73904b'];
+      g.fillStyle = '#7f9347b8'; g.fillRect(cx(-11.6), h/2-13*px, 23.2*px, 26*px);
+      const strips = ['#658746','#9a925a','#708746',null,'#998a54','#788c43','#65863f'];
       strips.forEach((color,i) => {
         if (!color) return;
         const x = cx((i-3)*3.05), y = h/2-12*px, d = 1.525*px;
-        g.fillStyle = color; g.fillRect(x-d,y,2*d,24*px);
+        const strip=g.createLinearGradient(x-d,0,x+d,0);
+        strip.addColorStop(0,color+'44'); strip.addColorStop(.07,color);
+        strip.addColorStop(.93,color); strip.addColorStop(1,color+'44');
+        g.fillStyle=strip; g.fillRect(x-d,y,2*d,24*px);
+        // The roller leaves long seams. Grass returns unevenly on rested wickets.
+        for(let j=0;j<65;j++){
+          g.fillStyle=r()<.5?'#2437170b':'#f5d9890c';
+          g.fillRect(x+(r()*2-1)*d,y+r()*6*px,.5+r()*2,(10+r()*8)*px);
+        }
+        g.save(); g.translate(x-d,y);
+        mottling(g,2*d,24*px,8,25,.082,'regrowth'+i);
+        mottling(g,2*d,24*px,25,200,.07,'clumps'+i);
+        g.restore();
         for (let j=0; j<1400; j++) {
           g.fillStyle = r()<0.55 ? '#36462118' : '#f9d9971d';
           g.fillRect(x+(r()*2-1)*d,y+r()*23.8*px,r()*2,1+r()*5);
@@ -89,6 +114,8 @@ const B3PAINT = (() => {
         }
       });
       blotches(g,w,h,2200,32,['#96ac4e55','#29452a55'],0.18,r);
+      mottling(g,w,h,85,85,.052,"drainage");
+      mottling(g,w,h,590,590,.066,"sward");
       // the fielding circle: 27.43 m from each middle stump, the two halves joined; a dash every 2 m
       const C = 27.43, zA = 0, zB = -BP.PITCH_LEN, pts = [];
       for (let a = -90; a <= 90; a += 4.2) pts.push([C * Math.sin(a * D2R), zA + C * Math.cos(a * D2R)]);
@@ -120,6 +147,26 @@ const B3PAINT = (() => {
       g.fillStyle = lg; g.fillRect(0, 0, w, h);
       blotches(g, w, h, 260, 16, ['rgba(120,100,60,0.5)', 'rgba(235,225,190,0.5)', `rgba(110,150,70,${L.grass})`], 0.22, r);
       if (L.grass > 0.5) blotches(g, w, h, 500, 9, ['rgba(90,140,60,0.55)', 'rgba(120,160,80,0.5)'], 0.3, r);       // a green top
+      // Rolled clay, variable grass cover, and darker compacted ends.
+      g.fillStyle='#70432230'; g.fillRect(0,0,w,h);
+      mottling(g,w,h,8,34,.12,'clay');
+      mottling(g,w,h,38,146,.103,'loam');
+      mottling(g,w,h,110,760,.115,'grit');
+      const roller=rng('rolled');
+      for(let j=0;j<130;j++){
+        g.fillStyle=roller()<.5?'#663e180c':'#fff4ce10';
+        g.fillRect(roller()*w,roller()*h*.7,1+roller()*4,h*(.14+roller()*.4));
+      }
+      for(const sign of [-1,1]){
+        const end=BP.CENTRE_Z+sign*BP.PITCH_LEN/2;
+        for(const [x,z,a,b] of [[0,1,.65,.67],[sign*.48,2.12,.39,1.06],[-sign*.83,2.5,.29,.66]]){
+          g.save(); g.translate(cx(x),cz(end-sign*z)); g.scale(px*a,py*b);
+          const dirt=g.createRadialGradient(0,0,0,0,0,1);
+          dirt.addColorStop(0,'#714221'); dirt.addColorStop(1,'#71422100');
+          g.globalAlpha=.32+.35*wear; g.fillStyle=dirt; g.fillRect(-1,-1,2,2);
+          g.restore();
+        }
+      }
       // Fine longitudinal stubble and a feathered, less rolled edge.
       for (let i=0; i<24000; i++) {
         const x = r()*w, y = r()*h, edge = Math.pow(Math.abs(2*x/w-1), 5);
@@ -143,11 +190,11 @@ const B3PAINT = (() => {
       g.lineWidth = 1;
       g.strokeStyle = kind === 'dry' ? 'rgba(85,65,40,0.45)' : 'rgba(95,75,45,0.35)';
       for (let i = 0; i < L.cracks * (1 + wear); i++) {
-        let x = w * (0.2 + 0.6 * r()), y = r() * h, a = (r() - 0.5) * 1.2; g.beginPath(); g.moveTo(x, y);
+        let x = w * (0.07 + 0.86 * r()), y = r() * h, a = (r() - 0.5) * 1.2; g.beginPath(); g.moveTo(x, y);
         for (let k = 0; k < 5; k++) { a += (r() - 0.5) * 0.7; x += Math.sin(a) * 9; y += Math.cos(a) * 9; g.lineTo(x, y); }
         g.stroke();
       }
-      speckle(g, w, h, 41, r);
+      speckle(g, w, h, 48, r);
     });
   }
   /* the sky: zenith blue to a pale horizon, soft clouds (an equirectangular map on a big sphere) */
@@ -196,67 +243,59 @@ const B3PAINT = (() => {
     t.anisotropy = 1;
     return t;
   }
-  /* rows of spectators: seats, then people in a spread of shirt colours, each drawn as a person, not a block (seen
-     close up in the replays and the TV camera): rounded shoulders lit from above and shaded below, a head with
-     hair, now and then a cap, a sun hat or a child, some with an arm or both raised, an empty seat now and then.
-     True to size on the stands (12 repeats round the ground: about 44 px a metre across, 21 down the slope), so
-     each person is drawn in a frame squashed to half height; rows of 0.85 m, the heads over the row behind (drawn
-     back to front). */
+  // Two aligned poses per seat. Transparent padding lets adjacent rows
+  // overlap without drawing rectangular cutouts over the spectators behind.
   function crowdTex() {
-    return canvasTex(2048, 512, (g, w, h) => {
-      const r = rng('crowd'), rows = 28, rh = h / rows, sy = 0.5;
-      const shirts = ['#9c4a4a', '#b89a52', '#3d5f99', '#c9c9c4', '#4f8a58', '#6f5690', '#b57240', '#2b2f3a', '#3f8794', '#2f3a52', '#c9c9c4', '#2b2f3a',
-        '#d8d2c0', '#a33b5c', '#e0a33a', '#1f6f8b'];
-      const skins = ['#e2b896', '#c99470', '#a5714c', '#7d4e33', '#563622'], hairs = ['#1b1612', '#2b211a', '#4a3524', '#6b6058', '#120f0d', '#8a6a44'];
-      const aisle = 512, aw = 36;
-      const shade = (c, k) => { const v = new T.Color(c); v.multiplyScalar(k); return '#' + v.getHexString(); }, grads = {};
-      for (let row = 0; row < rows; row++) {
-        const y = row * rh;
-        g.fillStyle = row % 2 ? '#2f3642' : '#2b313c'; g.fillRect(0, y, w, rh);
-        g.fillStyle = '#20252d'; g.fillRect(0, y + rh - 2, w, 2);
+    return canvasTex(1024,2048,g=>{
+      const r=rng('meridian seats');
+      const pick=a=>a[Math.floor(r()*a.length)];
+      const shirts=['#337cc6','#1858a2','#166e83','#4396c3','#e4a53c','#ffd363','#efeee4','#e6e1d5','#a44249','#436454','#c66338','#292e41'];
+      function stroke(c,w,...pts){
+        g.strokeStyle=c;g.lineWidth=w;g.lineCap='round';g.lineJoin='round';
+        g.beginPath();g.moveTo(...pts[0]);for(const p of pts.slice(1))g.lineTo(...p);g.stroke();
       }
-      for (let row = 0; row < rows; row++) {
-        const base = ((row + 1) * rh - 2) / sy;                           // the row's front edge, in the squashed frame
-        g.setTransform(1, 0, 0, sy, 0, 0);
-        for (let x = 4 + r() * 10; x < w; x += 21 + r() * 7) {
-          if (x % aisle < aw + 10) continue;                                 // the steps
-          if (r() < 0.13) { g.fillStyle = '#3c4452'; g.fillRect(x, base - 16, 18, 14); continue; }   // an empty seat
-          const kid = r() < 0.08, s = kid ? 0.72 : 0.9 + 0.2 * r(), bw = 20 * s, cx = x + 10, top = base - 24 * s;
-          const sh = shirts[Math.floor(r() * shirts.length)], sk = skins[Math.floor(r() * skins.length)];
-          const up = r() < 0.07 ? (r() < 0.5 ? 2 : 1) : 0;                   // an arm or both raised
-          if (up) {
-            g.strokeStyle = sh; g.lineWidth = 5 * s; g.lineCap = 'round';
-            for (const k of up === 2 ? [1, -1] : [1]) {
-              g.beginPath(); g.moveTo(cx + k * bw * 0.38, top + 4); g.lineTo(cx + k * bw * 0.62, top - 22 * s); g.stroke();
-              g.fillStyle = sk; g.beginPath(); g.arc(cx + k * bw * 0.62, top - 24 * s, 2.8 * s, 0, Math.PI * 2); g.fill();
-            }
+      function oval(c,x,y,a,b){
+        g.fillStyle=c;g.beginPath();g.ellipse(x,y,a,b,0,0,2*Math.PI);g.fill();
+      }
+      for(let i=0;i<128;i++){
+        const skin=pick(['#e9b88f','#ca8960','#ad704b','#8f573b','#674332']);
+        const shirt=pick(shirts),hair=pick(['#261c19','#151616','#332619','#594633']);
+        const cap=r()<.36, long=r()<.21, lean=r()*6-3, wide=11+r()*4;
+        const type=i%5;
+        for(let pose=0;pose<2;pose++){
+          g.save();g.translate(i%16*64+32,(Math.floor(i/16)+pose*8)*128);
+          // Seat, legs and a shaded torso
+          stroke('#204562',9,[-15,118],[-15,94],[15,94],[15,118]);
+          const bottom=pose?90:108, top=bottom-32;
+          for(const side of [-1,1]){
+            stroke('#202838',12,[side*7,bottom-3],[side*10,107],[side*10,125]);
+            stroke('#455068',4,[side*7,106],[side*10,111]);
           }
-          // the body: rounded shoulders, lighter on top, darker into the seat
-          const gk = row + sh;                                               // (one gradient per row and colour)
-          if (!grads[gk]) { const gr = g.createLinearGradient(0, base - 24, 0, base); gr.addColorStop(0, shade(sh, 1.15)); gr.addColorStop(0.45, sh); gr.addColorStop(1, shade(sh, 0.5)); grads[gk] = gr; }
-          g.fillStyle = grads[gk]; g.beginPath();
-          g.moveTo(cx - bw / 2, base); g.lineTo(cx - bw / 2, top + 6 * s);
-          g.quadraticCurveTo(cx - bw / 2, top, cx - bw / 4, top); g.lineTo(cx + bw / 4, top);
-          g.quadraticCurveTo(cx + bw / 2, top, cx + bw / 2, top + 6 * s); g.lineTo(cx + bw / 2, base); g.closePath(); g.fill();
-          // the head and hair (or a cap, or a sun hat), the side of the face away from the light shaded
-          const hr = 6.2 * s, hy = top - hr * 0.9;
-          g.fillStyle = sk; g.beginPath(); g.arc(cx, hy, hr, 0, Math.PI * 2); g.fill();
-          g.fillStyle = 'rgba(0,0,0,0.12)'; g.beginPath(); g.arc(cx, hy, hr, -Math.PI * 0.35, Math.PI * 0.65); g.fill();
-          const hat = r();
-          if (hat < 0.12) { g.fillStyle = shirts[Math.floor(r() * shirts.length)]; g.beginPath(); g.arc(cx, hy - hr * 0.15, hr * 1.04, Math.PI, 0); g.fill(); g.fillRect(cx - hr, hy - hr * 0.25, hr * 2.5, 2.4); }
-          else if (hat < 0.17) { g.fillStyle = '#e8e2cf'; g.fillRect(cx - hr * 1.7, hy - hr * 0.4, hr * 3.4, 2.6); g.beginPath(); g.arc(cx, hy - hr * 0.35, hr * 0.95, Math.PI, 0); g.fill(); }
-          else { g.fillStyle = hairs[Math.floor(r() * hairs.length)]; g.beginPath(); g.arc(cx, hy, hr * 1.04, Math.PI * 1.12, Math.PI * 1.88); g.fill(); }   // a cap of hair over the top
+          const grad=g.createLinearGradient(0,top,0,bottom);
+          grad.addColorStop(0,shirt);grad.addColorStop(1,'#263044');
+          stroke(grad,wide*2,[0,bottom-8],[lean,top+6]);
+          if(i%3===0)stroke('#ffffff99',3,[-9,top+8],[10,top+8]);
+          for(const side of [-1,1]){
+            const up=pose&&(type!==1||side===1);
+            const elbow=[side*(up?23:18),top+(up?-10:14)];
+            const hand=up?[side*(type===2?7:20),top-31]:[side*7,top+22];
+            stroke(skin,6,elbow,hand);oval(skin,...hand,3.7,4.4);
+            stroke(shirt,10,[lean+side*(wide-3),top+1],elbow);
+          }
+          if(pose&&type===3)stroke(shirt,8,[-25,top-32],[25,top-32]);
+          oval(hair,lean,top-11,9,long?15:10);
+          oval(skin,lean,top-9,7,9);
+          oval(cap?shirt:hair,lean,top-16,8.7,5);
+          stroke('#251d1b',1.35,[lean-4,top-10],[lean-2,top-10]);
+          stroke('#251d1b',1.35,[lean+2,top-10],[lean+4,top-10]);
+          stroke('#723d31',1.35,[lean-2,top-5],[lean+2,top-5]);
+          if(i%7===1)stroke('#f0d070',2,[lean-8,top+3],[lean,top+9],[lean+8,top+3]);
+          if(cap)stroke(shirt,3,[lean-9,top-14],[lean+10,top-14]);
+          g.restore();
         }
-        g.setTransform(1, 0, 0, 1, 0, 0);
       }
-      for (let x = 0; x < w; x += aisle) { g.fillStyle = '#6d737c'; g.fillRect(x, 0, aw, h); g.fillStyle = 'rgba(0,0,0,0.25)'; for (let y = 0; y < h; y += rh / 2) g.fillRect(x, y, aw, 2); }
-      speckle(g, w, h, 14, r);
-    }, {repeat: [12, 1]});
+    });
   }
-  /* the wall under the stands, one 32 m stretch (repeated round the ground). The lathe's three points make the
-     texture's lower half the wall's face (2.2 m) and its upper half the walkway on top (1.5 m deep). The face:
-     painted panels 2 m wide with their seams, darker and scuffed at the foot, a steel rail along the top with its
-     posts, and a gate into the stand; the walkway: concrete with its joints, and the shade of the front row's step. */
   function wallTex() {
     return canvasTex(2048, 256, (g, w, h) => {
       const r = rng('wall'), px = w / 32, top = h / 2;            // 64 px a metre round; the face is rows top..h
