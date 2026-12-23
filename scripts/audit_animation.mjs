@@ -15,7 +15,7 @@ const src = read('bat3d.js');
 const end = src.lastIndexOf('  return {supported,');
 if (end < 0) throw new Error('Update the audit for the new BAT3D module layout');
 const {B3BODY:B, B3BALL:A, BP, B3SHOT:shots, BAT3D:game} = vm.runInContext(
-  src.slice(0,end) + 'return {bind(three,state){T=three; S=state;}, played, batPose, move, throwOrigin, bladeClear, placeBall, placeBat, gearParts};})();' +
+  src.slice(0,end) + 'return {bind(three,state){T=three; S=state;}, played, batPose, move, ballInHand, keeperPose, throwOrigin, bladeClear, placeBall, placeBat, gearParts};})();' +
   '({B3BODY, B3BALL, BP, B3SHOT, BAT3D})',context,{filename:'bat3d.js'});
 B.init(T);
 const clips = JSON.parse(read('b3moves.json'));
@@ -187,6 +187,102 @@ function catchPose(dive) {
     handsMidpointCm:round(cm(pos(f.hR).lerp(pos(f.hL),.5),ball))};
 }
 report.catches=[catchPose(false),catchPose(true)];
+// Full receives, including the first frame after possession and the get-up.
+
+// The same keeper handoff is used by live play and replay.
+function keepTest(x,y,stump,scale) {
+  const f=B.rig(),ball=v(x,y,.6),S={figs:{keep:f},keeper:v(0,.6,.6),d:{spin:stump},ballM:{position:ball,rotation:v()},ballSh:{position:v(),material:{}}};
+  game.bind(T,S);
+  f.g.rotation.y=Math.PI; f.g.scale.setScalar(scale);
+  const P={moves:[],wk:true,gloves:{p:ball.toArray(),t:.4,start:0,travel:.4,dive:Math.abs(x)>1}};
+  if(stump)P.breakT=.59;
+  let gap,breakGap,prev,peak=0,low=Infinity;
+  const dive=P.gloves.dive, joints=[f.kneeL,f.kneeR,f.ankleL,f.ankleR,f.pelvis,f.hL,f.hR];
+  let speed=0, floor=Infinity, last, pose;
+  const sample=()=>joints.map(pos);
+  for(let i=-40;i<=190;i++){
+    S.postT=(40+i)/100;
+    ball.fromArray(P.gloves.p);
+    game.keeperPose(f,P,ball);game.ballInHand(P);
+    if(dive && i>=20){
+      const now=sample();
+      if(last)speed=Math.max(speed,...now.map((p,j)=>cm(p,last[j])));
+      floor=Math.min(floor,...now.slice(0,4).map(p=>p.y));
+      if(i===72)pose=now;
+      last=now;
+    }
+    if(i===0)gap=cm(ball,v(x,y,.6));
+    if(stump&&i===19)breakGap=cm(ball,v(0,.71,.025));
+    if(i>=0){
+      low=Math.min(low,ball.y);
+      if(prev)peak=Math.max(peak,cm(prev,ball));
+      prev=ball.clone();
+    }
+  }
+  if(dive){
+    S.postT=1.12;
+    ball.fromArray(P.gloves.p);
+    game.keeperPose(f,P,ball);
+    const seek=Math.max(...sample().map((p,i)=>cm(p,pose[i])));
+    report.recoveries.push({x,scale,peakMps:round(speed),minHeight:round(floor),seekCm:round(seek)});
+  }
+  return [x,y,scale,round(gap),round(breakGap||0),round(peak),round(low)];
+}
+report.recoveries=[];
+report.keeping=[.94,1.06].flatMap(s=>[[0,.04,false],[.3,1.06,false],[-1.46,.68,false],[1.46,.68,false],[.35,.28,true]].map(a=>keepTest(...a,s)));
+report.returns=[6,18,40].flatMap(distance=>[.35,1].map(delay=>{
+  const f=B.rig(), S={figs:{},ballM:{position:v(0,.04,.5)}};
+  game.bind(T,S);
+  const m={f,from:v(0,0,-4),to:v(),t0:0,prof:BP.FIELDER,look:'ball',pickT:1.5,pickLow:true,target:v(0,.04,.5),throwT:1.5+delay,aim:v(distance,0,0)};
+  const origin=game.throwOrigin(m.to,m.aim,f.g.scale,f);
+  let gap,prev,peak=0,at=0,last;
+  for(let i=-100;i<=60;i++){
+    S.postT=m.throwT+i/100;
+    game.move(m,.01);
+    const hand=pos(f.hR);
+    if(!i)gap=cm(hand,origin);
+    if(prev&&cm(hand,prev)>peak){peak=cm(hand,prev);at=i}
+    prev=hand;
+  }
+  return [distance,delay,round(gap),round(peak),at,round(origin.y)];
+}));
+
+function fieldEvent(kind, scale=1, hz=120) {
+  const f=B.rig(), t=1.8, dive=kind.startsWith('dive'), pick=kind==='barrier'||kind==='scoop'||kind==='diveStop';
+  const single=kind==='diveL'?'L':kind==='diveR'?'R':null;
+  const y=pick?.04:kind==='high'?1.81*scale:1.4;
+  const target=v(0,y,0), ball=target.clone(), S={figs:{},ballM:{position:ball,rotation:v()},ballSh:{position:v(),material:{}}};
+  game.bind(T,S);
+  f.g.scale.setScalar(scale);
+  const delay=dive?.85:kind==='barrier'?1:.35;
+  const m={f,from:v(0,0,-6),to:v(0,0,-(dive?(pick?1.7:1.5):pick?.5:.25)),t0:0,
+    prof:BP.FIELDER,look:'ball',yaw0:1.6,target,single,barrier:kind==='barrier',
+    ...(pick?{pickT:t,pickLow:true,throwT:t+delay,aim:v(3,0,-12)}:{catchT:t}),
+    dive:dive?{t:t-(pick?.22:.25),up:t+(pick?delay-.4:.9)}:null};
+  let gap,peak=0,at=0,prev,air=0,minY=Infinity,step=0,prevHip,boots,bootPeak=0;
+  for(let i=-Math.round(t*hz);i<=Math.round((pick?delay:1.4)*hz);i++){
+    const u=i/hz;S.postT=t+u;
+    ball.copy(target);if(u<0){ball.y-=pick?0:u*3;ball.z-=u*6}
+    game.move(m,1/hz);
+    game.ballInHand({moves:[m]});
+    if(!i)gap=cm(ball,target);
+    if(i>=0&&(!pick||u<delay)){
+      minY=Math.min(minY,ball.y);
+      air=Math.max(air,Math.min(cm(ball,pos(f.hL)),cm(ball,pos(f.hR))));
+      if(prev&&cm(prev,ball)>peak){peak=cm(prev,ball);at=u}
+      if(prevHip)step=Math.max(step,cm(prevHip,pos(f.pelvis)));
+      if (dive && u>=.16){
+        const feet=[pos(f.ankleL),pos(f.ankleR)];
+        if(boots)bootPeak=Math.max(bootPeak,...feet.map((p,j)=>p.distanceTo(boots[j])*hz));
+        boots=feet;
+      }
+      prev=ball.clone();prevHip=pos(f.pelvis);
+    }
+  }
+  return {kind,scale,bootPeak:round(bootPeak),gap:round(gap),peak:round(peak),at:round(at),air:round(air),minY:round(minY),step:round(step)};
+}
+report.receives=['high','cup','barrier','scoop','diveStop','diveL','diveR','diveCup'].flatMap(k=>[.94,1,1.06].map(s=>fieldEvent(k,s)));
+
 
 // On-time strokes on a deterministic mix of seeds. Compare the final pose
 // with the intended grip and the blade location computed by strike().
@@ -266,4 +362,20 @@ for(const group of ['left','right','ground','block','loft','spin','pace']) {
     liveGripOver5:xs.filter(c=>c.live.grip>5).length};
 }
 
+// The keeper's leather, web and fingertips share these skeleton bones.
+const modelBytes=fs.readFileSync(new URL('../webui/b3model.bin',import.meta.url));
+B.model(modelBytes.buffer.slice(modelBytes.byteOffset,modelBytes.byteOffset+modelBytes.byteLength));
+const keeper=B.rig();
+B.dress(keeper,{skin:new T.MeshStandardMaterial()});
+const digits=keeper.body.bones.filter(b=>/^(thumb|index|middle|ring|pinky)_0[123]_[lr]$/.test(b.name));
+function poseGlove(close) {
+  B.keeperHands(keeper,1,close,1.05);
+  B.wear(keeper);
+  return digits.map(b=>b.quaternion.clone());
+}
+const openGlove=poseGlove(0), caughtGlove=poseGlove(1), rewindGlove=poseGlove(0);
+const gloveMotion={moving:digits.filter((b,i)=>openGlove[i].angleTo(caughtGlove[i])>.035).length,
+  rewind:rewindGlove.every((q,i)=>q.equals(openGlove[i]))};
+
+report.gloveMotion=gloveMotion;
 console.log(JSON.stringify(report,null,2));

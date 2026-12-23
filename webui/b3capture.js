@@ -4,6 +4,7 @@
 // fps and event are per clip. Grip xyz, blade xyz, pelvis and chest yaw, elbows xyz.
 const B3CAPTURE = {
  "cover": {
+  "guard": [0.0, -0.00401, -0.00591, -0.00307, 0.00295, 0.00803, 0.00922, 0.00646, 0.00171, -0.0022, -0.00295, -0.00092, 0.00114, 0.00141, 0.0],
   "source": "https://commons.wikimedia.org/wiki/File:Aythorpe_Roding_CC_v_Terling_CC,_Essex,_England_Video_2_batsman_hits_cover_drives.webm",
   "fps": 25,
   "event": 19,
@@ -107,6 +108,7 @@ const B3CAPTURE = {
   ]
  },
  "glance": {
+  "guard": [0.0, 0.02678, 0.045, 0.045, 0.045, 0.045, 0.045, 0.045, 0.045, 0.045, 0.03859, 0.02642, 0.01438, 0.00391, 0.0],
   "source": "https://commons.wikimedia.org/wiki/File:High_Beach_CC_v_Woodford_Wells_CC_at_High_Beach,_Essex,_England_leg_glance_shot_for_two_runs_1.webm",
   "fps": 25,
   "event": 19,
@@ -210,6 +212,7 @@ const B3CAPTURE = {
   ]
  },
  "fwdDef": {
+  "guard": [0.0, 0.00752, 0.01657, 0.02383, 0.02848, 0.03013, 0.02891, 0.02596, 0.02294, 0.02071, 0.01836, 0.01456, 0.00917, 0.00343, 0.0],
   "source": "https://commons.wikimedia.org/wiki/File:Hatfield_Heath_CC_v_Potter_Street_%26_Church_Langley_CC_Video_5_forward_defensive_on_side_push_shot.webm",
   "fps": 25,
   "event": 19,
@@ -313,6 +316,7 @@ const B3CAPTURE = {
   ]
  },
  "straight": {
+  "guard": [0.0, 0.00538, 0.01287, 0.0194, 0.02307, 0.02406, 0.02342, 0.02122, 0.01681, 0.01085, 0.0055, 0.00232, 0.00091, 0.00018, 0.0],
   "source": "https://commons.wikimedia.org/wiki/File:Hatfield_Heath_CC_v_Potter_Street_%26_Church_Langley_CC_Video_6_straight_drive_for_four.webm",
   "fps": 25,
   "event": 19,
@@ -416,6 +420,7 @@ const B3CAPTURE = {
   ]
  },
  "square": {
+  "guard": [0.0, 0.00368, 0.01183, 0.01738, 0.01722, 0.01298, 0.00885, 0.00775, 0.00821, 0.00706, 0.00455, 0.00341, 0.00402, 0.00365, 0.0],
   "source": "https://commons.wikimedia.org/wiki/File:High_Beach_CC_v_Woodford_Wells_CC_at_High_Beach,_Essex,_England_off_drive_square_drive_and_cut_shots_1.webm",
   "fps": 25,
   "event": 19,
@@ -519,6 +524,7 @@ const B3CAPTURE = {
   ]
  },
  "cut": {
+  "guard": [0.0, -0.01702, -0.03286, -0.04347, -0.045, -0.04247, -0.03259, -0.0188, -0.00272, 0.0122, 0.02163, 0.02361, 0.01937, 0.01116, 0.0],
   "source": "https://commons.wikimedia.org/wiki/File:High_Beach_CC_v_Woodford_Wells_CC_at_High_Beach,_Essex,_England_cut_shot_1.webm",
   "fps": 25,
   "event": 19,
@@ -622,6 +628,7 @@ const B3CAPTURE = {
   ]
  },
  "hook": {
+  "guard": [0.0, -0.01931, -0.03941, -0.045, -0.045, -0.045, -0.045, -0.045, -0.045, -0.03903, -0.03057, -0.02177, -0.01263, -0.00439, 0.00196, 0.00582, 0.00591, 0.0],
   "source": "https://commons.wikimedia.org/wiki/File:Bohemians_CC_v_Pimlico_Strollers_CC_at_Crouch_End,_London,_England_66_Hook_shot_dead_ball_signal.webm",
   "fps": 30,
   "event": 23,
@@ -743,6 +750,7 @@ const B3CAPTURE = {
   ]
  },
  "pull": {
+  "guard": [0.0, 0.00311, 0.00581, 0.00708, 0.00737, 0.00661, 0.00429, 0.0011, -0.00112, -0.00102, 0.00129, 0.00422, 0.00506, 0.00264, 0.0],
   "source": "https://commons.wikimedia.org/wiki/File:Hatfield_Heath_CC_v_Potter_Street_%26_Church_Langley_CC_Video_2_pull_shot_four_runs.webm",
   "fps": 25,
   "event": 19,

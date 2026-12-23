@@ -31,6 +31,9 @@ CREDIT = ("The data used in this project was obtained from mocap.cs.cmu.edu. "
 
 # clip -> (CMU's description, what the game uses it for)
 CLIPS: dict[str, tuple[str, str]] = {
+    "124_01": ("Baseball pitch", "long return"),
+    "124_12": ("Underhand toss", "short return"),
+    "09_01": ("Run", "fielder controlled approach"),
     "127_03": ("Run", "fielder running"),
     "127_04": ("Walk to Run", "fielder setting off"),
     "127_05": ("Run to Quick Stop", "fielder stopping at the ball"),

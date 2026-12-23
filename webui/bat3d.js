@@ -2132,6 +2132,7 @@ const BAT3D = (() => {
         prev.g.visible=true;
         prev.g.scale.copy(prev.homeScale);
         prev.g.rotation.set(0,0,0);
+        if (prev.fieldGrip) { B3BODY.grip(prev,0.5,0.4); prev.fieldGrip=false; }
         prev.ph=0;prev.moving=false;prev.ftStart=false;
         prev.gearFar=undefined;
         prev.lookState?.set(0,0,0,0);
@@ -2915,6 +2916,7 @@ const BAT3D = (() => {
     shot.stroke = B3SHOT.choose(S.d, shot);               // the cricket shot for this ball and swipe (b3shots.js)
     const j = judge(S.d, shot, S.q);
     shot.q = j.q; shot.err = j.err; shot.W = j.W; shot.dirOk = j.dirOk;
+    shot.press = S.ptrT;
     S.shot = shot;
     // the bat meets the ball when the swing arrives: a little early or late moves the contact (not past the stumps);
     // a leave lets it go on from where it is
@@ -3093,6 +3095,7 @@ const BAT3D = (() => {
     go.textContent = S.mode === 'bowl' ? 'Start run-up' : 'Face ball';
     bowlUI(q);
     S.wrap.querySelector('.b3-trk').hidden = !S.lastHk;
+    S.relax = 0;
     S.idleT = 0; people(0, -S.runup);
     S.breath = 0;
     pose(0);
@@ -3409,6 +3412,147 @@ const BAT3D = (() => {
     for (const [k, p] of [['bfc', 0.55], ['ffc', 1]])
       if (!F[k] && tau >= ev[k] && tau - ev[k] < 0.2) { F[k] = true; SND.step(p * (S.bowlD.spin ? 0.6 : 1)); }
   }
+  // Both the normal delivery and replay sample this pose at ball time.
+  // Local +x is the keeper's left. His gloves close around a world point.
+  function gloves(f, point, close, w) {
+    for (const side of ['L','R']) {
+      const sign = side === 'L' ? 1 : -1;
+      const gap = lerp(0.145,0.074,close);
+      const aim = new T.Vector3(sign*gap,0,0).applyQuaternion(f.g.quaternion).add(point);
+      const hand = f['h'+side].getWorldPosition(new T.Vector3()).lerp(aim,w);
+      const pole = new T.Vector3(sign,-0.65,-0.55).applyQuaternion(f.g.quaternion);
+      B3BODY.ik2(f['sh'+side],f['el'+side],hand,pole,B3BODY.L.upper,B3BODY.L.fore);
+    }
+  }
+
+  function pocket(f) {
+    return f.hL.getWorldPosition(new T.Vector3()).lerp(f.hR.getWorldPosition(new T.Vector3()),0.5);
+  }
+
+  // A side landing needs a support knee before the hips can rise. Solve
+  // from absolute time and fixed contacts, including when replay skips ahead.
+  function recoverKeeper(f, sign, u, smooth) {
+    const g=f.g, hip=f.pelvis;
+    const fold=smooth((u-.29)/.53), seat=smooth((u-.37)/.55);
+    const plant=smooth((u-.66)/.53), rise=smooth((u-1.02)/.53);
+    const settle=smooth((u-1.34)/.30);
+    const contacts=[];
+    for (const side of ['L','R']) {
+      const ankle=f['ankle'+side];
+      contacts.push({side,start:g.worldToLocal(ankle.getWorldPosition(new T.Vector3())),
+        rotation:ankle.getWorldQuaternion(new T.Quaternion())});
+    }
+    hip.rotation.z=sign*1.52*(1-seat);
+    hip.position.set(sign*(.14*fold-.14*rise),.225+.25*seat+.36*rise, -.054+.009*seat);
+    f.spine.rotation.set(lerp(f.spine.rotation.x,.11+.38*seat-.30*rise,fold),sign*.28*seat*(1-rise),
+      -sign*.17*seat*(1-rise),'YXZ');
+    for (const {side,start,rotation} of contacts) {
+      const s=side==='L'?1:-1, lower=s!==sign;
+      const foot=new T.Vector3(s*(lower?.15:.36),.07,lower?-.32:.13);
+      // Plant the upper boot, then step the tucked foot underneath the hips.
+      const move=lower?plant:settle;
+      foot.lerp(new T.Vector3(s*.22,.07,0),move);
+      if (lower) foot.z-=.23*Math.sin(Math.PI*fold);
+      foot.y+=.085*Math.sin(Math.PI*move);
+      const aim=g.localToWorld(start.lerp(foot,fold));
+      const knee=f['knee'+side], root=f['hip'+side];
+      const pole=new T.Vector3(s*.38,0,1).applyQuaternion(g.quaternion);
+      const old=knee.getWorldPosition(new T.Vector3()).sub(root.getWorldPosition(new T.Vector3()));
+      B3BODY.ik2(root,knee,aim,old.lerp(pole,fold).addScaledVector(new T.Vector3(sign,0.65,0),lower?1.3*Math.sin(Math.PI*fold):0),B3BODY.L.thigh,B3BODY.L.shin);
+      const flat=g.quaternion.clone().multiply(new T.Quaternion().setFromAxisAngle(new T.Vector3(0,1,0),s*.2));
+      f['ankle'+side].quaternion.copy(knee.getWorldQuaternion(new T.Quaternion()).invert()
+        .multiply(rotation.slerp(flat,fold)));
+    }
+  }
+
+  function keeperPose(f, P, look) {
+    const a = P.gloves, u = S.postT-a.t, g = f.g;
+    const smooth = x => { x=clamp(x,0,1); return x*x*(3-2*x); };
+    const prep = smooth(1+u/0.25), give = smooth(u/0.25);
+    const meet = new T.Vector3(...a.p);
+    const sign = Math.sign(meet.x-a.start) || 1;
+    const dive = a.dive ? smooth(1+u/0.32) : 0;
+    const drop = dive*smooth(u/0.22);
+    const sweep = P.breakT === undefined ? 0 : smooth(u/(P.breakT-a.t));
+    const show = P.snapThrow ? smooth((S.postT-P.breakT)/0.36)
+      : P.wk ? smooth((u-(a.dive ? 1.48 : 0.34))/0.36) : 0;
+    const atX = meet.x-sign*0.76*(a.dive ? 1 : 0);
+    g.position.x = lerp(a.start,atX,smooth(1+u/a.travel)) + sign*0.19*drop;
+    g.position.z = S.keeper.z+0.3;
+    if (P.breakT !== undefined && !P.snapThrow) {
+      g.position.x = lerp(g.position.x,0.16*sign,sweep);
+      g.position.z = lerp(g.position.z,0.60,sweep);
+    }
+    const point = meet.clone();
+    point.y = lerp(point.y,Math.max(0.78,point.y),give);
+    point.z += 0.09*give;
+    if (a.dive) {
+      point.x += sign*0.14*drop;
+      point.y = lerp(point.y,0.24,drop);
+      const cradle = smooth((u-.24)/.66);
+      point.x = lerp(point.x,g.position.x-sign*.10,cradle) + sign*.10*smooth((u-1)/.5);
+      point.y += .45*cradle+.42*smooth((u-1)/.53);
+      point.z -= .23*cradle-.12*smooth((u-1)/.53);
+    }
+    if (P.breakT !== undefined && !P.snapThrow) point.lerp(new T.Vector3(0,0.71,0.025),sweep);
+    if (P.snapThrow) {
+      const k = S.postT-P.snapThrow.release;
+      point.lerp(P.snapThrow.from,smooth(1+k/0.18));
+      point.z -= 0.12*smooth(k/0.12);
+    }
+    point.lerp(new T.Vector3(g.position.x,1.52,g.position.z-0.34),show);
+    const low = clamp((1.15-point.y)/1.1,0,1);
+    const set = 0.24+0.84*low;
+    const step = Math.sin(Math.PI*smooth(1+u/a.travel));
+    // Open a channel between the knee rolls for a low take. The shins
+    // follow the toes instead of passing straight through the forearms.
+    const squat = smooth((.8-point.y)/.54)*prep*(1-dive);
+    B3BODY.stand(f,{hands:'keeper',look:u<0?look:point, spread:0.245+0.09*step+.115*squat,
+      toeOut:.18+.58*squat,
+      crouch:lerp(S.d.spin?0.85:0.52,set,prep), lean:0.18+1.25*low*prep,
+      roll:sign*0.17*step, stagger:0.09*step});
+    if (dive) {
+      // Drive sideways, land on the outside hip, then draw the knees in.
+      const hip = f.pelvis;
+      hip.position.y = lerp(hip.position.y,lerp(0.49,0.225,drop),dive);
+      hip.rotation.z = sign*dive*(1.19+0.33*drop);
+      f.spine.rotation.x *= 1-0.84*dive;
+      for (const side of ['L','R']) {
+        f['hip'+side].quaternion.slerp(new T.Quaternion(),dive);
+        const trailing = (side === 'R') === (sign > 0);
+        f['knee'+side].rotation.x = lerp(f['knee'+side].rotation.x,trailing?0.62:0.27,dive);
+        // Release the squat's counter-rotation as the legs leave the pitch.
+        const boot = new T.Quaternion().setFromAxisAngle(new T.Vector3(1,0,0),0.42);
+        f['ankle'+side].quaternion.slerp(boot,dive);
+        // Keep the trailing boot above ground through launch and recovery.
+        const ankle = f['ankle'+side].getWorldPosition(new T.Vector3());
+        if (ankle.y < 0.07*g.scale.y) {
+          ankle.y = 0.07*g.scale.y;
+          B3BODY.ik2(f['hip'+side],f['knee'+side],ankle,new T.Vector3(0,0,-1),
+            B3BODY.L.thigh,B3BODY.L.shin);
+        }
+      }
+    }
+    if (a.dive && u > .29) recoverKeeper(f,sign,u,smooth);
+    // Keep the eyes down through the gather. Changing from the incoming
+    // ball to the held ball in a single tick can reverse the neck yaw.
+    if (a.dive) {
+      const gaze = smooth(1+u/.21);
+      f.head.rotation.set(lerp(f.head.rotation.x,.24,gaze),
+        lerp(f.head.rotation.y,-sign*.14,gaze),-sign*.25*drop*(1-smooth((u-.3)/.55)),'YXZ');
+    }
+    if (P.lob) {
+      const push = smooth((u-0.76)/0.29);
+      point.y += 0.32*push;
+      point.z -= 0.23*push;
+    }
+    const release = P.lob ? u-1 : P.snapThrow ? S.postT-P.snapThrow.release : -1;
+    const reach = prep*(1-smooth(release/.29));
+    const close = smooth((u+.055)/.14)*(1-smooth((release+.04)/.12));
+    gloves(f,point,close,reach);
+    B3BODY.keeperHands(f,reach,close,point.y);
+  }
+
   function people(dt, tau, skip = new Set()) {
     const d = S.d, F = S.figs, ball = S.ballM.visible && tau >= 0 ? S.ballM.position : null;
     const look = ball || new T.Vector3(S.bowlD.rel.x, 1.9, F.bowl.g.position.z + 0.5);
@@ -3432,8 +3576,11 @@ const BAT3D = (() => {
       else B3BODY.stand(ns, {crouch: 0.08, look});
       placeNsBat();
     }
-    if (!skip.has(F.keep)) {                   // up for the take as the ball comes past the bat; gloves to it
+    if (!skip.has(F.keep) && S.st === 'post' && S.post?.gloves) {
+      keeperPose(F.keep,S.post,look);
+    } else if (!skip.has(F.keep)) {                   // up for the take as the ball comes past the bat; gloves to it
       const kf = F.keep, kp = kf.g.position;
+      B3BODY.keeperHands(kf,0,0,0);
       // across to the line: in the last half second before it reaches him he moves over to where the ball will
       // come (up to 1.4 m either way); after a hit he stops where he was (not when it goes through to him)
       const kl = keepLine();
@@ -3441,11 +3588,11 @@ const BAT3D = (() => {
         const tt = S.st === 'post' && S.post && !S.post.still ? Math.min(tau, S.tcEff) : tau, k = clamp((tt - kl.t + 0.5) / 0.4, 0, 1);
         kp.x = lerp(S.keeper.x, kl.x, k * k * (3 - 2 * k));
       }
-      const rise =d.spin ? (d.bounce && tau > d.bounce.t ? 1 : 0) : tau > d.tc - 0.12 ? 1 : 0;
+      const rise = clamp((tau-(d.spin ? d.bounce?.t ?? d.tc : d.tc-0.16))/0.18,0,1);
       const near = ball && S.st !== 'runup' && Math.abs(ball.z - kp.z) < 3.5 && ball.z < kp.z + 0.6
         && !(S.post && S.post.tossT !== undefined && S.postT > S.post.tossT + 0.12);   // tossed on: his hands follow it a moment
       const down = d.spin ? 0.95 : 0.55, sink = S.st === 'runup' ? clamp((tau + S.runup) / 0.7, 0, 1) : 1;   // stands between balls, sinks as the bowler runs in
-      let crouch = S.st === 'ready' ? (d.spin ? 0.5 : 0.06) : S.st === 'post' || S.st === 'hold' ? 0.2 : rise ? (d.spin ? 0.45 : 0.3) : lerp(d.spin ? 0.5 : 0.08, down, sink * sink * (3 - 2 * sink));
+      let crouch = S.st === 'ready' ? (d.spin ? 0.5 : 0.06) : S.st === 'post' || S.st === 'hold' ? 0.2 : lerp(lerp(d.spin ? 0.5 : 0.08, down, sink * sink * (3 - 2 * sink)),d.spin ? 0.45 : 0.3,rise*rise*(3-2*rise));
       // a ball coming through low: he stays down for it (risen, his gloves stop at about knee height)
       if (near) crouch = Math.max(crouch, 0.2 + 0.65 * clamp((0.8 - ball.y) / 0.6, 0, 1));
       B3BODY.stand(kf, {crouch, look, hands: S.st === 'ready' && !d.spin ? 'kfront' : 'keeper', hx: sway(5, 0.02), ...(near ? {handL: ball.clone().add(new T.Vector3(-0.06, 0, 0.05)), handR: ball.clone().add(new T.Vector3(0.06, 0, 0.05))} : {})});
@@ -3522,6 +3669,80 @@ const BAT3D = (() => {
     const elapsed = Math.max(0, t - start - (brake ? stop * stop / (2 * brake) : 0));
     return Math.min(length, BP.runDist(elapsed * rate + (m.prof.react || 0), m.prof));
   }
+  // Solve the last part of a receive against the planned intercept. The
+  // rendered ball follows these hands after contact, never the reverse.
+  function receive(m, u, ease) {
+    const f = m.f, g = f.g, target = m.target || S.ballM.position;
+    const high = target.y > 1.55 * g.scale.y, time = u + 13 / 30;
+    const prep = ease((u + 0.5) / 0.3) * (1 - ease((u - 0.18) / 0.28));
+    if (prep && B3BODY.hasMove('fieldReceive')) {
+      m.base = B3BODY.grab(f, m.base);
+      B3BODY.play(f, 'fieldReceive', time, null, B3BODY.moveRoot('fieldReceive', time));
+      B3BODY.blend(f, m.base, prep);
+    }
+    const w = ease((u + 0.29) / 0.26);
+    if (!w) return;
+    const give = ease(u / 0.24);
+    const pocket = g.localToWorld(new T.Vector3(0, 1.19, 0.34));
+    const centre = target.clone().lerp(pocket, give);
+    centre.y += (high ? 0.04 : 0.09) * (1 - ease((u + 0.14) / 0.14));
+    // Keep sight of the descending ball even when the source actor
+    // was looking straight ahead at the passer.
+    const gaze = f.spine.worldToLocal(centre.clone()).sub(f.head.position);
+    const nod = clamp(Math.atan2(-gaze.y, Math.hypot(gaze.x,gaze.z)), -0.62, 0.75);
+    f.head.rotation.x = lerp(f.head.rotation.x,nod,w);
+    for (const sign of [1,-1]) {
+      const side = sign > 0 ? 'L' : 'R';
+      const offset = sign * (0.043 + 0.08 * (1 - ease((u + 0.17) / 0.2)));
+      const aim = new T.Vector3(offset,0,0).applyQuaternion(g.quaternion).add(centre);
+      const hand = f['h'+side].getWorldPosition(new T.Vector3()).lerp(aim,w);
+      const pole = new T.Vector3(sign * (high ? 1 : 0.45), -1, high ? 0.18 : -0.4).applyQuaternion(g.quaternion);
+      B3BODY.ik2(f['sh'+side],f['el'+side],hand,pole,B3BODY.L.upper,B3BODY.L.fore);
+    }
+  }
+
+  function groundGather(m, u, ease) {
+    const f = m.f, g = f.g, b = m.target || S.ballM.position;
+    const barrier = m.barrier && m.pickLow;
+    const w = ease(1 + u / (barrier ? 0.46 : 0.32)) *
+      (1 - ease(u / Math.min(barrier ? 0.44 : 0.24, (m.throwT ?? Infinity) - m.pickT - 0.08)));
+    if (!w) return;
+    m.base = B3BODY.grab(f,m.base);
+    const fromR = f.hR.getWorldPosition(new T.Vector3()), fromL = f.hL.getWorldPosition(new T.Vector3());
+    const handR = b.clone().setY(Math.max(0.045,b.y));
+    if (barrier) {
+      // Fold the trailing leg across the ball line behind the hands.
+      B3BODY.solve(f, {hip:new T.Vector3(0,0.46,-0.025), lean:1.39,
+        footL:new T.Vector3(0.25,0.07,0.15), footR:new T.Vector3(-0.41,0.07,-0.21),
+        fyawR:1.42, fyawL:0.4, handR, look:b,
+        handL:handR.clone().add(new T.Vector3(0.095,0,0).applyQuaternion(g.quaternion))});
+    } else {
+      const low = clamp((1.25 - b.y) / 1.2, 0, 1);
+      B3BODY.stand(f, {crouch:0.24+0.82*low, lean:0.22+1.26*low,
+        spread:0.22, stagger:0.19, hx:-0.055, look:b, handR,
+        handL:g.localToWorld(new T.Vector3(0.56,0.78,0.14))});
+    }
+    // Blending opposed shoulder rotations can flip through 180 degrees.
+    // Interpolate the palm positions instead, with a consistent elbow pole.
+    fromR.lerp(f.hR.getWorldPosition(new T.Vector3()),w);
+    fromL.lerp(f.hL.getWorldPosition(new T.Vector3()),w);
+    B3BODY.blend(f,m.base,w);
+    for (const [side, hand] of [['R',fromR],['L',fromL]]) {
+      const pole = new T.Vector3(side==='L'?1:-1,-0.4,-0.7).applyQuaternion(g.quaternion);
+      B3BODY.ik2(f['sh'+side],f['el'+side],hand,pole,B3BODY.L.upper,B3BODY.L.fore);
+    }
+  }
+
+  // Use the same gather budget when selecting a route and playing it.
+  // Plant first, then let the captured throwing stride take over.
+  function diveTiming(from, target, aim) {
+    const dx=target.x-from.x, dz=target.z-from.z;
+    const ax=aim.x-target.x, az=aim.z-target.z;
+    const turn=Math.atan2(Math.abs(dx*az-dz*ax),dx*ax+dz*az)/Math.PI;
+    const rise=1.03+.22*turn;
+    const lead=Math.hypot(ax,az)>=27 ? .52 : .37;
+    return {rise,delay:rise+lead+.035};
+  }
   function move(m, dt) {
     const t = S.postT;
     if (t < m.t0) return;
@@ -3540,6 +3761,10 @@ const BAT3D = (() => {
     const event = m.pickT ?? m.catchT ?? m.takeT ?? Infinity;
     const capture = field && elapsed > 0 && left > -0.18 && t < (m.dive ? m.dive.t : event);
     const heading = Math.atan2(m.to.x - m.from.x, m.to.z - m.from.z);
+    const delta = heading - (m.yaw0 ?? heading);
+    const turn = Math.atan2(Math.sin(delta),Math.cos(delta));
+    const pivot = field ? ease((elapsed + Math.min(0.16,m.prof.react || 0)) / 0.36) : 1;
+    const facingRun = heading - turn * (1 - pivot);
     const weight = capture ? ease(elapsed / 0.16) * ease((left + 0.18) / 0.21)
       * ease(((m.dive ? m.dive.t : event) - t) / 0.22) : 0;
     if (f.moving && !capture && !(m.dive && t >= m.dive.t)) {
@@ -3547,67 +3772,99 @@ const BAT3D = (() => {
       B3BODY.gait(f, dt, v, {look, carry: bat ? (S.d.hand > 0 ? 'R' : 'L') : undefined, reach: bat ? runEnd(f) : 0});
     } else {
       const at = t >= (m.pickT ?? -Infinity) && t >= (m.throwT ?? Infinity) - 0.5 && m.aim ? m.aim : m.look === 'ball' ? look : null;
-      if (field && t <= event) g.rotation.y = heading;
-      if (at && Math.hypot(at.x - g.position.x, at.z - g.position.z) > 0.3) g.rotation.y = Math.atan2(at.x - g.position.x, at.z - g.position.z);
-      if (field && m.aim && t >= m.pickT) {
+      if (field && t <= event) g.rotation.y = facingRun;
+      if (at && (!field || !Number.isFinite(event) || m.takeT !== undefined) && Math.hypot(at.x - g.position.x, at.z - g.position.z) > 0.3) g.rotation.y = Math.atan2(at.x - g.position.x, at.z - g.position.z);
+      if (m.aim && t >= m.pickT) {
         const turn = Math.atan2(m.aim.x - g.position.x, m.aim.z - g.position.z) - heading;
-        g.rotation.y = heading + Math.atan2(Math.sin(turn), Math.cos(turn)) * ease((t - m.pickT) / (m.throwT - m.pickT - 0.08));
+        const planted = m.dive && m.throwT-m.pickT>1 ? m.dive.up+.35 : m.throwT-.08;
+        g.rotation.y = heading + Math.atan2(Math.sin(turn), Math.cos(turn)) * ease((t-m.pickT)/(planted-m.pickT));
       }
-      const ct = m.catchT ?? m.takeT, catching = ct !== undefined && t > ct - 0.7 && t < ct + (m.takeT !== undefined ? 0.15 : 0.5);
+      if (m.takeT !== undefined && m.target) {
+        const yaw = Math.atan2(m.target.x-g.position.x,m.target.z-g.position.z);
+        const delta = yaw-heading;
+        g.rotation.y = heading+Math.atan2(Math.sin(delta),Math.cos(delta))*ease(1+(t-m.takeT)/0.38);
+      }
+      const catching = m.takeT !== undefined && !m.target && t > m.takeT - 0.7 && t < m.takeT + 0.15;
       const reach = catching && look.distanceTo(g.position.clone().setY(1.3)) < 1.6;
-      B3BODY.stand(f, {crouch: bat ? 0.05 : catching ? 0.08 : 0.25, hands: bat ? undefined : catching ? 'up' : 'ready', look,
+      const load = field ? Math.sin(Math.PI*pivot) : 0;
+      B3BODY.stand(f, {crouch: bat ? 0.05 : catching ? 0.08 : 0.25 + 0.22*load,
+        roll:-0.15*Math.sin(turn/2)*load, hands: bat ? undefined : catching ? 'up' : 'ready', look,
         ...(reach ? {handL: look.clone().add(new T.Vector3(0.06, 0, 0)), handR: look.clone().add(new T.Vector3(-0.06, 0, 0))} : {})});
-    }
-    // a ground ball: he gets down to it, the throwing hand to the ball, and has it in that hand until he throws
-    if (m.pickT !== undefined && !m.dive) {
-      const u = t - m.pickT;
-      if (m.pickLow && u > -0.3 && u < 0.25) {
-        const phase = clamp(1 - Math.abs(u + 0.02) / 0.28, 0, 1);
-        const k = phase * phase * (3 - 2 * phase), b = S.ballM.position;
-        B3BODY.stand(f, {crouch: 0.25 + 0.81 * k, lean: 0.25 + 1.23 * k, spread: 0.26, look: b, hands: 'ready',
-          ...(k > 0.2 ? {handR: b.clone().setY(Math.max(0.045, b.y))} : {})});
-      }
     }
     if (weight > 0) {
       const facing = g.rotation.y;
       if (weight < 1) m.readyPose = B3BODY.grab(f, m.readyPose);
-      g.rotation.y = heading;
-      if (B3BODY.fieldRun(f, elapsed, s, left, !m.dive)) {
+      g.rotation.y = facingRun;
+      const bank = Math.sin(turn/2) * (1 - ease(elapsed/0.45));
+      if (B3BODY.fieldRun(f, elapsed, s, left, !m.dive, L < 7, bank)) {
         if (weight < 1) B3BODY.blend(f, m.readyPose, weight);
       } else {
         g.rotation.y = facing;
         if (f.moving) B3BODY.gait(f, dt, v, {look});
       }
     }
+    if (field && pivot < 1 && Math.abs(turn) > 0.1 && t < event - 0.35)
+      B3BODY.fieldPlant(f,m.from,m.yaw0,Math.sign(turn),1-ease(elapsed/0.18));
+    if (m.pickT !== undefined && !m.dive) groundGather(m,t-m.pickT,ease);
+    if (m.catchT !== undefined && !m.dive) receive(m,t-m.catchT,ease);
+    if (m.pickT !== undefined || m.catchT !== undefined) {
+      const u = t - event, close = ease((u+0.035)/0.12);
+      const open = 0.5 - 0.39*ease((u+0.36)/0.25);
+      const hold = 1 - ease((t-(m.throwT ?? Infinity)+0.045)/0.11);
+      for (const side of ['L','R']) {
+        const primary = side === (m.single || 'R');
+        const support = !m.single && (m.catchT !== undefined || m.barrier);
+        const curl = primary ? lerp(0.36,0.81,hold) : support ? 0.64 : 0.35;
+        B3BODY.grip(f,lerp(open,curl,close),lerp(open,curl*0.9,close),side);
+      }
+      f.fieldGrip=true;
+    }
     // (and the keeper or bowler who takes the throw has it from then on)
     m.holding = (m.pickT !== undefined && t >= m.pickT && t < (m.throwT ?? -1)) || (m.takeT !== undefined && t >= m.takeT);
-    if (m.throwT !== undefined && t > m.throwT - 0.3 && t < m.throwT + 0.45) B3BODY.throwArm(f, t - m.throwT, 'R');
+    if (m.throwT !== undefined && m.aim) {
+      const k = t-m.throwT, distance = m.to.distanceTo(m.aim);
+      const lead = Math.min(distance >= 27 ? 0.52 : 0.37,m.throwT-m.pickT-0.035);
+      const w = ease((k+lead)/(lead*0.77))*(1-ease((k-0.28)/0.31));
+      if (w > 0) {
+        // Opposing shoulder quaternions can flip during a turn. Blend the
+        // occupied palm in world space, preserving the sampled release.
+        const hand = w < 1 && k < 0 ? f.hR.getWorldPosition(new T.Vector3()) : null;
+        if (w < 1) m.beforeThrow = B3BODY.grab(f,m.beforeThrow);
+        B3BODY.fieldThrow(f,distance,k,lead);
+        if (hand) hand.lerp(f.hR.getWorldPosition(new T.Vector3()),w);
+        if (w < 1) B3BODY.blend(f,m.beforeThrow,w);
+        if (hand) {
+          const pole = f.elR.getWorldPosition(new T.Vector3()).sub(f.shR.getWorldPosition(new T.Vector3()));
+          B3BODY.ik2(f.shR,f.elR,hand,pole,B3BODY.L.upper,B3BODY.L.fore);
+        }
+      }
+    }
+    if (f === S.figs.keep && m.takeT !== undefined && t <= m.takeT-.23)
+      B3BODY.keeperHands(f,0,0,0);
+    if (m.takeT !== undefined && m.target) {
+      const u = t-m.takeT, w = ease((u+0.23)/0.22);
+      if (w) {
+        const point = m.target.clone().lerp(g.localToWorld(new T.Vector3(0,1.05,0.34)),ease(u/0.23));
+        const close = ease((u+.055)/.14);
+        gloves(f,point,close,w);
+        if (f === S.figs.keep) B3BODY.keeperHands(f,w,close,point.y);
+      }
+    }
     if (m.dive && t >= m.dive.t) {
-      // laid out towards the ball in 0.22 s; then, with the motion capture, he gets up off his front as a real
-      // player does (CMU's face-down get-up, sped up to the time he has: from landing to dive.up + 0.35 s), his
-      // pelvis where the dive put it; without it the figure is tipped back up. He lands from the dive into the
-      // get-up's first pose over LAND s (the pose he landed in, kept at the last frame of the dive, blended into
-      // it: b3body.js blend), lying there for HOLD s before he pushes up, so the switch is not a jump
-      const LAND = 0.2, HOLD = 0.15;
+      // Reconstruct the prone pose at the exact landing time, even when
+      // replay skips over the contact frame. Ease onto the recorded get-up.
+      const fullRise = m.pickT !== undefined && m.throwT-m.pickT>1;
+      const LAND = 0.24, HOLD = fullRise ? .15 : m.pickT !== undefined ? 0.085 : 0.14;
       const gather = m.catchT ?? m.pickT ?? m.dive.t + 0.22;
-      const tl = gather + (m.catchT !== undefined ? 0.19 : 0.025), te = m.dive.up + 0.35;
+      const tl = gather + (m.catchT !== undefined ? 0.26 : 0.055), te = m.dive.up + 0.35;
       const mocap = B3BODY.hasMove('getup') && te - tl > 0.3 + HOLD;
       const down = ease((t - m.dive.t) / Math.max(0.01, gather - m.dive.t));
       const up = ease((t - m.dive.up) / 0.35), k3 = down * (1 - up);
       g.rotation.order = 'YXZ';
-      if (mocap && t >= tl && t < te) {
-        // Give the throwing arm its wind-up as the get-up finishes.
-        const wind = ease((t - te + 0.23) / 0.23);
-        if (wind > 0) m.wind = B3BODY.grab(f, m.wind);
-        g.position.copy(m.to).add(new T.Vector3(Math.sin(heading), 0, Math.cos(heading)).multiplyScalar(0.93));
-        g.rotation.set(0, heading, 0);
-        B3BODY.play(f, 'getup', Math.max(0, t - tl - HOLD) / (te - tl - HOLD) * B3BODY.moveTime('getup'));
-        if (m.lay) { const k = clamp((t - tl) / LAND, 0, 1); B3BODY.blend(f, m.lay, k * k * (3 - 2 * k)); }
-        if (wind > 0) B3BODY.blend(f, m.wind, 1 - wind);
-      } else if (!mocap || t < tl) {
+      const airborne = (fall,k3) => {
         // Intercept a high chance in the air, then land. A ground stop
         // reaches along the turf. Keep both hands free to meet the ball.
-        const high = m.catchT !== undefined, fall = ease((t - gather) / (tl - gather));
+        const high = m.catchT !== undefined;
         const target = m.target || look;
         // g is the ankle-plane pivot. With a horizontal body the pelvis
         // and face still need their thickness above the ground.
@@ -3616,20 +3873,106 @@ const BAT3D = (() => {
         const pitch = high ? lerp(0.99, Math.PI / 2, fall) : Math.PI / 2;
         g.rotation.set(k3 * pitch, heading, 0);
         g.position.y = k3 * lift + 0.1 * Math.sin(Math.PI * down) * (1 - up);
-        B3BODY.stand(f, {hands: 'up', look, lean: 0.03, spread: 0.1});
+        B3BODY.stand(f, {hands: 'up', look:target, lean: 0.03, spread: 0.12});
+        f.kneeL.rotateX(0.48*k3);
+        f.kneeR.rotateX(0.18*k3);
         if (m.catchT !== undefined || m.pickT !== undefined) {
-          const w = high ? k3 * (1 - fall) : k3, L = B3BODY.L;
+          const w = k3, L = B3BODY.L;
           for (const side of ['L', 'R']) {
             const sign = side === 'L' ? 1 : -1;
-            const spread = high ? 0.055 * sign : side === 'R' ? 0 : 0.11;
+            const spread = high ? (m.single ? (side === m.single ? 0 : 0.34*sign) : 0.045 * sign) : side === 'R' ? 0 : 0.11;
             const aim = target.clone().add(new T.Vector3(spread, 0, 0).applyQuaternion(g.quaternion));
+            if (high && fall) {
+              // Absorb the catch alongside the shoulder as the chest lands.
+              const carry = g.localToWorld(new T.Vector3(0.23*sign,1.65,-0.04));
+              aim.lerp(carry,fall);
+            }
             const hand = f['h' + side].getWorldPosition(new T.Vector3()).lerp(aim, w);
             B3BODY.ik2(f['sh' + side], f['el' + side], hand,
               new T.Vector3(sign, -0.6, 0).applyQuaternion(g.quaternion), L.upper, L.fore);
           }
         }
-        if (mocap) m.lay = B3BODY.grab(f, m.lay);
-      } else { g.rotation.x = 0; g.position.y = 0; }
+      };
+      if (mocap && t >= tl && t < te) {
+        // Give the throwing arm its wind-up as the get-up finishes.
+        const duration = fullRise ? .42 : m.pickT !== undefined ? .30 : .27;
+        const wind = ease((t-te+duration)/duration);
+        const steps = wind > 0 ? ['L','R'].map(side=>({
+          side, foot:f['ankle'+side].getWorldPosition(new T.Vector3()),
+          knee:f['knee'+side].getWorldPosition(new T.Vector3()),
+          rot:f['ankle'+side].getWorldQuaternion(new T.Quaternion())
+        })) : null;
+        if (wind > 0) m.wind = B3BODY.grab(f, m.wind);
+        const windingHand = wind > 0 && m.pickT !== undefined ? f.hR.getWorldPosition(new T.Vector3()) : null;
+        if (t < tl + LAND) {
+          g.position.copy(m.to);
+          airborne(1,1);
+          m.lay = B3BODY.grab(f,m.lay);
+        }
+        g.position.copy(m.to).add(new T.Vector3(Math.sin(heading), 0, Math.cos(heading)).multiplyScalar(0.93));
+        g.rotation.set(0, heading, 0);
+        B3BODY.play(f, 'getup', Math.max(0, t - tl - HOLD) / (te - tl - HOLD) * B3BODY.moveTime('getup'));
+        if (t < tl + LAND) { const k = clamp((t - tl) / LAND, 0, 1); B3BODY.blend(f, m.lay, k * k * (3 - 2 * k)); }
+        if (windingHand) windingHand.lerp(f.hR.getWorldPosition(new T.Vector3()),1-wind);
+        // Keep the feet on continuous paths even on a 180 degree turn.
+        // Blending the two hip rotations alone can flip a shin in one frame.
+        if (steps) {
+          for (const step of steps) {
+            const ankle=f['ankle'+step.side];
+            step.foot.lerp(ankle.getWorldPosition(new T.Vector3()),1-wind);
+            step.knee.lerp(f['knee'+step.side].getWorldPosition(new T.Vector3()),1-wind);
+            step.rot.slerp(ankle.getWorldQuaternion(new T.Quaternion()),1-wind);
+          }
+          B3BODY.blend(f,m.wind,1-wind);
+          for (const {side,foot,knee,rot} of steps) {
+            const hip=f['hip'+side], mid=f['knee'+side];
+            const pole=knee.sub(hip.getWorldPosition(new T.Vector3()).lerp(foot,.5));
+            const toward = m.aim ? Math.atan2(m.aim.x-m.to.x,m.aim.z-m.to.z) : heading;
+            const angle = Math.atan2(Math.sin(toward-heading),Math.cos(toward-heading));
+            const bend = heading + angle*wind;
+            pole.addScaledVector(new T.Vector3(Math.sin(bend),.16,Math.cos(bend)),
+              .28*Math.sin(Math.PI*wind)*Math.abs(Math.sin(angle/2)));
+            B3BODY.ik2(hip,mid,foot,pole,B3BODY.L.thigh,B3BODY.L.shin);
+            f['ankle'+side].quaternion.copy(mid.getWorldQuaternion(new T.Quaternion()).invert().multiply(rot));
+          }
+        }
+        // The prone clip starts below the padded player's ground plane.
+        // Lift the root by the lowest support joint's deficit before bracing.
+        const height = joint => joint.getWorldPosition(new T.Vector3()).y/g.scale.y;
+        const lift = Math.max(0,.15-height(f.pelvis),.052-Math.min(height(f.kneeL),height(f.kneeR)),
+          .065-Math.min(height(f.ankleL),height(f.ankleR)));
+        f.pelvis.position.y += lift*ease((t-tl)/.085)*(1-wind);
+        // The source actor pushes up on both palms. Keep the occupied
+        // hand clear of the turf and let the free arm support the rise.
+        if (m.catchT !== undefined || m.pickT !== undefined) {
+          const side = m.single || 'R', sign = side === 'L' ? 1 : -1;
+          const elbowPole = (arm,goal,bias) => {
+            const mid=f['sh'+arm].getWorldPosition(new T.Vector3()).lerp(goal,.5);
+            const pole=f['el'+arm].getWorldPosition(new T.Vector3()).sub(mid);
+            const brace = new T.Vector3(bias,.35,-.5).applyQuaternion(g.quaternion);
+            const release = arm===side ? ease((wind-.32)/.68) : ease((t-tl-.21)/.19);
+            return pole.lerp(brace,.55*ease((t-tl)/.12)*(1-release));
+          };
+          const free = side==='L'?'R':'L';
+          const support=f['h'+free].getWorldPosition(new T.Vector3());
+          const push=ease((t-tl)/.095)*(1-wind);
+          const bracePoint=g.localToWorld(new T.Vector3(-sign*.31,.052,.32));
+          support.lerp(bracePoint,push*ease((.42-support.y)/.32));
+          support.y=Math.max(.04,support.y);
+          B3BODY.ik2(f['sh'+free],f['el'+free],support,
+            elbowPole(free,support,-sign),B3BODY.L.upper,B3BODY.L.fore);
+          const hand = windingHand || f['h'+side].getWorldPosition(new T.Vector3());
+          const brace = ease((0.42-hand.y)/0.32) * ease((t-tl)/0.19);
+          hand.y = Math.max(hand.y,0.04 + 0.065*brace);
+          hand.addScaledVector(new T.Vector3(0.06*sign,0,0.26).applyQuaternion(g.quaternion),brace);
+          B3BODY.ik2(f['sh'+side],f['el'+side],hand,
+            elbowPole(side,hand,sign),B3BODY.L.upper,B3BODY.L.fore);
+        }
+      } else if (!mocap || t < tl) {
+        if (down < 1) m.launch = B3BODY.grab(f,m.launch);
+        airborne(ease((t-gather)/(tl-gather)),k3);
+        if (down < 1) B3BODY.blend(f,m.launch,ease(down/0.52));
+      }
     }
   }
   /* a batter turning for another run: over the last REACH s he gets low and reaches the bat out for the crease,
@@ -3706,6 +4049,8 @@ const BAT3D = (() => {
     const F = S.figs, who = [F.bowl, F.keep];
     for (const m of P.moves) if (m.catchT !== undefined && S.postT > m.catchT + 0.1 &&
       (!m.dive || S.postT >= m.dive.up + 0.35)) who.push(m.f);
+    const catcher = P.moves.find(m => m.catchT !== undefined);
+    if (catcher) P.holder=catcher.f;
     const bounce = S.reduced ? 0 : 0.12 * Math.abs(Math.sin(2 * Math.PI * 1.5 * t)) * Math.max(0, 1 - t / 2.2);
     // the one with the ball in his hands (a catch) takes it up with him
     if (!P.holder) {
@@ -3713,7 +4058,13 @@ const BAT3D = (() => {
       P.holder = who.find(f => f && f.hR.getWorldPosition(new T.Vector3()).distanceTo(b) < 0.45) || null;
     }
     for (const f of new Set(who)) {
-      if (!f || f.moving) continue;
+      if (!f || f.moving || (P.gloves && f === F.keep)) continue;
+      if (catcher && f === catcher.f) {
+        const start = catcher.dive ? catcher.dive.up + 0.35 : catcher.catchT + 0.34;
+        const w = clamp((S.postT-start)/0.45,0,1);
+        if (w) easeIn(f,w*w*(3-2*w),()=>B3BODY.stand(f,{hands:'cheer',crouch:0.06+bounce,look:F.bat.g.position}));
+        continue;
+      }
       const k = Math.min(1, t / 0.25);
       easeIn(f, Math.min(1, t / 0.3), () => B3BODY.stand(f, {hands: k > 0.5 ? 'cheer' : 'up', crouch: 0.04 + bounce, lean: -0.06, spread: 0.16, look: F.bat.g.position.clone().setY(1.4)}));
     }
@@ -3725,7 +4076,8 @@ const BAT3D = (() => {
       const u = t - 0.2 - dd / 40;
       B3BODY.stand(f, {hands: u > 0.3 ? 'cheer' : 'up', crouch: 0.04 + 0.6 * bounce, lean: -0.04, spread: 0.16, look: F.bat.g.position.clone().setY(1.4)});
     }
-    if (P.holder) { const h = P.holder.hR.getWorldPosition(new T.Vector3()); placeBall([h.x, h.y + 0.04, h.z]); }
+    if (catcher || P.gloves) ballInHand(P);
+    else if (P.holder) { const h = P.holder.hR.getWorldPosition(new T.Vector3()); placeBall([h.x, h.y + 0.04, h.z]); }
     // the batter who is out drops his head: what he looks at sinks to the turf a step in front of him (not on a
     // run out, which may be the other one)
     if (!/RUN OUT/.test(P.label)) {
@@ -3751,19 +4103,24 @@ const BAT3D = (() => {
      ball in people(), and he rises with it); one he cannot reach stays where it stopped. Before people(). */
   function keeperGather(P) {
     const kl = P.path && P.still && P.path.length ? keepLine() : null, L = kl && P.path[P.path.length - 1];
-    if (!L || Math.abs(L.p[0] - kl.x) > 0.6 || Math.abs(L.p[2] - S.keeper.z) > 0.6) return;
-    const k = clamp((S.postT - L.t) / 0.35, 0, 1), e = k * k * (3 - 2 * k);
-    const held = [L.p[0], lerp(L.p[1], Math.max(L.p[1], 0.75), e), L.p[2] + 0.12 * e];
+    if (!L || Math.abs(L.p[2]-S.keeper.z)>0.6) return;
+    const across = Math.abs(L.p[0]-kl.x);
+    if (!P.keeperEdge && P.breakT === undefined && across > 1.65) return;
+    P.gloves ||= {p:L.p,t:L.t,start:kl.x,travel:Math.max(0.06,Math.min(L.t,0.44)),
+      dive:across>0.97 && !S.d.spin && L.t>0.26};
+    if (P.tossT !== undefined && S.postT <= L.t+1) delete P.tossT;
+    const held = [L.p[0], Math.max(L.p[1],0.78)+0.295, L.p[2]-0.122];
     // a second later he lobs it to the nearest close fielder (not at a wicket or an appeal), who keeps it in hand
-    const tt = S.postT - L.t - 1.0, to = tt > 0 && !P.wk && P.appealT === undefined ? tossTo(held) : null;
-    if (to) {
+    const tt = S.postT - L.t - 1.0;
+    const to = !P.wk && P.appealT === undefined && !P.gloves.dive ? tossTo(held) : null;
+    P.lob = !!to;
+    if (to && tt > 0) {
       P.tossT = S.postT - tt;                               // the keeper's hands let it go (people: near)
       const hp = to.hR.getWorldPosition(new T.Vector3()), u = Math.min(1, tt / 0.7);
       if (u < 1) placeBall([lerp(held[0], hp.x, u), lerp(held[1], hp.y, u) + 4 * 1.2 * u * (1 - u), lerp(held[2], hp.z, u)]);
       else placeBall([hp.x, hp.y, hp.z]);
       return;
     }
-    if (k > 0) placeBall(held);
   }
   /* who the keeper tosses the ball to: the nearest slip, gully, point or short leg within 20 m (cached per ball) */
   function tossTo(from) {
@@ -3778,22 +4135,35 @@ const BAT3D = (() => {
   }
   /* the ball in the hand of whoever has it (a fielder who picked it up, the one who took the throw). After move(). */
   function ballInHand(P) {
+    if (P.snapThrow && S.postT >= P.snapThrow.release) {
+      const {from,release,tt} = P.snapThrow;
+      const u = clamp((S.postT-release)/tt,0,1);
+      const p = from.clone().lerp(new T.Vector3(0,0.54,0),u);
+      p.y += 4.905*tt*tt*u*(1-u);
+      placeBall(p.toArray());
+    } else if (P.gloves && S.postT >= P.gloves.t && P.tossT === undefined)
+      placeBall(pocket(S.figs.keep).toArray());
     for (const m of P.moves) {
       if (m.catchT !== undefined && S.postT >= m.catchT) {
-        const hp = m.f.hR.getWorldPosition(new T.Vector3()).lerp(m.f.hL.getWorldPosition(new T.Vector3()), 0.5);
+        const hp = m.f['h'+(m.single || 'R')].getWorldPosition(new T.Vector3());
+        if (!m.single) {
+          const u = clamp((S.postT-m.catchT)/(m.dive ? 0.08 : 0.25),0,1);
+          hp.lerp(m.f.hL.getWorldPosition(new T.Vector3()),0.5*(1-u*u*(3-2*u)));
+        }
         placeBall(hp.toArray());
-      } else if (m.holding) placeBall(m.f.hR.getWorldPosition(new T.Vector3()).toArray());
+      } else if (m.holding) placeBall((m.takeT !== undefined && m.target ? pocket(m.f) : m.f.hR.getWorldPosition(new T.Vector3())).toArray());
     }
   }
   // Sample the same ready stance and release pose used by move(), without
   // disturbing the live player. Preserve the already planned arrival time.
-  function throwOrigin(to, aim, scale) {
+  function throwOrigin(to, aim, scale, player) {
     const f = S.throwRig ||= B3BODY.rig();
     f.g.scale.copy(scale);
     f.g.position.copy(to);
     f.g.rotation.y = Math.atan2(aim.x - to.x, aim.z - to.z);
     B3BODY.stand(f, {crouch: 0.25, hands: 'ready'});
-    B3BODY.throwArm(f, 0);
+    f.shR.position.x = player?.shR.position.x ?? -B3BODY.L.shW;
+    B3BODY.fieldThrow(f,to.distanceTo(aim),0,0.35);
     return f.hR.getWorldPosition(new T.Vector3());
   }
   // Integrate constant angular velocity between impulses. Absolute flight time
@@ -3858,6 +4228,180 @@ const BAT3D = (() => {
     const q = new T.Quaternion().setFromUnitVectors(a, b);
     return a.clone().applyQuaternion(new T.Quaternion().slerp(q, w)).normalize();
   }
+  // The player's address is stable across balls. Only after release may
+  // the delivery influence the pickup. Never consult the eventual stroke here.
+  const pickupEase = x => { x=clamp(x,0,1); return x*x*(3-2*x); };
+  // Seconds relative to impact in each take, followed by the rate at
+  // which to leave the top of the lift. Clip selection is independent
+  // of the batter's preferred address.
+  const pickups = new Map([
+    ['cover',  [-.35, -.235, 1]],
+    ['fwdDef', [-.54, -.29, 1]],
+    ['pull',   [-.50, -.16, .82]],
+    ['cut',    [-.47, -.31, 1.25]],
+    ['straight',[-.46, -.24, 1.10]],
+    ['square', [-.50, -.32, 1.18]],
+    ['glance', [-.32, -.22, 1.05]],
+    ['hook',   [-.46, -.21, .90]]
+  ]);
+  // Roll around the shaft (radians) as the wrists release. The same
+  // source can produce very different faces on a glide and a reverse.
+  const wristRelease = {
+    cover:-.17, fwdDef:0, pull:-.54, cut:-.34,
+    straight:-.11, square:.20, glance:-.39, hook:-.62,
+    backDef:.04, onDrive:-.31, flick:-.63, glide:.40, punch:-.12,
+    sweep:-.48, slogSweep:-.67, loftDrive:.13, loftCover:.28, slog:-.58,
+    upper:.56, scoop:.63, ramp:.54, paddle:-.25, reverse:.72,
+    insideOut:.32, helicopter:-.88
+  };
+  const strokeTrack = key => B3CAPTURE[motionSource[key] || key];
+  const trainedStroke = sh => captures() && !!sh && !!strokeTrack(sh.stroke);
+  function followRoll(key,dt) {
+    const duration = key==='helicopter' ? .24 : key==='flick' ? .11 : .14;
+    return S.d.hand * wristRelease[key] * pickupEase(dt/duration) * (1-S.relax);
+  }
+  // Source for the early wrist track, tilt at release, lateral component
+  // and grip rise in metres. Use one profile per striker across deliveries.
+  const guards = [
+    ['cut', .70, .55, .13], ['fwdDef', 1.20, .44, .17],
+    ['pull', 1.43, .52, .19], ['cover', .87, .61, .15],
+    ['straight',1.09,.46,.17], ['square',.83,.63,.15],
+    ['glance',.78,.55,.14], ['hook',1.33,.51,.19]
+  ];
+  function addressStyle() {
+    const striker = S.q?.striker;
+    const key = striker?.id ?? striker?.name ?? '';
+    let hash = 0;
+    for (const ch of String(key)) hash = (hash*31 + ch.charCodeAt(0)) >>> 0;
+    return guards[hash % guards.length];
+  }
+  function pickupGuard(style,u) {
+    const [name,tilt,side,height]=style;
+    const clip=B3CAPTURE[name] || B3CAPTURE.cover;
+    const track=clip.guard;
+    const k=u*(track ? track.length-1 : 0), i=Math.floor(k);
+    const lift=track ? lerp(track[i],track[Math.ceil(k)],k-i) : 0;
+    // The recordings give wrist height, not an observable face angle
+    // through the pads. Keep a little clearance while tapping the pitch.
+    const rise=Math.max(.075*u,height*u+lift);
+    return {angle:tilt*u+lift*1.5, side, rise};
+  }
+  function address(lift) {
+    const style = addressStyle(), h = S.d.hand;
+    const u = clamp(lift / .4, 0, 1);
+    // The standard blade extends 0.754 m from the grip to the toe.
+    const start = rest().add(new T.Vector3(-.02*h,.754+.003-1,0));
+    const g = pickupGuard(style,u);
+    const d = new T.Vector3(Math.sin(g.angle)*h*g.side,-Math.cos(g.angle),
+      Math.sin(g.angle)*Math.sqrt(1-g.side*g.side));
+    const p = start.add(new T.Vector3(h*.034*u,g.rise,.065*u));
+    return {p,d,roll:h*.18*u};
+  }
+  function readBall(t) {
+    const d=S.d, h=d.hand, line=d.contact.p[0]*h, short=d.len==='short';
+    const wide=pickupEase((line-.19)/.23);
+    // Read the delivery before a swipe. A high short ball loads higher
+    // than a pull, and a leg-side line keeps the elbows closer to the body.
+    const key=short ? (wide>.5 ? 'cut' : d.contact.p[1]>1.16 ? 'hook' : 'pull')
+      : wide>.75 ? (d.contact.p[1]>.48 ? 'cut' : 'square')
+      : line<-.15 ? 'glance' : d.len==='full' || line<.06 ? 'fwdDef'
+      : line<.14 ? 'straight' : 'cover';
+    const clip=B3CAPTURE[key] || B3CAPTURE.cover;
+    const g=address(.4), until=d.tc-t;
+    const read=pickupEase((t-.065)/Math.max(.12,d.tc-.27));
+    // Use the visible part of the shaft track. A negative clock is time
+    // before impact. Don't rush through the lift on slower deliveries.
+    const across=key==='pull'||key==='hook'||key==='cut';
+    const [load,top,rate]=pickups.get(key);
+    const clock=lerp(load,top,read)+Math.max(0,.215-until)*rate;
+    const frame=captureFrame(clip,clock);
+    const pos=rest().add(new T.Vector3(h*clamp(.08+.38*(frame.grip.x*h-.2),.035,.23),
+      clamp(frame.grip.y-.91+(across ? .18 : .04),-.07,.32),clamp(.48*frame.grip.z+.09,-.36,.24)));
+    const dir=frame.d;
+    if (key==='pull' || key==='hook') {
+      // Keep the high backlift away from the grille.
+      dir.x=h*Math.max(dir.x*h,.43);
+      dir.normalize();
+      pos.y-=.085;
+      pos.z+=.08;
+    }
+    // The grip leads the blade into the downswing. An initial press
+    // commits to movement but carries no knowledge of the final swipe.
+    const press=S.ptrT==null?0:pickupEase((t-S.ptrT)/.11);
+    const drive=pickupEase((.19-until)/.17)*(.72+.28*press);
+    const target=new T.Vector3(...d.contact.p);
+    const plane=across ? new T.Vector3(h,.02,.24).normalize() :
+      new T.Vector3(.1*h,-.9,.44).normalize();
+    target.addScaledVector(plane,-.59);
+    target.y=clamp(target.y,.81,1.38);
+    // Keep the hands outside the front pad until the swing clears it.
+    target.x=h*Math.max(target.x*h,rest().x*h+.16);
+    pos.lerp(target,drive*(across ? .36 : .64));
+    const axis=captureTurn(dir,plane,drive*.60);
+    if (short) {
+      // Without a committed downswing leave space for the back-foot
+      // defence and ramps, which start from a raised lateral guard.
+      const side=clamp((line-.14)/.16,0,1);
+      const w=pickupEase((.34-until)/.245)*(1-.65*press);
+      axis.copy(captureTurn(axis,new T.Vector3(.76*h,.42,.49).normalize(),w));
+      pos.lerp(rest().add(new T.Vector3((-.1+.34*side)*h,.14,.25)),w);
+    }
+    if (d.spin && d.lineAtBat>.20) {
+      const w=pickupEase((.33-until)/.22)*(1-.2*press);
+      axis.copy(captureTurn(axis,new T.Vector3(.98*h,-.14,-.12).normalize(),w));
+    }
+    const roll=h*lerp(.18,across ? .48 : .36,read)*(1-drive);
+    const amount=.57*read*(1-drive);
+    return {p:g.p.lerp(pos,read),d:captureTurn(g.d,axis,read),roll,row:frame.row,amount};
+  }
+  function present(g) {
+    setBat(g.p,g.d,{advance:0,pad:0,release:0,...g});
+  }
+  function bladeRotation(dir,roll=0) {
+    const q=new T.Quaternion().setFromUnitVectors(new T.Vector3(0,-1,0),dir);
+    if(roll)q.multiply(new T.Quaternion().setFromAxisAngle(new T.Vector3(0,1,0),-roll));
+    return q;
+  }
+  function faceRoll(normal,dir) {
+    const local=normal.clone().applyQuaternion(bladeRotation(dir).invert());
+    return Math.atan2(local.x,-local.z);
+  }
+  function rampEntry(pre,hit,w) {
+    // Interpolate the whole blade. Turning the shaft and twist separately
+    // can spin the face past the ball on a short, high ramp.
+    const full=bladeRotation(pre.d,pre.roll).slerp(bladeRotation(hit.dir,hit.roll),w);
+    const dir=new T.Vector3(0,-1,0).applyQuaternion(full);
+    const twist=bladeRotation(dir).invert().multiply(full);
+    return {dir,bladeRoll:-2*Math.atan2(twist.y,twist.w)};
+  }
+  // Continue the movement already in progress when input arrives. Match
+  // the grip and the shaft to the computed collision, leaving timing and
+  // the physics result unchanged. Sample the contact-relative clip for
+  // curvature instead of stopping the bat while the shot is chosen.
+  function committedSwing(sh, t, hit, clip) {
+    const end=S.tcEff, start=Math.max(sh.t,end-.24);
+    if (t<start) { present(readBall(t)); return; }
+    const win=Math.max(.001,end-start), u=clamp((t-start)/win,0,1);
+    const a=readBall(start), b=readBall(start-.012);
+    const s=u*(.82+.18*u), bow=u*(1-u), h=S.d.hand;
+    const path=clip || strokeTrack(sh.stroke);
+    const frame=captureFrame(path,t-end);
+    const first=captureFrame(path,start-end), last=captureFrame(path,0);
+    const offset=frame.grip.clone().sub(first.grip.clone().lerp(last.grip,u)).clampLength(0,.12);
+    const delta=a.p.clone().sub(b.p).multiplyScalar(win/.012).clampLength(0,.45);
+    const p=a.p.clone().lerp(hit.at,s).addScaledVector(delta,bow*(1-u))
+      .addScaledVector(offset,1.4*bow);
+    const across=sh.stroke==='pull'||sh.stroke==='hook', cut=sh.stroke==='cut';
+    p.x+=h*(across ? .08 : .24)*bow;
+    const axis=captureTurn(a.d,hit.dir,s);
+    const entry=sh.stroke==='ramp' ? rampEntry(a,hit,u) : null;
+    const dir=entry?.dir ?? captureTurn(axis,frame.d,.56*bow);
+    const w=pickupEase(u);
+    const advance=!clip || across || (cut && !fwdOf(S.d)) ? 0 : w;
+    const pad=(sh.padFix ? h*sh.padFix.front.x : 0)+((cut || sh.stroke==='square') ? .32 : sh.stroke==='fwdDef' ? .18 : .155);
+    present({p,d:dir,roll:a.roll*(1-w),bladeRoll:entry?.bladeRoll,row:frame.row,amount:a.amount*(1-w),
+      advance,pad,across:across&&clip?w:0});
+  }
   function liftAt(lift) {
     if (captures()) {
       const u = clamp((lift - 0.4) / 0.6, 0, 1);
@@ -3877,19 +4421,8 @@ const BAT3D = (() => {
      (a downswing of about 0.15 s live, not 0.08). Not in a replay, which plays the whole stroke. */
   const PRE = [[0, 0.26, 1.0], [-0.85, 0.4, -0.1]];
   function preAt(t) {
+    if (captures() && (!S.rp || !S.shot || trainedStroke(S.shot))) return readBall(t);
     const g = liftAt(liftT(t)), tp = S.ptrT;
-    if (captures() && B3CAPTURE.pull && S.d && !S.rp && S.d.len === 'short') {
-      const k = clamp((t - S.d.tc + .32) / .23, 0, 1);
-      const u = k*k*(3-2*k);
-      g.d.copy(captureTurn(g.d, new T.Vector3(.76*S.d.hand,.42,.49).normalize(),u));
-      const wide = clamp((S.d.contact.p[0]*S.d.hand-.14)/.16,0,1);
-      g.p.lerp(rest().add(new T.Vector3((-.1+.34*wide)*S.d.hand,.14,.25)),u);
-    } else if (captures() && S.d && !S.rp && t > S.d.tc - 0.16) {
-      const u = clamp((t - S.d.tc + 0.16) / 0.16, 0, 1);
-      const load = captureFrame(B3CAPTURE.cover, -0.16 + 0.12 * u);
-      g.d.copy(load.d);
-      g.p.z -= 0.22 * u * u;
-    }
     if (captures() && S.d && S.d.spin && S.d.lineAtBat > .20) {
       const u=clamp((t-S.d.tc+.33)/.22,0,1);
       g.d.copy(captureTurn(g.d,new T.Vector3(.98*S.d.hand,-.14,-.12).normalize(),u*u*(3-2*u)));
@@ -3901,6 +4434,7 @@ const BAT3D = (() => {
     return {p: g.p.lerp(S.figs.bat.g.position.clone().setY(0).add(batL2W(PRE[0])), w), d: g.d.lerp(batL2W(PRE[1]).normalize(), w).normalize()};
   }
   function pose(lift) {
+    if (captures()) { present(address(lift)); return; }
     const l = liftAt(lift);
     setBat(l.p, l.d);
   }
@@ -3908,10 +4442,25 @@ const BAT3D = (() => {
     obj.position.copy(pos);
     obj.quaternion.setFromUnitVectors(new T.Vector3(0, -1, 0), dirv.clone().normalize());
   }
+  // Seconds from contact to the bottom glove opening, then time to let
+  // that arm swing down. Leave the helicopter two-handed through its loop.
+  const handRelease = {
+    cover:[.49,.52], straight:[.49,.52], square:[.46,.50], onDrive:[.49,.54],
+    loftDrive:[.42,.62], loftCover:[.42,.62], insideOut:[.43,.61],
+    pull:[.42,.57], hook:[.48,.60], cut:[.43,.49], upper:[.39,.52],
+    slog:[.42,.58], slogSweep:[.53,.56], helicopter:[.79,.59]
+  };
+  function freeHand() {
+    if ((S.st!=='post' && S.st!=='hold') || S.batRun || S.shot?.contact!=='middle') return 0;
+    const timing=handRelease[S.shot.stroke];
+    if (!timing || S.postT<=timing[0] || S.post?.moves?.some(m=>m.f===S.figs.bat)) return 0;
+    return pickupEase((S.postT-timing[0])/timing[1]);
+  }
   /* the batter relaxes once the stroke is over and he is not running: the bat comes down in front of him, toe to the
      turf, and he stands up out of his stride (S.relax, 0 to 1, set by batPose) */
   function setBat(pos, dirv, capture) {
     const feet = batFeet();
+    const free=freeHand();
     if (capture) {
       if (capture.rear) feet.backFoot.addScaledVector(capture.rear,capture.step);
       // Leave space for the blade just outside the front pad.
@@ -3933,24 +4482,37 @@ const BAT3D = (() => {
       // in front of where his feet are (from where he stood at the crease, a long stride put it in his hips), the
       // hands coming round in front of him, not across through him
       const base = feet.frontFoot.clone().lerp(feet.backFoot, 0.5).setY(0), mid = base.clone();
-      pos = pos.clone().lerp(base.add(new T.Vector3(0.24 * h, 0.84, -0.3)), w);
-      if (capture && capture.transfer) {
-        pos.x += .16*h*w;
-        if (capture.low) pos.z -= .26*Math.sin(Math.PI*w);
+      // The hands start to fold while the blade is still carrying through.
+      // Use absolute progress so a replay seek produces the same pose.
+      const recovering = capture && S.shot && S.shot.intent !== 'leave';
+      const arc = w*(1-w);
+      const hands = recovering ? w + .42*arc : w;
+      const blade = recovering ? w - .46*arc : w;
+      const rest = recovering ? new T.Vector3(.27*h,.93,-.285) : new T.Vector3(.24*h,.84,-.3);
+      // The top hand carries the weight beside the lead pad.
+      rest.x+=.055*h*free;
+      rest.y-=.068*free;
+      rest.z-=.105*free;
+      pos = pos.clone().lerp(base.add(rest), hands);
+      if (recovering) {
+        const reach = S.shot.stroke==='reverse' ? .25 : capture.low ? .73 : .18;
+        pos.z -= reach*arc;
+        pos.y += .11*arc;
+        capture.recovery = w;
       }
       const r = new T.Vector3(pos.x - mid.x, 0, pos.z - mid.z), rl = r.length(), rmin = 0.36 * Math.min(1, 3 * w);
       if (rl < rmin && rl > 1e-4) { pos.x = mid.x + r.x * rmin / rl; pos.z = mid.z + r.z * rmin / rl; }
-      const lowered = new T.Vector3(0.08 * h, -1, -0.2).normalize();
+      const lowered = new T.Vector3((.08+.10*free)*h,-1,-.2-.24*free).normalize();
       if(capture && capture.low){
         const mid=new T.Vector3(.24*h,0,-1).normalize();
-        dirv=captureTurn(captureTurn(dirv,mid,w),captureTurn(mid,lowered,w),w);
-      } else dirv = capture ? captureTurn(dirv.clone().normalize(),lowered,w) :
+        dirv=captureTurn(captureTurn(dirv,mid,blade),captureTurn(mid,lowered,blade),blade);
+      } else dirv = capture ? captureTurn(dirv.clone().normalize(),lowered,blade) :
         dirv.clone().normalize().lerp(lowered,w).normalize();
     }
     let dn = dirv.clone().normalize();
     const look = S.outLook || (S.ballM.visible ? S.ballM.position : S.figs.bowl.g.position.clone().setY(1.9));
     const body = (p, d, room) => B3BODY.batter(S.figs.bat, {top: p.clone().addScaledVector(d, -0.03), bot: p.clone().addScaledVector(d, 0.09), dir: d,
-      front: S.d.hand > 0 ? 'L' : 'R', look, room, capture, ...feet});
+      front: S.d.hand > 0 ? 'L' : 'R', look, room, capture, free, ...feet});
     // the blade kept out of his body: posed, the blade is checked against his legs (padded), hips and trunk, and where
     // it would pass through them it is turned about the hands just far enough to clear (it grows and goes smoothly,
     // so the bat brushes past the pad instead of through it). Then he is posed again round the turned bat.
@@ -3996,15 +4558,16 @@ const BAT3D = (() => {
         body(c.pos, c.dn, lerp(S.roomW, hit.room, w));
       }
     }
-    if (capture && capture.amount > 0 && (!hit || capture.transfer || Math.abs(now-S.tcEff) > .095)) {
-      // Keep both gloves on one rigid handle at full extension.
+    if ((capture?.finish || capture?.amount > 0 || capture?.recovery > 0) && (!hit || capture.transfer || Math.abs(now-S.tcEff) > .095)) {
+      // Once the lower glove opens only the top arm limits the reach.
       const f=S.figs.bat, front=S.d.hand>0?'L':'R';
-      for (let i=0;i<(capture.transfer?12:6);i++) {
+      for (let i=0;i<(capture?.transfer?12:6);i++) {
         let changed=false;
         for (const side of ['L','R']) {
+          if (side!==front && free===1) continue;
           const delta=f['sh'+side].getWorldPosition(new T.Vector3()).sub(c.pos)
             .addScaledVector(c.dn,side===front?.03:-.09);
-          const reach=B3BODY.L.upper+B3BODY.L.fore-.002;
+          const reach=B3BODY.L.upper+B3BODY.L.fore-.002+(side===front ? 0 : free*.75);
           if (delta.length()>reach) {
             c.pos.addScaledVector(delta,1-reach/delta.length());
             changed=true;
@@ -4016,6 +4579,23 @@ const BAT3D = (() => {
     }
     S.batPen = c.pen; S.batTurn = c.turn;
     placeBat(S.bat, c.pos, c.dn);
+    // The contact solve includes the twist of the striking face. Ease
+    // into that same orientation and let it unwind after impact.
+    let roll=capture?.roll ?? (trainedStroke(S.shot) && now>=S.tcEff
+      ? followRoll(S.shot.stroke,now-S.tcEff) : 0);
+    if (hit?.roll) {
+      const dt=now-S.tcEff;
+      const span=dt<0 ? Math.max(.001,S.tcEff-S.shot.t) : .32;
+      roll+=hit.roll*pickupEase(1-Math.abs(dt)/span);
+    }
+    // The swing quaternion can take the short way around a vertical
+    // shaft. Keep that change of basis out of the glove joints.
+    const bladeRoll=capture?.bladeRoll ?? roll;
+    if (bladeRoll) S.bat.rotateY(-bladeRoll);
+    const contactTime=S.shot ? S.tcEff : S.d.tc;
+    const pressure=now>=0 && Number.isFinite(contactTime)
+      ? pickupEase(1-Math.abs(now-contactTime)/.32) : 0;
+    B3BODY.batHands(S.figs.bat,c.dn,S.d.hand,roll,free,pressure);
   }
   /* the clearance (setBat): the bat turned and the hands slid out of him, limited, and body() posing him round it */
   function clearPose(pos, dn, body) {
@@ -4147,8 +4727,9 @@ const BAT3D = (() => {
     let kneel = 0, lean = 0;
     const sh = S.shot, st = sh && B3SHOT.S[sh.stroke];
     // (in a replay the stroke is known from the start, and its footwork comes in with the stride)
-    const tF = sh && S.rp ? Math.min(sh.t, S.tcEff - 0.42) : sh && sh.t;
-    const rF = Math.max(0.012, Math.min(S.rp ? 0.3 : 0.15, S.tcEff - tF));
+    const early = sh && S.rp && !trainedStroke(sh);
+    const tF = early ? Math.min(sh.t, S.tcEff - 0.42) : sh && sh.t;
+    const rF = Math.max(0.012, Math.min(early ? 0.3 : 0.15, S.tcEff - tF));
     if (st && t > tF) {
       const fk = sm((t - tF) / rF), off = v => new T.Vector3(v[1] * h, 0, -v[0]).multiplyScalar(fk);
       if (st.feet && st.feet.front) front.add(off(st.feet.front));
@@ -4257,7 +4838,7 @@ const BAT3D = (() => {
     // withdrawal before and after that event, relative to the ball clock.
     const dt = t - S.d.tc, start = S.rp ? -.58 : -.08;
     const from = preAt(Math.min(t, S.d.tc + start));
-    if (dt <= start) { setBat(from.p, from.d); return; }
+    if (dt <= start) { present(from); return; }
     const clip = B3CAPTURE.leave, frame = captureFrame(clip, dt);
     const u = clamp((dt-start)/(S.rp ? .32 : .12),0,1), w = u*u*(3-2*u);
     const p = rest().add(new T.Vector3(-.06*S.d.hand, .27, .08));
@@ -4271,43 +4852,13 @@ const BAT3D = (() => {
   function capturedStroke(clip, t, hit) {
     const dt = t - S.tcEff, sh = S.shot;
     const smooth = x => { x = clamp(x, 0, 1); return x*x*(3-2*x); };
-    const start = S.rp ? S.tcEff - 0.68 : sh.t;
-    const pre = preAt(Math.min(t, start));
-    if (t < start) { setBat(pre.p, pre.d); return; }
     const frame = captureFrame(clip, dt), at = captureFrame(clip, 0);
     const across = sh.stroke === 'pull' || sh.stroke === 'hook';
     const cutting = sh.stroke === 'cut';
     const base = S.figs.bat.g.position.clone().setY(0), h = S.d.hand;
-    // Keep the observed follow-through relative to the moving hips. The
-    // camera sees little depth in the compact defence and the glance.
-    const grip = g => {
-      const p = g.grip.clone();
-      p.x = h * clamp(0.26 + 0.58 * p.x * h, 0.29, 0.64);
-      p.y = clamp(p.y + 0.065, 0.88, 1.86);
-      p.z = clamp(p.z, -0.88, 0.06);
-      return p.add(base);
-    };
-    const lock = 1 - smooth(Math.abs(dt) / (dt < 0 ? 0.165 : 0.22));
-    const p = grip(frame);
-    if (dt < 0 && ['cover','straight','square','onDrive','loftCover','loftDrive','insideOut'].includes(sh.stroke)) {
-      p.x += h * .15;
-      p.z = sh.stroke==='straight' ? Math.min(p.z + .16, base.z - .13) : p.z + .16;
-      p.y -= .05;
-      if(sh.stroke==='square') p.y -= .10;
-    }
-    if (across) {
-      p.z = base.z + clamp(frame.grip.z+.10,.06,.16);
-      p.x += h*.06;
-      p.y = clamp(frame.grip.y + .16,1.08,1.24);
-    }
-    // Follow a wide stride with the hands on the off side. Otherwise the
-    // backlift can brush the torso before the strike correction takes over.
-    if (dt < 0) p.x += h * clamp((h * S.contact.p[0] - .12) * .55, 0, .15);
-    p.lerp(hit.at, lock);
-    const dir = captureTurn(frame.d, hit.dir, 1 - smooth(Math.abs(dt) / (sh.stroke==='hook' ? .19 : .11)));
-    const progress = clamp((t - start) / Math.max(0.001, Math.min(0.22, S.tcEff - start)),0,1);
-    const enter = (across || cutting) && !S.rp ? progress : smooth(progress);
-    const weight = dt >= 0 ? 1 : enter;
+    const lock = 1 - smooth(dt / .22);
+    const p = hit.at.clone();
+    const dir = captureTurn(frame.d, hit.dir, 1 - smooth(dt / (sh.stroke==='hook' ? .19 : .11)));
     if (dt > 0) {
       // Retarget the release of the hands relative to the planted lead boot.
       // A camera-space grip can otherwise pass through the face on a long
@@ -4350,13 +4901,11 @@ const BAT3D = (() => {
     const pad = (sh.padFix ? h * sh.padFix.front.x : 0) +
       (cutting ? .32 : sh.stroke==='square' ? .32 : block ? 0.18 : 0.155);
     const release = block ? 0 : smooth(dt / 0.14) * (1 - S.relax);
-    const step = S.rp ? Math.min(sh.t, S.tcEff - 0.42) : sh.t;
-    const advance = across || (cutting && !fwdOf(S.d)) ? 0 :
-      smooth((t - step) / Math.max(0.04, S.tcEff-step)) * (1 - S.relax);
-    const amount = weight * (1 - lock) * (1 - S.relax);
-    if ((across || cutting) && dt<0 && !S.rp) dir.copy(hit.dir);
-    setBat(pre.p.lerp(p, weight), captureTurn(pre.d, dir, weight),
-      {row, amount, release, pad, advance, across:across ? (1-smooth((Math.abs(dt)-.03)/.095))*weight : 0});
+    const advance = across || (cutting && !fwdOf(S.d)) ? 0 : 1-S.relax;
+    const amount = (1-lock)*(1-S.relax);
+    const squareFold = sh.stroke==='square' ? smooth((dt-.16)/.21)*(1-S.relax) : 0;
+    setBat(p,dir,{row, amount, release, pad, advance, squareFold,
+      across:across ? 1-smooth((dt-.03)/.095) : 0});
   }
   // Retarget the measured grip excursion around the actual strike. The
   // finish is expressed relative to the contact, in the batter's frame.
@@ -4366,56 +4915,75 @@ const BAT3D = (() => {
     glide:     [[.08,-.08,.04], [.93,-.28,.20], .28],
     punch:     [[.06,-.06,-.23], [.5,-.6,-.6], .28],
     upper:     [[.12,.27,-.04], [.52,.81,.3], .32],
-    ramp:      [[.06,.18,.05], [.72,.66,-.19], .26],
+    ramp:      [[.09,.14,.02], [.83,.48,-.24], .29],
     sweep:     [[-.12,.16,-.14], [-.94,.15,-.32], .35],
     slogSweep: [[-.12,.42,-.14], [-.81,.58,-.1], .38],
     slog:      [[-.12,.28,-.08], [-.8,.58,-.1], .38],
-    reverse:   [[.12,.25,-.12], [.96,.2,-.25], .34],
+    reverse:   [[.16,.04,-.12], [.97,.03,-.25], .23],
     paddle:    [[-.08,.02,-.08], [-.33,-.65,-.68], .26],
-    scoop:     [[.02,.4,-.04], [.18,.86,-.48], .32],
+    scoop:     [[.02,.34,-.08], [.32,.78,-.56], .35],
     insideOut: [[.12,.46,-.02], [.3,.94,-.2], .38],
-    helicopter:[[.04,.21,-.1], [-.56,.82,-.25], .44]
+    helicopter:[[.04,.21,-.1], [-.82,.47,-.23], .48]
   };
   const plantOffsets = {
     insideOut:[-.26,0,.04], helicopter:[-.59,0,.05],
     reverse:[-.39,0,.20], scoop:[-.36,0,-.14]
   };
+  function helicopterFinish(p,dir,dt,h) {
+    // Keep an unwrapped angle. A shortest-arc interpolation between
+    // the start and end of a complete revolution would skip the loop.
+    const lift=pickupEase((dt-.095)/.19);
+    const loop=pickupEase((dt-.24)/.52);
+    const a=-1.25-2*Math.PI*loop;
+    const overhead=new T.Vector3(h*Math.cos(a),.85-.26*Math.cos(2*Math.PI*loop),Math.sin(a)).normalize();
+    dir.copy(captureTurn(dir,overhead,lift));
+    p.y=lerp(p.y,1.72,lift);
+    p.z+=.085*lift;
+  }
   function transferStroke(clip,t,hit) {
     const key=S.shot.stroke, h=S.d.hand, dt=t-S.tcEff;
     const [offset,axis,duration]=finishes[key];
     const v=([x,y,z])=>new T.Vector3(h*x,y,z);
     const smooth=x=>{x=clamp(x,0,1);return x*x*(3-2*x)};
-    const start=S.rp ? S.tcEff-.55 : S.shot.t;
+    const start=Math.max(S.shot.t,S.tcEff-.24);
     batPlace(t);
-    const pre=preAt(Math.min(t,start));
-    if(t<start){setBat(pre.p,pre.d);return}
+    const pre=readBall(Math.min(t,start));
+    if(t<start){present(pre);return}
     const short=!fwdOf(S.d), kneel=B3SHOT.S[key].kneel;
-    const enter=clamp((t-start)/Math.max(.01,S.tcEff-start),0,1);
-    const w=(1-S.relax)*(S.rp?smooth((t-start)/.22):smooth(enter));
+    const enter=dt>=0 ? 1 : clamp((t-start)/Math.max(.001,S.tcEff-start),0,1);
+    const w=(1-S.relax)*smooth(enter);
     const rise=key==='paddle'?w*.85:
       key==='scoop'?w*smooth(dt/.15):key==='slogSweep'?w*smooth((dt+.22)/.2):0;
-    if(key==='reverse' && S.rp){
-      const load=smooth((t-start)/.26);
-      pre.d.copy(captureTurn(pre.d,v([.98,-.14,-.12]).normalize(),load));
-    }
-    if(short && S.rp){
-      const load=smooth((t-start)/.26);
-      pre.p.lerp(rest().add(v([.25,.14,.25])),load);
-      pre.d.copy(captureTurn(pre.d,v([.76,.42,.49]).normalize(),load));
-    }
     const frame=captureFrame(clip,dt<0?dt:.4*dt/duration);
     const delta=frame.grip.sub(captureFrame(clip,0).grip).clampLength(0,.48);
-    const swing=S.rp ? smooth(1+dt/.26) : enter;
-    const follow=smooth(dt/duration);
-    const p=pre.p.lerp(hit.at,swing);
-    let dir=captureTurn(pre.d,hit.dir,swing);
+    // Keep a moving entry into the short, contact-anchored swing.
+    const swing=key==='reverse'||key==='ramp' ? enter : enter*(.9+.1*enter);
+    const u=clamp(dt/duration,0,1);
+    const whip=key==='helicopter'||key==='reverse'||key==='scoop'||key==='ramp';
+    const follow=smooth(whip ? u+.52*u*(1-u) : u);
+    const p=pre.p.clone().lerp(hit.at,swing);
+    if (dt<0) {
+      const velocity=pre.p.sub(readBall(start-.012).p)
+        .multiplyScalar((S.tcEff-start)/.012).clampLength(0,.35);
+      p.addScaledVector(velocity,enter*(1-enter)*(1-enter));
+    }
+    let dir=captureTurn(pre.d,hit.dir,swing), bladeRoll;
+    if(dt<0 && key==='ramp'){
+      ({dir,bladeRoll}=rampEntry(pre,hit,swing));
+      p.z-=.05*Math.sin(Math.PI*swing);
+    }
     if(dt<0 && key==='reverse'){
-      const mid=v([.35,-.3,-1]).normalize();
+      const mid=v([.55,-.8,-1]).normalize();
       dir=captureTurn(captureTurn(pre.d,mid,swing),captureTurn(mid,hit.dir,swing),swing);
     }
     const wrap=['sweep','slogSweep','slog','reverse','helicopter','scoop','insideOut'].includes(key);
     if(dt>0){
       p.addScaledVector(v(offset),follow);
+      if(key==='helicopter'){
+        // Lead with the handle before the toe circles the shoulder.
+        p.y+=.105*Math.sin(Math.PI*follow);
+        p.x+=h*.075*Math.sin(2*Math.PI*follow);
+      }
       if(axis){
         const mid=v(key==='helicopter'?[.72,.12,-1.2]:[0,key==='scoop'?.25:0,-1]).normalize();
         dir=wrap ? captureTurn(captureTurn(hit.dir,mid,follow),captureTurn(mid,v(axis).normalize(),follow),follow)
@@ -4428,7 +4996,7 @@ const BAT3D = (() => {
     // measured in metres from the solved strike, mirrored by v().
     const placement = plantOffsets[key] || (kneel && [-.26,0,-.14]);
     const plant = placement ? hit.at.clone().add(v(placement)) : null;
-    const step = S.rp ? smooth((dt+.42)/.35) : smooth(enter);
+    const step = smooth(enter);
     const low=kneel||key==='slog'||key==='helicopter';
     if(low && dt>0){
       const out=smooth(dt/.18);
@@ -4442,15 +5010,31 @@ const BAT3D = (() => {
     if (dt < 0) {
       if (kneel) {
         const width = key==='scoop' ? .5 : key==='slogSweep' ? .39 :
-          key==='reverse' ? (S.rp ? .49 : 0) : .32;
+          key==='reverse' ? 0 : .32;
         p.x += width*h*amount;
       }
-      if (key==='helicopter') p.x += .22*h*Math.sin(Math.PI*swing);
-      if (key==='reverse') p.y -= .19*amount;
+      const arc=Math.sin(Math.PI*swing);
+      if (key==='helicopter') p.x += .22*h*arc;
+      if (key==='paddle') p.x += .05*h*arc;
+      if (key==='reverse') {
+        // Pass below the grille as the wrists turn through the reverse.
+        p.x -= .1*h*arc;
+        p.y -= .19*amount + .04*arc;
+      }
+      if (key==='reverse'||key==='scoop') p.z-=(key==='reverse' ? .06 : .095)*arc;
+    }
+    if(key==='helicopter' && dt>0) helicopterFinish(p,dir,dt,h);
+    if(key==='reverse' && dt>0){
+      // Sweep and Reverse Shot, Mr. ZR Zia, 91.44–92.71 s. The wrists
+      // finish low beyond the front pad before the bat comes back up.
+      const lift=smooth((dt-.32)/.65);
+      p.y+=.23*lift;
+      p.z-=.085*lift;
+      p.x-=.065*h*lift;
+      dir=captureTurn(dir,v([.54,.72,-.44]).normalize(),lift);
     }
     if(key==='reverse'||key==='scoop'){
       p.y=Math.max(p.y,.04-.75*dir.y);
-      p.z-=(key==='reverse'?.16:.12)*Math.sin(Math.PI*swing);
     }
     // The ramp needs space on the off side. Replace the generic pad
     // correction, which can change sides as the timing offset changes.
@@ -4458,27 +5042,50 @@ const BAT3D = (() => {
     let back = short ? w : 0;
     if (key==='ramp') back *= .36+.53*smooth(dt/.08);
     if (key==='glide') back *= .83-.21*smooth(1-Math.abs(dt)/.04);
-    setBat(p,dir,{row:frame.row,amount,advance:0,pad:0,release:0,
+    // Carry the preparation through the change of source, then let
+    // the hands turn over after the solved collision.
+    const blend=dt<0 ? pre.amount*(1-smooth(enter)) : 0;
+    const row=blend ? frame.row.map((n,i)=>lerp(pre.row[i],n,smooth(enter))) : frame.row;
+    const roll=dt<0 ? pre.roll*(1-smooth(enter)) : followRoll(key,dt);
+    const punchFold = key==='punch' ? smooth((dt-.055)/.15)*(1-S.relax) : 0;
+    setBat(p,dir,{row,amount:amount+blend,roll,bladeRoll,advance:0,pad:0,release:0,punchFold,
       rear,back,plant,step,low,rise,transfer:true});
   }
   function batPose() {
+    const sh=S.shot;
+    if (!trainedStroke(sh)) return batMotion();
+    const t=batT(), press=S.ptrT;
+    // Reconstruct only the information that had arrived at this instant.
+    // This also covers CPU shots queued before the bowler has released.
+    try {
+      if ('press' in sh) S.ptrT=sh.press;
+      if (t<sh.t && t<S.tcEff) S.shot=null;
+      batMotion();
+    } finally {
+      S.shot=sh;
+      S.ptrT=press;
+    }
+  }
+  function batMotion() {
     const d = S.d, sh = S.shot;
     S.relax = 0;
     if (!S.batRun) batPlace(batT());
     if (S.batRun) {                                              // running: the bat carried in the bottom hand
       const f = S.figs.bat, hand = f[d.hand > 0 ? 'hR' : 'hL'].getWorldPosition(new T.Vector3());
-      placeBat(S.bat, hand, carryClear(f, hand, runBat(f, hand, f.moving ? runEnd(f) : 1)));   // grounded while he stands or turns
+      const shaft=carryClear(f,hand,runBat(f,hand,f.moving?runEnd(f):1));
+      placeBat(S.bat,hand,shaft);
+      B3BODY.batHands(f,shaft,d.hand,0,0,1,true);
       return;
     }
-    if (!sh && S.st === 'runup') {                             // tapping the bat as the bowler runs in, then picking it up
-      const tau = S.realT - S.runup, u = S.realT % 1.3, k = clamp((tau + 0.9) / 0.9, 0, 1);
+    if (!sh && (S.st === 'runup' || (S.st === 'flight' && S.simT<0))) {
+      const tau = batT(), u = (tau+S.runup) % 1.3, k = clamp((tau + 0.9) / 0.9, 0, 1);
       const tap = u < 0.5 ? Math.max(0, Math.sin(Math.PI * u / 0.25)) : 0;
       pose(lerp(0.1 * tap, 0.4, k * k * (3 - 2 * k)));
       return;
     }
     if (!sh && S.st === 'flight') {
-      if (S.ptrT == null && canWithdraw()) { capturedLeave(S.simT); return; }
-      const g = preAt(S.simT); setBat(g.p, g.d); return;
+      if ((S.ptrT == null || S.simT<S.ptrT) && canWithdraw() && S.simT>S.d.tc-.08) { capturedLeave(S.simT); return; }
+      present(preAt(S.simT)); return;
     }
     if (!sh) { pose(0.4); return; }
     const u = BP.dir(sh.angle, d.hand), h = d.hand;
@@ -4499,12 +5106,25 @@ const BAT3D = (() => {
       dir0 = L2W(st.hit).normalize();
       if (st.hit[2] < -0.85 && sh.intent !== 'block') dir0.add(new T.Vector3(u[0] * 0.15, 0, u[2] * 0.15));   // a straight bat leans to the aim
     } else dir0 = sh.intent === 'block' ? new T.Vector3(0, -1, -0.25) : new T.Vector3(u[0] * 0.25, -1, u[2] * 0.25);
+    // Shaft inclination and face opening are independent. Give the
+    // ramp enough loft to glance over slip and present a flatter blade
+    // across the line on the reverse sweep.
+    if (sh.stroke==='ramp') dir0.set(.50*h,.35,-.72).normalize();
+    if (sh.stroke==='reverse') dir0.set(-.28*h,-.18,-.945).normalize();
     const hit = strike(sh, dir0);
     if (st && !sh.padFix) sh.padFix = padFix(sh, hit.at, hit.dir);
     const at = hit.at, down = hit.dir, tc = S.tcEff;
     const clip = captureFor(sh);
+    if (trainedStroke(sh) && t<tc && !(clip && finishes[sh.stroke])) {
+      committedSwing(sh,t,hit,clip);
+      return;
+    }
     if (clip) {
-      relaxFrom(0.53);
+      // Compact deflections settle sooner than a full wrap. Start the
+      // return while the finish is decelerating, before the clip clamps.
+      const start=sh.stroke==='helicopter' ? .78 : sh.stroke==='reverse' ? .91 :
+        (finishes[sh.stroke]?.[2] ?? .46)-.045;
+      if(after) S.relax=pickupEase((S.postT-start)/(.76+.42*Math.min(start,.5)));
       if (finishes[sh.stroke]) transferStroke(clip, t, hit);
       else capturedStroke(clip, t, hit);
       return;
@@ -4562,7 +5182,25 @@ const BAT3D = (() => {
     while (i < keys.length - 2 && kk > keys[i + 1][0]) i++;
     const [t0, p0, d0] = keys[i], [t1, p1, d1] = keys[i + 1];
     const e = clamp((kk - t0) / (t1 - t0), 0, 1), sm = i === 0 ? 1 - (1 - e) * (1 - e) : e * e * (3 - 2 * e);
-    setBat(p0.clone().lerp(p1, sm), d0.clone().lerp(d1, sm).normalize());
+    const p=p0.clone().lerp(p1, sm), dir=d0.clone().lerp(d1, sm).normalize();
+    if (handRelease[sh.stroke] && kk>0) {
+      const feet=batFeet(), front=feet.frontFoot, back=feet.backFoot;
+      const across=sh.stroke==='pull'||sh.stroke==='hook'||sh.stroke==='slog'||sh.stroke==='slogSweep';
+      const high=sh.intent==='loft' || sh.stroke==='pull';
+      const w=pickupEase((kk-.055)/.23);
+      // Outside the capture window the final key is relative to the
+      // crease. Recover in front of the actual stride to avoid turning
+      // the torso through the back of the stance.
+      const target=front.clone().lerp(back,.18)
+        .add(new T.Vector3((across?.18:.34)*h,0,-.50));
+      target.y=sh.stroke==='slogSweep'?.87:high?1.33:1.15;
+      p.lerp(target,w);
+      const heli=sh.stroke==='helicopter' && sh.contact==='middle';
+      if (heli) helicopterFinish(p,dir,kk,h);
+      else if(high && sh.stroke!=='upper') dir.copy(captureTurn(dir,new T.Vector3((across?-.78:-.34)*h,.72,-.44).normalize(),w));
+      S.relax=pickupEase((kk-(heli?.78:.46))/.94);
+      setBat(p,dir,{amount:0,advance:0,pad:0,release:0,low:across||heli,transfer:true,finish:true});
+    } else setBat(p,dir);
   }
 
   /* the batter's feet moved for this ball so that at contact his legs are clear of the bat: a ball on his pads has the
@@ -4576,11 +5214,16 @@ const BAT3D = (() => {
     const f = S.figs.bat, fk = S.d.hand > 0 ? 'L' : 'R', look = S.contact ? new T.Vector3(...S.contact.p) : S.ballM.position;
     const ab = new T.Vector3(), q = new T.Vector3(), push = new T.Vector3();
     const hit = sh.hit;
+    const initialRoll=hit.roll;
+    const rampFace=hit.rampFace;
     let best = null, bestPen = Infinity;
     // Search once per shot. Vary the stance and swing plane around the
     // actual impact, scoring both the clearance and the reach of the hands.
     const tryPose = (feet, dir, room) => {
-      const pos = anchoredGrip(look, hit.local, dir);
+      // Reproject the original face into the candidate blade plane.
+      // A fixed twist would turn a steep ramp back towards leg.
+      const roll=rampFace && dir!==dn ? faceRoll(rampFace,dir) : initialRoll;
+      const pos = anchoredGrip(look, hit.local, dir, roll);
       const top = pos.clone().addScaledVector(dir, -0.03), bot = pos.clone().addScaledVector(dir, 0.09);
       B3BODY.batter(f, {top, bot, dir, front: fk, look, room, ...feet});
       const reach = Math.max(f['h' + fk].getWorldPosition(q).distanceTo(top),
@@ -4589,7 +5232,7 @@ const BAT3D = (() => {
         + room * 0.002 + 0.035 * (fix.front.length() + fix.back.length());
       if (score < bestPen) {
         bestPen = score; best = {front: fix.front.clone(), back: fix.back.clone()};
-        hit.at = pos; hit.dir = dir; hit.room = room;
+        hit.at = pos; hit.dir = dir; hit.room = room; hit.roll=roll;
       }
     };
     for (let it = 0; it < 7; it++) {
@@ -4660,9 +5303,8 @@ const BAT3D = (() => {
     }
     return best;
   }
-  function anchoredGrip(ball, local, dir) {
-    const turn = new T.Quaternion().setFromUnitVectors(new T.Vector3(0, -1, 0), dir);
-    return ball.clone().sub(local.clone().applyQuaternion(turn));
+  function anchoredGrip(ball, local, dir, roll) {
+    return ball.clone().sub(local.clone().applyQuaternion(bladeRotation(dir,roll)));
   }
   /* the hands and the blade's direction at contact, so that the ball meets the blade where meet() says: the
      sweet spot is 0.59 m down the blade from the hands, the ball u across and v along from it (a miss passes
@@ -4671,6 +5313,9 @@ const BAT3D = (() => {
     if (sh.hit) return sh.hit;
     const h = S.d.hand, m = sh.meet || {u: 0, v: 0}, ball = new T.Vector3(...S.contact.p);
     let dir = dir0.clone().normalize();
+    let roll = h*(sh.stroke==='ramp' ? 1.72 : sh.stroke==='reverse' ? 1.07 : 0);
+    const rampFace=sh.stroke==='ramp' ? new T.Vector3(0,0,-1)
+      .applyQuaternion(bladeRotation(dir,roll)) : null;
     // a miss is shown plainly missed: from behind the batter a bat 9 cm off the ball looks like a hit, so it passes
     // at least 17 cm beside it (or, kept low, a hand's width over it)
     const miss = m.cls === 'miss';
@@ -4687,7 +5332,10 @@ const BAT3D = (() => {
     let at = spot.clone().addScaledVector(dir, -0.59);
     if (at.y > 1.45) {
       const dy = spot.y - 1.45, flat = Math.sqrt(Math.max(0, 0.59 * 0.59 - dy * dy));
-      dir = new T.Vector3(h * flat * 0.95, dy, -flat * 0.3).normalize();
+      if (rampFace) {
+        dir.setY(0).setLength(Math.max(.01,flat)).setY(dy).normalize();
+        roll=faceRoll(rampFace,dir);
+      } else dir = new T.Vector3(h * flat * 0.95, dy, -flat * 0.3).normalize();
       at = spot.clone().addScaledVector(dir, -0.59);
     }
     let local;
@@ -4697,9 +5345,9 @@ const BAT3D = (() => {
       const edge = sh.contact === 'edge' && m.edge !== 'top';
       const x = edge ? Math.sign(su || 1) * 0.057 : clamp(su / 1000, -0.04, 0.04);
       local = new T.Vector3(x * h, clamp(sv / 1000 - 0.59, -0.733, -0.253), -BP.RADIUS - 0.018);
-      at = anchoredGrip(ball, local, dir);
+      at = anchoredGrip(ball, local, dir, roll);
     }
-    sh.hit = {at, dir, local, room: 0};
+    sh.hit = {at, dir, local, roll, rampFace, room: 0};
     return sh.hit;
   }
 
@@ -5383,7 +6031,7 @@ const BAT3D = (() => {
       .reduce((m, f) => (!m || f.home.distanceTo(p) < m.home.distanceTo(p) ? f : m), null);
     const run = (f, to, t0, t1) => P.moves.push({f: f.fig, from: f.fig.g.position.clone(), to, t0, t1});
     // a fielder (or batter) running with his own legs (ballphys.js: runDist), facing the ball when he gets there
-    const chase = (f, to, o = {}) => P.moves.push({f: f.fig, from: f.fig.g.position.clone(), to: to.clone().setY(0), t0: 0, prof: f.prof, look: 'ball', ...o});
+    const chase = (f, to, o = {}) => P.moves.push({f: f.fig, yaw0: f.fig.g.rotation.y, from: f.fig.g.position.clone(), to: to.clone().setY(0), t0: 0, prof: f.prof, look: 'ball', ...o});
     const cheer = (t, level, dur) => P.events.push({t, fn: () => crowdUp(level, dur)});
     // off an edge the ball goes where the edge sends it, not where he aimed: an outside edge fine on the off side
     // (a thin one to the keeper and slips, a thick one squarer, to gully and third man), an inside edge fine on
@@ -5436,12 +6084,13 @@ const BAT3D = (() => {
     // thrown to the stumps at end z; a short one is lobbed, a long one is a distance throw (slower than his best)
     const backTo = (x, hit, endZ, direct) => {
       const v = hit.v || [0, 0, 0], away = (hit.p[0] - x.x) * v[0] + (hit.p[2] - x.z) * v[2] > 0 && Math.hypot(v[0], v[2]) > 2;
-      const tG = hit.t + (hit.dive ? 0.85 : away ? 1.0 : 0.35);
       const from = [hit.p[0], 1.5, hit.p[2]];
       const to = direct ? [0, 0.4, endZ] : [0, 0.9, endZ === 0 ? 0.6 : endZ - 0.6];
+      const recovery = hit.dive && diveTiming(x,{x:hit.p[0],z:hit.p[2]},{x:to[0],z:to[2]});
+      const tG = hit.t + (recovery ? recovery.delay : away ? 1.0 : 0.35);
       const dist = Math.hypot(to[0] - from[0], to[2] - from[2]);
       const tt = Math.max(0.2, dist / (x.thr * (dist < 12 ? 0.55 : dist < 25 ? 0.8 : dist > 40 ? 0.85 : 1)));
-      return {tG, from, to, tt, tR: tG + tt};
+      return {tG, from, to, tt, tR: tG + tt, recovery};
     };
     const angles = (a0, span) => { const out = [a0]; for (let k = 4; k <= span; k += 4) out.push(a0 + k, a0 - k); return out; };
     // a chip someone could take in the air (between knee and a jump, before it lands) would be a catch: not this
@@ -5477,15 +6126,17 @@ const BAT3D = (() => {
       const home = new T.Vector3(x.x, 0, x.z), bp = new T.Vector3(hit.p[0], 0, hit.p[2]), gap = home.distanceTo(bp);
       const to = gap > 1e-3 ? home.clone().lerp(bp, Math.max(0, gap - (hit.dive ? 1.7 : 0.5)) / gap) : home;
       const aimPoint = new T.Vector3(...r.to);
-      r.from = throwOrigin(to, aimPoint, x.f.fig.g.scale).toArray();
+      r.from = throwOrigin(to, aimPoint, x.f.fig.g.scale,x.f.fig).toArray();
       const hold = {p: r.from, v: [0, 0, 0], ev: null};
       const thr = BP.fly(r.from, [(r.to[0] - r.from[0]) / r.tt, (r.to[1] - r.from[1]) / r.tt + 0.5 * 9.81 * r.tt, (r.to[2] - r.from[2]) / r.tt],
         {roll: false, drag: false, stop: q => q.t >= r.tt, maxT: r.tt + 0.01});
       P.path = full.slice(0, cut < 0 ? full.length : cut + 1).concat([{...hold, t: hit.t + 0.08}, {...hold, t: r.tG}], thr.slice(1).map(q => ({...q, t: q.t + r.tG})));
-      chase(x.f, to, {dive: hit.dive ? {t: hit.t - 0.22, up: r.tG - 0.4} : null, throwT: r.tG, aim: aimPoint,
+      chase(x.f, to, {dive: hit.dive ? {t: hit.t - 0.22, up: hit.t+r.recovery.rise-.35} : null, throwT: r.tG, aim: aimPoint,
+        barrier: !hit.dive && hit.p[1] < 0.18 && hit.t > 0.6 && !!hit.v &&
+          (bp.x-home.x)*hit.v[0] + (bp.z-home.z)*hit.v[2] < -0.65*gap*Math.hypot(hit.v[0],hit.v[2]),
         target: new T.Vector3(...hit.p), pickT: hit.t, pickLow: hit.p[1] < 0.6});
       const taker = endZ === 0 ? S.keeperF : S.bowlerF;
-      if (taker !== x.f) chase(taker, new T.Vector3(endZ === 0 ? 0.3 * h : -0.35 * h, 0, endZ === 0 ? 0.85 : endZ - 0.85), {t0: 0.1, takeT: r.tG + r.tt});
+      if (!direct && taker !== x.f) chase(taker, new T.Vector3(endZ === 0 ? 0.3 * h : -0.35 * h, 0, endZ === 0 ? 0.85 : endZ - 0.85), {t0: 0.1, takeT: r.tG + r.tt, target:aimPoint});
       return r;
     };
     // a ball that beats the field: whoever came closest chases it, and dives if it was near
@@ -5572,14 +6223,36 @@ const BAT3D = (() => {
     if (w === 'stumped') {
       P.path = through(S.keeper.z); P.still = true;
       run({fig: S.figs.bat}, new T.Vector3(S.figs.bat.g.position.x, 0, -2.9), 0, 0.3);
-      P.events.push({t: P.path[P.path.length - 1].t + 0.15, fn: knock(S.near, 0.8)});
-      say('STUMPED', '#ff5d5d', endT() + 0.15); return P;
+      P.breakT = endT() + 0.19;
+      if (S.keeper.z > 1.5) {
+        // Standing back, the keeper must return the ball to the wicket.
+        // Keep the delivery endpoint for the gather, independently of the
+        // subsequent flight and the keeper's celebration.
+        const last = P.path[P.path.length-1], release = last.t+0.31;
+        const from = new T.Vector3(last.p[0],1.03,last.p[2]-0.13);
+        const tt = S.keeper.z/22;
+        P.snapThrow = {release,from,tt};
+        P.breakT = release+tt;
+        P.end = P.breakT+0.8;
+      }
+      P.events.push({t:P.breakT,fn:knock(S.near,0.8)});
+      say('STUMPED','#ff5d5d',P.breakT); return P;
     }
     if (w === 'caught_keeper') {
-      const k = e.fielder_role === 'keeper' ? S.keeper.toArray() : (byAngle(150) || {home: S.keeper}).home.toArray().map((v, i) => i === 1 ? 0.9 : v);
+      const k = S.keeper.toArray();
+      if (e.fielder_role === 'fielder') {
+        const slip = byAngle(150);
+        if (slip) { k[0]=slip.home.x; k[1]=0.9; k[2]=slip.home.z; }
+      } else {
+        P.keeperEdge = true;
+        const side = sh.err < 0 ? -h : h;
+        const wide = !d.spin && Math.abs(sh.angle || 0) > 45;
+        k[0] = (keepLine()?.x ?? k[0]) + side*(wide ? 1.46 : 0.28);
+        k[1] = wide ? 0.68 : d.spin ? 0.62 : 1.06;
+      }
       P.path = toward(k, Math.hypot(...vIn) * 0.75); P.still = true;
       cheer(P.path[P.path.length - 1].t, 1, 2.6);
-      say('CAUGHT BEHIND', '#ff5d5d', endT()); P.end = P.path[P.path.length - 1].t + 0.8; return P;
+      say('CAUGHT BEHIND', '#ff5d5d', endT()); P.end = endT() + (P.keeperEdge ? (Math.abs(k[0]-(keepLine()?.x ?? k[0])) > .97 ? 1.98 : 1.55) : 0.8); return P;
     }
     if (w === 'caught_bowler') {
       const bp = S.figs.bowl.g.position;
@@ -5594,12 +6267,13 @@ const BAT3D = (() => {
       // where it comes down: on the shot's line, at the point nearest him, if he can get there in the ball's hang
       // time; else as far towards it as he can. If it takes all his time, he dives for it.
       const home = f.fig.g.position.clone().setY(0), u = BP.dir(ang, h), el = f.deep ? 42 : 20;
+      const height = f.deep && sh.intent === 'loft' ? 1.81*f.fig.g.scale.y : 1.4;
       const along = Math.max(8, (home.x - C[0]) * u[0] + (home.z - C[2]) * u[2]);
       let to = new T.Vector3(C[0] + u[0] * along, 0, C[2] + u[2] * along), path = null, tl = 0, dive = false;
       for (let it = 0; it < 3; it++) {
-        const s = BP.airShot(C, fieldAngle(to), h, Math.hypot(to.x - C[0], to.z - C[2]), el, 1.4, dec);
+        const s = BP.airShot(C, fieldAngle(to), h, Math.hypot(to.x - C[0], to.z - C[2]), el, height, dec);
         const top = s.path.reduce((m, x, i) => (x.p[1] > s.path[m].p[1] ? i : m), 0);
-        const land = top + s.path.slice(top).findIndex(x => x.p[1] <= 1.4);
+        const land = top + s.path.slice(top).findIndex(x => x.p[1] <= height);
         path = s.path.slice(0, Math.max(land, top + 1) + 1); tl = path[path.length - 1].t;
         const want = home.distanceTo(to), can = BP.runDist(tl - 0.15, f.prof);
         if (can >= want) { dive = want > 3 && BP.runTime(want, f.prof) > tl - 0.3; break; }
@@ -5607,10 +6281,14 @@ const BAT3D = (() => {
         to = home.clone().lerp(to, Math.max(0, can) * 0.97 / want);
         dive = true;
       }
+      // The flight solver samples at discrete times and the last correction
+      // can change "to". Anchor the reach to the actual final sample.
+      to.fromArray(path[path.length-1].p).setY(0);
       const gap = home.distanceTo(to), stand = gap > 1e-3 ? home.clone().lerp(to, Math.max(0, gap - (dive ? 1.5 : 0.25)) / gap) : home;
-      chase(f, stand, {catchT: tl, target: new T.Vector3(...path[path.length - 1].p), dive: dive ? {t: tl - 0.25, up: tl + 0.9} : null});
+      const single = dive && gap > 4 ? (u[0]*(to.z-home.z)-u[2]*(to.x-home.x)>0 ? 'L' : 'R') : null;
+      chase(f, stand, {catchT: tl, single, target: new T.Vector3(...path[path.length - 1].p), dive: dive ? {t: tl - 0.25, up: tl + 0.9} : null});
       cheer(tl, 1, 2.8);
-      say(`CAUGHT${e.fielder ? ' · ' + String(e.fielder).split(/\s+/).pop() : ''}`, '#ff5d5d', tl); P.path = path; P.end = tl + 0.9; return P;
+      say(`CAUGHT${e.fielder ? ' · ' + String(e.fielder).split(/\s+/).pop() : ''}`, '#ff5d5d', tl); P.path = path; P.end = tl + (dive ? 1.65 : 0.9); return P;
     }
     // the runs: along the ground (or lofted into the deep), to a gap for a boundary, to a fielder otherwise
     const ropeAt = a => BP.toRope(C, a, h);
@@ -5708,12 +6386,22 @@ const BAT3D = (() => {
       const end = hit[hit.length - 1], ep = new T.Vector3(...end.p).setY(0);
       P.fallback = 'chase';
       const f = nearestTo(ep) || S.field[0];
-      run(f, ep.clone(), 0.15, end.t);
+      const home = f.fig.g.position.clone().setY(0);
+      const to = ep.clone().lerp(home,Math.min(1,0.5/Math.max(0.001,home.distanceTo(ep))));
       const iOut = e.ran || 0, outFar = (e.out_end === 'striker') === (iOut % 2 === 0);
       const target = w === 'run_out' && outFar ? [0, 0.5, -BP.PITCH_LEN] : w === 'run_out' ? [0, 0.5, 0] : [S.keeper.x, 0.9, Math.min(S.keeper.z, 1.2)];
-      const dx = target[0] - end.p[0], dz = target[2] - end.p[2], tt = Math.max(0.5, Math.hypot(dx, dz) / 26);
-      const thr = BP.fly([end.p[0], 1.6, end.p[2]], [dx / tt, (target[1] - 1.6) / tt + 0.5 * 9.81 * tt, dz / tt], {roll: false, drag: false, stop: x => x.t >= tt, maxT: tt + 0.01});
-      P.path = hit.concat(thr.map(x => ({...x, t: x.t + end.t + 0.35})));
+      const aim = new T.Vector3(...target), release = end.t+0.35;
+      const origin = throwOrigin(to,aim,f.fig.g.scale,f.fig);
+      const tt = Math.max(0.5,Math.hypot(target[0]-end.p[0],target[2]-end.p[2])/26);
+      const velocity = aim.clone().sub(origin).divideScalar(tt);
+      velocity.y += 0.5*9.81*tt;
+      const thr = BP.fly(origin.toArray(),velocity.toArray(),
+        {roll:false,drag:false,stop:x=>x.t>=tt,maxT:tt+0.01});
+      P.moves.push({f:f.fig,from:home,to,t0:0.15,t1:end.t,pickT:end.t,pickLow:true,
+        target:new T.Vector3(...end.p),throwT:release,aim,look:'ball'});
+      P.path = hit.concat(thr.map(x=>({...x,t:x.t+release})));
+      if (w !== 'run_out') chase(S.keeperF,new T.Vector3(target[0]+0.22,0,target[2]+0.3),
+        {t0:0.1,takeT:release+tt,target:aim});
       const tEnd = P.path[P.path.length - 1].t;
       if (w === 'run_out') {
         P.events.push({t: tEnd, fn: knock(outFar ? S.far : S.near, 0.8)});

@@ -2,7 +2,7 @@
    (person) have joints: hips, knees and ankles, a pelvis that turns, a spine that leans, twists and bends to the
    side, shoulders and elbows, and a head that follows the ball. This file poses them, frame by frame:
    - two-bone IK (the law of cosines, the joint bent towards a pole) puts the feet on the ground and the hands where
-     they should be: both hands on the bat handle through the whole swing;
+     they should be: both hands on the handle through impact, the top hand controlling a one-handed finish;
    - a run cycle whose cadence, stride and time on the ground come from the speed (walking about 1.8 steps a
      second with each foot down 60% of the time, sprinting about 4.4 steps a second and 25%), so a foot on the
      ground does not slide;
@@ -214,7 +214,7 @@ const B3BODY = (() => {
   // Root travel belongs to the intercept planner. Layer the three CMU
   // actions in that moving frame and leave the final reach to the caller.
   // Absolute distance and time keep the strides identical on replay seeks.
-  function fieldRun(f, elapsed, distance, remaining, stopping) {
+  function fieldRun(f, elapsed, distance, remaining, stopping, short = false, turn = 0) {
     if (!MOVES.fieldStart || !MOVES.fieldRun || !MOVES.fieldStop) return false;
     const sample = (key, t) => play(f, key, t, null, moveRoot(key, t));
     const mix = (key, t, w) => {
@@ -228,18 +228,39 @@ const B3BODY = (() => {
     const sprint = smooth((distance - 1.05) / 1.05);
     if (sprint < 1) sample('fieldStart', Math.min(1.06, 0.12 + elapsed * 1.42));
     if (sprint > 0) {
-      const period = 19 / 30, phase = ((distance - 1.05) / 3.65 % 1) * period;
+      // 09_01 returns to left support after 22 frames. Use actual travelled
+      // metres for cadence so braking doesn't leave the legs sprinting.
+      const controlled = short && MOVES.fieldApproach;
+      const clip = controlled ? 'fieldApproach' : 'fieldRun';
+      const period = (controlled ? 22 : 19) / 30;
+      const phase = ((distance - 1.05) / (controlled ? 2.67 : 3.45) % 1) * period;
       const start = 0.1, overlap = 0.15;
       if (sprint < 1) f.startPose = grab(f, f.startPose);
-      sample('fieldRun', start + phase);
-      if (phase < overlap) mix('fieldRun', start + phase + period, 1 - smooth(phase / overlap));
+      sample(clip, start + phase);
+      if (phase < overlap) mix(clip, start + phase + period, 1 - smooth(phase / overlap));
       if (sprint < 1) blend(f, f.startPose, sprint);
     }
     if (stopping) {
       const brake = smooth((0.49 - remaining) / 0.23) * smooth(elapsed / 0.2);
       mix('fieldStop', 0.64 - remaining, brake);
     }
+    f.spine.rotateZ(-0.16 * turn);
+    f.spine.rotateX(0.12 * (1 - smooth(elapsed / 0.55)));
     return true;
+  }
+
+  // Keep the inside boot at its original world contact during the first
+  // weight shift. Release it as the captured first step takes over.
+  function fieldPlant(f, origin, yaw, sign, weight) {
+    const side = sign > 0 ? 'L' : 'R', g = f.g;
+    const foot = V(sign * 0.18, L.ankle, 0).multiply(g.scale)
+      .applyAxisAngle(V(0,1,0), yaw).add(origin);
+    const ankle = f['ankle'+side], old = ankle.getWorldQuaternion(new T.Quaternion());
+    const target = ankle.getWorldPosition(V()).lerp(foot, weight);
+    const pole = V(sign * 0.28,0,1).applyQuaternion(g.quaternion);
+    ik2(f['hip'+side],f['knee'+side],target,pole,L.thigh,L.shin);
+    old.slerp(new T.Quaternion().setFromAxisAngle(V(0,1,0),yaw+sign*0.18), weight);
+    ankle.quaternion.copy(ankle.parent.getWorldQuaternion(new T.Quaternion()).invert().multiply(old));
   }
 
   /* standing: crouch 0 (upright) to 1 (the keeper's squat), feet spread, hands: side, ready, up, front, keeper, kfront,
@@ -292,7 +313,7 @@ const B3BODY = (() => {
     const hip = V(o.hx || 0, 0, o.hz ?? -0.05 * c);
     hip.y = Math.min(L.hipY - 0.01 - 0.42 * c, maxHip(hip, 0, feet));
     const P = {hip, lean: o.lean ?? 0.04 + 0.55 * c, twist: o.twist || 0, roll: o.roll || 0, footL: feet.L, footR: feet.R,
-      fyawL: 0.18, fyawR: -0.18, look: o.look};
+      fyawL: o.toeOut ?? 0.18, fyawR: -(o.toeOut ?? 0.18), look: o.look};
     const hs = HANDS[o.hands];
     if (hs) {
       P.handLs = V(hs[0], hs[1], hs[2]); P.handRs = V(-hs[0], hs[1], hs[2]);
@@ -659,7 +680,52 @@ const B3BODY = (() => {
         P['pole' + side + 's'].lerp(pole.normalize(), 0.42 * amount);
       }
     }
+    // Keep the elbow bend away from the shoulder-to-wrist line where
+    // the two-bone solve can flip sides as the hands cross the chest.
+    if (o.capture?.squareFold)
+      P['pole' + bk + 's'].lerp(V(-st*.78,-.55,-.95),o.capture.squareFold);
+    if (o.capture?.punchFold)
+      P['pole' + fk + 's'].lerp(V(st*.8,-.45,.8),o.capture.punchFold);
+    if (o.capture?.recovery) {
+      // Stop reaching down after the return. Straighten over the feet
+      // and let both elbows hang outside the grip as the bat settles.
+      const w = o.capture.recovery;
+      P.lean = lerp(P.lean, .16, w);
+      P.roll *= 1 - .8*w;
+      P['pole' + fk + 's'].lerp(V(st*.68,-1,-.36), w);
+      P['pole' + bk + 's'].lerp(V(-st*.72,-1,-.41), w);
+    }
+    if (o.free) {
+      // In the chest frame the trailing arm peels away from the handle.
+      // Let gravity lower it in world space while the batter straightens.
+      const w=o.free, arc=4*w*(1-w);
+      P['hand'+bk]=()=>{
+        const shoulder=f['sh'+bk].getWorldPosition(V());
+        const away=V(-st*(.105+.14*arc),0,.065-.15*arc)
+          .applyQuaternion(f.spine.getWorldQuaternion(new T.Quaternion()));
+        const wrist=shoulder.add(away);
+        wrist.y-=.51-.12*arc;
+        return o.bot.clone().lerp(wrist,w);
+      };
+      P['pole'+bk+'s'].lerp(V(-st*.75,-.42,-.92),w);
+    }
     solve(f, P);
+  }
+
+  // The intercept scheduler owns release time. Retain movement relative to
+  // the release hip so the front foot plants and the back leg comes through.
+  function fieldThrow(f, distance, k, lead) {
+    const name = distance < 11 ? 'fieldToss' : distance < 27 ? 'fieldThrow' : 'fieldLong';
+    const clip = MOVES[name];
+    if (!clip) { throwArm(f,k); return; }
+    const time = clip.rel + (k < 0 ? k * clip.rel / lead : k * 1.35);
+    play(f,name,time,null,moveRoot(name,clip.rel));
+    if (name === 'fieldLong' && k < 0 && lead > 0.38) {
+      // Skip into the plant only when the gather left time for a crow hop.
+      const hop = smooth((k+lead)/(lead*0.3)) * (1-smooth((k+lead*0.7)/(lead*0.42)));
+      f.pelvis.position.y += 0.075*hop;
+      f.kneeR.rotateX(0.38*hop);
+    }
   }
 
   /* throwing, at k = time from the release (s): wound back with the arm up behind, then whipped over to let go
@@ -766,7 +832,7 @@ const B3BODY = (() => {
     }
     const ibm = [];
     for (let i = 0; i < B.length; i++) ibm.push(new T.Matrix4().fromArray(H.ibm, 16 * i));
-    // the bones wear() moves: those with a joint, and their parents (the fingers and toes keep their bind pose)
+    // The bones wear() moves. The grip solver owns the finger chains.
     const need = new Set();
     for (const name of Object.keys(MAP)) for (let i = idx[name]; i !== undefined && i >= 0; i = B[i].parent) need.add(i);
     // A half-angle joint under each sleeve keeps volume when a bowling
@@ -1261,16 +1327,100 @@ const B3BODY = (() => {
      middle joint; the thumb folds over the fingers about its own x. The fingers are not moved by wear(), so this
      holds until it is set again. */
   const CURL = {finger: [1.0, 1.25, 0.9], thumb: [0.35, 0.45, 0.55]};
-  function grip(f, c, thumb = c) {
+  // Delay, relaxed curl, spread at the first knuckle. The index clears
+  // the grip before the little finger and rests a little straighter.
+  const DIGITS = {
+    thumb:[0,.38,-.10], index:[.035,.22,-.07], middle:[.09,.30,-.02],
+    ring:[.14,.37,.035], pinky:[.19,.44,.095]
+  };
+  function fingerChains(bd) {
+    if (bd.digits) return bd.digits;
+    const chains=bd.digits={L:[],R:[]};
+    bd.bones.forEach((bone,i)=>{
+      const m=/^(index|middle|ring|pinky|thumb)_0([123])_([lr])$/.exec(bone.name);
+      if(!m)return;
+      const thumb=m[1]==='thumb', joint=Number(m[2])-1;
+      chains[m[3].toUpperCase()].push({bone,bind:MODEL.bq[i],thumb,joint,
+        bend:CURL[thumb?'thumb':'finger'][joint],profile:DIGITS[m[1]]});
+    });
+    return chains;
+  }
+  function grip(f, c, thumb = c, side = null) {
     const bd = f.body;
     if (!bd) return;
+    bd.w.grasp=null;
     const ax = V(1, 0, 0), q = new T.Quaternion();
-    bd.bones.forEach((bone, i) => {
-      const m = /^(index|middle|ring|pinky|thumb)_0([123])_/.exec(bone.name);
-      if (!m) return;
-      const t = m[1] === 'thumb';
-      bone.quaternion.copy(MODEL.bq[i]).multiply(q.setFromAxisAngle(ax, (t ? thumb : c) * CURL[t ? 'thumb' : 'finger'][m[2] - 1]));
-    });
+    const chains=fingerChains(bd);
+    for(const chain of side ? [chains[side]] : Object.values(chains))for(const d of chain)
+      d.bone.quaternion.copy(d.bind).multiply(q.setFromAxisAngle(ax,(d.thumb?thumb:c)*d.bend));
+  }
+
+  // Keeper leather and the thumb web are bound to the body skeleton.
+  // Rebuild every segment from bind space so scrubbing cannot accumulate curl.
+  function keeperHands(f, reach, close, height) {
+    const bd=f.body, q=new T.Quaternion(), axis=V(1,0,0);
+    const high=smooth((height-.82)/.52);
+    for (const [side,sign] of SIDES) {
+      const hand=f['h'+side];
+      hand.rotation.set(reach*lerp(-.34,.30,high),
+        sign*reach*lerp(1.49,.47,close),
+        sign*reach*lerp(.24,-.29,high),'YXZ');
+      if (!bd) continue;
+      bd.w.grasp=null;
+      for (const d of fingerChains(bd)[side]) {
+        const [delay,rest,spread]=d.profile;
+        const hold=smooth((close-.08*d.joint-delay*.55)/.73);
+        const ready=d.thumb ? .32 : rest+.09;
+        const open=d.thumb ? .08 : .045+rest*.13;
+        const shut=d.thumb ? .79 : .49+rest*.47;
+        const curl=lerp(ready,lerp(open,shut,hold),reach);
+        d.bone.quaternion.copy(d.bind).multiply(q.setFromAxisAngle(axis,d.bend*curl));
+        if (!d.joint) d.bone.rotateZ(sign*spread*reach*(1.5-1.18*hold));
+      }
+    }
+  }
+
+  // Rebuild from the bind pose every time, including when a replay seeks
+  // backwards. The logical grip points remain fixed by the arm solve.
+  function batHands(f,dir,hand,roll,free,pressure,carry=false) {
+    const top=hand>0?'L':'R', bd=f.body;
+    const axis=V(), inv=new T.Quaternion(), q=new T.Quaternion();
+    for(const [side,sign] of SIDES){
+      const j=f['h'+side], front=side===top;
+      const open=carry ? (front?1:0) : (front?0:free);
+      // The grip channel runs along local Z. Correct the forearm twist
+      // and wrist hinge with a bounded torque towards the shaft line.
+      // Both directions are equivalent, including through a full wrap.
+      const twist=-.9*Math.tanh(roll*(front?.72:.88));
+      j.rotation.set(0,twist,0);
+      j.getWorldQuaternion(inv).invert();
+      axis.copy(dir).applyQuaternion(inv);
+      // Fade alignment as the shaft passes perpendicular to the
+      // knuckles. The wrist must not flip in the middle of a hook.
+      const align=axis.z*(.56+.44*axis.z*axis.z)*(1-.40*pressure);
+      const turn=1.48*axis.x*align;
+      const bend=-.98*axis.y*align;
+      const trail=4*open*(1-open);
+      j.rotation.set(lerp(bend,.13,open)-.21*trail,
+        lerp(twist+turn,-sign*.38,open)-sign*.29*trail,
+        sign*(.11*open+.19*trail),'YXZ');
+      if(!bd)continue;
+      const grasp=bd.w.grasp ||= {};
+      grasp['h'+side]=1-open;
+      const chain=fingerChains(bd)[side];
+      // The glove opens faster than the arm drops. Distal joints
+      // follow the knuckles, then curl back into a loose resting hand.
+      const uncoil=open*(2-open);
+      for(const d of chain){
+        const [delay,rest,spread]=d.profile;
+        const release=smooth((uncoil-delay-.035*d.joint)/.44);
+        const settle=smooth((open-.58)/.42);
+        const closed=d.thumb ? 1.12+.08*pressure : .94+.06*pressure;
+        const curl=lerp(closed,lerp(d.thumb?.16:.09,rest,settle),release);
+        d.bone.quaternion.copy(d.bind).multiply(q.setFromAxisAngle(axis.set(1,0,0),curl*d.bend));
+        if(!d.joint)d.bone.rotateZ(sign*spread*release*(1.45-.45*settle));
+      }
+    }
   }
 
   /* after the figure is posed: the body's bones to the joints (see above) */
@@ -1290,6 +1440,9 @@ const B3BODY = (() => {
       for(let j=0;j<16;j++)if(last[16*i+j]!==e[j]){
         same=false;last[16*i+j]=e[j];
       }
+    }
+    if (W.grasp?.hL!==W.leftGrip || W.grasp?.hR!==W.rightGrip) {
+      W.leftGrip=W.grasp?.hL; W.rightGrip=W.grasp?.hR; same=false;
     }
     if(same){work.reuse++;return;}
     f.g.matrixWorld.decompose(W.gp, W.gq, W.gs);
@@ -1314,6 +1467,15 @@ const B3BODY = (() => {
         p.copy(jp[m[0]]);
         d.copy(p).sub(bd.p[b.parent]).normalize();
         p.addScaledVector(d, -WRIST * k);
+        // The logical hand is the handle centre. In the padded fist
+        // that channel is between the curled fingers and palm, offset
+        // from the wrist in the rotated hand frame. Limit cuff travel.
+        const hold=W.grasp?.[m[0]];
+        if(hold){
+          d.set(m[0]==='hL' ? .024 : -.024,-.09,0).applyQuaternion(jq[m[0]]).multiplyScalar(-k);
+          d.add(jp[m[0]]).sub(p).clampLength(0,.048*k);
+          p.addScaledVector(d,hold);
+        }
       } else p.copy(MODEL.bt[i]).multiplyScalar(k).applyQuaternion(pq).add(pp);
       inv.copy(pq).invert();
       bone.quaternion.copy(inv).multiply(q);
@@ -1330,6 +1492,6 @@ const B3BODY = (() => {
     }
   }
 
-  return {init, rig, fieldPoses, startPoses, fieldStand, work, ik2, solve, moves, hasMove, moveTime, moveRoot, bowlMove, bowlEvents, runupTime, play, grab, blend, stand, gait, fieldRun, bowl, bowlerAt, fitBowler, batter, throwArm, L, KIND, model, look, kit, dress, reshape, wear, grip, headGroup, capHair, headFit, stature, fitGear, undress, cullRound, detail};
+  return {init, rig, fieldPoses, startPoses, fieldStand, work, ik2, solve, moves, hasMove, moveTime, moveRoot, bowlMove, bowlEvents, runupTime, play, grab, blend, stand, gait, fieldRun, fieldPlant, bowl, bowlerAt, fitBowler, batter, batHands, keeperHands, throwArm, fieldThrow, L, KIND, model, look, kit, dress, reshape, wear, grip, headGroup, capHair, headFit, stature, fitGear, undress, cullRound, detail};
 })();
 if (typeof module !== 'undefined') module.exports = B3BODY;

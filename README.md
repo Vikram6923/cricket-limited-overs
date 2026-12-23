@@ -263,14 +263,18 @@ on a phone too. Modes:
     each player's head (taller bodies carry the head higher, and a bigger skull gets a bigger cap) with the hair
     tucked under them; about half the players have stubble or a beard, and a third of those without a helmet wear
     sunglasses by day. Between balls nobody is a statue: fielders wait hands on hips or behind the back and
-    shift their weight. A fielder bends down to a ground ball and has it in his hand until he throws; the keeper
-    or bowler at the stumps takes the throw; the keeper moves across to a ball's line, stays down for a low one and
-    gathers it. At a wicket the bowler, keeper, catcher (with the ball) and close fielders celebrate, the umpire gives the finger
+    shift their weight. A fielder runs in, bends down to a ground ball (or drops a knee behind it) and has it in
+    his hand until he throws: underarm from close in, flat from the middle distance, a full throw from the deep.
+    Catches are taken high with both hands or one-handed at full stretch, and he gets up off a dive with the ball.
+    The keeper or bowler at the stumps takes the throw; the keeper moves across to a ball's line, dives for a wide
+    edge, closes his gloves round the ball, and sweeps the bails off for a stumping (or throws, standing back). At a wicket the bowler, keeper, catcher (with the ball) and close fielders celebrate, the umpire gives the finger
     (and signals fours, sixes, wides and no balls), the batter drops his head and walks off; an lbw shout has the
     bowler turned to the umpire, arms up. Between balls *Tracking* (or T) shows the last ball as ball tracking draws
     it, on the empty pitch: its speed, where it pitched, what it met (pad, bat, edge or nothing) and whether it would
-    have hit the stumps. Batters slide their bats in at the end of a run, and a sweep goes down on
-    one knee. The bowler runs on bent over after the release; the batter relaxes once his stroke is over, the bat
+    have hit the stumps. Each batter has his own way of tapping the bat and picks it up as he reads
+    the ball; his fingers grip the handle, and after a big shot the bottom hand comes off. The ramp opens the bat's
+    face to the slips, the reverse sweep turns it over, and the helicopter goes right round over his head. Batters
+    slide their bats in at the end of a run, and a sweep goes down on one knee. The bowler runs on bent over after the release; the batter relaxes once his stroke is over, the bat
     down and out of his stride, and the non-striker gets back in his ground; a bowler who beats the bat by a whisker
     puts his hands on his head; the slips crouch low as the bowler arrives; the keeper lobs a ball he has gathered on to a slip. The camera keeps a square cut in the picture. At night each player throws four faint shadows from the floodlight towers. Against spin the camera
     rises to see over the keeper, who stands up to the stumps; the sightscreen is panelled.
@@ -775,7 +779,7 @@ python scripts/build_first_class_presets.py # County Championship, Sheffield and
 python scripts/build_surfaces.py       # the 3D view's real sky and the relief on the pitch, grass, pads and bat -> webui/b3tex/ (Poly Haven's CC0 assets; needs Node)
 blender -b --factory-startup --python scripts/build_gear.py  # the 3D view's helmet, cap, umpire's hat, bat, pads, stumps and bails -> webui/b3gear.bin (modelled from numbers; Blender 5.x, the portable zip will do)
 python scripts/build_body.py           # the 3D view's people -> webui/b3model.bin + webui/b3tex/ (MakeHuman's CC0 assets, downloaded by hand into data/raw/makehuman/)
-python scripts/fetch_mocap.py          # free motion capture for fielding and running (54 CMU clips, ~25 MB) -> data/raw/mocap/cmu/
+python scripts/fetch_mocap.py          # free motion capture for fielding and running (57 CMU clips, ~25 MB) -> data/raw/mocap/cmu/
 blender -b --factory-startup --python scripts/fbx_to_bvh.py  # the bowling pack's FBX -> data/raw/mocap/unity_bowling/bvh/ (only with the pack: see Credits)
 python scripts/build_moves.py          # the motion-capture moves the 3D view plays (after the lines above) -> webui/b3moves.json, and webui/b3bowl.json with the pack
 python scripts/build_hawkeye.py        # ball-tracking tables for the 3D view and highlights -> webui/hawkeye_data.js (downloads ~145 MB into data/raw/hawkeye/ first)

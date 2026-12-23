@@ -67,6 +67,14 @@ MOVES = {
     "getup": ("140_01", 1.9, 4.6, "head", "last"),        # face down after a dive, up on his feet
     # Trim the standing lead-in and the walk after stopping. The runtime
     # subtracts the horizontal root so the game's intercept remains authoritative.
+    "fieldApproach": ("09_01", 0, 1.16, "face", "low"),
+    # Receive the pass before the actor changes to a throwing grip.
+    "fieldReceive": ("33_01", 3.2, 4.0, "face", "low"),
+    # Align the arm velocity at release with +z. Exclude the pitcher's
+    # stationary windup and leg lift, retaining the plant and follow-through.
+    "fieldLong": ("124_01", 98/30, 133/30, "throw", "low"),
+    "fieldThrow": ("111_33", 187/30, 218/30, "throw", "low"),
+    "fieldToss": ("124_12", 24/30, 56/30, "throw", "low"),
     "fieldStart": ("127_04", 2.3, 3.4, "face", "low"),
     "fieldRun": ("127_07", 0, 1.16, "face", "low"),
     "fieldStop": ("127_05", 0.4, 1.5, "face", "low"),
@@ -146,6 +154,12 @@ def frames(clip_id: str, t0: float, t1: float, heading: str, floor: str, path: P
     # the clip's own frame: the pelvis at the first frame over the origin, heading +z
     ax = pelvis_R[0][:, 2] if heading == "face" else pelvis_R[0][:, 1]
     yaw = 0.0 if heading == "keep" else np.arctan2(ax[0], ax[2])
+    if heading == "throw":
+        frame = {"124_01": 110, "111_33": 201, "124_12": 39}[clip_id]
+        release = frame - round(t0 * fps)
+        hand = P[:, ix("RightHandIndex1")]
+        dx, _, dz = hand[release + 1] - hand[release - 1]
+        yaw = np.arctan2(dx, dz)
     c, sn = np.cos(-yaw), np.sin(-yaw)
     Y = np.array([[c, 0, sn], [0, 1, 0], [-sn, 0, c]])            # turns the heading to +z
     o = np.array([pelvis[0, 0], ground, pelvis[0, 2]])
@@ -175,7 +189,7 @@ def frames(clip_id: str, t0: float, t1: float, heading: str, floor: str, path: P
         out["h" + k] = SH[k] + to_chest(hand) / arm[k] * ARM
         out["e" + k] = SH[k] + to_chest(P[:, ix(side("ForeArm", k))]) / arm[k] * ARM
     F = np.concatenate([out[f.split(":")[0]] for f in LAYOUT], axis=1)
-    return F, {"src": clip_id, "scale": round(float(s), 4), "from": t0, "to": t1}
+    return F, {**({"rel": release / fps} if heading == "throw" else {}), "src": clip_id, "scale": round(float(s), 4), "from": t0, "to": t1}
 
 
 def release(clip_id: str) -> float:

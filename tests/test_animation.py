@@ -68,6 +68,47 @@ class AnimationTests(unittest.TestCase):
         for c in self.report["catches"]:
             self.assertLess(c["handsMidpointCm"], 3, c)
 
+    def test_fielding_possession(self):
+        cases = self.report["receives"]
+        self.assertEqual(len(cases), 24)
+        for case in cases:
+            self.assertLess(case["gap"], 1, case)
+            self.assertLess(case["air"], 5, case)
+            self.assertLess(case["step"], 6, case)
+            self.assertGreaterEqual(case["minY"], 0.036, case)
+            self.assertLess(case["peak"], 15, case)
+            if case["kind"].startswith("dive"):
+                self.assertLess(case["bootPeak"], 5, case)
+
+    def test_keeper_recovery(self):
+        self.assertEqual(len(self.report["recoveries"]), 4)
+        for case in self.report["recoveries"]:
+            self.assertGreater(case["minHeight"], 0.05, case)
+            self.assertLess(case["peakMps"], 6, case)
+            self.assertLess(case["seekCm"], 0.01, case)
+
+    def test_keeper_gloves(self):
+        self.assertEqual(self.report["gloveMotion"]["moving"], 30)
+        self.assertTrue(self.report["gloveMotion"]["rewind"])
+        self.assertEqual(len(self.report["keeping"]), 10)
+        for x, y, scale, gap, bail_gap, step, low in self.report["keeping"]:
+            with self.subTest(x=x, y=y, scale=scale):
+                self.assertLess(gap, 1)
+                self.assertLess(bail_gap, 1)
+                self.assertLess(step, 9)
+                self.assertGreaterEqual(low, 0.036)
+
+    def test_return_releases(self):
+        self.assertEqual(len(self.report["returns"]), 6)
+        for distance, delay, gap, peak, frame, height in self.report["returns"]:
+            with self.subTest(distance=distance, delay=delay, frame=frame):
+                self.assertLess(gap, 0.5)
+                self.assertLess(peak, 20)
+                if distance < 11:
+                    self.assertLess(height, 1.0)
+                else:
+                    self.assertGreater(height, 1.2)
+
 
 if __name__ == "__main__":
     unittest.main()
