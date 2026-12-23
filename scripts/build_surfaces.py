@@ -2,12 +2,14 @@
 (webui/b3tex/), from free Poly Haven assets (CC0: no conditions; polyhaven.com credits its authors, and so does the
 README).
 
-    sky_day.ktx2       the day sky behind the stands: Kloofendal 48d Partly Cloudy (Pure Sky), by Greg Zaal and
-                       Jarod Guest, as an sRGB picture (ETC1S), turned so its sun is where the view's sun is
+    sky_day.jpg        the day sky behind the stands: Kloofendal 48d Partly Cloudy (Pure Sky), by Greg Zaal and
+                       Jarod Guest, the half above the horizon, turned so its sun is where the view's sun is. Not
+                       KTX2: the card's formats draw soft cloud in 4 x 4 blocks, which showed over the stands
     sky_env.hdr        the same sky, small (256 x 128) and linear, without the sun's disc: bat3d.js lays it over
                        the stands and the grass for the light all round (envMap)
     <surface>_n.ktx2   a tiling normal map (UASTC, mipmapped): the bumps a surface's own picture cannot show
-    <surface>_r.ktx2   its roughness (ETC1S, mipmapped; three.js reads the green channel)
+    <surface>_r.ktx2   its roughness (ETC1S, mipmapped; three.js reads the green channel), for the pads and the bat:
+                       the ground has no shine
 
 The colours stay bat3d.js's own (the pitch's wear and cracks, the mowing stripes, the bat's stickers); these add
 the relief and the shine on top. KTX2 stays compressed on the graphics card (a quarter to an eighth of the memory
@@ -170,18 +172,14 @@ def sky() -> None:
     small *= 0.62 / float((band * wgt).sum() / (wgt.sum() * band.shape[1]))
     write_hdr(OUT / "sky_env.hdr", small)
     # the picture behind the stands: exposed so the open sky reads as a clear afternoon blue, the sun's glow
-    # rolled off, sRGB; the lower half (under the horizon, never seen behind the stands) a plain colour
+    # rolled off, sRGB; only the half above the horizon (none of the rest is ever seen)
     top = img[: h // 2]
     expose = 0.72 / np.percentile(top @ np.array([0.2126, 0.7152, 0.0722], np.float32), 60)
-    x = img * expose
+    x = top * expose
     x = x / (1 + 0.25 * x)
     srgb = np.where(x <= 0.0031308, 12.92 * x, 1.055 * np.power(np.maximum(x, 0), 1 / 2.4) - 0.055)
     pic = (np.clip(srgb, 0, 1) * 255 + 0.5).astype(np.uint8)
-    pic[h // 2 + 8:] = pic[h // 2 + 8]
-    with tempfile.TemporaryDirectory() as tmp:
-        p = Path(tmp) / "sky.png"
-        Image.fromarray(pic).save(p)
-        encode(p, OUT / "sky_day.ktx2", "-q", "200")
+    Image.fromarray(pic).save(OUT / "sky_day.jpg", quality=93, subsampling=0)
 
 
 # ---------------------------------------------------------------- the surfaces
@@ -191,6 +189,8 @@ def surfaces() -> None:
         with tempfile.TemporaryDirectory() as tmp:
             for key, suffix, opts in (("nor_gl", "n", ("-uastc", "-uastc_rdo_l", "1.0", "-linear", "-normal_map")),
                                       ("Rough", "r", ("-linear", "-q", "160"))):
+                if suffix == "r" and name in ("pitch", "grass"):
+                    continue
                 url = files[key]["1k"]["jpg"]["url"]
                 src = fetch(url, RAW / url.rsplit("/", 1)[1])
                 im = Image.open(src).convert("RGB")
@@ -206,7 +206,7 @@ def main() -> None:
     TOOLS.mkdir(parents=True, exist_ok=True)
     sky()
     surfaces()
-    for p in sorted(OUT.glob("*.ktx2")) + [OUT / "sky_env.hdr"]:
+    for p in sorted(OUT.glob("*.ktx2")) + [OUT / "sky_env.hdr", OUT / "sky_day.jpg"]:
         print(f"{p.name:18s} {p.stat().st_size / 1024:7.0f} KB")
 
 

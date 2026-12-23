@@ -87,6 +87,47 @@ const B3TAILOR = (() => {
       uv:new T.BufferAttribute(U,2),skinIndex:new T.BufferAttribute(J,4),skinWeight:new T.BufferAttribute(W,4)};
   }
 
+  /* A player from about 110 to 330 pixels tall: the close body's vertices gathered into small cells (15 mm, 8 on the
+     head), the one nearest each cell's middle standing for all of it, part by part so no seam opens, and the
+     triangles left with three corners kept. A cell is then about two pixels at the most. 48,045 triangles become
+     about 15,000; the eyes, brows and lashes are left whole. The clothes, faces and materials are the close body's. */
+  const WHOLE=new Set(['eye','brow','lash']);
+  function gathered(P,common,regions) {
+    const from=common.compact.array, best=new Map(), stand=new Uint32Array(common.count), done=new Int8Array(common.count).fill(-1);
+    const out=[], groups=[];
+    for(const [start,count,m] of common.compactGroups){
+      const s0=out.length;
+      if(WHOLE.has(regions[m])) for(let i=start;i<start+count;i++) out.push(from[i]);
+      else {
+        best.clear();
+        const keyOf=i=>{
+          const y=P[3*i+1], c=y>1.5 ? .0085 : .0155;
+          const x=Math.floor(P[3*i]/c), h=Math.floor(y/c), z=Math.floor(P[3*i+2]/c);
+          const d=(P[3*i]/c-x-.5)**2+(y/c-h-.5)**2+(P[3*i+2]/c-z-.5)**2;
+          return [((x+512)*1024+h+128)*1024+z+512,d];
+        };
+        for(let i=start;i<start+count;i++){
+          const v=from[i];
+          if(done[v]===m) continue;
+          done[v]=m;
+          const [k,d]=keyOf(v), b=best.get(k);
+          if(!b || d<b[1]) best.set(k,[v,d]);
+        }
+        for(let i=start;i<start+count;i++) stand[from[i]]=best.get(keyOf(from[i])[0])[0];
+        const seen=new Set();
+        for(let i=start;i<start+count;i+=3){
+          const a=stand[from[i]], b=stand[from[i+1]], c=stand[from[i+2]];
+          if(a===b || b===c || a===c) continue;
+          const key=a<b&&a<c ? (a*65536+b)*65536+c : b<c ? (b*65536+c)*65536+a : (c*65536+a)*65536+b;
+          if(seen.has(key)) continue;
+          seen.add(key); out.push(a,b,c);
+        }
+      }
+      groups.push([s0,out.length-s0,m]);
+    }
+    return {index:new T.BufferAttribute(common.count<65536 ? new Uint16Array(out) : new Uint32Array(out),1),groups};
+  }
+
   function geometry(source,regions) {
     if (cache.has(source)) {
       const hit=cache.get(source);
@@ -112,16 +153,21 @@ const B3TAILOR = (() => {
     geo.setIndex(common.indices);
     for(const group of common.groups) geo.addGroup(...group);
     geo.boundingSphere=source.boundingSphere.clone();
-    const simple=new T.BufferGeometry();
-    for(const [name,a] of Object.entries(geo.attributes)) simple.setAttribute(name,a);
-    simple.boundingSphere=geo.boundingSphere;
-    simple.setIndex(common.compact);
-    for(const group of common.compactGroups) simple.addGroup(...group);
-    geo.compact=simple;
+    const share=(index,groups)=>{
+      const g=new T.BufferGeometry();
+      for(const [name,a] of Object.entries(geo.attributes)) g.setAttribute(name,a);
+      g.boundingSphere=geo.boundingSphere;
+      g.setIndex(index);
+      for(const group of groups) g.addGroup(...group);
+      return g;
+    };
+    geo.compact=share(common.compact,common.compactGroups);
+    const mid=common.mid ||= gathered(P,common,regions);
+    geo.mid=share(mid.index,mid.groups);
     cache.set(source,geo);
     if(cache.size>16){
       const [key,old]=cache.entries().next().value;
-      old.compact.dispose();old.dispose();cache.delete(key);
+      old.compact.dispose();old.mid.dispose();old.dispose();cache.delete(key);
     }
     return geo;
   }
@@ -264,7 +310,7 @@ const B3TAILOR = (() => {
     }
     if (bd.close) {
       bd.close.visible=level===0;
-      bd.close.geometry=compact ? bd.refined.compact : bd.refined;
+      bd.close.geometry=compact===2 ? bd.refined.mid : compact ? bd.refined.compact : bd.refined;
     }
     return !!bd.close;
   }

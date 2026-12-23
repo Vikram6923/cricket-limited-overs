@@ -17,7 +17,7 @@
 'use strict';
 
 const BAT3D = (() => {
-  let T = null, FX = null, LDR = null, GEAR = null, loading = null, S = null;
+  let T = null, LDR = null, GEAR = null, loading = null, S = null;
   const OFFSET_KEY = 'bat3d.offset', LOFT_KEY = 'bat3d.loft', LEVEL_KEY = 'bat3d.level';
   // the ball, and how a shot at it is judged (b3ball.js): drawn and judged there, without the scene
   const {rng, U, pickW, clamp, lerp, angDist, D2R, LEVELS, LEAD, makeDelivery, contactAt, judge, meet, BALLS, ballsFor, aimFor, bowlBall, MISS, TOE} = B3BALL;
@@ -71,20 +71,15 @@ const BAT3D = (() => {
     // The motion-capture moves (b3moves.json) and bowling actions (b3bowl.json, only where the game's owner has
     // added the pack: see the README) too: without them the moves are the coded ones.
     const json = u => fetch(u).then(r => (r.ok ? r.json() : null)).catch(() => null);
-    // and three.js's post-processing passes (vendor/three/addons, for Sharp graphics: fxBuild); without them the
-    // picture is drawn straight to the screen, as with Fast
     const add = f => import('/ui/vendor/three/addons/' + f);
-    const fx = Promise.all(['postprocessing/EffectComposer.js', 'postprocessing/RenderPass.js', 'postprocessing/GTAOPass.js',
-      'postprocessing/UnrealBloomPass.js', 'postprocessing/OutputPass.js'].map(add))
-      .then(ms => Object.assign({}, ...ms)).catch(() => null);
-    // and its loaders for the real sky and the surfaces' relief (loadSurfaces)
+    // and three.js's loaders for the real sky and the surfaces' relief (loadSurfaces)
     const ldr = Promise.all(['loaders/KTX2Loader.js', 'loaders/HDRLoader.js'].map(add)).then(ms => Object.assign({}, ...ms)).catch(() => null);
     // and the gear modelled in Blender (b3gear.bin, scripts/build_gear.py: gearParts); without it the gear is the
     // shapes made here from spheres and cylinders
     const bin = u => fetch(u).then(r => (r.ok ? r.arrayBuffer() : null)).catch(() => null);
     loading = Promise.all([import('/ui/vendor/three/three.module.js'), bin('/ui/b3model.bin'),
-      json('/ui/b3moves.json'), json('/ui/b3bowl.json'), fx, ldr, bin('/ui/b3gear.bin'), bin('/ui/athletes.bin'), bin('/ui/b3tailor.bin'), bin('/ui/match-kit.bin')]).then(([m, body, mv, bw, f, l, gear, kit, tailoring, matchKit]) => {
-      T = m; FX = f; LDR = l; B3BODY.init(m); B3PAINT.init(m); B3BODY.moves(mv, bw);
+      json('/ui/b3moves.json'), json('/ui/b3bowl.json'), ldr, bin('/ui/b3gear.bin'), bin('/ui/athletes.bin'), bin('/ui/b3tailor.bin'), bin('/ui/match-kit.bin')]).then(([m, body, mv, bw, l, gear, kit, tailoring, matchKit]) => {
+      T = m; LDR = l; B3BODY.init(m); B3PAINT.init(m); B3BODY.moves(mv, bw);
       try { GEAR = gear && gearParts(gear); } catch (e) { GEAR = null; }
       try { B3PRO?.load(m,kit,tailoring && matchKit); } catch (err) { console.warn('Match kit unavailable', err); }
       try { B3TAILOR?.load(m,tailoring); } catch (err) { console.warn('Close mesh unavailable',err); }
@@ -139,9 +134,9 @@ const BAT3D = (() => {
   const optKey = o => Object.entries(o).map(([k, v]) => k + ':' + (v && v.isTexture ? v.uuid : v && v.toArray ? v.toArray().join(',') : String(v))).join(';');
   function mat(c, o = {}) {
     const k = c + '|' + optKey(o);
-    // cloth's sheen (the soft rim light on fabric), a helmet's clear coat and a weaker shine (GROUND) need the
+    // cloth's sheen (the soft rim light on fabric), a helmet's clear coat need the
     // physical material
-    const M = o.sheen || o.clearcoat || o.specularIntensity !== undefined ? T.MeshPhysicalMaterial : T.MeshStandardMaterial;
+    const M = o.sheen || o.clearcoat ? T.MeshPhysicalMaterial : T.MeshStandardMaterial;
     return MAT[k] || (MAT[k] = new M({color: c, roughness: 0.8, metalness: 0, ...o}));
   }
   const CLOTH = {sheen: 0.4, sheenRoughness: 0.7, sheenColor: '#ffffff'};
@@ -780,7 +775,7 @@ const BAT3D = (() => {
       if(old.on===on && old.shown===shown && old.hi===S.hi &&
          old.x===p.x && old.z===p.z && old.yaw===f.g.rotation.y)continue;
       old.on=on;old.shown=shown;old.hi=S.hi;
-      old.x=p.x;old.z=p.z;old.yaw=f.g.rotation.y;
+      old.x=p.x;old.z=p.z;old.yaw=f.g.rotation.y;f.shadowNight=null;      // (shadowBatch: placed again)
       for (let i = 0; i < 3; i++) {
         const m = f.flood[i];
         if (!on) {                                    // by day: the sun's, on the first only
@@ -899,9 +894,6 @@ const BAT3D = (() => {
   const TV_POS = [0.7, 11, -BP.PITCH_LEN - 68], TV_LOOK = [0, 0.55, -2.6];
   const HORIZON = '#d3e6f4', NIGHT_BG = '#060912', NIGHT_FOG = '#141c2e';
   const ENV_DAY = 0.43, ENV_NIGHT = 0.42, HEMI_DAY = 0.38, HEMI_NIGHT = 0.21;   // the light all round (envMap) and its top-up
-  // grass and the pitch shine less than the default (4%): seen low down, at a grazing angle, a rough surface would
-  // reflect the bright sky as a pale haze over the whole field
-  const GROUND = {specularIntensity: 0.14};
   const SHADOW_BOX = 22;                          // metres each side of the middle of the pitch the sun's shadows cover
   // Test against the rotated orthographic sun camera as the fielder moves.
   function inShadow(x,z) {
@@ -929,6 +921,40 @@ const BAT3D = (() => {
     out.setIndex(idx); out.computeBoundingSphere();
     gs.forEach(g => g.dispose()); meshes.forEach(m => m.geometry.dispose());
     return new T.Mesh(out, meshes[0].material);
+  }
+  /* What moves every frame (the players' contact shadows, the ball's trail, the dust) goes to the graphics card in a
+     small texture its vertex shader reads, not in a vertex buffer. Writing to a vertex buffer the card is still
+     drawing the last frame from makes the browser wait for that frame to finish: measured on the test laptop (Sharp,
+     2160 x 1350), two such draws made a frame 25 ms in place of 8. A texture's update is queued with the drawing.
+     `at` is GLSL that sets `transformed` from the texture `spots`; o's own vertex positions stay as they are. */
+  function streamed(o, width, rows, at) {
+    const m = o.material, tex = new T.DataTexture(new Float32Array(4 * width * rows), width, rows, T.RGBAFormat, T.FloatType);
+    tex.needsUpdate = true;
+    const before = m.onBeforeCompile;
+    m.onBeforeCompile = function (sh, r) {
+      before.call(this, sh, r);
+      sh.uniforms.spots = {value: tex};
+      sh.vertexShader = 'uniform highp sampler2D spots;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n' + at);
+    };
+    m.customProgramCacheKey = () => 'streamed|' + at;
+    o.frustumCulled = false;
+    o.userData.spots = tex;
+    return tex.image.data;
+  }
+  // many copies of one flat shape, each where its matrix (four texels of a row) puts it
+  function scattered(shape, m, max) {
+    const g = new T.InstancedBufferGeometry();
+    g.setIndex(shape.index);
+    for (const [k, a] of Object.entries(shape.attributes)) g.setAttribute(k, a);
+    g.instanceCount = 0;
+    const o = new T.Mesh(g, m), to = streamed(o, 4, max, `
+      mat4 spot = mat4(texelFetch(spots, ivec2(0, gl_InstanceID), 0), texelFetch(spots, ivec2(1, gl_InstanceID), 0),
+                       texelFetch(spots, ivec2(2, gl_InstanceID), 0), texelFetch(spots, ivec2(3, gl_InstanceID), 0));
+      transformed = (spot * vec4(position, 1.0)).xyz;`);
+    // sent only when something was put; with nothing to show there is no draw
+    o.put = (i, m) => { to.set(m.elements, 16 * i); o.moved = true; };
+    o.shown = n => { g.instanceCount = n; o.visible = n > 0; if (o.moved) { o.userData.spots.needsUpdate = true; o.moved = false; } };
+    return o;
   }
   // Patch only the match's skinned materials. Three normally fetches four
   // matrices even for rigid vertices, then blends again for the normal.
@@ -1180,13 +1206,15 @@ const BAT3D = (() => {
     const panel=new T.Mesh(new T.PlaneGeometry(2,2),shader);
     panel.frustumCulled=false;panel.renderOrder=-1000;panel.visible=false;
     scene.add(panel);
-    let colour,depth,valid=false,stable=0;
+    let colour,depth,valid=false,stable=0,made=null;
+    // With the effects on, the picture being drawn is theirs (light not yet tone mapped), and so is the plate's.
     function bake(cam,w,h){
-      if(!colour || depth.width!==w || depth.height!==h){
-        colour?.dispose();depth?.dispose();
-        colour=new T.FramebufferTexture(w,h);
+      const to=S.fx ? S.fx.target : null;
+      if(!colour || depth.width!==w || depth.height!==h || made!==to){
+        colour?.dispose();depth?.dispose();made=to;
+        colour=to ? S.fx.copy() : new T.FramebufferTexture(w,h);
         depth=new T.WebGLRenderTarget(w,h,{depthTexture:new T.DepthTexture(w,h)});
-        shader.uniforms.litPlate.value=colour;
+        shader.uniforms.litPlate.value=to ? colour.texture : colour;
         shader.uniforms.zPlate.value=depth.depthTexture;
       }
       const mask=cam.layers.mask,au=r.shadowMap.autoUpdate,override=scene.overrideMaterial;
@@ -1194,8 +1222,9 @@ const BAT3D = (() => {
       try{
         cam.layers.set(layer);
         r.shadowMap.autoUpdate=false;
+        r.setRenderTarget(to);
         r.render(scene,cam);
-        r.copyFramebufferToTexture(colour);
+        if(to)S.fx.copy(colour);else r.copyFramebufferToTexture(colour);
         scene.overrideMaterial=zMat;
         sky.layers.disable(layer);
         r.setRenderTarget(depth);
@@ -1210,14 +1239,14 @@ const BAT3D = (() => {
       enabled:true,builds:0,hits:0,
       invalidate(){valid=false;stable=0;},
       begin(cam){
-        if(!api.enabled || S.rain || S.fx || r.getRenderTarget() || !S.warm)return;
+        if(!api.enabled || S.rain || r.getRenderTarget() || !S.warm)return;
         const w=r.domElement.width,h=r.domElement.height;
         if(!w || !h || w*h>4200000)return;
         if(!view.equals(cam.matrixWorldInverse)||!projection.equals(cam.projectionMatrix)){
           view.copy(cam.matrixWorldInverse);projection.copy(cam.projectionMatrix);
           api.invalidate();return;
         }
-        if(!valid || depth.width!==w || depth.height!==h){
+        if(!valid || depth.width!==w || depth.height!==h || made!==(S.fx ? S.fx.target : null)){
           if(++stable<3)return;
           bake(cam,w,h);
         }else api.hits++;
@@ -1370,6 +1399,7 @@ const BAT3D = (() => {
     const pmrem = new T.PMREMGenerator(renderer);
     const env = {day: pmrem.fromEquirectangular(envMap(false)).texture, night: pmrem.fromEquirectangular(envMap(true)).texture};
     pmrem.dispose();
+    scene.matrixWorldAutoUpdate = false;                  // (placeScene)
     scene.background = new T.Color(HORIZON);
     scene.fog = new T.Fog(HORIZON, 60, 430);              // a little haze: the stands sit back
     const camera = new T.PerspectiveCamera(40, 1, 0.1, 1000);
@@ -1411,9 +1441,12 @@ const BAT3D = (() => {
     };
     const turfLight = [tint(false), tint(true)];
     turf.setAttribute('color',turfLight[0]);
-    const ground = new T.Mesh(turf, mat('#ffffff', {vertexColors: true, map: grassTex(R), roughness: 0.95, bumpMap: gb, bumpScale: 0.6, ...GROUND}));
+    const ground = new T.Mesh(turf, new T.MeshLambertMaterial({vertexColors: true, map: grassTex(R), bumpMap: gb, bumpScale: 0.6}));
+    // The grass and the pitch are matt, so they take only soft light (Lambert), with the sky's light all round as
+    // everything else. They fill most of the picture: the glossy material they had, its shine turned down to a
+    // seventh so the grazing view had no pale haze, was a third of the graphics card's time for no visible difference.
     ground.rotation.x = -Math.PI / 2; ground.position.z = BP.CENTRE_Z; ground.receiveShadow = true; scene.add(ground);
-    const pitch = new T.Mesh(new T.PlaneGeometry(3.05, 24), new T.MeshPhysicalMaterial({color: '#ffffff', map: pitchTex(), roughness: 0.9, metalness: 0, bumpScale: 1.2, ...GROUND, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1}));
+    const pitch = new T.Mesh(new T.PlaneGeometry(3.05, 24), new T.MeshLambertMaterial({map: pitchTex(), bumpScale: 1.2, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1}));
     pitch.rotation.x = -Math.PI / 2; pitch.position.set(0, 0.003, BP.CENTRE_Z); pitch.receiveShadow = true; scene.add(pitch);
     const white = mat('#f4f4f0', {roughness: 0.9, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2});
     const lines = [];
@@ -1508,7 +1541,7 @@ const BAT3D = (() => {
     // dust kicked up where the ball lands (a few specks thrown up and out), and the marks it leaves for the over
     const dustG = new T.BufferGeometry(); dustG.setAttribute('position', new T.BufferAttribute(new Float32Array(3 * 18), 3));
     const dust = new T.Points(dustG, new T.PointsMaterial({color: '#d9c79a', size: 0.045, transparent: true, opacity: 0, depthWrite: false}));
-    dust.frustumCulled = false; scene.add(dust);
+    dust.userData.at = streamed(dust, 18, 1, 'transformed = texelFetch(spots, ivec2(gl_VertexID, 0), 0).xyz;'); scene.add(dust);
     // the learning aid: a ring where the ball will pitch (off unless chosen)
     // (seen from behind the batter the pitch is very foreshortened, so it is a filled spot with a bold rim)
     const aidM = o => new T.MeshBasicMaterial({color: '#ffe14a', transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4, ...o});
@@ -1536,26 +1569,31 @@ const BAT3D = (() => {
     // however far the ball is, fading behind it
     const trG = new T.BufferGeometry(), trIdx = [];
     trG.setAttribute('position', new T.BufferAttribute(new Float32Array(TRAIL_N * 6), 3));
-    trG.setAttribute('color', new T.BufferAttribute(new Float32Array(TRAIL_N * 8), 4));
     for (let i = 0; i < TRAIL_N - 1; i++) trIdx.push(2 * i, 2 * i + 1, 2 * i + 2, 2 * i + 1, 2 * i + 3, 2 * i + 2);
     trG.setIndex(trIdx);
     const trUV = new Float32Array(TRAIL_N * 4);
     for (let i = 0; i < TRAIL_N; i++) { trUV[4 * i] = trUV[4 * i + 2] = i / (TRAIL_N - 1); trUV[4 * i + 1] = 0; trUV[4 * i + 3] = 1; }
     trG.setAttribute('uv', new T.BufferAttribute(trUV, 2));
-    const trail = new T.Mesh(trG, new T.MeshBasicMaterial({map: trailTex(), vertexColors: true, transparent: true, depthWrite: false, fog: false, side: T.DoubleSide, toneMapped: false}));
-    trail.frustumCulled = false; trail.visible = false; trail.renderOrder = 2; scene.add(trail);
+    const trail = new T.Mesh(trG, new T.MeshBasicMaterial({map: trailTex(), transparent: true, depthWrite: false, fog: false, side: T.DoubleSide, toneMapped: false}));
+    // (each corner's place, and in w how much of it is left)
+    trail.material.onBeforeCompile = sh => {
+      sh.vertexShader = 'varying float vLeft;\n' + sh.vertexShader;
+      sh.fragmentShader = 'varying float vLeft;\n' + sh.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.a *= vLeft;');
+    };
+    trail.userData.at = streamed(trail, TRAIL_N * 2, 1, 'vec4 spot = texelFetch(spots, ivec2(gl_VertexID, 0), 0); transformed = spot.xyz; vLeft = spot.w;');
+    trail.visible = false; trail.renderOrder = 2; scene.add(trail);
     // every player's boot contacts and floodlight shadows, drawn as two batches (shadowBatch)
     const contact = canvasTex(64,64,g=>{
       const fade=g.createRadialGradient(32,32,0,32,32,32);
       fade.addColorStop(0,'#120e09bd'); fade.addColorStop(.48,'#120e0954'); fade.addColorStop(1,'#120e0900');
       g.fillStyle=fade; g.fillRect(0,0,64,64);
     });
-    const blobI = new T.InstancedMesh(new T.PlaneGeometry(1,1).rotateX(-Math.PI/2),
+    const blobI = scattered(new T.PlaneGeometry(1,1).rotateX(-Math.PI/2),
       new T.MeshBasicMaterial({map:contact,transparent:true,depthWrite:false,
         polygonOffset:true,polygonOffsetFactor:-3,polygonOffsetUnits:-3}), 2*SHADOW_MAX);
     blobI.userData.stamp = new T.Matrix4();
-    const floodI = new T.InstancedMesh(geo('flood', floodGeo), floodMat(), 3 * SHADOW_MAX);
-    for (const o of [blobI, floodI]) { o.count = 0; o.frustumCulled = false; scene.add(o); }
+    const floodI = scattered(geo('flood', floodGeo), floodMat().clone(), 3 * SHADOW_MAX);
+    for (const o of [blobI, floodI]) { o.shown(0); scene.add(o); }
     floodI.renderOrder = -1;
     // the ball-tracking replay after an lbw (hkStart): the ball's path and where it would have gone, the line of the
     // stumps down the pitch, marks where it pitched and hit him, the wicket zone
@@ -1578,7 +1616,7 @@ const BAT3D = (() => {
     const lit = {turf: turfLight, pavilion, env, hemi, sky, skyD, stars, ground, boardM, lamp, stands: [[people, '#20364a', '#111f31'], [wallM, '#ffffff', '#6a7280'], [concrete, '#8d939c', '#3e434d'], [tierM, '#5c636e', '#2b2f37'], [roofM, '#82959e', '#27394e']], glows, fills, sunDay: sun.position.clone(), flood: towers[3], towerXZ: towers.map(t => [t.x, t.z])};
     S = {wrap, canvas, renderer, scene, camera, sun, lit, hkObj, blobI, floodI, night: lsGetN(NIGHT_KEY, 1) === 1, near, far, ballM, ballSh, puff, dust, aid, aimM, overG, trail, trailPts: [], pitchM: pitch, scuffs: [], figs: {}, bat: null, raf: 0, last: 0, st: 'idle',
       look: new T.Vector3(0, 0.8, -14), camPos: new T.Vector3(0, 2.3, 5.8), loft: lsGetN(LOFT_KEY, 0) === 1, hi: lsGetN(GFX_KEY, PHONE ? 0 : 1) === 1,
-      aidOn: lsGetN(AID_KEY, 0) === 1, fxQ: lsGetN(FXQ_KEY, 3), replayOn: lsGetN(REPLAY_KEY, 1) === 1, tv: lsGetN(CAM_KEY, 0) === 1,
+      aidOn: lsGetN(AID_KEY, 0) === 1, fxQ: lsGetN(FXQ_KEY, PHONE ? 0 : 3), replayOn: lsGetN(REPLAY_KEY, 1) === 1, tv: lsGetN(CAM_KEY, 0) === 1,
       mode: 'bat', overBalls: [], aims: {}};
     S.flow = B3FLOW.machine(S);                       // S.st's moves, checked against one table (b3flow.js)
     const owner = S;
@@ -1591,7 +1629,8 @@ const BAT3D = (() => {
     surfaceLighting(ground.material);
     surfaceLighting(pitch.material);
     surfaceLighting(creases.material);
-    S.auto = lsGetN('bat3d.auto', S.hi ? 1 : 0) === 1;
+    // Auto until he picks a level: a phone starts on Balanced and moves up or down from there, a computer starts on Sharp
+    S.auto = lsGetN('bat3d.auto', S.hi || lsGetN(GFX_KEY, -1) < 0 ? 1 : 0) === 1;
     if (S.auto) S.hi = S.fxQ >= 0;
     else S.fxQ = S.hi && !lsGetN('bat3d.balanced', 0) ? 3 : 0;
     S.ro = new ResizeObserver(() => { if (S === owner && wrap.isConnected) resize(); });
@@ -1613,20 +1652,18 @@ const BAT3D = (() => {
     applyNight();
     S.surf = loadSurfaces(renderer).then(o => { if (S === owner) applySurfaces(o); });
   }
-  /* Sharp: shadows from the sun, the post-processing (fxBuild) and, at its top level only, the screen's full pixel
+  /* Sharp: shadows from the sun, the optional effects (b3fx.js) and, at its top level only, the screen's full pixel
      density (up to 2x); Fast: contact shadows, 1x, drawn straight to the screen */
   function applyGfx() {
     // With both extras off use hardware MSAA and direct ACES output.
     S.plate.invalidate();
     S.atlas.invalidate();
     S.depthCache.invalidate();
-    const post = S.hi && FX && ((S.fxQ >= 1 && S.bloom) || (S.fxQ >= 2 && S.ao));
-    if (post && !S.fx) S.fx = fxBuild();
-    if (!post && S.fx) {
-      for (const p of S.fx.composer.passes) p.dispose?.();
-      S.fx.composer.dispose();
-      S.fx = null;
-    }
+    const glow = S.hi && S.fxQ >= 1 && S.bloom, shade = S.hi && S.fxQ >= 2 && S.ao;
+    if (glow || shade) {
+      if (!S.fx) { S.fx = B3FX.build(T, S.renderer); S.fx.night(S.night); }
+      S.fx.glow = glow; S.fx.shade = shade;
+    } else if (S.fx) { S.fx.dispose(); S.fx = null; }
     const shadow = S.sun.shadow, size = S.fxQ >= 2 ? 2048 : 1024;
     if (shadow.mapSize.x !== size) {
       shadow.map?.dispose(); shadow.map = null;
@@ -1634,7 +1671,6 @@ const BAT3D = (() => {
     }
     updateDensity(S.wrap.clientWidth,S.wrap.clientHeight);
     S.renderer.shadowMap.enabled = S.hi; S.sun.castShadow = S.hi;
-    if (S.fx) { S.fx.composer.setPixelRatio(S.renderer.getPixelRatio()); S.fx.ao.enabled = S.ao && S.fxQ >= 2; S.fx.bloom.enabled = S.bloom; }
     // Changing pixel density or filtering alone does not change shader
     // defines. Only invalidate materials when enabling/disabling shadows.
     if (S.hadShadows !== S.hi) {
@@ -1642,67 +1678,6 @@ const BAT3D = (() => {
       S.hadShadows=S.hi;
     }
     resize();
-  }
-  /* ------------------------------------------------------------------ post-processing (Sharp graphics)
-     The picture is drawn into a multisampled floating-point buffer (4x MSAA: smooth edges; the light kept above 1
-     for the glow), then: ambient occlusion (GTAO, worked out at half resolution: the soft shade where things meet,
-     under a player's feet and arms, in the folds of his kit, along the stands), bloom (light above the threshold
-     spreads: the floodlights, the lit stumps, the low sun on white kit), the tone mapping and sRGB of the renderer's
-     own settings (OutputPass), and a colour grade in place of a LUT (a gentle S-curve, a little more colour, warm
-     light and cool shade by day, cooler at night). A temporal AA would blur and smear here: three.js's WebGL one
-     only averages a picture that stays still, and this view is always moving. */
-  /* the grade, added to the end of OutputPass's shader (one full-screen pass the fewer), in display colours */
-  const GRADE_FS = `
-    {
-      vec3 c = clamp(gl_FragColor.rgb, 0.0, 1.0);
-      float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
-      c = mix(vec3(l), c, gSat);
-      c = mix(c, c * c * (3.0 - 2.0 * c), gCurve);
-      c += gWarm * (vec3(0.025, 0.008, -0.02) * smoothstep(0.45, 1.0, l) + vec3(-0.012, 0.0, 0.02) * (1.0 - smoothstep(0.0, 0.4, l)));
-      gl_FragColor.rgb = clamp(c, 0.0, 1.0);
-    }`;
-  const AO_NEAR = 25;                                  // metres: the players further off are left out of the shade
-  function fxBuild() {
-    const r = S.renderer, w = S.wrap.clientWidth || 300, h = S.wrap.clientHeight || 300;
-    const rt = new T.WebGLRenderTarget(w, h, {type: T.HalfFloatType, samples: 4});
-    const composer = new FX.EffectComposer(r, rt);
-    composer.addPass(new FX.RenderPass(S.scene, S.camera));
-    const ao = new FX.GTAOPass(S.scene, S.camera, w, h);
-    ao.updateGtaoMaterial({radius: 0.45, distanceExponent: 1.2, thickness: 1.5, scale: 1, samples: 12});
-    ao.updatePdMaterial({lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 12});
-    ao.blendIntensity = 0.8;
-    // its normals and depth (the scene drawn a second time) only for what is solid (not the see-through shadows,
-    // trail, lanes and glows), and of the players only those near the camera (their bodies are most of the
-    // drawing; at 25 m the shade under a fielder's arms is a pixel); and not the sun's shadows again (the
-    // scene's own pass has just drawn them)
-    const hide = ao._overrideVisibility.bind(ao), show = ao._restoreVisibility.bind(ao), wp = new T.Vector3();
-    ao._overrideVisibility = function () {
-      hide();
-      const cam = this.camera.position;
-      this.scene.traverse(o => {
-        if (!o.visible || !o.material) return;
-        if (o.material.transparent || o.material.depthWrite === false || (o.isSkinnedMesh && o.getWorldPosition(wp).distanceTo(cam) > AO_NEAR)) {
-          o.visible = false; this._visibilityCache.push(o);
-        }
-      });
-    };
-    ao._restoreVisibility = function () { show(); };
-    const aoRender = ao.render.bind(ao);
-    ao.render = (rr, wb, rb) => { const au = rr.shadowMap.autoUpdate; rr.shadowMap.autoUpdate = false; aoRender(rr, wb, rb); rr.shadowMap.autoUpdate = au; };
-    composer.addPass(ao);
-    const bloom = new FX.UnrealBloomPass(new T.Vector2(w, h), 0.2, 0.4, 1.4);
-    composer.addPass(bloom);
-    const out = new FX.OutputPass();
-    Object.assign(out.uniforms, {gCurve: {value: 0.22}, gSat: {value: 1.08}, gWarm: {value: 1}});
-    out.material.fragmentShader = out.material.fragmentShader
-      .replace('varying vec2 vUv;', 'uniform float gCurve, gSat, gWarm;\nvarying vec2 vUv;')
-      .replace(/}\s*$/, GRADE_FS + '\n}');
-    composer.addPass(out);
-    const fx = {composer, ao, bloom, grade: out};
-    S.fx = fx;
-    fxSize(w, h);
-    fxNight(S.night);
-    return fx;
   }
   // -1 Fast, 0 shadow only, 1 bloom, 2 ambient occlusion, 3 high density.
   function qualityBoundary() {
@@ -1718,9 +1693,10 @@ const BAT3D = (() => {
     S.fxT = [];
     // Automatic scaling also works when optional effects failed to load.
     if (!S.auto || S.nextLevel != null) return;
-    const q = B3FLOW.quality(S.hi ? S.fxQ : -1, S.smooth || 0, stats);
+    const level = S.hi ? S.fxQ : -1, q = B3FLOW.quality(level, S.smooth || 0, stats, level + 1 < (S.tooMuch ?? 9) ? 5 : 18);
     S.smooth = q.good;
-    if (q.level !== (S.hi ? S.fxQ : -1)) S.nextLevel = q.level;
+    if (q.level < level) S.tooMuch = level;
+    if (q.level !== level) S.nextLevel = q.level;
   }
   function applyTier(level) {
     S.hi = level >= 0;
@@ -1729,40 +1705,29 @@ const BAT3D = (() => {
     if (S.auto) lsPut(FXQ_KEY, level);
     applyGfx();
   }
-  /* the buffers' sizes. At 2x pixel density the picture is already drawn at four pixels a screen pixel, so the
-     edges need less help and the soft shading less resolution: 2x MSAA in place of 4x, and the shading at a quarter
-     of the drawn size (still half the screen's own) in place of half. Measured in a phone's view at 2x: 11.1 ms a
-     frame became 8.6 ms on the test laptop's GPU, the pictures side by side alike. At 1x, as before. */
-  function fxSize(w, h) {
-    const fx = S.fx, pr = S.renderer.getPixelRatio(), dense = pr >= 1.5, n = dense ? 2 : 4;
-    for (const rt of [fx.composer.renderTarget1, fx.composer.renderTarget2]) if (rt.samples !== n) { rt.samples = n; rt.dispose(); }
-    fx.composer.setPixelRatio(pr);
-    fx.composer.setSize(w, h);
-    const k = dense ? 4 : 2;
-    fx.ao.setSize(Math.max(1, Math.round(w * pr / k)), Math.max(1, Math.round(h * pr / k)));
-  }
-  function fxNight(n) {
-    const {bloom, grade} = S.fx;
-    bloom.strength = n ? 0.32 : 0.2; bloom.radius = n ? 0.5 : 0.4; bloom.threshold = n ? 1.3 : 1.4;
-    grade.uniforms.gCurve.value = n ? 0.18 : 0.22; grade.uniforms.gSat.value = n ? 1.02 : 1.08; grade.uniforms.gWarm.value = n ? -0.6 : 1;
-  }
   /* before the first ball: every material's shader compiled (in parallel where the browser can) for everything in
      the ground, the hidden parts too (the night's glows and stars, the ball, the replay's marks), as drawn into the
-     post-processing's buffer, so the first delivery does not stutter while the GPU builds them */
+     effects' picture, so the first delivery does not stutter while the GPU builds them */
   /* the real sky and the surfaces' fine relief (scripts/build_surfaces.py: webui/b3tex/): KTX2 pictures, which stay
      compressed on the graphics card (the decoder picks the card's own format), and a small HDR sky for the light
      all round. Loaded once, after the first renderer exists; anything missing leaves the drawn sky and the canvas
      grain as before. */
   let SURF = null;
-  const SURF_NAMES = ['sky_day', 'grass_n', 'grass_r', 'pitch_n', 'pitch_r', 'pad_n', 'pad_r', 'willow_n', 'willow_r'];
+  const SURF_NAMES = ['grass_n', 'pitch_n', 'pad_n', 'pad_r', 'willow_n', 'willow_r'];
   function loadSurfaces(renderer) {
     if (SURF) return SURF;
     if (!LDR) return (SURF = Promise.resolve(null));
     const k2 = new LDR.KTX2Loader().setTranscoderPath('/ui/vendor/three/addons/libs/basis/').detectSupport(renderer);
     const tex = n => k2.loadAsync('/ui/b3tex/' + n + '.ktx2').then(t => { t.wrapS = t.wrapT = T.RepeatWrapping; t.anisotropy = B3PAINT.aniso(); return t; }).catch(() => null);
     const env = new LDR.HDRLoader().setDataType(T.FloatType).loadAsync('/ui/b3tex/sky_env.hdr').catch(() => null);
-    return (SURF = Promise.all([...SURF_NAMES.map(tex), env]).then(r => {
-      const o = {env: r[SURF_NAMES.length]};
+    // the sky above the horizon only, as a plain picture: a graphics card's own compression made blocks of its smooth
+    // blue and hard steps in the clouds, and it is always drawn many times its size, so it needs no smaller copies
+    const sky = new T.TextureLoader().loadAsync('/ui/b3tex/sky_day.jpg').then(t => {
+      t.colorSpace = T.SRGBColorSpace; t.wrapS = T.RepeatWrapping; t.generateMipmaps = false; t.minFilter = T.LinearFilter;
+      t.repeat.set(-1, 2); t.offset.set(0, -1); return t;
+    }).catch(() => null);
+    return (SURF = Promise.all([...SURF_NAMES.map(tex), env, sky]).then(r => {
+      const o = {env: r[SURF_NAMES.length], sky_day: r[SURF_NAMES.length + 1]};
       SURF_NAMES.forEach((n, i) => { o[n] = r[i]; });
       return o;
     }).finally(() => k2.dispose()));
@@ -1785,19 +1750,19 @@ const BAT3D = (() => {
     const L = S.lit;
     // the outfield: the grass's blades every 1.5 m in place of the canvas bump; the pitch's fine cracks every metre
     const R = BP.ROPE + 14, gm = L.ground.material;
-    Object.assign(gm, relief('grass', 2 * R / 1.5, 2 * R / 1.5, 0.8), {bumpMap: null, roughness: 1});
+    const matt = o => { const {normalMap, normalScale} = o; return normalMap ? {normalMap, normalScale} : {}; };      // (no shine, so no map of it)
+    Object.assign(gm, matt(relief('grass', 2 * R / 1.5, 2 * R / 1.5, 0.8)), {bumpMap: null});
     // The colour map carries the precise markings. The tiled relief is
     // high frequency and needs fewer taps at a grazing camera angle.
-    for (const map of [gm.normalMap,gm.roughnessMap]) if(map) map.anisotropy=Math.min(map.anisotropy,2);
+    for (const map of [gm.normalMap]) if(map) map.anisotropy=Math.min(map.anisotropy,2);
     gm.needsUpdate = true;
     const pm = S.pitchM.material;
-    Object.assign(pm, relief('pitch', 3.05, 24, 1.4), {bumpMap: null, roughness: 1});
-    for (const map of [pm.normalMap,pm.roughnessMap]) if(map) map.anisotropy=Math.min(map.anisotropy,4);
+    Object.assign(pm, matt(relief('pitch', 3.05, 24, 1.4)), {bumpMap: null});
+    for (const map of [pm.normalMap]) if(map) map.anisotropy=Math.min(map.anisotropy,4);
     pm.needsUpdate = true;
     // the day sky: the real one behind the stands (turned to the view's sun by the build; a sphere seen from inside
-    // reads its picture mirrored and, the picture being compressed, upside down: both undone here), and in the
-    // light all round
-    if (o.sky_day) { const t = o.sky_day; t.repeat.set(-1, -1); t.anisotropy = 1; L.skyD = t; }
+    // reads its picture mirrored: undone in loadSurfaces), and in the light all round
+    if (o.sky_day) L.skyD = o.sky_day;
     if (o.env) {
       const pmrem = new T.PMREMGenerator(S.renderer);
       L.env.day.dispose(); L.env.day = pmrem.fromEquirectangular(envMap(false, o.env)).texture;
@@ -1815,8 +1780,9 @@ const BAT3D = (() => {
     S.scene.traverse(prepareSkin);
     S.scene.traverse(o => { if (!o.visible && !o.isLight) { hidden.push(o); o.visible = true; } });
     const r = S.renderer, rt = r.getRenderTarget();
+    S.scene.updateMatrixWorld();
     try {
-      if (S.hi && S.fx && S.fxQ > 0) r.setRenderTarget(S.fx.composer.renderTarget1);
+      if (S.fx) r.setRenderTarget(S.fx.target);
       if (r.compileAsync) await r.compileAsync(S.scene, S.camera);
       else r.compile(S.scene, S.camera);
     } catch (e) { /* drawn as it comes, then */ }
@@ -1828,7 +1794,7 @@ const BAT3D = (() => {
     // in the same frame without changing the UI or the saved preference.
     try {
       applyLighting(!S.night);
-      if (S.hi && S.fx && S.fxQ > 0) S.fx.composer.render();
+      if (S.fx) S.fx.render(S.scene, S.camera);
       else r.render(S.scene, S.camera);
     } finally {
       applyLighting(S.night);
@@ -1865,7 +1831,7 @@ const BAT3D = (() => {
     for (const [m, day, nt] of L.stands) m.color.set(n ? nt : day);
     S.trail.material.blending = n ? T.AdditiveBlending : T.NormalBlending; S.trail.material.needsUpdate = true;
     S.renderer.toneMappingExposure = n ? 1.04 : 1.01;
-    if (S.fx) fxNight(n);
+    S.fx?.night(n);
   }
   function applyNight() {
     const n = S.night;
@@ -1892,7 +1858,7 @@ const BAT3D = (() => {
     const w = S.wrap.clientWidth || 300, h = S.wrap.clientHeight || 300;
     updateDensity(w,h);
     S.renderer.setSize(w, h, false);
-    if (S.fx) fxSize(w, h);
+    S.fx?.size(S.canvas.width, S.canvas.height, S.renderer.getPixelRatio() >= 1.5);
     S.camera.aspect = w / h; S.camera.fov = camFov();
     S.camera.updateProjectionMatrix();
     if (S.st === 'idle' || S.st === 'ready') render();
@@ -1973,27 +1939,31 @@ const BAT3D = (() => {
      flicker between the two. */
   // One shared index per mould. Retain the original UVs, weights and normals by
   // selecting an existing vertex per cell instead of moving the skinned surface.
-  const reduced = new WeakMap();
-  function reducedGear(g) {
+  const reducedTo = [new WeakMap(), new WeakMap()];
+  function reducedGear(g, mid) {
+    const reduced = reducedTo[+!!mid];
     if (reduced.has(g)) return reduced.get(g);
-    const step = g.name.startsWith('bat_') ? 0.012 : 0.019;
-    const p = g.attributes.position.array, idx = g.index.array, cells = new Map();
+    if (!g.index) return g;
+    // gear fitted to one man's shape takes the same triangles as the mould it came from
+    const mould = g.userData.of && reducedGear(g.userData.of, mid);
+    const step = mid ? 0.0085 : g.name.startsWith('bat_') ? 0.012 : 0.019;
+    const p = g.attributes.position.array, idx = g.index.array, cells = new Map(), n = mould ? 0 : idx.length;
     const remap = new Uint16Array(p.length / 3), out = [], seen = new Set();
-    for (let i = 0; i < remap.length; i++) {
+    for (let i = 0; n && i < remap.length; i++) {
       const key = Math.round(p[3*i]/step) + 512*Math.round(p[3*i+1]/step) + 262144*Math.round(p[3*i+2]/step);
       if (!cells.has(key)) cells.set(key, i);
       remap[i] = cells.get(key);
     }
-    for (let i = 0; i < idx.length; i += 3) {
+    for (let i = 0; i < n; i += 3) {
       const a = remap[idx[i]], b = remap[idx[i+1]], c = remap[idx[i+2]];
       if (a === b || b === c || a === c) continue;
       const key = (a*65536 + b)*65536 + c;
       if (!seen.has(key)) { out.push(a,b,c); seen.add(key); }
     }
-    if (!out.length) return g;
+    if (mould ? mould === g.userData.of : !out.length || out.length > 0.85 * n) { reduced.set(g, g); return g; }
     const low = new T.BufferGeometry();
     for (const [k, v] of Object.entries(g.attributes)) low.setAttribute(k, v);
-    low.setIndex(out);
+    low.setIndex(mould ? mould.index : out);
     low.boundingSphere = g.boundingSphere;
     reduced.set(g, low);
     g.addEventListener('dispose', () => { low.dispose(); reduced.delete(g); });
@@ -2013,25 +1983,36 @@ const BAT3D = (() => {
         const proxy = new T.Mesh(low, o.material);
         proxy.layers.set(29); proxy.castShadow = true;
         o.add(proxy);
+        if (!/^(helmet|cap|hat|bat_)/.test(name)) (f.gearShade ||= []).push(proxy);
       }
       o.castShadow = false;
-      f.equipment.push({o, full, low});
+      f.equipment.push({o, full, low, mid: name.startsWith('hat') ? full : reducedGear(full, true)});      // (a hat's brim is too thin to gather)
     }
   }
-  function gearLevel(f, far) {
-    if (f.gearFar === far) return;
-    f.gearFar = far;
-    for (const o of f.trim || []) o.visible = !far;
-    for (const {o, full, low,farMat,nearMat} of f.equipment || []) {
+  // level: 0 all of it, 1 fewer triangles, 2 the silhouette without its trimmings
+  function gearLevel(f, level) {
+    if (f.gearFar === level) return;
+    f.gearFar = level;
+    const far = level === 2;
+    // from there his body's own shadow is the shape of him: his pads' would not show in it
+    for (const o of f.gearShade || []) o.visible = !far;
+    for (const o of f.trim || []) {
+      o.visible = !far;
+      const full = o.userData.full ||= o.geometry;
+      if (!far) o.geometry = level ? reducedGear(full, true) : full;
+    }
+    for (const {o, full, low, mid, farMat,nearMat} of f.equipment || []) {
       if(farMat){
         o.material=far?farMat:nearMat;
         if(far)skinProgram(farMat);
       }
-      if (low) o.geometry = far ? low : full;
-      else o.layers.set(far ? 31 : 0);
+      if (low || !far) o.geometry = far ? low : level && mid ? mid : full;
+      if (!low) o.layers.set(far ? 31 : 0);
     }
   }
   const LEVEL_PX = [110, 62];
+  // over 110 px, the close body: whole from 560, with fewer triangles from 330, fewer again under that (B3TAILOR)
+  const NEAR_PX = [560, 330];
   // Evaluate the pad shell in the shin frame, independent of the previous
   // frame's correction. Lining, straps and trim travel with the rigid shell.
   function fitPad(mount, position) {
@@ -2067,20 +2048,21 @@ const BAT3D = (() => {
     const cam = S.camera, k = (S.canvas.height / Math.min(1,S.renderer.getPixelRatio())) / (2 * Math.tan(cam.fov * D2R / 2)), cp = cam.position;
     for (const n in S.figs) {
       const f = S.figs[n];
-      if (!f.body) continue;
+      if (!f.body || !f.g.visible) continue;
       const px = 1.8 * f.g.scale.y * k / Math.max(0.1, cp.distanceTo(f.g.position)), was = f.body.level || 0;
       let lv = 0;
       for (const lim of LEVEL_PX) if (px < lim * (lv < was ? 1.2 : 1)) lv++;
       // Preserve the bowler's authored jersey at the end of the run-up.
       if (n === 'bowl' && lv === 2 && px > 32) lv = 1;
       if ((n==='ns' || n==='ump' || n==='keep') && lv===2 && px>42) lv=1;
-      B3BODY.detail(f, lv, 29, px < (f.body.compact ? 395 : 350));
+      const had = f.body.compact || 0, tier = px >= NEAR_PX[0] * (had > 0 ? 1.12 : 1) ? 0 : px >= NEAR_PX[1] * (had > 1 ? 1.12 : 1) ? 1 : 2;
+      B3BODY.detail(f, lv, 29, tier);
       const bd=f.body;
       if (bd.skinLevel!==lv || bd.skinSource!==bd.mesh.material || bd.skinFlat!==bd.flat) {
         prepareSkin(bd.proxy);prepareSkin(bd.lo);prepareSkin(bd.flat);prepareSkin(bd.close);
         bd.skinLevel=lv;bd.skinSource=bd.mesh.material;bd.skinFlat=bd.flat;
       }
-      gearLevel(f, lv > 0);
+      gearLevel(f, lv > 0 ? 2 : tier === 2 ? 1 : 0);
       if (lv<2 && f.faceRole && typeof B3TAILOR !== 'undefined') B3TAILOR?.update?.(f,S);
     }
   }
@@ -2091,8 +2073,8 @@ const BAT3D = (() => {
   const SHADOW_MAX = 24, SHADOW_HIDE = 31;
   function shadowBatch() {
     const B = S.blobI, F = S.floodI;
-    let nb = 0, nf = 0, dirty=false;
-    const slots=F.userData.slots ||= [];
+    let nb = 0, nf = 0;
+    const slots = F.userData.slots ||= [];
     for (const k in S.figs) {
       const f = S.figs[k];
       if (f.g.visible === false) continue;
@@ -2105,27 +2087,20 @@ const BAT3D = (() => {
         if(weight<=0) continue;
         const stamp=B.userData.stamp;
         stamp.makeScale(.52*weight,1,.52*weight).setPosition(e[12],.009,e[14]);
-        B.setMatrixAt(nb++,stamp);
+        B.put(nb++,stamp);
       }
       // A change of pose doesn't move a projected floodlight strip. Reuse
-      // all three matrices until the root moves, the lights switch or
-      // a different player occupies this part of the instance stream.
+      // all three matrices until the root moves or the lights switch.
       const cache=f.shadowRoot ||= new T.Matrix4();
       const moved=!cache.equals(f.g.matrixWorld) || f.shadowNight!==S.night;
       if(moved){cache.copy(f.g.matrixWorld);f.shadowNight=S.night;}
       for (const m of f.flood || []) if (m.visible && nf < 3 * SHADOW_MAX) {
-        if(moved || slots[nf]!==m){
-          m.matrixWorld.multiplyMatrices(f.g.matrixWorld,m.matrix);
-          F.setMatrixAt(nf,m.matrixWorld);
-          slots[nf]=m;dirty=true;
-        }
+        if(moved)m.matrixWorld.multiplyMatrices(f.g.matrixWorld,m.matrix);
+        if(moved || slots[nf]!==m){F.put(nf,m.matrixWorld);slots[nf]=m;}
         nf++;
       }
     }
-    B.count = nb; F.count = nf;
-    B.instanceMatrix.needsUpdate=true;
-    if(dirty)F.instanceMatrix.needsUpdate=true;
-    slots.length=nf;
+    B.shown(nb); F.shown(nf);
   }
   // Shadow maps normally process players even behind the match camera.
   // Keep an actor when either the body or its projected shadow can enter
@@ -2155,6 +2130,18 @@ const BAT3D = (() => {
     }
     return hidden;
   }
+  /* where everything is, before it is drawn. three.js would work out all of it again on every draw of the scene; the
+     players' joints have just been done (wear), those out of the shot aren't drawn, so of a player only the rest. */
+  function placeScene() {
+    const men = S.placed ||= new Map();
+    men.clear();
+    for (const k in S.figs) men.set(S.figs[k].g, S.figs[k]);
+    for (const o of S.scene.children) {
+      const f = men.get(o);
+      if (!f || !f.body) o.updateMatrixWorld();
+      else if (o.visible) for (const c of o.children) if (c !== f.pelvis) c.updateMatrixWorld(true);
+    }
+  }
   const render = () => {
     // the footwork pad only while it can be used (from between balls to the shot), out of the way of what follows
     const fo = S.flow.is('ready', 'runup', 'flight') && !S.shot && S.mode !== 'bowl';
@@ -2166,21 +2153,20 @@ const BAT3D = (() => {
     crowdStep();
     rainStep();
     floodShadows();
-    details();
-    for (const k in S.figs) B3BODY.wear(S.figs[k]);          // the bodies onto the posed joints
-    keeperContacts(S.figs.keep);
-    shadowBatch();
     const info = S.renderer.info;
     info.reset();
-    if(S.hi){
-      S.sun.updateMatrixWorld();S.sun.target.updateMatrixWorld();
-      S.atlas.update(S.camera);
-    }
-    const hidden=outsideView();
-    S.timer.submit();
+    const hidden=outsideView();                               // (nothing more is worked out for those out of the shot)
     try {
+      details();
+      for (const k in S.figs) if (S.figs[k].g.visible) B3BODY.wear(S.figs[k]);          // the bodies onto the posed joints
+      if (S.figs.keep?.g.visible) keeperContacts(S.figs.keep);
+      shadowBatch();
+      S.dust.visible = S.dust.material.opacity > 0; S.puff.visible = S.puff.material.opacity > 0;
+      placeScene();
+      if(S.hi)S.atlas.update(S.camera);
+      S.timer.submit();
       S.plate.begin(S.camera);
-      if (S.hi && S.fx && S.fxQ > 0) S.fx.composer.render();
+      if (S.fx) S.fx.render(S.scene, S.camera);
       else S.renderer.render(S.scene, S.camera);
     } finally {
       S.plate.end();
@@ -2228,7 +2214,7 @@ const BAT3D = (() => {
         // Reset the distance hysteresis for a new camera and invalidate
         // the last pose, but keep all the fitted geometry and GPU buffers.
         if(prev.body){
-          prev.body.level=undefined;prev.body.compact=false;
+          prev.body.level=undefined;prev.body.compact=0;
           prev.body.w.last?.fill(NaN);
         }
         return prev;
@@ -3063,10 +3049,7 @@ const BAT3D = (() => {
       S.events.abort();
       S.ro.disconnect();
       for (const f of Object.values(S.figs)) B3BODY.undress(f);
-      if (S.fx) {
-        for (const pass of S.fx.composer.passes) pass.dispose?.();
-        S.fx.composer.dispose();
-      }
+      S.fx?.dispose();
       S.plate.dispose();
       S.atlas.dispose();
       S.timer.stop();
@@ -3183,23 +3166,23 @@ const BAT3D = (() => {
   function clearScuffs() { for (const o of S.scuffs) S.scene.remove(o); S.scuffs = []; }
   /* dust thrown up where the ball lands */
   function dustBurst(p, v, power) {
-    const a = S.dust.geometry.attributes.position, r = rng(`dust|${p[0]}|${p[2]}`), n = a.count, sp = Math.hypot(v[0], v[2]);
+    const a = S.dust.userData.at, r = rng(`dust|${p[0]}|${p[2]}`), n = a.length / 4, sp = Math.hypot(v[0], v[2]);
     S.dustV = [];
     for (let i = 0; i < n; i++) {
-      a.setXYZ(i, p[0], 0.02, p[2]);
+      a.set([p[0], 0.02, p[2]], 4 * i);
       S.dustV.push([(v[0] / sp) * U(r, 0.5, 1.6) * power + U(r, -0.6, 0.6), U(r, 0.4, 1.4) * power, (v[2] / sp) * U(r, 0.5, 1.6) * power + U(r, -0.5, 0.5)]);
     }
-    a.needsUpdate = true; S.dustT = 0; S.dust.material.opacity = 0.8;
+    S.dust.userData.spots.needsUpdate = true; S.dustT = 0; S.dust.material.opacity = 0.8;
   }
   function dustStep(dt) {
     if (S.dustT === undefined || S.dustT > 0.7) return;
     S.dustT += dt;
-    const a = S.dust.geometry.attributes.position;
-    for (let i = 0; i < a.count; i++) {
+    const a = S.dust.userData.at;
+    for (let i = 0, o = 0; o < a.length; i++, o += 4) {
       const v = S.dustV[i]; v[1] -= 3 * dt;
-      a.setXYZ(i, a.getX(i) + v[0] * dt, Math.max(0.01, a.getY(i) + v[1] * dt), a.getZ(i) + v[2] * dt);
+      a[o] += v[0] * dt; a[o + 1] = Math.max(0.01, a[o + 1] + v[1] * dt); a[o + 2] += v[2] * dt;
     }
-    a.needsUpdate = true; S.dust.material.opacity = 0.8 * Math.max(0, 1 - S.dustT / 0.7);
+    S.dust.userData.spots.needsUpdate = true; S.dust.material.opacity = 0.8 * Math.max(0, 1 - S.dustT / 0.7);
   }
   /* the scene for the coming ball, nothing moving (between balls) */
   async function ready(box, q) {
@@ -3322,10 +3305,10 @@ const BAT3D = (() => {
     const n = pts.length, tr = S.trail;
     tr.visible = S.trailOn > 0 && n >= 2;
     if (!tr.visible) return;
-    const P = tr.geometry.attributes.position, C = tr.geometry.attributes.color, cam = S.camera.position;
+    const P = tr.userData.at, cam = S.camera.position;
     const perPx = 2 * Math.tan(S.camera.fov * D2R / 2) / Math.max(1, S.canvas.clientHeight);
     const tan = new T.Vector3(), view = new T.Vector3(), side = new T.Vector3();
-    const night = S.night;
+    if (S.night) tr.material.color.setRGB(1, 1, 1); else tr.material.color.setRGB(1, 0.42, 0.08);
     for (let i = 0; i < n; i++) {
       const p = pts[i].p, life = Math.max(0, 1 - pts[i].age / TRAIL_LIFE), k = i / (n - 1);
       tan.subVectors(pts[Math.min(n - 1, i + 1)].p, pts[Math.max(0, i - 1)].p);
@@ -3334,12 +3317,11 @@ const BAT3D = (() => {
       if (side.lengthSq() < 1e-12) side.set(1, 0, 0);
       const fade = Math.pow(life, 1.3) * Math.sqrt(k);              // older and further back: thinner and fainter
       side.normalize().multiplyScalar(view.length() * perPx * 7 * (0.15 + 0.85 * fade));
-      P.setXYZ(2 * i, p.x + side.x, p.y + side.y, p.z + side.z);
-      P.setXYZ(2 * i + 1, p.x - side.x, p.y - side.y, p.z - side.z);
-      const g = night ? 1 : 0.42, bl = night ? 1 : 0.08, a = Math.min(1, 1.15 * fade);
-      C.setXYZW(2 * i, 1, g, bl, a); C.setXYZW(2 * i + 1, 1, g, bl, a);
+      const a = Math.min(1, 1.15 * fade), o = 8 * i;
+      P[o] = p.x + side.x; P[o + 1] = p.y + side.y; P[o + 2] = p.z + side.z; P[o + 3] = a;
+      P[o + 4] = p.x - side.x; P[o + 5] = p.y - side.y; P[o + 6] = p.z - side.z; P[o + 7] = a;
     }
-    P.needsUpdate = C.needsUpdate = true;
+    tr.userData.spots.needsUpdate = true;
     tr.geometry.setDrawRange(0, (n - 1) * 6);
   }
   /* bowl it: the run-up, release, flight; `onShot(shot)` as soon as the person plays (or leaves it) */

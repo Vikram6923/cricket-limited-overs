@@ -222,14 +222,15 @@ on a phone too. Modes:
     ball you are told your timing in ms. *Measure my timing* under *?* sets the time offset for a laggy screen
     by having you swipe to a beat (or set it by hand); until then it allows for the screen's own delay, worked out
     from how fast the view is drawing, so a slow phone's first match is fair too. *Show the pitching spot* helps a beginner read the length,
-    and *Sharp graphics* there (on by default on a computer, off on a phone) can be turned off on a slow device. Sharp draws sun shadows and
-    a TV-style finish: soft shade where things meet (ambient occlusion), a glow round the brightest lights,
-    smooth edges and a colour grade, at full resolution. It watches its own frame rate while a ball is in play
-    and steps down by itself (one pixel per CSS pixel, then no ambient occlusion, then the plain picture, and
-    last Sharp off), remembering the step for next time; turning it off and on again starts it at the top. Before the first ball
+    and *Graphics* there has four settings: Auto, Sharp, Balanced and Fast. Auto (the default) watches its own frame
+    rate while a ball is in play and moves one step down or up between balls; a computer starts it at Sharp, a phone
+    at Balanced. Sharp draws at up to one and a half times the screen's pixels with finer sun shadows, Balanced one
+    for one, and Fast leaves out the sun's shadow map. Two extras, off by default, work with Sharp and Auto: soft
+    shade where things meet (ambient occlusion) and a glow round the brightest lights (`webui/b3fx.js`, one extra
+    pass over the picture for both). Before the first ball
     the view compiles all its shaders (*Getting the ground ready…*), so that ball does not freeze for a
-    couple of seconds as it starts. Far players are drawn with fewer triangles, and the farthest in one piece, and
-    the server sends the page's files compressed (a first visit is about 5.5 MB).
+    couple of seconds as it starts. Players are drawn with as many triangles as their size on the screen
+    needs, in five steps, the farthest in one piece, and the server sends the page's files compressed (a first visit is about 5.5 MB).
     Each shot is a real cricket stroke picked from the ball and your swipe, as Cricket 07 and the mobile games do
     it (webui/b3shots.js): forward and back-foot defence, the straight, cover, square and on drives, the flick,
     glance, late cut, cut, back-foot punch, pull, hook, sweep and slog sweep against spin, the lofted drives, the
@@ -1004,14 +1005,13 @@ Featured player faces incorporate [Infinite, 3D Head Scan](https://sketchfab.com
   They rate the Test cricketers Cricsheet's ball-by-ball data does not reach.
 
 - **3D view: [three.js](https://threejs.org)** (r187, MIT licence, © three.js authors), kept unchanged in
-  `webui/vendor/three/` with its licence file, and its post-processing add-ons (EffectComposer, GTAO, bloom,
-  output) and loaders (KTX2, with its Basis Universal transcoder, Apache-2.0, and HDR) from the same release in
+  `webui/vendor/three/` with its licence file, and its loaders (KTX2, with its Basis Universal transcoder, Apache-2.0, and HDR) from the same release in
   `webui/vendor/three/addons/`, changed only to import three.js from there. The ball physics (`webui/ballphys.js`) is this project's own, with
   numbers from published research on ball flight, swing and bounce (see the research doc).
 - **3D sky and surfaces: [Poly Haven](https://polyhaven.com)** (CC0): the day sky is *Kloofendal 48d Partly
   Cloudy (Pure Sky)* by Greg Zaal and Jarod Guest; the relief on the pitch, pads and bat is from *Dry Ground 01*,
   *Leather White* and *Fine Grained Wood* by Rob Tuytel, and on the grass from *Leafy Grass* by Charlotte
-  Baglioni. `scripts/build_surfaces.py` downloads them and encodes them to KTX2 in `webui/b3tex/` with
+  Baglioni. `scripts/build_surfaces.py` downloads them and encodes them to KTX2 (the sky to JPEG) in `webui/b3tex/` with
   [Basis Universal](https://github.com/BinomialLLC/basis_universal)'s encoder (Apache-2.0; run at build time
   only, not shipped).
 - **3D gear: [Blender](https://www.blender.org)** (GPL; run at build time only, not shipped): the helmet, cap,

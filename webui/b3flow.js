@@ -70,12 +70,13 @@ const B3FLOW = (() => {
     return {frames: times.length, p50: at(.5), p95: at(.95), worst: at(1)};
   }
   // At most one change between deliveries. A bad over must not permanently
-  // switch off the user's preference, and recovery takes 18 smooth balls.
-  function quality(level, good, stats) {
+  // switch off the user's preference, and recovery takes 18 smooth balls
+  // (`need`: fewer on the way up to a level that has not yet been too much).
+  function quality(level, good, stats, need = 18) {
     if (stats.frames < 40) return {level, good};
     if (stats.p50 > 22 || stats.p95 > 42) return {level: Math.max(-1, level - 1), good: 0};
     const next = stats.p95 < 20 && stats.worst < 45 ? good + 1 : 0;
-    return next >= 18 ? {level: Math.min(3, level + 1), good: 0} : {level, good: next};
+    return next >= need ? {level: Math.min(3, level + 1), good: 0} : {level, good: next};
   }
   return {FLOW, ANYWHERE, MODE, allowed, can, machine, speedKmh, completed, previous, frameStats, quality};
 })();

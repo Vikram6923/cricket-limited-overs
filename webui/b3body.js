@@ -1036,12 +1036,13 @@ const B3BODY = (() => {
       a[3 * i] += P[o] - P0[o]; a[3 * i + 1] += P[o + 1] - P0[o + 1]; a[3 * i + 2] += P[o + 2] - P0[o + 2];
     }
     g.computeBoundingSphere();
-    g.userData = {fitted: true};
+    g.userData = {fitted: true, of: geo};
     return g;
   }
   /* a figure taken out of the scene: its skeleton's bone texture and its fitted gear's buffers */
   function undress(f) {
     if (!f.body) return;
+    for (const o of f.trim || []) if (o.userData.full) o.geometry = o.userData.full;
     for (const part of f.equipment || []) {
       part.o.geometry = part.full;
       if(part.original?.userData.fitted)part.original.dispose();
@@ -1235,7 +1236,7 @@ const B3BODY = (() => {
      (after the figure is dressed, so it has his materials, the hair cut under his cap too); only one is drawn.
      f.body.mesh stays the full body. */
   const HIDE_LAYER = 31;
-  function detail(f, level, shadowLayer, compact=false) {
+  function detail(f, level, shadowLayer, compact=0) {
     const bd = f.body;
     if (!bd || (bd.level === level && bd.compact === compact && (shadowLayer == null || bd.proxy))) return;
     bd.compact=compact;
@@ -1286,6 +1287,8 @@ const B3BODY = (() => {
       skinBones.push(sleeve);
       inverses.push(MODEL.ibm[arm].clone());
     }
+    // nothing reads a bone's angles: don't work them out again (three arctangents) each time its turn is set
+    for(const b of skinBones) b.quaternion._onChange(()=>{});
     mesh.bind(new T.Skeleton(skinBones,inverses), new T.Matrix4());
     mesh.castShadow = true; cullRound(mesh);
     f.g.add(mesh);

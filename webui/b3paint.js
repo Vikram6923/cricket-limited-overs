@@ -264,6 +264,8 @@ const B3PAINT = (() => {
         const type=i%5;
         for(let pose=0;pose<2;pose++){
           g.save();g.translate(i%16*64+32,(Math.floor(i/16)+pose*8)*128);
+          // (kept in his own cell: boots drawn past its foot showed as dark specks over the head in the next one)
+          g.beginPath();g.rect(-30,4,60,120);g.clip();
           // Seat, legs and a shaded torso
           stroke('#204562',9,[-15,118],[-15,94],[15,94],[15,118]);
           const bottom=pose?90:108, top=bottom-32;

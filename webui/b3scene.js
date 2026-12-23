@@ -60,7 +60,7 @@ const B3SCENE = (() => {
        middle, so carried on a group they stay the helmet. */
     function lidOff(f) {
       if (f.lidGroup || !f.equipment) return f.lidGroup || null;
-      const parts = f.equipment.map(e => e.o).filter(o => /^helmet/.test((o.geometry && o.geometry.name) || '') && o.parent);
+      const parts = f.equipment.filter(e => /^helmet/.test(e.full.name) && e.o.parent).map(e => e.o);      // (by the whole part: its lighter copies have no name)
       const home = parts[0] && parts[0].parent;
       if (!home) return null;
       const g = new T.Group();
