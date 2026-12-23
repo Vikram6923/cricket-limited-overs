@@ -1,18 +1,18 @@
 """Download the free motion-capture clips used for fielding and running into data/raw/mocap/.
 
 Every clip comes from the CMU Graphics Lab Motion Capture Database, in Bruce Hahne's BVH conversion
-(mirrored at github.com/meshula/cmu-mocap). CMU places no restrictions on the data and the conversion adds
-none; CMU asks for the credit line in CREDIT below, which the game shows in its credits. The CMU copy inside
+(mirrored at github.com/meshula/cmu-mocap). CMU allows research and commercial products and prohibits
+direct resale of its data; the conversion adds no further terms. The game shows the credit below. The CMU copy inside
 AMASS is NOT used: AMASS has its own non-commercial licence.
 
-There is no free cricket batting or bowling capture anywhere, and baseball and golf swings are left out on
-purpose: the movements differ too much from cricket. The bowling actions come from a separate Unity Asset
+No suitable freely usable cricket bowling capture has been identified, and baseball and golf swings are left
+out because the movements differ too much from cricket. The bowling actions come from a separate Unity Asset
 Store pack that has to be added with the owner's own Unity account (see the README).
 
 The list below is also the licence record: each clip's source, CMU's own description and what we use it for.
 Files that already exist are not downloaded again unless --refresh is given.
 
-    python scripts/fetch_mocap.py            # download whatever is missing (54 clips, about 25 MB)
+    python scripts/fetch_mocap.py            # download whatever is missing
     python scripts/fetch_mocap.py --refresh  # download everything again
 """
 from __future__ import annotations
@@ -25,7 +25,7 @@ import requests
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "data" / "raw" / "mocap" / "cmu"
 BASE = "https://raw.githubusercontent.com/meshula/cmu-mocap/master/data"
-LICENCE = "CMU Graphics Lab Motion Capture Database: no restrictions, free for research and commercial use"
+LICENCE = "CMU Graphics Lab Motion Capture Database: free for research and commercial products, no direct resale"
 CREDIT = ("The data used in this project was obtained from mocap.cs.cmu.edu. "
           "The database was created with funding from NSF EIA-0196217.")
 
@@ -51,6 +51,7 @@ CLIPS: dict[str, tuple[str, str]] = {
     "127_17": ("Run Stop Run", "batter turning at the crease"),
     "127_18": ("Run Stop Run", "batter turning at the crease"),
     "127_19": ("Run Quick Stop Run", "batter turning at the crease"),
+    "143_03": ("Start to Run", "batter accelerating from a stationary stance"),
     "127_20": ("Run Quick Stop Run", "batter turning at the crease"),
     "127_21": ("Run Jump Stop Run", "fielder gathering"),
     "127_22": ("Run Jump Stop Run", "fielder gathering"),

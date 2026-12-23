@@ -19,9 +19,21 @@ function measureExtended(s,replay,hz,end=2.05){
   let lastWrist,lastElbow,lastRotation;
   let prev,grip,azimuth,turn=0;
   const stats=[0,0,0,0,10,10],when=[];
+  const trail=['reverse','scoop'].includes(s.shot.stroke) ? f[s.d.hand===1?'kneeR':'kneeL'] : null;
+  const descent=[], windowFrames=Math.round(.05*hz);
   for(let i=Math.ceil(-.76*hz);i<=end*hz;i++){
     const t=i/hz;
     livePose(s,t,false,replay);
+    if(trail && t>=-.3 && t<=.45){
+      const knee=trail.getWorldPosition(V()).y, hip=f.pelvis.getWorldPosition(V()).y;
+      if(descent.length===windowFrames){
+        const last=descent.shift();
+        if(last.hip-hip>.09 || last.knee-knee>.16)
+          throw Error(s.shot.stroke+' sudden 50 ms drop at '+t+' hip '+(last.hip-hip)+' knee '+(last.knee-knee));
+      }
+      descent.push({knee,hip});
+      if(i===Math.round(.4*hz) && knee>.075)throw Error(s.shot.stroke+' failed to settle on the rear pad '+knee);
+    }
     const q=s.bat.quaternion,d=V(0,-1,0).applyQuaternion(q),p=s.bat.position;
     if(i===0 && ['ramp','reverse'].includes(s.shot.stroke)){
       const face=V(0,0,-1).applyQuaternion(q);

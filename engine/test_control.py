@@ -325,7 +325,7 @@ class Desk:
     def _batter(self, inn, c) -> dict:
         m = self.m
         return {"id": c.p.id, "name": c.p.name, "runs": c.runs, "balls": c.balls, "fours": c.fours,
-                "sixes": c.sixes, "settled": round(m.sit.settled(c.balls), 2),
+                "sixes": c.sixes, "hand": c.p.bat_hand or "right", "settled": round(m.sit.settled(c.balls), 2),
                 "bars": self.bars_of(inn.bat, c.p) if self.has(inn.bat) else None,
                 "sr": round(100 * m.base[PHASE]["runs"] * c.p.bat[PHASE]["runs"], 1)}
 

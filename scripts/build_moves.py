@@ -77,7 +77,9 @@ MOVES = {
     "fieldToss": ("124_12", 24/30, 56/30, "throw", "low"),
     "fieldStart": ("127_04", 2.3, 3.4, "face", "low"),
     "fieldRun": ("127_07", 0, 1.16, "face", "low"),
+    "fieldBrake": ("127_19", 0.4, 1.6, "face", "low"),  # batter braking into the crease
     "fieldStop": ("127_05", 0.4, 1.5, "face", "low"),
+    "batterStart": ("143_03", 1.0, 1.95, "face", "low"),
 }
 # a frame: pelvis 3 + 4, spine 4, head 4, then per side (L, R): ankle 3, foot 4, knee 3; then per side: hand 3,
 # elbow 3 (both in the chest's frame)
@@ -262,7 +264,7 @@ def write(path: Path, moves: dict, note: str, fps: int) -> None:
 def main() -> None:
     moves = {}
     for name, (cid, t0, t1, heading, floor) in MOVES.items():
-        F, meta = frames(cid, t0, t1, heading, floor, hold=name.startswith("field"))
+        F, meta = frames(cid, t0, t1, heading, floor, hold=name.startswith(("field", "batter")))
         moves[name] = {**meta, "n": len(F), "f": [round(float(x), 3) for x in F.reshape(-1)]}
         print(f"{name}: {cid} {t0}-{t1} s, {len(F)} frames")
     write(OUT, moves, "made by scripts/build_moves.py from CMU motion capture (mocap.cs.cmu.edu); see the README's Credits", FPS)

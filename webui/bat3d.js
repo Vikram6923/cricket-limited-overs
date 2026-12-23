@@ -429,6 +429,42 @@ const BAT3D = (() => {
      The sizes are b3body.js's L. Feet at the origin, facing +z, the left side towards +x. */
   // Glove shells, palms, cuffs and bands share one skeleton, opaque
   // finish and shadow policy. Keep the lining separate (no shadow).
+  // The keeper's two gloves share a skeleton and material. Keep contact
+  // uniforms separate from the batters, including on the distant mesh.
+  function keeperLeather(source, detail) {
+    const key='keeperLeather'+detail;
+    if (MAT[key]) return MAT[key];
+    const material=MAT[key]=source.clone();
+    const compile=source.onBeforeCompile;
+    const hit=MAT.keeperHit ||= {ball:new T.Vector4(), chest:new T.Vector4(),
+      waist:new T.Vector4(), left:new T.Vector4(), right:new T.Vector4()};
+    material.onBeforeCompile=function(sh,renderer) {
+      compile.call(this,sh,renderer);
+      for (const [name,value] of Object.entries(hit)) sh.uniforms['contact_'+name]={value};
+      sh.vertexShader=`
+        uniform vec4 contact_ball,contact_chest,contact_waist,contact_left,contact_right;
+        vec3 clearLeather(vec3 p, vec4 sphere) {
+          vec3 d=p-sphere.xyz;
+          float r2=dot(d,d);
+          if (r2>=sphere.w*sphere.w) return p;
+          return sphere.xyz+d*(sphere.w*inversesqrt(max(r2,1e-10)));
+        }
+      `+sh.vertexShader.replace('#include <project_vertex>',`
+        vec3 leather=(modelMatrix*vec4(transformed,1.)).xyz;
+        leather=clearLeather(leather,contact_waist);
+        leather=clearLeather(leather,contact_chest);
+        leather=clearLeather(leather,contact_left);
+        leather=clearLeather(leather,contact_right);
+        leather=clearLeather(leather,contact_ball);
+        leather.y=max(leather.y,.002);
+        transformed=(bindMatrixInverse*vec4(leather,1.)).xyz;
+        #include <project_vertex>
+      `);
+    };
+    material.customProgramCacheKey=()=>key;
+    return material;
+  }
+
   function gloveBatch(f,parts) {
     const shell=parts[0], original=shell.geometry;
     const full=new T.BufferGeometry(), indices=[], colors=[], rough=[];
@@ -465,10 +501,12 @@ const BAT3D = (() => {
       part.removeFromParent();
       if(part.geometry.userData.fitted)part.geometry.dispose();
     }
-    (f.equipment ||= []).push({o:shell,full,low:reducedGear(original),original,farMat:shell.material});
+    const nearMat=f.keeperPads ? keeperLeather(MAT.gloveBatch,'full') : MAT.gloveBatch;
+    const farMat=f.keeperPads ? keeperLeather(shell.material,'far') : shell.material;
+    (f.equipment ||= []).push({o:shell,full,low:reducedGear(original),original,farMat,nearMat});
     // registerGear uses the body proxy for all skinned accessories.
     shell.castShadow=false;
-    shell.geometry=full;shell.material=MAT.gloveBatch;
+    shell.geometry=full;shell.material=nearMat;
     B3BODY.cullRound(shell);
     B3BODY.work.batches+=parts.length-1;
   }
@@ -597,10 +635,15 @@ const BAT3D = (() => {
       if (opt.pads && GEAR && GEAR.pad) {
         // the modelled pads (b3gear.bin): rounded canes and knee rolls with thickness, lined inside, and straps
         const kp = opt.keeper ? 'kpad' : 'pad';
-        const face = put(knee, GEAR[kp], mat('#ffffff', {roughness: 0.55, ...relief('pad', 1 / 0.15, 1 / 0.15, 1.3)}), 0, 0, 0.012);
+        const mount = opt.keeper ? new T.Group() : knee;
+        if (opt.keeper) {
+          knee.add(mount);
+          (f.keeperPads ||= []).push(mount);
+        }
+        const face = put(mount, GEAR[kp], mat('#ffffff', {roughness: 0.55, ...relief('pad', 1 / 0.15, 1 / 0.15, 1.3)}), 0, 0, 0.012);
         if (pro) B3PRO.trim(f,'pad',face);
-        put(knee, GEAR[kp + '_in'], mat('#e4e0d6', {roughness: 0.85}), 0, 0, 0.012).castShadow = false;
-        put(knee, GEAR.pad_straps, mat(strapC, {roughness: 0.7}), 0, 0, 0.012);
+        put(mount, GEAR[kp + '_in'], mat('#e4e0d6', {roughness: 0.85}), 0, 0, 0.012).castShadow = false;
+        put(mount, GEAR.pad_straps, mat(strapC, {roughness: 0.7}), 0, 0, 0.012);
       } else if (opt.pads) {
         put(knee, geo(opt.keeper ? 'kpad' : 'pad', () => padGeo(!!opt.keeper)), mat('#ffffff', {roughness: 0.55, vertexColors: true, side: T.DoubleSide, ...relief('pad', 1 / 0.15, 1 / 0.15, 1.3)}), 0, 0, 0.012);
         put(knee, geo('straps', strapGeo), mat(strapC, {roughness: 0.7}), 0, 0, 0.012);
@@ -929,6 +972,13 @@ const BAT3D = (() => {
       `).replace('#include <skinning_vertex>',`
         #ifdef USE_SKINNING
           transformed = (bindMatrixInverse * (poseBlend * (bindMatrix * vec4(transformed,1.0)))).xyz;
+          // Contact with the pitch is evaluated after skinning, including
+          // seams, sleeve helpers and the depth pass. Project along world Y
+          // in local space so a sideways player compresses the correct side.
+          vec3 upAxis=vec3(modelMatrix[0].y,modelMatrix[1].y,modelMatrix[2].y);
+          float clearance=dot(upAxis,transformed)+modelMatrix[3].y;
+          if(clearance<.001)
+            transformed+=upAxis*((.001-clearance)/max(dot(upAxis,upAxis),1e-6));
         #endif
       `);
     };
@@ -1969,9 +2019,9 @@ const BAT3D = (() => {
     if (f.gearFar === far) return;
     f.gearFar = far;
     for (const o of f.trim || []) o.visible = !far;
-    for (const {o, full, low,farMat} of f.equipment || []) {
+    for (const {o, full, low,farMat,nearMat} of f.equipment || []) {
       if(farMat){
-        o.material=far?farMat:MAT.gloveBatch;
+        o.material=far?farMat:nearMat;
         if(far)skinProgram(farMat);
       }
       if (low) o.geometry = far ? low : full;
@@ -1979,6 +2029,37 @@ const BAT3D = (() => {
     }
   }
   const LEVEL_PX = [110, 62];
+  // Evaluate the pad shell in the shin frame, independent of the previous
+  // frame's correction. Lining, straps and trim travel with the rigid shell.
+  function fitPad(mount, position) {
+    const m=mount.parent.matrixWorld.elements;
+    const x=m[1], y=m[5], z=m[9], base=m[13]+z*.012;
+    let low=Infinity;
+    const p=position.array;
+    for(let i=0;i<p.length;i+=3)
+      low=Math.min(low,base+x*p[i]+y*p[i+1]+z*p[i+2]);
+    const push=Math.max(0,.003-low)/Math.max(1e-6,x*x+y*y+z*z);
+    mount.position.set(x*push,y*push,z*push);
+    mount.updateMatrixWorld(true);
+  }
+
+  function keeperContacts(f) {
+    if (!f?.keeperPads) return;
+    for(const mount of f.keeperPads) fitPad(mount,GEAR.kpad.attributes.position);
+    const hit=MAT.keeperHit;
+    if (!hit) return;
+    const k=f.g.scale.y;
+    const volume=(out,joint,y,z,r)=>{
+      const a=joint.matrixWorld.elements;
+      out.set(a[12]+a[4]*y+a[8]*z,a[13]+a[5]*y+a[9]*z,a[14]+a[6]*y+a[10]*z,r*k);
+    };
+    volume(hit.chest,f.spine,.35,.01,.148);
+    volume(hit.waist,f.spine,.14,0,.125);
+    volume(hit.left,f.keeperPads[0],0,.04,.091);
+    volume(hit.right,f.keeperPads[1],0,.04,.091);
+    const b=S.ballM;
+    hit.ball.set(b.position.x,b.position.y,b.position.z,b.visible ? BP.RADIUS*1.9*b.scale.x+.001 : 0);
+  }
   function details() {
     const cam = S.camera, k = (S.canvas.height / Math.min(1,S.renderer.getPixelRatio())) / (2 * Math.tan(cam.fov * D2R / 2)), cp = cam.position;
     for (const n in S.figs) {
@@ -2084,6 +2165,7 @@ const BAT3D = (() => {
     floodShadows();
     details();
     for (const k in S.figs) B3BODY.wear(S.figs[k]);          // the bodies onto the posed joints
+    keeperContacts(S.figs.keep);
     shadowBatch();
     const info = S.renderer.info;
     info.reset();
@@ -2217,6 +2299,7 @@ const BAT3D = (() => {
     // the non-striker backs up as the bowler runs in (from 0.5 m to 1.6 m out of his ground), bat in hand
     add('ns', player(batCol, kit(q.non_striker && q.non_striker.name, {pro:'ns', look: q.non_striker && q.non_striker.look, pads: true, gloves: '#f4f4f4', helmet: helmetOf(batTeam), legs: batCol})), -(Math.sign(d.relX) || 1) * 1.1, -BP.PITCH_LEN + 1.6, 0);   // the far side from the bowler's run-in
     S.nsBat=matchBat(S.figs.ns,q.non_striker);
+    S.figs.ns.running=S.figs.bat.running=null;
     // the umpire stands a little to the other side from where the bowler runs past him
     add('ump', player('#f2f2f2', {pro:'ump', kit:{}, seed: 'ump' + q.over, hat: '#f2f2f2', legs: '#23262b'}), -(Math.sign(d.relX) || 1) * 0.32, -BP.PITCH_LEN - 2.3, 0);
     // the bowler: sized and placed so that his hand is at the release point at the release (b3body.js)
@@ -3568,11 +3651,12 @@ const BAT3D = (() => {
     const it = S.st === 'ready' ? S.idleT : null, sway = (i, a) => it == null ? 0 : a * Math.sin(2 * Math.PI * (0.13 + 0.03 * (i % 3)) * it + 1.7 * i);
     B3BODY.stand(F.ump, {hands: 'front', crouch: tau > -0.3 && tau < d.tc + 0.4 ? 0.14 : 0.02, look, hx: sway(7, 0.02)});
     if (!skip.has(F.ns)) {                     // backs up in the last 0.9 s before the release
+      F.ns.running=null;
       const ns = F.ns, z1 = -BP.PITCH_LEN + 1.6, k = clamp((tau + 0.9) / 0.9, 0, 1);
       // no run: back into his ground, a short backpedal from 0.9 s after the ball reaches the bat
       const kb = (S.st === 'post' || S.st === 'hold') && S.tcEff ? clamp((tau - S.tcEff - 0.9) / 1.0, 0, 1) : 0;
       ns.g.position.z = z1 - 1.1 * (1 - k) - 1.1 * kb; ns.moving = (k > 0 && k < 1) || (kb > 0 && kb < 1);
-      if (ns.moving) B3BODY.gait(ns, dt, kb > 0 ? -1.1 : 1.1 / 0.9, {carry: d.hand > 0 ? 'R' : 'L', look});
+      if (ns.moving) B3BODY.gait(ns, dt, kb > 0 ? -1.1 : 1.1 / 0.9, {carry: runnerHand(ns) > 0 ? 'R' : 'L', look});
       else B3BODY.stand(ns, {crouch: 0.08, look});
       placeNsBat();
     }
@@ -3618,8 +3702,10 @@ const BAT3D = (() => {
   }
   /* the non-striker's bat: grounded in front of him, or carried as he runs */
   function placeNsBat() {
-    const f = S.figs.ns, hk = S.d.hand > 0 ? 'R' : 'L', hand = f['h' + hk].getWorldPosition(new T.Vector3());
-    placeBat(S.nsBat, hand, carryClear(f, hand, runBat(f, hand, f.moving ? runEnd(f) : 1)));
+    const f = S.figs.ns, hk = runnerHand(f) > 0 ? 'R' : 'L', hand = f['h' + hk].getWorldPosition(new T.Vector3());
+    const shaft=runBat(f,hand);
+    placeBat(S.nsBat,hand,shaft);
+    B3BODY.batHands(f,shaft,runnerHand(f),0,0,1,true);
   }
   /* a carried bat kept off the runner's legs: his arm swings it into his thigh and shin as he runs, so where the blade
      would go into a leg it is turned out about the hand, away from it (up to 35 degrees) */
@@ -3629,22 +3715,27 @@ const BAT3D = (() => {
     const ang = dn.angleTo(c.dir), lim = 0.6;
     return ang > lim ? dn.clone().applyQuaternion(new T.Quaternion().slerp(new T.Quaternion().setFromUnitVectors(dn, c.dir), lim / ang)) : c.dir;
   }
-  /* a batter's bat as he runs: carried, or (k 1) reached out ahead with its toe on the turf, as he slides it over
-     the crease at the end of a run (and as the non-striker grounds it, standing) */
-  function runBat(f, hand, k) {
-    const fw = new T.Vector3(Math.sin(f.g.rotation.y), 0, Math.cos(f.g.rotation.y));
-    const dy = lerp(-0.86, clamp(-(hand.y - 0.03) / 0.76, -1, -0.45), k);
-    return fw.multiplyScalar(Math.sqrt(1 - dy * dy)).setY(dy);
+  function runnerHand(f) {
+    const h=f===S.figs.ns ? S.q?.non_striker?.hand : null;
+    return f===S.figs.ns ? (h==='left'?-1:1) : S.d.hand;
   }
-  /* how near a running batter is to the end of the run he is on: 0 until the last 1.8 m, 1 at the crease */
-  function runEnd(f) {
-    let r = 0;
-    for (const m of (S.post && S.post.moves) || []) {
-      if (m.f !== f || !m.prof || S.postT < m.t0) continue;
-      const L = Math.hypot(m.to.x - m.from.x, m.to.z - m.from.z), s = BP.runDist(S.postT - m.t0, m.prof);
-      if (s < L) r = clamp(1 - (L - s) / 1.8, 0, 1);
+  function runBat(f,hand) {
+    const r=f.running, reach=r ? r.reach : f.moving?0:1;
+    const yaw=f.g.rotation.y-runnerHand(f)*(.24-.15*reach);
+    const ground=clamp((.018-hand.y)/.754,-1,0);
+    const y=lerp(-.79+.09*(r?.swing??0),ground,reach);
+    const xz=Math.sqrt(1-y*y);
+    const dir=carryClear(f,hand,new T.Vector3(Math.sin(yaw)*xz,y,Math.cos(yaw)*xz));
+    if(r && r.launch<1) {
+      const rotation=new T.Quaternion().setFromUnitVectors(r.blade,dir);
+      return r.blade.clone().applyQuaternion(new T.Quaternion().slerp(rotation,r.launch));
     }
-    return r * r;
+    // Keep the toe at turf height after thigh avoidance has turned it.
+    if (reach>0) {
+      const dy=lerp(dir.y,ground,reach);
+      dir.setY(0).setLength(Math.sqrt(1-dy*dy)).y=dy;
+    }
+    return dir;
   }
 
   /* one person moving after the hit: along a line, with his own legs (a run profile: ballphys.js) or in a set time,
@@ -3740,7 +3831,10 @@ const BAT3D = (() => {
     const ax=aim.x-target.x, az=aim.z-target.z;
     const turn=Math.atan2(Math.abs(dx*az-dz*ax),dx*ax+dz*az)/Math.PI;
     const rise=1.03+.22*turn;
-    const lead=Math.hypot(ax,az)>=27 ? .52 : .37;
+    // Match move()'s throw distance from the planted feet, which can
+    // be 1.7 m behind the pickup and across the long-throw threshold.
+    const back=Math.min(1,1.7/(Math.hypot(dx,dz)||1));
+    const lead=Math.hypot(ax+dx*back,aim.y,az+dz*back)>=27 ? .52 : .37;
     return {rise,delay:rise+lead+.035};
   }
   function move(m, dt) {
@@ -3751,11 +3845,14 @@ const BAT3D = (() => {
     const dist = tt => field ? fieldTravel(m, L, tt) : m.prof ? Math.min(L, BP.runDist(Math.max(0, tt - m.t0), m.prof)) : L * clamp((tt - m.t0) / ((m.t1 - m.t0) || 1), 0, 1);
     const s = dist(t), k = L > 1e-6 ? s / L : 1, v = (s - dist(t - 0.05)) / 0.05;
     const bat = f === S.figs.bat || f === S.figs.ns, look = S.ballM.position;
+    if (bat && m.prof===BP.BATTER && L>.01) {
+      if (!m.turn || t<m.turn.t+m.turn.d) runLeg(m,t-m.t0,L,s,v,look);
+      return;
+    }
     if (f === S.figs.bat) S.batRun = true;
     g.position.set(lerp(m.from.x, m.to.x, k), 0, lerp(m.from.z, m.to.z, k));
     g.rotation.set(0, g.rotation.y, 0);
     f.moving = k < 1 && v > 0.3;
-    if (m.turn && t >= m.turn.t - REACH && t < m.turn.t + m.turn.d) { turnAt(m, f, t, dt, v, look); return; }
     const ease = u => { u = clamp(u, 0, 1); return u * u * (3 - 2 * u); };
     const elapsed = field ? t - m.travel.start : 0, left = field ? m.travel.end - t : 0;
     const event = m.pickT ?? m.catchT ?? m.takeT ?? Infinity;
@@ -3769,7 +3866,7 @@ const BAT3D = (() => {
       * ease(((m.dive ? m.dive.t : event) - t) / 0.22) : 0;
     if (f.moving && !capture && !(m.dive && t >= m.dive.t)) {
       g.rotation.y = Math.atan2(m.to.x - m.from.x, m.to.z - m.from.z);
-      B3BODY.gait(f, dt, v, {look, carry: bat ? (S.d.hand > 0 ? 'R' : 'L') : undefined, reach: bat ? runEnd(f) : 0});
+      B3BODY.gait(f, dt, v, {look, carry: bat ? (S.d.hand > 0 ? 'R' : 'L') : undefined});
     } else {
       const at = t >= (m.pickT ?? -Infinity) && t >= (m.throwT ?? Infinity) - 0.5 && m.aim ? m.aim : m.look === 'ball' ? look : null;
       if (field && t <= event) g.rotation.y = facingRun;
@@ -3975,35 +4072,130 @@ const BAT3D = (() => {
       }
     }
   }
-  /* a batter turning for another run: over the last REACH s he gets low and reaches the bat out for the crease,
-     still running (the run's own timing, so when the run is made does not change); then in the turn's time he
-     grounds the bat over the line and pivots round, crouched, to face the side the ball went (to see it), and is
-     facing back down the pitch as the next run starts. The bat stays on the ground while he is not running
-     (batPose, placeNsBat). */
-  const REACH = 0.15;
-  function turnAt(m, f, t, dt, v, look) {
-    const g = f.g, hk = S.d.hand > 0 ? 'R' : 'L', side = hk === 'L' ? 1 : -1, L = B3BODY.L;
-    const head = Math.atan2(m.to.x - m.from.x, m.to.z - m.from.z);
-    if (m.turn.sign === undefined) {                    // towards the ball: its side of him as he arrives
-      const lat = (look.x - g.position.x) * Math.cos(head) - (look.z - g.position.z) * Math.sin(head);
-      m.turn.sign = lat >= 0 ? 1 : -1;
+  // The match owns the leg time. The incoming and outgoing legs sample
+  // one continuous pivot, including when a replay skips the actual turn.
+  function runLeg(m, elapsed, length, distance, speed, look) {
+    const f=m.f, g=f.g, striker=f===S.figs.bat, hand=runnerHand(f);
+    const side=hand>0?'R':'L', sign=-hand, L=B3BODY.L;
+    const ease=x=>{x=clamp(x,0,1);return x*x*(3-2*x);};
+    const heading=Math.atan2(m.to.x-m.from.x,m.to.z-m.from.z);
+    const time=m.duration ??= BP.runTime(length,m.prof);
+    const left=time-elapsed, pivot=m.returning && elapsed<.48 ? m.returning : m.turn;
+    const outgoing=pivot && pivot===m.returning;
+    const atTurn=pivot ? S.postT-pivot.t : Infinity;
+    const launch=m.returning ? 1 : ease(elapsed/.32);
+    if (!m.returning && !m.launch) {
+      m.launch=B3BODY.grab(f);
+      m.launchYaw=g.rotation.y;
+      m.facingPose={p:m.launch.p,q:{}};
+      const bat=striker?S.bat:S.nsBat;
+      m.blade=new T.Vector3(0,-1,0).applyQuaternion(bat.quaternion);
     }
-    f.moving = false;
-    if (t < m.turn.t) {
-      const w = (t - (m.turn.t - REACH)) / REACH;
-      g.rotation.y = head;
-      B3BODY.gait(f, dt, Math.max(v, 3), {look, carry: hk, lean: 0.45 * w});
-      const hand = g.localToWorld(new T.Vector3(side * 0.26, lerp(0.8, 0.5, w), lerp(0.2, 0.62, w)));
-      B3BODY.ik2(f['sh' + hk], f['el' + hk], hand, new T.Vector3(side * 0.5, -0.2, -1).applyQuaternion(g.quaternion), L.upper, L.fore);
-      g.updateMatrixWorld(true);
-      return;
+    const dive=m.runOut!==undefined && length-BP.runDist(m.runOut-m.t0,m.prof)<3.5;
+    const breakTime=dive ? S.postT-m.runOut : -Infinity;
+    const slide=ease((breakTime+.34)/.48);
+    const plant=ease((.41-left)/.39);
+    let yaw=heading, reach=plant, depth=plant, path=distance;
+    if (launch<1) {
+      const delta=m.launchYaw-heading;
+      yaw+=Math.atan2(Math.sin(delta),Math.cos(delta))*(1-launch);
     }
-    const u = clamp((t - m.turn.t) / m.turn.d, 0, 1), s = u * u * (3 - 2 * u);
-    g.rotation.y = head + m.turn.sign * Math.PI * s;
+    if (pivot && atTurn>-.44) {
+      const incoming=outgoing?heading+Math.PI:heading;
+      const turn=ease((atTurn+.13)/(pivot.d+.45));
+      yaw=incoming+(pivot.sign??sign)*Math.PI*turn;
+      reach=ease((atTurn+.41)/.39)*(1-ease((atTurn-.04)/.34));
+      depth=ease((atTurn+.41)/.41)*(1-ease((atTurn-pivot.d)/.40));
+      // Decelerate in the last strides instead of stopping at full speed.
+      // Both legs meet just short of the crease with the blade extended.
+      if (outgoing) path+=.44*(1-ease(elapsed/.48));
+      else path-=.44*clamp(1-left/.20,0,1)**2;
+    } else if (!m.turn && !dive) {
+      const coast=clamp(-left,0,.36);
+      path+=m.prof.vmax*(coast-coast*coast/.72)*.53;
+      if(left>0)path-=.27*clamp(1-left/.18,0,1)**2;
+      else path-=.27;
+      depth*=1-ease((-left-.04)/.46);
+    }
+    if (dive) {
+      // Keep the bat short of the line when the bails come off. Friction
+      // then carries the chest and the outstretched bat past the wicket.
+      const line=m.to.z< -10 ? -BP.PITCH_LEN+BP.CREASE : -BP.CREASE;
+      const limit=Math.abs(line-m.from.z)-1.98;
+      const atBreak=Math.min(limit,BP.runDist(m.runOut-m.t0,m.prof));
+      const u=clamp(breakTime,0,.57);
+      path=breakTime<0 ? path-(BP.runDist(m.runOut-m.t0,m.prof)-atBreak)*ease((breakTime+.55)/.55)
+        : atBreak+5.1*u*(1-u/1.14);
+      reach=Math.max(reach,ease((breakTime+.39)/.33));
+    }
+    g.position.lerpVectors(m.from,m.to,path/length);g.position.y=0;
+    g.rotation.set(0,yaw,0);
+    f.moving=left>-.35 && breakTime<.56;
+    const brake=outgoing?0:ease((.59-left)/.34);
+    if (!B3BODY.fieldRun(f,elapsed,distance,left,false,false,0,true)) {
+      f.ph=.8*elapsed+.185*distance;
+      B3BODY.gait(f,0,speed,{look});
+    }
+    if(brake && B3BODY.hasMove('fieldBrake')){
+      f.approachRun=B3BODY.grab(f,f.approachRun);
+      const t=clamp(.61-left,0,1.15);
+      B3BODY.play(f,'fieldBrake',t,null,B3BODY.moveRoot('fieldBrake',t));
+      B3BODY.blend(f,f.approachRun,brake);
+    }
+    const settle=m.turn||outgoing?depth:dive?0:ease((.28-left)/.42);
+    if(settle>0){
+      f.stride=B3BODY.grab(f,f.stride);
+      B3BODY.stand(f,{crouch:.08+.52*depth,lean:.09+.63*depth,
+        stagger:.21*sign*depth,spread:.16+.06*depth,twist:-sign*.19*depth,look});
+      B3BODY.blend(f,f.stride,settle);
+    }
+    if(slide>0){
+      f.stride=B3BODY.grab(f,f.stride);
+      // A chest slide. Keep the trailing ankles raised and brace on
+      // the free hand, leaving the carrying arm free to extend.
+      const brace=g.localToWorld(new T.Vector3(-sign*.32,.09,.67));
+      B3BODY.solve(f,{hip:new T.Vector3(0,.22,0),lean:1.48,look,
+        footL:new T.Vector3(.19,.18,-.82),footR:new T.Vector3(-.19,.25,-.81),
+        [hand>0?'handL':'handR']:brace});
+      B3BODY.blend(f,f.stride,slide);
+    }
+    // A quick glance to the partner on setting off and before coming back.
+    const glance=ease(elapsed/.13)*(1-ease((elapsed-.22)/.32));
+    const partner=striker?S.figs.ns:S.figs.bat;
+    const towards=partner ? Math.sign((partner.g.position.x-g.position.x)*Math.cos(heading)) : sign*(striker?1:-1);
+    f.head.rotateY(towards*.42*glance);
+    f.head.rotateX(-.14*glance);
+    // The free arm gives a short forward acknowledgement as the pair
+    // sets off. Its swing resumes once the glance has passed.
+    const signal=partner?glance*(1-depth)*.48:0;
+    if(signal>0){
+      const free=hand>0?'L':'R';
+      const shoulder=f['sh'+free],elbow=f['el'+free];
+      const armPose=shoulder.quaternion.clone(),elbowPose=elbow.quaternion.clone();
+      const target=g.localToWorld(new T.Vector3(-sign*.38,1.16,.42));
+      B3BODY.ik2(shoulder,elbow,target,
+        new T.Vector3(-sign*.7,-.2,-1).applyQuaternion(g.quaternion),L.upper,L.fore);
+      shoulder.quaternion.slerp(armPose,1-signal);
+      elbow.quaternion.slerp(elbowPose,1-signal);
+    }
+    const swing=Math.sin(distance*2*Math.PI/3.45)*(1-depth);
+    const hold=new T.Vector3(sign*(.35+.05*reach),.94+.065*swing,.18+.18*swing);
+    hold.lerp(new T.Vector3(sign*.33,.43,.72),reach);
+    if(dive)hold.lerp(new T.Vector3(sign*.29,.09,1.02),slide);
+    B3BODY.ik2(f['sh'+side],f['el'+side],g.localToWorld(hold),
+      new T.Vector3(sign*.7,-.22,-1).applyQuaternion(g.quaternion),L.upper,L.fore);
     g.updateMatrixWorld(true);
-    // the bat hand stays down on the crease he reached for while he turns about it
-    if (!m.turn.at) m.turn.at = g.localToWorld(new T.Vector3(side * 0.26, 0.5, 0.62));
-    B3BODY.stand(f, {crouch: lerp(0.5, 0.2, s), lean: lerp(0.6, 0.15, s), spread: 0.24, look, ['hand' + hk]: m.turn.at.clone().lerp(g.localToWorld(new T.Vector3(side * 0.2, 0.75, 0.25)), s)});
+    if(launch<1) {
+      // Turn the stored shot with the runner before interpolating limbs.
+      // Otherwise a nearly half-turn can change the shortest quaternion
+      // path from one frame to the next, flipping both knees.
+      const turn=new T.Quaternion().setFromAxisAngle(new T.Vector3(0,1,0),yaw-m.launchYaw);
+      for(const key in m.launch.q)
+        (m.facingPose.q[key]??=new T.Quaternion()).multiplyQuaternions(turn,m.launch.q[key]);
+      B3BODY.blend(f,m.facingPose,launch);
+    }
+    f.running={reach,launch,blade:m.blade,swing};
+    if(striker)S.batRun=true;
   }
   /* the umpire's signal once the word is up: the finger raised for an out he gives (not for bowled or hit
      wicket, which need none), both arms up for a six, an arm waved across his body for a four, both arms out for a
@@ -4135,6 +4327,15 @@ const BAT3D = (() => {
   }
   /* the ball in the hand of whoever has it (a fielder who picked it up, the one who took the throw). After move(). */
   function ballInHand(P) {
+    // Fade the flight visibility enlargement out before contact. A full
+    // sized marker inside a regulation grip would force the fingers apart.
+    let contact=0;
+    const holdSize=(take,release=Infinity)=>{
+      if (take===undefined) return;
+      const w=clamp(1+Math.min(S.postT-take,release-S.postT)/.16,0,1);
+      contact=Math.max(contact,w*w*(3-2*w));
+    };
+    if(P.gloves)holdSize(P.gloves.t,P.snapThrow?.release ?? (P.lob ? P.gloves.t+1 : Infinity));
     if (P.snapThrow && S.postT >= P.snapThrow.release) {
       const {from,release,tt} = P.snapThrow;
       const u = clamp((S.postT-release)/tt,0,1);
@@ -4144,6 +4345,7 @@ const BAT3D = (() => {
     } else if (P.gloves && S.postT >= P.gloves.t && P.tossT === undefined)
       placeBall(pocket(S.figs.keep).toArray());
     for (const m of P.moves) {
+      holdSize(m.pickT ?? m.catchT ?? m.takeT,m.throwT);
       if (m.catchT !== undefined && S.postT >= m.catchT) {
         const hp = m.f['h'+(m.single || 'R')].getWorldPosition(new T.Vector3());
         if (!m.single) {
@@ -4153,6 +4355,8 @@ const BAT3D = (() => {
         placeBall(hp.toArray());
       } else if (m.holding) placeBall((m.takeT !== undefined && m.target ? pocket(m.f) : m.f.hR.getWorldPosition(new T.Vector3())).toArray());
     }
+    if (S.ballM.scale && (P.gloves || P.moves.length))
+      S.ballM.scale.setScalar(lerp(1,1/1.9,contact));
   }
   // Sample the same ready stance and release pose used by move(), without
   // disturbing the live player. Preserve the already planned arrival time.
@@ -4734,7 +4938,16 @@ const BAT3D = (() => {
       const fk = sm((t - tF) / rF), off = v => new T.Vector3(v[1] * h, 0, -v[0]).multiplyScalar(fk);
       if (st.feet && st.feet.front) front.add(off(st.feet.front));
       if (st.feet && st.feet.back) back.add(off(st.feet.back));
-      if (st.kneel) { kneel = sm((t - tF) / (rF * 0.7)); weight = lerp(weight, 0.62, kneel); }   // he drops quickly
+      if (st.kneel) {
+        // A late swipe can leave only 80 ms to impact. Plant the front foot
+        // on time, but let the hips and trailing knee settle through impact.
+        // The scoop starts from a wider stance and needs an earlier hip bend
+        // while the back foot comes in, then a soft landing on the pad.
+        if (sh.stroke === 'scoop') kneel = 1 - (1 - clamp((t - tF) / 0.46, 0, 1)) ** 2;
+        else if (sh.stroke === 'reverse') kneel = sm((t - tF) / 0.235);
+        else kneel = sm((t - tF) / (rF * 0.7));
+        weight = lerp(weight, 0.62, kneel);
+      }
       // the pull and the hook swivel: the back foot pivots open and the weight goes from it to the front foot
       if (sh.stroke === 'pull' || sh.stroke === 'hook') {
         const w = sm((t - (S.tcEff - 0.2)) / 0.35);
@@ -4974,7 +5187,10 @@ const BAT3D = (() => {
     }
     if(dt<0 && key==='reverse'){
       const mid=v([.55,-.8,-1]).normalize();
-      dir=captureTurn(captureTurn(pre.d,mid,swing),captureTurn(mid,hit.dir,swing),swing);
+      // Spread the wrist turn away from its mid-swing peak as the hips
+      // lower. Both the picked-up bat and the strike stay anchored.
+      const turn=swing+.1*(swing-smooth(swing));
+      dir=captureTurn(captureTurn(pre.d,mid,turn),captureTurn(mid,hit.dir,turn),turn);
     }
     const wrap=['sweep','slogSweep','slog','reverse','helicopter','scoop','insideOut'].includes(key);
     if(dt>0){
@@ -5072,7 +5288,7 @@ const BAT3D = (() => {
     if (!S.batRun) batPlace(batT());
     if (S.batRun) {                                              // running: the bat carried in the bottom hand
       const f = S.figs.bat, hand = f[d.hand > 0 ? 'hR' : 'hL'].getWorldPosition(new T.Vector3());
-      const shaft=carryClear(f,hand,runBat(f,hand,f.moving?runEnd(f):1));
+      const shaft=runBat(f,hand);
       placeBat(S.bat,hand,shaft);
       B3BODY.batHands(f,shaft,d.hand,0,0,1,true);
       return;
@@ -5681,7 +5897,7 @@ const BAT3D = (() => {
   function rpStart() {
     const d = S.d, P = S.post;
     S.flow.go('replay');
-    for (const [f, p, r] of S.at0 || []) { f.g.position.copy(p); f.g.rotation.copy(r); f.ph = 0; f.moving = false; }
+    for (const [f, p, r] of S.at0 || []) { f.g.position.copy(p); f.g.rotation.copy(r); f.ph = 0; f.moving = false; f.running = null; }
     resetWickets();
     zingOff();
     for (const ev of P.events) ev.rp = false;
@@ -5689,7 +5905,8 @@ const BAT3D = (() => {
     S.batRun = false; S.lastBall = null; S.ballM.visible = S.ballSh.visible = true; S.outLook = null;   // he watches the ball again in the replay
     const t0 = Math.max(-0.35, S.tcEff - 0.95);
     // the end: the result settled (over the rope, in the hands, the stumps broken), and a beat
-    const tEnd = S.tcEff + Math.min(P.end, (P.sayT ?? P.end) + 0.5, 6);
+    const running = P.moves.some(m => m.prof === BP.BATTER);
+    const tEnd = S.tcEff + Math.min(P.end, (P.sayT ?? P.end) + 0.5, running ? Infinity : 6);
     S.rp = {T: t0, t0, tEnd, slow0: S.tcEff - 0.35, slow1: S.tcEff + 0.55, far: !!P.path && P.path.some(x => Math.hypot(x.p[0], x.p[2] + 1) > 25)};
     flash('');
     const label = S.wrap.querySelector('.b3-rp');
@@ -6086,7 +6303,7 @@ const BAT3D = (() => {
       const v = hit.v || [0, 0, 0], away = (hit.p[0] - x.x) * v[0] + (hit.p[2] - x.z) * v[2] > 0 && Math.hypot(v[0], v[2]) > 2;
       const from = [hit.p[0], 1.5, hit.p[2]];
       const to = direct ? [0, 0.4, endZ] : [0, 0.9, endZ === 0 ? 0.6 : endZ - 0.6];
-      const recovery = hit.dive && diveTiming(x,{x:hit.p[0],z:hit.p[2]},{x:to[0],z:to[2]});
+      const recovery = hit.dive && diveTiming(x,{x:hit.p[0],z:hit.p[2]},{x:to[0],y:to[1],z:to[2]});
       const tG = hit.t + (recovery ? recovery.delay : away ? 1.0 : 0.35);
       const dist = Math.hypot(to[0] - from[0], to[2] - from[2]);
       const tt = Math.max(0.2, dist / (x.thr * (dist < 12 ? 0.55 : dist < 25 ? 0.8 : dist > 40 ? 0.85 : 1)));
@@ -6161,13 +6378,17 @@ const BAT3D = (() => {
     // the hit. Returns when the last run is made.
     const bt = S.figs.bat.g, ns = S.figs.ns.g, RUN = Math.abs(ns.position.z - bt.position.z), TURN = 0.2;
     const leg = BP.runTime(RUN, BP.BATTER), madeBy = (k, ts) => ts + k * leg + Math.max(0, k - 1) * TURN;
-    const runBetween = (n, ts = 0.3) => {
+    const runBetween = (n, ts = 0.3, wicketTime) => {
       const z0 = bt.position.z, z1 = ns.position.z;
       for (let i = 0; i < n; i++) {
         const a = i % 2 ? z1 : z0, b = i % 2 ? z0 : z1, t0 = ts + i * (leg + TURN);
-        const turn = i < n - 1 ? {t: t0 + leg, d: TURN} : undefined;            // another run after this one
-        P.moves.push({f: S.figs.bat, from: new T.Vector3(bt.position.x, 0, a), to: new T.Vector3(bt.position.x, 0, b), t0, prof: BP.BATTER, turn});
-        P.moves.push({f: S.figs.ns, from: new T.Vector3(ns.position.x, 0, b), to: new T.Vector3(ns.position.x, 0, a), t0, prof: BP.BATTER, turn: turn && {...turn}});
+        for (const [f,x,from,to] of [[S.figs.bat,bt.position.x,a,b],[S.figs.ns,ns.position.x,b,a]]) {
+          const previousLeg=i ? P.moves[P.moves.length-2] : null;
+          const turn=i<n-1 ? {t:t0+leg,d:TURN,sign:(x<0?-1:1)*Math.sign(to-from)} : null;
+          const out=i===n-1 && wicketTime!=null && (e.out_end==='striker')===(f===S.figs.bat);
+          P.moves.push({f,from:new T.Vector3(x,0,from),to:new T.Vector3(x,0,to),
+            t0,prof:BP.BATTER,duration:leg,turn,returning:previousLeg?.turn,runOut:out?wicketTime:undefined});
+        }
       }
       return n ? madeBy(n, ts) : 0;
     };
@@ -6356,7 +6577,7 @@ const BAT3D = (() => {
       if (best) {
         const ts = startOf(best).ts, r = fieldIt(best, endZ, true);
         P.events.push({t: r.tR, fn: knock(endZ === 0 ? S.near : S.far, 0.8)});
-        runBetween(i + 1, ts);
+        runBetween(i + 1, ts, r.tR);
         say('RUN OUT', '#ff5d5d', r.tR); P.end = r.tR + 0.8; return P;
       }
     } else if (runs > 0) {
@@ -6378,7 +6599,8 @@ const BAT3D = (() => {
     }
     if (w === 'run_out' || runs > 0) {                       // nothing fitted: the old way, a fielder put by the ball
       const a = base;
-      const frac = w === 'run_out' ? 0.35 : {1: 0.36, 2: 0.66, 3: 0.86}[Math.min(3, runs)] || 0.36;
+      const iOut = e.ran || 0;
+      const frac = w === 'run_out' ? Math.min(.86,.35+.22*iOut) : {1: 0.36, 2: 0.66, 3: 0.86}[Math.min(3, runs)] || 0.36;
       const dist = ropeAt(a) * frac;
       const s = BP.groundShot(C, a, h, dist * 1.25, 4, dec);
       const stopAt = s.path.findIndex(x => BP.flat(x.p, C) >= dist);
@@ -6388,11 +6610,16 @@ const BAT3D = (() => {
       const f = nearestTo(ep) || S.field[0];
       const home = f.fig.g.position.clone().setY(0);
       const to = ep.clone().lerp(home,Math.min(1,0.5/Math.max(0.001,home.distanceTo(ep))));
-      const iOut = e.ran || 0, outFar = (e.out_end === 'striker') === (iOut % 2 === 0);
+      const outFar = (e.out_end === 'striker') === (iOut % 2 === 0);
       const target = w === 'run_out' && outFar ? [0, 0.5, -BP.PITCH_LEN] : w === 'run_out' ? [0, 0.5, 0] : [S.keeper.x, 0.9, Math.min(S.keeper.z, 1.2)];
-      const aim = new T.Vector3(...target), release = end.t+0.35;
+      const aim = new T.Vector3(...target);
       const origin = throwOrigin(to,aim,f.fig.g.scale,f.fig);
       const tt = Math.max(0.5,Math.hypot(target[0]-end.p[0],target[2]-end.p[2])/26);
+      // When the search cannot find a suitable intercept, the fielder
+      // still has to wait until the completed runs have actually been made.
+      // Hold the ball at the pickup, then play the same physical throw.
+      const attemptTime = iOut*(leg+TURN)+BP.runTime(RUN-1.3,BP.BATTER);
+      const release = w === 'run_out' ? Math.max(end.t+.35,.3+attemptTime-tt) : end.t+.35;
       const velocity = aim.clone().sub(origin).divideScalar(tt);
       velocity.y += 0.5*9.81*tt;
       const thr = BP.fly(origin.toArray(),velocity.toArray(),
@@ -6405,7 +6632,7 @@ const BAT3D = (() => {
       const tEnd = P.path[P.path.length - 1].t;
       if (w === 'run_out') {
         P.events.push({t: tEnd, fn: knock(outFar ? S.far : S.near, 0.8)});
-        runBetween(iOut + 1);
+        runBetween(iOut + 1, Math.max(.3,tEnd-attemptTime), tEnd);
         say('RUN OUT', '#ff5d5d', tEnd); P.end = tEnd + 0.5;
       } else {
         const tr = runBetween(e.ran || runs);

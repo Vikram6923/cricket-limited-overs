@@ -274,7 +274,9 @@ on a phone too. Modes:
     have hit the stumps. Each batter has his own way of tapping the bat and picks it up as he reads
     the ball; his fingers grip the handle, and after a big shot the bottom hand comes off. The ramp opens the bat's
     face to the slips, the reverse sweep turns it over, and the helicopter goes right round over his head. Batters
-    slide their bats in at the end of a run, and a sweep goes down on one knee. The bowler runs on bent over after the release; the batter relaxes once his stroke is over, the bat
+    pick up speed from standing as they set off, glance at each other, carry the bat, stretch it to the crease
+    and turn for the next run; one run out dives full length. A sweep goes down on one knee. Fast, medium,
+    finger-spin and wrist-spin bowlers each have their own run-up and wrist action. The bowler runs on bent over after the release; the batter relaxes once his stroke is over, the bat
     down and out of his stride, and the non-striker gets back in his ground; a bowler who beats the bat by a whisker
     puts his hands on his head; the slips crouch low as the bowler arrives; the keeper lobs a ball he has gathered on to a slip. The camera keeps a square cut in the picture. At night each player throws four faint shadows from the floodlight towers. Against spin the camera
     rises to see over the keeper, who stands up to the stumps; the sightscreen is panelled.
@@ -779,7 +781,7 @@ python scripts/build_first_class_presets.py # County Championship, Sheffield and
 python scripts/build_surfaces.py       # the 3D view's real sky and the relief on the pitch, grass, pads and bat -> webui/b3tex/ (Poly Haven's CC0 assets; needs Node)
 blender -b --factory-startup --python scripts/build_gear.py  # the 3D view's helmet, cap, umpire's hat, bat, pads, stumps and bails -> webui/b3gear.bin (modelled from numbers; Blender 5.x, the portable zip will do)
 python scripts/build_body.py           # the 3D view's people -> webui/b3model.bin + webui/b3tex/ (MakeHuman's CC0 assets, downloaded by hand into data/raw/makehuman/)
-python scripts/fetch_mocap.py          # free motion capture for fielding and running (57 CMU clips, ~25 MB) -> data/raw/mocap/cmu/
+python scripts/fetch_mocap.py          # free motion capture for fielding and running (58 CMU clips, ~25 MB) -> data/raw/mocap/cmu/
 blender -b --factory-startup --python scripts/fbx_to_bvh.py  # the bowling pack's FBX -> data/raw/mocap/unity_bowling/bvh/ (only with the pack: see Credits)
 python scripts/build_moves.py          # the motion-capture moves the 3D view plays (after the lines above) -> webui/b3moves.json, and webui/b3bowl.json with the pack
 python scripts/build_hawkeye.py        # ball-tracking tables for the 3D view and highlights -> webui/hawkeye_data.js (downloads ~145 MB into data/raw/hawkeye/ first)
@@ -833,7 +835,7 @@ python tests/test_ready.py             # the ball worked out in the run-up for e
 python tests/test_ballphys.py          # the 3D view's ball physics against published numbers (swing, bounce, spin, pitches, running), where the bat met the ball, its people (IK, no skating feet, the bowler's release) and the tracking tables (lengths, speeds, wagon wheel) and the strokes picked for a ball and a swipe; matches the page's copy
 python tests/test_regressions.py       # the winning run, no-ball before wide, knockout tie-breaks, team saves, one answer per question
 python tests/test_live_play.py         # the live 3D screen without a GPU: ball numbering, timing taps, quality steps, quick start
-python tests/test_animation.py         # 3D poses: the bat meets the ball, the bowler's release, fielders' runs and pickups
+python tests/test_animation.py         # 3D poses: the bat meets the ball, the bowler's release, fielders' runs and pickups, running between the wickets
 ```
 
 Optional checks: `python scripts/validate_ratings.py` (out-of-sample test of the ratings) and
@@ -1018,7 +1020,7 @@ Featured player faces incorporate [Infinite, 3D Head Scan](https://sketchfab.com
   Thanks to the MakeHuman community for releasing them free.
 - **Motion capture: [CMU Graphics Lab Motion Capture Database](http://mocap.cs.cmu.edu)**, in Bruce Hahne's BVH
   conversion ([mirror](https://github.com/meshula/cmu-mocap)), for fielding and running: runs, stops, turns,
-  dives, get-ups, throws and catches. CMU places no restrictions on it. The data used in this project was
+  dives, get-ups, throws and catches. CMU allows it in research and commercial products, but not direct resale of the data. The data used in this project was
   obtained from mocap.cs.cmu.edu. The database was created with funding from NSF EIA-0196217. The clips and what
   each is used for are listed in `scripts/fetch_mocap.py`; the raw files stay in `data/raw/mocap/` (git-ignored).
 - **Batting strokes: club-cricket videos by [Acabashi](https://commons.wikimedia.org/wiki/User:Acabashi)** on

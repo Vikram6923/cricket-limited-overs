@@ -214,7 +214,7 @@ const B3BODY = (() => {
   // Root travel belongs to the intercept planner. Layer the three CMU
   // actions in that moving frame and leave the final reach to the caller.
   // Absolute distance and time keep the strides identical on replay seeks.
-  function fieldRun(f, elapsed, distance, remaining, stopping, short = false, turn = 0) {
+  function fieldRun(f, elapsed, distance, remaining, stopping, short = false, turn = 0, batter = false) {
     if (!MOVES.fieldStart || !MOVES.fieldRun || !MOVES.fieldStop) return false;
     const sample = (key, t) => play(f, key, t, null, moveRoot(key, t));
     const mix = (key, t, w) => {
@@ -226,7 +226,10 @@ const B3BODY = (() => {
     // The first strides build up to a running cycle. Cross-fade overlapping
     // parts of the two recorded strides at the seam of each loop.
     const sprint = smooth((distance - 1.05) / 1.05);
-    if (sprint < 1) sample('fieldStart', Math.min(1.06, 0.12 + elapsed * 1.42));
+    if (sprint < 1) {
+      if (batter && MOVES.batterStart) sample('batterStart', Math.min(.93, elapsed));
+      else sample('fieldStart', Math.min(1.06, 0.12 + elapsed * 1.42));
+    }
     if (sprint > 0) {
       // 09_01 returns to left support after 22 frames. Use actual travelled
       // metres for cadence so braking doesn't leave the legs sprinting.
@@ -365,20 +368,30 @@ const B3BODY = (() => {
   const armDir = (th, across) => V(across, -Math.cos(th), -Math.sin(th)).normalize();
   const KIND = {
     pace: {vA: 6.2, tB: -0.42, tBF: -0.2, tFF: -0.06, stride: 1.1, rise: 0.2, thR: Math.PI + 0.35},
+    medium: {vA: 5.1, tB: -0.42, tBF: -0.2, tFF: -0.06, stride: 0.94, rise: 0.14, thR: Math.PI + 0.35},
     spin: {vA: 3.4, tB: -0.32, tBF: -0.16, tFF: -0.05, stride: 0.7, rise: 0.09, thR: Math.PI + 0.3},
+    wrist: {vA: 3.0, tB: -0.32, tBF: -0.16, tFF: -0.05, stride: 0.64, rise: 0.12, thR: Math.PI + 0.3},
   };
+  const bowlKind = D => KIND[D.spin ? (D.wrist ? 'wrist' : 'spin') : (D.fast === false ? 'medium' : 'pace')];
   /* where the bowler's body (pelvis, on the ground) is at time tau from the release: the run-up at vA, slowing
      through the bound and the delivery stride to half that at the release, then the follow-through peeling away
      off the pitch */
   const FT = 2.2;                                    // s the follow-through takes to stop (about 3.4 m for pace)
   function bowlerAt(D, tau) {
-    const K = KIND[D.spin ? 'spin' : 'pace'], vA = K.vA, A = -K.tB, z0 = D.z0;
+    const K = bowlKind(D), vA = K.vA, A = -K.tB, z0 = D.z0;
     let z;
     if (tau >= 0) { const t = Math.min(tau, FT); z = z0 + 0.5 * vA * (t - t * t / (2 * FT)); }
     else if (tau >= K.tB) { const a = -tau; z = z0 - vA * (0.5 * a + 0.25 * a * a / A); }
     else z = z0 - 0.75 * vA * A - vA * (K.tB - tau);
     const x = D.x0 + (tau > 0 ? D.veer * 1.4 * smooth(tau / 1.3) : 0);
     const v = tau >= FT ? 0 : tau >= 0 ? 0.5 * vA * (1 - tau / FT) : tau >= K.tB ? vA * (0.5 + 0.5 * (-tau) / A) : vA;
+    // Integrate the launch ramp backwards from full speed. This preserves
+    // the bound and release coordinates, even on the first replay frame.
+    if (D.runup && tau < K.tB) {
+      const ramp = D.spin ? .49 : .78, u = clamp((tau+D.runup)/ramp,0,1);
+      z += vA*(ramp*(1-u)**2/2 + Math.max(0,-tau-D.runup));
+      return {x,z,v:v*u};
+    }
     return {x, z, v};
   }
   /* D: {rel (the release point, world), arm (+1 right, -1 left), spin, s (scale), x0, z0 (body at the release),
@@ -418,7 +431,7 @@ const B3BODY = (() => {
   function bowlEvents(D) {
     const M = MOVES[D.move === undefined ? bowlMove(D) : D.move];
     if (!M) {
-      const K = KIND[D.spin ? 'spin' : 'pace'];
+      const K = bowlKind(D);
       return {bfc: K.tBF, ffc: K.tFF};
     }
     return M.ev && M.rel !== undefined ? {bfc: M.ev.bfc - M.rel, ffc: M.ev.ffc - M.rel} : null;
@@ -431,14 +444,15 @@ const B3BODY = (() => {
   /* the run-up's length, s before the release. A captured action starts with the bowler already running, so its
      first LEAD_IN s are played slowly at first and up to speed (he gets going from his mark: the feet stay where
      the capture puts them), and between balls he stands at his mark */
-  const LEAD_IN = 0.5, FROM_STAND = 0.45;
+  const leadIn = D => D.spin ? (D.wrist ? .66 : .59) : D.fast ? .94 : .78;
+  const FROM_STAND = .45;
   function runupTime(D) {
     const name = D.move === undefined ? (D.move = bowlMove(D)) : D.move;
-    return name && MOVES[name] ? MOVES[name].rel + LEAD_IN / 2 : D.spin ? 1.05 : 1.5;
+    return name && MOVES[name] ? MOVES[name].rel + leadIn(D) / 2 : D.spin ? (D.wrist ? 1.12 : 1.05) : D.fast === false ? 1.35 : 1.5;
   }
   function bowlCaptured(f, tau, D, name) {
     const M = MOVES[name], g = f.g, s = D.s, end = (M.n - 1) / M.fps - M.rel;
-    const run = tau + M.rel + LEAD_IN / 2;          // s since he set off
+    const LEAD_IN = leadIn(D), run = tau + M.rel + LEAD_IN / 2;          // s since he set off
     if (run < LEAD_IN) tau = Math.max(0, run) * Math.max(0, run) / (2 * LEAD_IN) - M.rel;   // the capture's time, speeding up
     const tc = clamp(tau, -M.rel, end), A = TURN_OFF[D.spin ? 'spin' : 'pace'] * D.veer;
     const head = u => A * smooth((u - 0.1) / 0.7);
@@ -477,10 +491,49 @@ const B3BODY = (() => {
       blend(f, from, smooth((tau - end) / 0.5));
     }
   }
+  // Apply the action in the bowler's local frame, after either source
+  // pose. The plant and ball handoff are constraints: all extra trunk
+  // motion and its derivative vanish at release. Wrist roll pivots on
+  // the ball centre, so opening the fingers cannot move the delivery.
   function bowl(f, tau, D, dt) {
+    bowlBase(f,tau,D,dt);
+    const arm=D.arm, side=arm>0?'R':'L', spin=D.spin;
+    const coil=smooth((tau+(spin?.57:.69))/.33)*smooth(-tau/.24);
+    const through=smooth(tau/(spin?.34:.26))*smooth(((spin?1.12:1.46)-tau)/.88);
+    const drive=spin ? .11 : D.fast ? .25 : .18;
+    const load=smooth((tau+runupTime(D))/.47)*smooth((-tau-.32)/.41);
+    f.spine.rotateY(arm*((spin && D.wrist ? -.32 : -.21)*coil + drive*through));
+    // Some of the supplied clips already fold almost horizontal.
+    const vertical=V(0,1,0).applyQuaternion(f.spine.getWorldQuaternion(new T.Quaternion())).y;
+    f.spine.rotateX(drive*(.46*load-.36*coil+.84*through*smooth(vertical/.65)));
+    f.spine.rotateZ(-arm*drive*(.38*coil+.52*through));
+    f.head.rotateY(arm*(.15*coil-.65*drive*through));
+    f.head.rotateX(-drive*(.4*load+.62*through));
+    // The capture's recovery sometimes folds the chest almost horizontally.
+    // Let the delivery complete before supporting the trunk over the legs.
+    if (D.move && tau>.10) {
+      const world=f.spine.getWorldQuaternion(new T.Quaternion());
+      const up=V(0,1,0).applyQuaternion(world), upright=V(0,1,0);
+      const tilt=up.angleTo(upright), limit=spin?.91:1.13;
+      const correction=Math.max(0,tilt-limit)*smooth((tau-.10)/.20);
+      if(correction>0) {
+        const axis=up.clone().cross(upright).normalize();
+        world.premultiply(new T.Quaternion().setFromAxisAngle(axis,correction));
+        f.spine.quaternion.copy(f.spine.parent.getWorldQuaternion(new T.Quaternion()).invert().multiply(world));
+      }
+    }
+    const set=smooth((tau+.39)/.24), snap=smooth((tau+.055)/.13);
+    const relax=smooth((tau-.13)/.38), roll=spin ? (D.wrist ? -.90 : .68) : .21;
+    f['h'+side].rotation.set((.32*set-.72*snap)*(1-relax),
+      arm*roll*(1.38*snap-.5*set)*(1-relax),-arm*.16*coil,'YXZ');
+    const open=smooth((tau+.023)/.074);
+    grip(f,.72-.59*open+.29*relax,.68-.49*open+.21*relax,side);
+    f.g.updateMatrixWorld(true);
+  }
+  function bowlBase(f, tau, D, dt) {
     const name = D.move === undefined ? (D.move = bowlMove(D)) : D.move;
     if (name && MOVES[name]) return bowlCaptured(f, tau, D, name);
-    const K = KIND[D.spin ? 'spin' : 'pace'], g = f.g, s = D.s, arm = D.arm;
+    const K = bowlKind(D), g = f.g, s = D.s, arm = D.arm;
     const bk = arm > 0 ? 'R' : 'L', fk = arm > 0 ? 'L' : 'R', sb = -arm, sf = arm;   // bowling side, front side (local x)
     const at = bowlerAt(D, tau);
     g.scale.setScalar(s);
@@ -490,7 +543,13 @@ const B3BODY = (() => {
     let approach;
     if (tau < K.tB + 0.11) {
       const k = D.runup ? clamp((tau + D.runup) / 0.4, 0, 1) : 1;     // from standing at his mark
-      if (k <= 0) { f.ph = 0; stand(f, {look}); } else gait(f, dt, at.v * k, {lean: 0.05 * k, look});
+      if (D.runup) {
+        const elapsed=Math.max(0,tau+D.runup), metres=at.z-bowlerAt(D,-D.runup).z;
+        f.ph=.8*elapsed+.185*metres;
+        if (k<1) { stand(f,{look}); f.mark=grab(f,f.mark); }
+        gait(f,0,at.v,{lean:.08*k,look});
+        if (k<1) blend(f,f.mark,smooth(k));
+      } else gait(f,dt,at.v,{lean:.05,look});
       if (tau < K.tB) return;
       approach = grab(f, f.approach);
       f.approach = approach;
@@ -547,7 +606,7 @@ const B3BODY = (() => {
       // frames. Keep its planted feet fixed while weight passes to the jog.
       let finish;
       if (tau < 0.36) {
-        bowl(f, 0.2 - 1e-7, D, 0);
+        bowlBase(f, 0.2 - 1e-7, D, 0);
         finish = grab(f, f.finish);
         f.finish = finish;
         g.position.set(at.x, 0, at.z);
