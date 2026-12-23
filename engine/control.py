@@ -55,6 +55,7 @@ class Controller:
         self.skip: dict | None = None          # {"scope": "innings"|"match"|"all", "match": key, "innings": n}
         self.context: dict = {}                # set by the tournament runner: stage, match number
         self.last_card: dict | None = None     # the match just finished, for its full scorecard on the result pause
+        self.last_balls: list = []             # its balls the person has not been shown, when no question followed them
 
     def manual(self, kind: str, match_key=None, innings: int | None = None) -> bool:
         """Is this decision the person's, now? (not left to the computer, not skipped past)"""

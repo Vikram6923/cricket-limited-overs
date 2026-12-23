@@ -347,6 +347,7 @@ class Innings(Scorebook):
         start_runs, start_wkts, conceded0 = self.runs, self.wkts, f.runs
         balls_in_over = 0
         seq = []
+        self.over_from = start_runs            # for the live score's runs off this over
         self.over_cells = []
         while balls_in_over < 6 and not self.done:
             if self.m.control:
@@ -987,8 +988,13 @@ class Match:
                          "at_crease": c in (inn.striker, inn.non_striker) and not c.out}
                         for c in inn.cards],
             "bowlers": [{"name": f.p.name, "overs": f"{f.balls // 6}.{f.balls % 6}", "maidens": f.maidens,
-                         "runs": f.runs, "wkts": f.wkts} for f in inn.figs.values()],
-            "partnership": {"runs": inn.pship["runs"], "balls": inn.pship["balls"]},
+                         "runs": f.runs, "wkts": f.wkts,
+                         # wickets with his last balls running (2: he is on a hat-trick)
+                         "streak": inn.streak.get(f.p, 0)} for f in inn.figs.values()],
+            "partnership": {"runs": inn.pship["runs"], "balls": inn.pship["balls"],
+                            "split": [[inn.pship["a"].p.name, inn.pship["a_runs"]],
+                                      [inn.pship["b"].p.name, inn.pship["b_runs"]]]},
+            "super_over": bool(inn.super_over), "over_runs": inn.runs - getattr(inn, "over_from", inn.runs),
             "recent": [{"over": o["over"], "bowler": o["bowler"], "balls": o["balls"], "runs": o["runs"]}
                        for o in inn.overs[-4:]],
             "events": [e["over"] + " " + e["text"] for e in inn.events[-6:]],
@@ -1327,6 +1333,9 @@ class Match:
             c.last_card = card
         # both people see the result at once (two players), each says when to go on
         self.ask_all([(t, "result", pause, self.innings[-1]) for t in self.teams if t.name in self.control])
+        for t in self.teams:                   # with no such pause, the match's last ball is still shown (webui/run.js)
+            if t.name in self.control:
+                self.control[t.name].last_balls = self.since(t, self.innings[-1])
         return card
 
     def chase_overs(self, i1: Innings) -> int:

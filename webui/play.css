@@ -49,11 +49,11 @@
 }
 .b3-top {align-items:flex-start}
 .b3-speed {white-space:nowrap}
-.b3-wrap:not(.b3-trking) .b3-hint:not(:empty) {display:block; top:8px; bottom:auto; right:8px; left:auto;
+.b3-wrap:not(.b3-trking) .b3-hint:not(:empty) {display:block; bottom:auto; right:8px; left:auto;
   max-width:48%; text-align:right; font-size:.76rem; text-wrap:balance}
 .b3-top:has(.b3-speed:empty) {max-width:48%}
 .b3-top .b3-pitch {font-size:.71rem}
-.b3-wrap .b3-trk {top:64px; padding:8px 11px; background:rgba(5,10,19,.82)}
+.b3-wrap .b3-trk {padding:8px 11px; background:rgba(5,10,19,.82)}
 .b3-rel {height:22px; bottom:62px; border-color:#aeb8c6; background:#081425}
 .b3-rel-dot {top:3px!important; width:14px; height:14px; box-shadow:0 0 0 2px #061224}
 .b3-rel-mid::after {content:""; position:absolute; left:50%; top:-5px; bottom:-5px; width:2px; background:white}
@@ -63,15 +63,98 @@
 .b3-wrap .b3-feet {grid-auto-rows:36px}
 .b3-wrap .b3-ctl button {min-height:40px; background-color:rgba(4,11,21,.75)}
 .b3-wrap .b3-ctl button.on,.b3-wrap .b3-loft[aria-pressed=true] {color:#ffdf84; border-color:#ffdf84}
-.b3-wrap .b3-fb {top:calc(16% + 3rem)}
-.b3-wrap .b3-flash {top:16%; max-width:96%; font-size:clamp(1rem,3.7vh,2rem); white-space:normal; text-align:center}
+.b3-wrap .b3-flash {max-width:96%; font-size:clamp(1rem,3.7vh,2rem); white-space:normal; text-align:center}
 .b3-wrap .b3-rp {background:rgba(6,10,18,.88); letter-spacing:.12em}
 .b3-rping .b3-top,.b3-rping .b3-hint {visibility:hidden}
-.b3-wrap .b3-flash[data-celebration="win"],.b3-wrap .b3-flash[data-celebration="milestone"] {
-  background:linear-gradient(110deg,#071724f5,#193449f5); border-block:2px solid currentColor;
-  border-radius:6px; padding:6px 16px; width:max-content; line-height:1.2
-}
-.b3-wrap .b3-flash[data-celebration="win"] {background:linear-gradient(110deg,#0b2525f5,#126247f5)}
+
+/* The score bar (b3show.js: bar), up all the time the view is, and the cards over the lower part of the picture. The
+   bar's height is --tv: whatever else sits at the top of the view starts below it. */
+.b3-wrap {--tv:0px}
+.b3-wrap:has(.b3-tv:not([hidden])) {--tv:58px}
+.b3-tv {position:absolute; top:0; left:0; right:0; height:58px; z-index:2; pointer-events:none; color:#fff; background:#071222eb; font-variant-numeric:tabular-nums; line-height:1}
+.b3-tv[hidden] {display:none}
+.tv-r1,.tv-r2 {display:flex; align-items:center; white-space:nowrap; overflow:hidden}
+.tv-r1 {height:34px; gap:10px; padding-right:10px}
+.tv-r2 {height:24px; gap:12px; padding:0 10px; background:#0d1c31; font-size:.75rem; color:#c9d5e4}
+.b3-tv em {font-style:normal}
+.b3-tv small {font-size:.75rem; font-weight:500; color:#b3c1d2}
+.tv-team {align-self:stretch; display:grid; place-items:center; padding:0 10px; font-weight:800; font-size:.85rem; letter-spacing:.03em}
+.tv-sc {display:flex; align-items:baseline; gap:6px; font-size:1.1rem; margin-right:auto}
+.tv-bat {display:flex; align-items:baseline; gap:5px; min-width:0; font-size:.9rem; color:#d5dfeb}
+.tv-bat em {overflow:hidden; text-overflow:ellipsis}
+.tv-bat.on {color:#fff}
+.tv-bat.on em {font-weight:700}
+.tv-bat.on::before {content:""; flex:none; align-self:center; border:4px solid transparent; border-left:6px solid #ffd84a; border-right:0}
+.tv-bat.gone {color:#ff9a8f}
+.tv-need {font-weight:650; color:#fff}
+.tv-bowl {margin-left:auto; overflow:hidden; text-overflow:ellipsis}
+.tv-bowl b {color:#fff}
+.tv-over {display:flex; gap:3px; flex:none}
+.tv-over i {font-style:normal; min-width:17px; height:17px; padding:0 3px; border-radius:9px; display:grid; place-items:center; font-size:.68rem; font-weight:700; background:#2a3b54; color:#fff}
+.tv-over i.dot {background:#1c2a40; color:#9fb0c5}
+.tv-over i.four {background:#2f7fe0}.tv-over i.six {background:#8a4fe0}.tv-over i.w {background:#d93640}.tv-over i.x {background:#4a4a2a; color:#ffe08a}
+.b3-tv.bump .tv-sc b,.b3-tv.bump .tv-bat.on b {animation:tvBump .4s ease-out}
+@keyframes tvBump {35% {color:#ffd84a}}
+.b3-wrap .b3-top {top:calc(var(--tv) + 8px)}
+.b3-wrap:not(.b3-trking) .b3-hint:not(:empty) {top:calc(var(--tv) + 8px)}
+.b3-wrap .b3-trk {top:calc(var(--tv) + 60px)}
+.b3-wrap .b3-rp {top:calc(var(--tv) + 10px)}
+.b3-wrap .b3-hk {top:calc(var(--tv) + 52px)}
+.b3-wrap .b3-flash {top:calc(var(--tv) + 11%)}
+.b3-wrap .b3-fb {top:calc(var(--tv) + 11% + 3rem)}
+.b3-wrap:not(.b3-trking):not(.b3-netsing) .b3-who {display:none}
+.b3-note {display:block; font-size:.82rem; color:#ffe08a}
+.b3-top>span:not(:has(>:not(:empty))):not(.b3-speed) {display:none}
+.b3-up {position:absolute; left:0; bottom:0; z-index:2; padding:6px 12px; font-weight:700; font-size:.85rem; color:#fff; background:#071222eb; pointer-events:none}
+.b3-up:empty,.b3-showing .b3-up {display:none}
+.b3-say {position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%)}
+.b3-showing :is(.b3-top,.b3-hint,.b3-ctl,.b3-feet,.b3-bowl,.b3-rel,.b3-coach,.b3-trk,.b3-go,.b3-hk,.b3-sw) {visibility:hidden}
+
+.b3-card {position:absolute; left:50%; bottom:4%; z-index:2; width:min(560px,calc(100% - 20px)); transform:translateX(-50%); pointer-events:none; color:#fff; font-variant-numeric:tabular-nums}
+.b3-card:empty {display:none}
+.b3-card.on {animation:tvIn .32s cubic-bezier(.2,.8,.3,1)}
+@keyframes tvIn {from {opacity:0; transform:translate(-50%,18px)}}
+.tv-card {position:relative; display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:center; background:#071222f0; overflow:hidden}
+.tv-card :is(h3,h4,p) {margin:0}
+.tv-main {padding:9px 12px; min-width:0; grid-column:2}
+.tv-main h4 {font-size:1.1rem; font-weight:750; line-height:1.2; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.tv-main p {font-size:.82rem; color:#c9d5e4; line-height:1.3}
+.tv-num {display:grid; place-items:center; align-self:stretch; align-content:center; padding:6px 14px; line-height:1; background:var(--tc); color:var(--tf)}
+.tv-num b {font-size:2.1rem; font-weight:800}
+.tv-num small {font-size:.75rem; margin-top:3px}
+.tv-card.out .tv-tag {grid-column:1; align-self:stretch; display:grid; place-items:center; padding:0 12px; background:#c9252f; font-weight:800; font-size:.95rem; text-align:center; max-width:86px}
+.tv-card.out .tv-num {grid-column:3}
+.tv-card.big .tv-num {grid-column:1; min-width:82px}
+.tv-card.big .tv-num b {font-size:2.6rem}
+.tv-card.five .tv-num b,.tv-card.mark .tv-num b {font-size:3.2rem}
+.tv-card.innings .tv-num b {font-size:1.9rem}
+.tv-card.big strong {color:#ffd84a}
+.tv-card.hat .tv-num b {font-size:1.35rem}
+.tv-card .tv-stats {grid-column:1/-1; display:flex; justify-content:space-around; gap:8px; padding:7px 12px; background:#0d1c31; font-size:.78rem; color:#c9d5e4}
+.tv-stats b {font-size:1rem; color:#fff; margin-right:5px}
+.tv-card .tv-foot {grid-column:1/-1; padding:6px 12px; font-size:.76rem; color:#c9d5e4; background:#050d19; display:flex; flex-wrap:wrap; gap:2px 10px; align-items:center}
+.tv-foot s {width:3px; height:3px; border-radius:50%; background:#6f839c}
+.tv-split {grid-column:1/-1; display:grid; grid-template-columns:auto minmax(40px,1fr) auto; gap:10px; align-items:center; padding:8px 12px; background:#0d1c31; font-size:.84rem}
+.tv-split i {display:flex; gap:2px; height:8px}
+.tv-split u {background:var(--th); text-decoration:none}
+.tv-split u+u {background:#e8eef6}
+.tv-card.over {grid-template-columns:minmax(0,1fr) auto}
+.tv-card.over .tv-main {grid-column:1}
+.tv-card.over .tv-over {padding-right:12px; flex-wrap:wrap}
+.tv-card.over .tv-over i {min-width:22px; height:22px; border-radius:11px; font-size:.78rem}
+.tv-lines {grid-column:1/-1; display:flex; flex-wrap:wrap; gap:4px 16px; padding:7px 12px; background:#0d1c31; font-size:.84rem}
+.tv-lines .r {margin-left:auto}
+.tv-card.win {display:block; text-align:center; background:var(--tc); color:var(--tf)}
+.tv-card.win h3 {font-size:1.8rem; font-weight:800; line-height:1.15; padding:12px 12px 2px}
+.tv-card.win p {padding:0 12px 10px; font-size:.95rem}
+.tv-card.win .tv-foot {justify-content:center; padding:6px 12px; color:#e6edf5; font-size:.8rem}
+.tv-duck {position:absolute; width:46px; bottom:calc(100% - 3px); left:0; animation:tvDuck 3.2s linear both}
+.tv-duck-b {animation:tvWaddle .5s ease-in-out infinite alternate; transform-origin:50% 90%}
+.tv-leg {animation:tvStep .5s ease-in-out infinite alternate; transform-origin:50% 80%}
+.tv-leg.b {animation-direction:alternate-reverse}
+@keyframes tvDuck {from {left:-50px} to {left:100%}}
+@keyframes tvWaddle {from {transform:rotate(-5deg)} to {transform:rotate(6deg)}}
+@keyframes tvStep {from {transform:translateX(-3px)} to {transform:translateX(3px)}}
 .b3-coach:not([hidden]) {position:absolute; bottom:8px; left:6px; display:flex; flex-direction:column; gap:4px}
 .b3-coach button {background:#0b1626ed; border:1px solid #87d8b2; color:#c0fbe2; min-height:34px; padding:0 8px; border-radius:16px; font-size:.75rem}
 .b3-trking .b3-coach:not([hidden]) {display:none}
@@ -92,6 +175,16 @@
   .b3-wrap .b3-kinds {display:flex; gap:3px}
   .b3-wrap .b3-aimw {white-space:normal; font-size:.7rem; padding:3px 6px}
   .b3-wrap .b3-rp {font-size:.7rem; letter-spacing:0; padding:5px 8px}
+  .tv-r1 {gap:8px; padding-right:8px}
+  .tv-team {padding:0 8px}
+  .tv-sc {font-size:1rem; gap:4px}
+  .tv-bat {font-size:.82rem; gap:4px}
+  .tv-r2 {gap:8px; padding:0 8px; font-size:.72rem}
+  .tv-bowl small {display:none}
+  .tv-over i {min-width:15px; height:16px; padding:0 2px}
+  .tv-card.big .tv-num {min-width:66px; padding:6px 10px}
+  .tv-card.five .tv-num b,.tv-card.mark .tv-num b {font-size:2.5rem}
+  .tv-card.hat .tv-num b {font-size:1.05rem}
 }
 #v-captain.live .cap-live:has(.b3-netsing) .cl-side {display:none}
 #v-captain.live .cap-live:has(.b3-netsing) .cl-field {grid-column:1/-1}
@@ -114,11 +207,12 @@
   .cap-live:has(.b3-wrap) .cl-side {height:100%; gap:3px; overflow:auto; padding:0 3px}
   .b3-wrap:not(.b3-max) .b3-ctl {left:auto; right:8px; display:grid; grid-template-columns:repeat(2,44px); gap:4px}
   .b3-wrap:not(.b3-max) .b3-ctl button {padding:0 4px}
-  .b3-wrap:not(.b3-max) .b3-bowl {top:55px; bottom:6px; transform:none; overflow:auto; max-width:35%; gap:4px}
+  .b3-wrap:not(.b3-max) .b3-bowl {top:calc(var(--tv) + 45px); bottom:6px; transform:none; overflow:auto; max-width:35%; gap:4px}
   .b3-wrap:not(.b3-max) .b3-kinds {gap:2px}
   .b3-wrap:not(.b3-max) .b3-kinds button {min-height:30px}
   .b3-wrap:not(.b3-max) .b3-aimw {white-space:normal; font-size:.7rem}
   .b3-wrap:not(.b3-max) .b3-rel {width:54%}
+  .b3-wrap .tv-card:not(.win) .tv-foot {display:none}
   .b3-wrap.b3-netsing .b3-go {bottom:158px}
   .b3-wrap:not(.b3-max) .b3-hk {right:106px}
   .cl-side .cl-act {position:sticky; bottom:0; margin:auto 0 0; height:auto; padding:5px 0; background:var(--bg,#060a12); z-index:2; gap:4px}

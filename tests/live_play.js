@@ -28,7 +28,7 @@ const env = {S, B3FLOW:F, ...B, document:{hidden:false}, performance:{now:()=>no
   cancelAnimationFrame:noop, clearTimeout, idle:noop, loop:noop, SND:{ambient:noop, wake:noop},
   batPose:noop, people:noop, relW:()=>.12, relStep:noop,
   letGo:()=>{ S.d = d; S.bowled = {speed:118.4}; }};
-vm.runInNewContext(['release','tick','hud','visibility','celebOf','seamAt'].map(routine).join('\n'), env);
+vm.runInNewContext(['release','tick','hud','visibility','seamAt'].map(routine).join('\n'), env);
 for (const hz of [30,60,120]) {
   S.d = {speed:143 / 3.6};
   S.bowled = S.relTap = null;
@@ -76,13 +76,6 @@ assert.equal(F.quality(0,16,stats).level,0);
 assert.equal(F.quality(0,17,stats).level,1);
 assert.equal(F.quality(3,17,stats).level,3);
 assert.equal(F.quality(3,0,{frames:10,p95:80}).level,3);
-Object.assign(q.state,{need:2,target:101,wkts:9,balls_left:1});
-assert.equal(env.celebOf({runs:1,wicket:'run out'}),null);
-assert.equal(env.celebOf({runs:0,wicket:'caught'}).win,'bowl');
-assert.equal(env.celebOf({extra:'w',extra_runs:1}),null);
-assert.equal(env.celebOf({runs:2}).win,'bat');
-q.state.target = null; q.striker.runs = 98;
-assert.equal(env.celebOf({runs:4}).mark,100);
 for (const spin of [null, [10,-50,2], [-60,0,120]]) {
   for (const vz of [20,30,40]) {
     const args = [[.2,2,-18], [.1,-3,vz]];

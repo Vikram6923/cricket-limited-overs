@@ -307,9 +307,13 @@ on a phone too. Modes:
     In a two-player match the bowler can bowl in 3D too; the batter picks this ball's intent (Leave, Block, Ground,
     Loft) and the length he expects. Read the bowler right and he is beaten less often; guess wrong and a little more.
     Both see afterwards what was bowled and what was expected.
-  - **Celebrations** in the 3D view: a wicket sends the fielders up and the batter off; a fifty or a hundred brings
-    the bat up to the crowd; the winning runs, the last wicket or the last ball of a defence ends with the winners
-    cheering under their team's name. A rain break brings a shower over the ground before play goes on.
+  - **The score, as on TV**, in the 3D view: a bar with both batters' runs and balls, the target or partnership, the
+    bowler's figures and this over is up at all times. When a batter is out a card shows his score (a duck walks past
+    if he made none), and each over ends with a summary. The 2D field shows the cards too.
+  - **Celebrations** in the 3D view: the picture cuts to the players for a fifty (bat raised), a hundred (helmet off,
+    in one of four ways), a 50 or 100 partnership (gloves, then both bats up), five wickets (the ball held up), a
+    hat-trick and the win. A tap moves on; a switch turns the shots off. See
+    [docs/celebrations.md](docs/celebrations.md). A rain break brings a shower over the ground before play goes on.
   - **The ground**: a painted wall with its rail and gates under the stands, boundary boards that stay readable
     under lights, and sun shadows for every player by day, on phones' Fast graphics too. At night the crowd shows under the lights. T20s and ODIs, one person. See [docs/bowling_plan.md](docs/bowling_plan.md).
   - **Opponent captains: Expert / Average / Easy.** Expert is the engine's own best calls. Weaker computer
@@ -834,6 +838,7 @@ python tests/test_shots.py             # shots played in 3D: intent sets the bar
 python tests/test_ready.py             # the ball worked out in the run-up for every shot is the ball the engine then scores
 python tests/test_ballphys.py          # the 3D view's ball physics against published numbers (swing, bounce, spin, pitches, running), where the bat met the ball, its people (IK, no skating feet, the bowler's release) and the tracking tables (lengths, speeds, wagon wheel) and the strokes picked for a ball and a swipe; matches the page's copy
 python tests/test_regressions.py       # the winning run, no-ball before wide, knockout tie-breaks, team saves, one answer per question
+python tests/test_show.py              # the 3D view's score bar and cards against the scorecards of whole matches
 python tests/test_live_play.py         # the live 3D screen without a GPU: ball numbering, timing taps, quality steps, quick start
 python tests/test_animation.py         # 3D poses: the bat meets the ball, the bowler's release, fielders' runs and pickups, running between the wickets
 ```
@@ -892,7 +897,8 @@ webui/             the page: index.html, style.css, one script per screen (base,
                    wheel and pitch map, drawn from each innings' deliveries and the tracking tables); ballphys.js (ball flight, bounce, roll, pitches, running and
                    fielding), bat3d.js (the 3D batting view, Play shots, its replays and nets, and
                    Bowl yourself), b3ball.js (its ball: from the bowler, or from where you aimed), b3cpu.js
-                   (the computer's batter when you bowl), b3flow.js (its states),
+                   (the computer's batter when you bowl), b3flow.js (its states), b3show.js (its score bar and TV cards), b3scene.js (its
+                   celebration shots),
                    b3shots.js (its strokes: which one for a ball and a swipe, and its shape), b3body.js (its people: joints, IK, the
                    run cycle, the bowling action, the batter's stance and stride, and the skinned body from
                    b3model.bin) and b3sound.js (its sounds, made

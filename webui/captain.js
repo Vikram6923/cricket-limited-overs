@@ -120,7 +120,18 @@ function capReplay(q, ask, prev) {
     if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); skip(); }
   };
   if (!evs.length) { land(); if (q.kind === 'ball' && !b3On(q)) HL.idle($('hl-box'), nextBall(q)); return; }
-  HL.play(evs, $('hl-box'), {onLand: () => land(false), fmt: (q.state || {}).format});
+  HL.play(evs, $('hl-box'), {onLand: () => { land(false); fieldCard(B3SHOW.lastCard(prev, q, evs)); }, fmt: (q.state || {}).format});
+}
+/* the TV card over the 2D field (b3show.js): who is out and for how many, a fifty, a partnership; gone by itself, or
+   with the next ball, which draws the field afresh */
+function fieldCard(c) {
+  const old = document.querySelector('#hl-box > .b3-card');
+  if (old) old.remove();
+  if (!c) return;
+  const el = document.createElement('div');
+  el.className = 'b3-card on'; el.setAttribute('role', 'status'); el.innerHTML = B3SHOW.card(c);
+  $('hl-box').append(el);
+  setTimeout(() => el.remove(), 1000 * c.dur + 800);
 }
 /* after a stretch played on (Key moments, a Sim): one line over the field, e.g. "Wicket · Overs 2–5: 43/1 ·
    Kohli 27*". It starts after the person's own last ball when that ball is in `since`. */

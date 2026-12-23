@@ -34,6 +34,8 @@ class Job:
         if c:
             d["captain"] = {"team": c.team, "manual": sorted(c.manual_kinds), "pending": c.pending,
                             "skip": (c.skip or {}).get("scope")}
+            if self.status == "done":
+                d["captain"]["last"] = c.last_balls
         return d
 
 

@@ -129,7 +129,12 @@ async function poll() {
   try { st = await api('/api/status'); } catch (e) { POLL_T = setTimeout(poll, 1500); return; }
   const running = st.status === 'running';
   livePill(running, st);
-  // the match ended on a ball still being shown in 3D: let it finish
+  // the match ended on a ball still being shown in 3D: let it finish; the ball he bowled to end it has no question
+  // after it to bring its result, so that comes here
+  if (st.status === 'done' && CAP.b3 && CAP.b3.st === 'wait') {
+    const q = CAP.b3.q, ev = ((st.captain || {}).last || []).find(e => e.innings === q.state.innings && e.n === q.delivery_n && (e.shot || e.bowled));
+    if (ev) b3Show(CAP.b3, ev);
+  }
   if (st.status === 'done' && CAP.b3 && CAP.b3.st === 'show') { POLL_T = setTimeout(poll, 300); return; }
   if (PRE.on && running && st.captain) { preRender(st); POLL_T = setTimeout(poll, 250); return; }
   PRE.on = false;

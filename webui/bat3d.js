@@ -1295,12 +1295,14 @@ const BAT3D = (() => {
   function build() {
     const wrap = document.createElement('div'); wrap.className = 'b3-wrap';
     wrap.innerHTML = `<canvas class="b3-canvas" aria-label="Batting view: swipe at the ball to play a shot"></canvas><div class="b3-vig"></div>
-      <div class="b3-top"><span><span class="b3-score"></span><span class="b3-who"></span><span class="b3-pitch"></span></span><span class="b3-speed"></span></div>
+      <div class="b3-tv" role="img"></div>
+      <div class="b3-top"><span><span class="b3-note"></span><span class="b3-who"></span><span class="b3-pitch"></span></span><span class="b3-speed"></span></div>
       <button class="b3-go" type="button" hidden>&#9654; Bowl</button>
       <div class="b3-bowl" hidden><div class="b3-kinds" role="radiogroup" aria-label="The ball"></div><div class="b3-aimw"></div></div>
       <div class="b3-rel" hidden aria-hidden="true"><i class="b3-rel-win"></i><i class="b3-rel-mid"></i><i class="b3-rel-dot"></i><span class="b3-rel-w"></span></div>
       <button class="b3-trk" type="button" hidden title="Ball tracking of the last ball (T)">&#x25CE; Tracking</button>
-      <div class="b3-flash"></div><div class="b3-fb"></div>
+      <div class="b3-flash"></div><div class="b3-fb"></div><div class="b3-up"></div>
+      <div class="b3-card" aria-hidden="true"></div><div class="b3-say" aria-live="polite"></div>
       <div class="b3-hk" hidden></div>
       <div class="b3-nets" hidden><div class="b3-nets-h"><b>Nets</b><span class="b3-nets-k" role="radiogroup" aria-label="Bowler">${Object.entries(NETS_KINDS).map(([k, v]) => `<button type="button" data-k="${k}" role="radio">${v.word}</button>`).join('')}</span><button class="b3-nets-x" type="button" title="Back to the match">Leave</button></div>
         <div class="b3-nets-ch" aria-hidden="true"><i class="b3-nets-win"></i><i class="b3-nets-mid"></i></div><div class="b3-nets-s"></div></div>
@@ -1351,6 +1353,7 @@ const BAT3D = (() => {
         <label class="b3-opt b3-ao"><input type="checkbox"> Ambient occlusion · Sharp or Auto</label>
         <label class="b3-opt b3-nightc"><input type="checkbox"> Night match under the floodlights</label>
         <label class="b3-opt b3-rpc"><input type="checkbox"> Replays of sixes, fours and wickets</label>
+        <label class="b3-opt b3-shc"><input type="checkbox"> Celebration shots of fifties, hundreds, partnerships and wickets</label>
         <label class="b3-gfx">Graphics <select><option value="auto">Auto · adapt between balls</option><option value="fast">Fast · save power</option><option value="balanced">Balanced · soft shadows</option><option value="sharp">Sharp · high detail</option></select></label>
         <label class="b3-opt b3-motion"><input type="checkbox"> Reduce camera motion and celebrations</label>
         <p class="muted small">Turn it off if the ball stutters on a slow phone or laptop.</p>
@@ -2465,7 +2468,14 @@ const BAT3D = (() => {
     });
   }
   /* on to the end of the ball: past the replay, or on from the ball's play to the next */
-  function skip() { if (S.flow.is('replay')) rpStop(true); else finish(); }
+  function skip() {
+    if (S.show) showNext();
+    else if (S.flow.is('replay')) rpStop(true);
+    else if (S.flow.is('post') && S.post && (S.post.show || []).some(c => c.kind !== 'over')) {     // his score is seen, however quick the tap
+      flash(S.post.label, S.post.color); if (!S.said) { S.said = true; tvLand(S.res || {}); }
+      S.flow.go('hold'); S.holdT = 0; showStart();
+    } else finish();
+  }
   /* the finger's streak (as swipe games show it): drawn while the finger moves, fading once it lifts */
   function swipeDraw(ev, start) {
     const r = S.canvas.getBoundingClientRect(), x = ev.clientX - r.left, y = ev.clientY - r.top;
@@ -2865,6 +2875,9 @@ const BAT3D = (() => {
     const rp = pn.querySelector('.b3-rpc input');
     rp.checked = S.replayOn;
     rp.onchange = () => { S.replayOn = rp.checked; lsPut(REPLAY_KEY, S.replayOn ? 1 : 0); };
+    const shots = pn.querySelector('.b3-shc input');
+    S.shotsOn = shots.checked = !!lsGetN('bat3d.shots', 1);
+    shots.onchange = () => { S.shotsOn = shots.checked; lsPut('bat3d.shots', +S.shotsOn); };
     pn.querySelector('.b3-cal-go').onclick = () => { pn.hidden = true; calibrate(v => { rg.value = v; lsPut(OFFSET_KEY, v); show(); }); };
     setLoft(S.loft);
     setSound(SND.isOn());
@@ -3077,13 +3090,76 @@ const BAT3D = (() => {
   function hud(q, d, speed) {
     const sur = n => String(n || '').trim().split(/\s+/).pop();
     S.wrap.querySelector('.b3-who').textContent = `${sur(q.bowler.name)} to ${sur(q.striker.name)}${d.round ? ', round the wicket' : ''}`;
-    // the score (shown in full screen, where the page's scoreboard is out of sight)
-    const st = q.state || {};
-    S.wrap.querySelector('.b3-score').textContent = st.runs === undefined || q.nets ? ''
-      : `${st.batting ? `${String(st.batting).split(/\s+/)[0]} ` : ''}${st.runs}/${st.wkts} (${st.overs_done})${st.need > 0 ? ` · need ${st.need} off ${st.balls_left}` : ''}`;
     S.wrap.querySelector('.b3-speed').textContent = speed ? `${Math.round(B3FLOW.speedKmh(d))} km/h` : '';
     const G = d.ground;
-    S.wrap.querySelector('.b3-pitch').textContent = `Pitch: ${G.word}${d.wear >= 0.3 ? ', wearing' : ''}${G.outfield !== 'average' ? ` · ${G.outfield} outfield` : ''}`;
+    S.wrap.querySelector('.b3-pitch').textContent = `${d.round ? 'Round the wicket · ' : ''}Pitch: ${G.word}${d.wear >= 0.3 ? ', wearing' : ''}${G.outfield !== 'average' ? ` · ${G.outfield} outfield` : ''}`;
+  }
+  /* the score bar and the line before the ball (b3show.js), from the question; the bar moves on when the ball's result
+     is on the screen (tvLand), never before */
+  function tvReady(q) {
+    showEnd();
+    S.tvm = q.nets ? null : B3SHOW.model(q);
+    tvBar(S.tvm);
+    S.wrap.querySelector('.b3-note').textContent = B3SHOW.note(q);
+    S.wrap.querySelector('.b3-up').textContent = '';
+  }
+  function tvBar(m, bump) {
+    const el = S.wrap.querySelector('.b3-tv');
+    el.hidden = !m;
+    el.innerHTML = B3SHOW.bar(m);
+    el.setAttribute('aria-label', B3SHOW.barText(m));
+    el.classList.toggle('bump', !!bump);
+  }
+  function tvLand(e) {
+    if (!S.tvm || S.q.nets) return;
+    tvBar(B3SHOW.after(S.tvm, e), true);
+    S.wrap.querySelector('.b3-up').textContent = B3SHOW.teamMark(S.tvm, e);
+  }
+  /* what the ball was worth, once it is over and seen again (P.show: b3show.js, moments): a card for each, one after
+     the other, and with it the shot of the people it is about (b3scene.js) unless he has those off, has asked for
+     less motion, or someone is waiting for him to bowl (two players). A tap goes on to the next card, or the next ball. */
+  const scenes = () => S.scenes ||= B3SCENE.make({T, S: () => S, B3BODY, placeBat, runBat, placeBall, reduced: () => S.reduced,
+    room: () => { const h = S.wrap.clientHeight || 1, part = k => S.wrap.querySelector(k).offsetHeight / h; return {top: part('.b3-tv'), bottom: part('.b3-card') + 0.04}; }});
+  const CHEER = {mark: 0.95, stand: 0.6, five: 1, hat: 1, win: 1, innings: 0.5};
+  function showStart() {
+    const list = S.post.show || [];
+    if (!list.length) return false;
+    S.show = {list, i: -1, t: 0, dur: 0};
+    showNext();
+    return true;
+  }
+  function showNext() {
+    const W = S.show, c = W.list[++W.i];
+    if (!c) { finish(); return; }
+    const full = S.shotsOn && !S.reduced && !S.waitNote;
+    W.t = 0; W.dur = full ? c.dur : Math.min(c.dur * 0.7, 2.2);
+    if (S.hk) hkStop();
+    if (full && S.tracked === undefined) S.tracked = S.shot && S.d ? trackAll(S.d) : null;     // while he is still at the crease (finish)
+    if (c.kind !== 'over') flash('');
+    S.wrap.querySelector('.b3-fb').innerHTML = '';
+    S.wrap.classList.add('b3-showing');
+    const el = S.wrap.querySelector('.b3-card');
+    el.innerHTML = B3SHOW.card(c);
+    el.classList.remove('on'); void el.offsetWidth; el.classList.add('on');
+    W.shot = full && scenes().start(c);                       // (after the card is in: the shot is framed above it)
+    if (!W.shot && S.scenes) S.scenes.end();
+    S.wrap.querySelector('.b3-say').textContent = B3SHOW.cardText(c);
+    if (CHEER[c.kind]) crowdUp(c.kind === 'mark' && c.mark === 50 ? 0.8 : CHEER[c.kind], Math.min(4, W.dur * 0.7));
+  }
+  function showStep(dt) {
+    const W = S.show;
+    W.t += dt;
+    if (W.shot) S.scenes.step(dt); else followCam(dt);
+    if (W.t >= W.dur) showNext();
+  }
+  /* the card and the shot put away (the next ball, the view closed). Until then the last one stays, so whoever picks
+     the next batter still sees who is out and for how many. */
+  function showEnd() {
+    S.show = null;
+    if (S.scenes) S.scenes.end();
+    S.wrap.classList.remove('b3-showing');
+    const el = S.wrap.querySelector('.b3-card');
+    el.classList.remove('on'); el.innerHTML = '';
   }
   /* the pitch's look for this match (and its wear, in steps) */
   function dressPitch(d) {
@@ -3157,6 +3233,7 @@ const BAT3D = (() => {
     if (!S.tex) await Promise.race([S.surf, new Promise(r => setTimeout(r, 5000))]);
     if (id !== requestId) return;
     dressPitch(d);
+    tvReady(q);
     cast(q, d);
     setBall(q);                                             // its colour from the match, worn with the overs
     S.runup = S.bowlD.runup = B3BODY.runupTime(S.bowlD);     // he stands at his mark between balls
@@ -3303,7 +3380,7 @@ const BAT3D = (() => {
     cancelAnimationFrame(S.raf);
     qualityBoundary();
     if (S.mode === 'bowl') { confNote(S.res); overNote(S.res); }
-    const tr = S.shot && S.d && trackAll(S.d);
+    const tr = S.tracked !== undefined ? S.tracked : S.shot && S.d && trackAll(S.d);
     const sh = S.shot, e = S.res;
     const timing = S.mode === 'bowl' ? (levelOf() === 'easy' ? '' : relWord(S.relTap))
       : sh && sh.intent !== 'leave' && Number.isFinite(sh.err)
@@ -3419,6 +3496,7 @@ const BAT3D = (() => {
     }
     if (S.st === 'replay') { rpStep(dt); return; }
     if (S.st === 'track') { S.postT += dt; hkStep(); if (S.postT >= S.hk.end) trkStop(); return; }
+    if (S.st === 'hold' && S.show) { showStep(dt); return; }
     if (S.st === 'post' || S.st === 'hold') {
       dustStep(dt);
       if (S.stopT > 0) { S.stopT -= dt; followCam(dt); return; }        // the hit stop: a beat held at contact
@@ -3428,7 +3506,7 @@ const BAT3D = (() => {
       if (P.path) { const s = BP.at(P.path, S.postT); placeBall(s.p); }
       keeperGather(P);
       for (const ev of P.events) if (!ev.done && S.postT >= ev.t) { ev.done = true; ev.fn(); }
-      if (!S.said && S.postT >= P.sayT) { S.said = true; flash(P.label, P.color); if (P.onSay) P.onSay(); }
+      if (!S.said && S.postT >= P.sayT) { S.said = true; flash(P.label, P.color); tvLand(S.res || {}); if (P.onSay) P.onSay(); }
       const busyF = new Set(P.moves.filter(m => S.postT >= m.t0).map(m => m.f));
       people(dt * S.scale, S.tcEff + S.postT, busyF);
       for (const m of P.moves) move(m, dt * S.scale);
@@ -3445,11 +3523,11 @@ const BAT3D = (() => {
       if (S.st === 'post' && S.postT >= P.end) {
         if (P.replay && !S.reduced && S.replayOn && !S.rpDone) { rpStart(); return; }
         S.flow.go('hold'); S.holdT = 0;
+        if (showStart()) return;
       }
       if (S.st === 'hold') {
         S.holdT += dt;
-        if (P.cel) celebrate(P, S.holdT);
-        if (S.holdT > (P.cel ? 3.0 : 1.1)) finish();          // (a fifty, a hundred or the win: a longer pause)
+        if (S.holdT > 1.1) finish();
       }
     }
   }
@@ -5651,10 +5729,6 @@ const BAT3D = (() => {
         S.look.lerp(new T.Vector3(b.x * 0.5, 0.8, Math.min(-6, b.z - 6)).lerp(at, w), 1 - Math.exp(-dt * lerp(2.2, lookRate(b), w)));
       }
     }
-    if (S.st === 'hold' && S.post && S.post.cel && !S.rp) {
-      const c = S.post.cel, f = c.win === 'bowl' ? S.figs.bowl : S.figs.bat, p = f.g.position;
-      S.look.lerp(new T.Vector3(p.x, 1.3, p.z), 1 - Math.exp(-dt * 3));
-    }
     S.camera.position.copy(S.camPos);
     const sk = !S.reduced && S.shake;                                   // a short nudge: a six, the stumps flying
     if (sk) {
@@ -5678,53 +5752,8 @@ const BAT3D = (() => {
     C.lookAt(S.look);
   }
 
-  /* what this ball is worth celebrating, from the question's state before it and the result: the win (the chase
-     reaching its target, the last wicket, or the last ball bowled short of it), or the striker's fifty, hundred,
-     150 or 200 (not if he was out on the ball). null for none. */
-  function celebOf(e) {
-    const q = S.q, st = (q && q.state) || {};
-    if (!q || !e) return null;
-    const team = n => String(n || '').replace(/\s+(T20|ODI|Test)?\s*\d{4}(-\d+)?$/i, '').toUpperCase();
-    const total = (e.runs || 0) + (e.extra_runs || 0), legal = e.extra !== 'w' && e.extra !== 'nb';
-    if (st.target && st.need != null) {
-      if (total >= st.need) return {win: 'bat', text: `${team(st.batting)} WIN`};
-      if (total < st.need - 1 && ((e.wicket && (st.wkts || 0) + 1 >= 10) || (legal && st.balls_left === 1)))
-        return {win: 'bowl', text: `${team(st.bowling)} WIN`};
-    }
-    if (!q.striker || (e.wicket && e.out === q.striker.name)) return null;
-    const b = q.striker.runs || 0, a = b + (e.runs || 0), mark = [200, 150, 100, 50].find(m => b < m && a >= m);
-    if (!mark) return null;
-    const who = String(q.striker.name).split(' ').pop().toUpperCase();
-    return {mark, text: `${mark === 50 ? 'FIFTY' : mark === 100 ? 'HUNDRED' : mark} · ${who}`};
-  }
-  /* the pause after a ball worth it (P.cel, t s into the pause): the word in gold and the crowd up; a milestone or
-     the winning runs, the striker raises his bat to them (and the other batter cheers a win); the fielding side's
-     win, they all go up as for a wicket */
-  function celebrate(P, t) {
-    const c = P.cel, F = S.figs;
-    if (!P.celSaid) { P.celSaid = true; flash(c.text, '#ffd166', c.win ? 'win' : 'milestone'); crowdUp(c.win ? 1 : 0.85, c.win ? 3 : 2.2); }
-    const bounce = S.reduced ? 0 : 0.12 * Math.abs(Math.sin(2 * Math.PI * 1.5 * t)) * Math.max(0, 1 - t / 2.6), k = Math.min(1, t / 0.45);
-    const e3 = k * k * (3 - 2 * k), look = F.bowl.g.position.clone().setY(1.6);
-    if ((c.mark || c.win === 'bat') && F.bat && !F.bat.moving) {
-      const g = F.bat.g.position, h = S.d.hand, up = new T.Vector3(0.08 * h, 1, 0.25);
-      const now = new T.Vector3(0, -1, 0).applyQuaternion(S.bat.quaternion);
-      if (S.batRun) {
-        // he ran: the bat in his bottom hand, so the body goes up first and the bat with the hand
-        easeIn(F.bat, k, () => B3BODY.stand(F.bat, {hands: 'up', lean: -0.05, spread: 0.16, look}));
-        const hand = F.bat[h > 0 ? 'hR' : 'hL'].getWorldPosition(new T.Vector3());
-        placeBat(S.bat, hand, now.lerp(up, e3));
-      } else {                   // at the crease: the bat goes up and his hands, which hold it, with it
-        S.relax = 0;
-        setBat(S.bat.position.clone().lerp(new T.Vector3(g.x + 0.12 * h, 1.95, g.z - 0.1), e3), now.lerp(up, e3));
-      }
-    }
-    const cheer = f => { if (f && !f.moving) easeIn(f, Math.min(1, t / 0.3), () => B3BODY.stand(f, {hands: t > 0.25 ? 'cheer' : 'up', crouch: 0.04 + bounce, lean: -0.06, spread: 0.16, look})); };
-    if (c.win === 'bat') cheer(F.ns);
-    if (c.win === 'bowl' && !P.wk) [F.bowl, F.keep, ...S.field.map(x => x.fig)].forEach(cheer);
-  }
-  function flash(text, color, celebration = '') {
+  function flash(text, color) {
     const f = S.wrap.querySelector('.b3-flash');
-    f.dataset.celebration = celebration;
     f.textContent = text; f.style.color = color || '#fff'; f.classList.toggle('on', !!text);
   }
   function feedback() {
@@ -5985,8 +6014,8 @@ const BAT3D = (() => {
     S.camera.fov = camFov(); S.camera.updateProjectionMatrix();
     const P = S.post;
     flash(P.label, P.color);
-    if (skip) { finish(); return; }
     S.flow.go('hold'); S.holdT = 0.4;
+    if (!showStart() && skip) finish();
   }
 
   /* ------------------------------------------------------------------ the ball-tracking replay (lbw) */
@@ -6090,6 +6119,7 @@ const BAT3D = (() => {
   function trkStart() {
     if (!S || !S.flow.can('track') || !S.lastHk) return;
     cancelAnimationFrame(S.raf);
+    showEnd();
     S.flow.go('track'); S.postT = 0;
     S.wrap.querySelector('.b3-go').hidden = true;
     S.wrap.querySelector('.b3-trk').hidden = true;
@@ -6170,7 +6200,7 @@ const BAT3D = (() => {
     S.rpDone = false;
     P.sayT = Math.max(0, P.sayT ?? P.end - 0.3);
     P.end = Math.max(P.end, P.sayT + 0.7);
-    S.said = false;
+    S.said = false; S.tracked = undefined;
     flash(P.nb ? 'NO BALL' : '', '#f0b44a');
     feedback();
     // the contact (step 6): the sound of what the bat did, and a beat held on a ball off the middle
@@ -6261,7 +6291,7 @@ const BAT3D = (() => {
     const w = e.wicket;
     const nb = e.extra === 'nb';
     P.nb = nb;
-    P.cel = celebOf(e);
+    P.show = S.q.nets ? [] : B3SHOW.moments(S.tvm, e);
     const say = (l, c, t) => { P.label = (nb ? 'NO BALL · ' : '') + l; P.color = nb ? '#f0b44a' : c; P.wk = c === '#ff5d5d'; if (t !== undefined) P.sayT = t; };
     const endT = () => P.path[P.path.length - 1].t;
 
@@ -6685,6 +6715,7 @@ const BAT3D = (() => {
     requestId++;
     if (!S) return;
     SND.ambient(false);
+    showEnd();
     S.lastHk = null;
     if (S.onReview) S.onReview(null);
     cancelAnimationFrame(S.raf); S.flow.go('idle'); S.done = null; S.onShot = S.onBall = null;
@@ -6713,6 +6744,8 @@ const BAT3D = (() => {
     window.bat3dTrack = (offered = true) => track(S.d, offered);
     window.bat3dFeet = k => setFeet(k);
     window.bat3dRain = (text = 'Rain: a test shower') => rainStart(text);
+    // the card and the shot of a moment made up on the spot (b3show.js: moments), or of a ball record
+    window.bat3dShow = list => { S.flow.go('hold'); S.post = {...S.post, show: [].concat(list)}; S.last = performance.now(); return showStart(); };
     window.bat3dFlow = () => S && {st: S.st, bad: S.flow.bad.slice(), frameMs: S.frameMs, metrics: S.metrics, offset: timingOffset()};
     // the batter at time t (s from the ball's release) of the ball just played, as the replay shows it (the stroke
     // known from the start): for looking at a stroke frame by frame

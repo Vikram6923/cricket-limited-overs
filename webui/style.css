@@ -1293,8 +1293,6 @@ svg.chart .dayline{stroke:var(--muted);stroke-dasharray:2 4;stroke-width:1;opaci
 .b3-wrap.b3-max{position:fixed;inset:0;z-index:1000;border-radius:0}
 .b3-wrap:fullscreen{border-radius:0}
 body.b3-maxed{overflow:hidden}
-.b3-score{display:none;font-size:.9rem;font-weight:750;margin-bottom:2px}
-.b3-max .b3-score{display:block}
 .b3-ctl .b3-full.on{background:#2b3a4f;border-color:#9fb4d0}
 /* between balls: tap the view, or this, to bowl */
 .b3-go{position:absolute;left:50%;bottom:58px;transform:translateX(-50%);border:0;border-radius:99px;padding:10px 22px;font-weight:750;font-size:1rem;
