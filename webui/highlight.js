@@ -270,9 +270,17 @@ const HL = (() => {
       <svg class="hl-strip" viewBox="0 0 320 64"></svg>
       <div class="hl-foot"></div>`;
     const svg = box.querySelector('.hl-ground');
-    el('circle', {cx: C.x, cy: C.y, r: R, fill: '#143823', stroke: '#2d6b45', 'stroke-width': 2.5}, svg);
-    el('circle', {cx: C.x, cy: C.y, r: RING, fill: 'none', stroke: '#3c7a54', 'stroke-dasharray': '4 4'}, svg);
-    el('rect', {x: 152, y: 124, width: 16, height: 72, rx: 2, fill: '#8a7650'}, svg);
+    // the outfield: mown in bands, lighter in the middle, a rope round it
+    const defs = el('defs', {}, svg), clip = el('clipPath', {id: 'hl-cut'}, defs), lit = el('radialGradient', {id: 'hl-lit'}, defs);
+    el('circle', {cx: C.x, cy: C.y, r: R}, clip);
+    el('stop', {offset: 0, 'stop-color': '#fff', 'stop-opacity': 0.12}, lit); el('stop', {offset: 1, 'stop-color': '#000', 'stop-opacity': 0.28}, lit);
+    el('circle', {cx: C.x, cy: C.y, r: R + 5, fill: '#0c2417'}, svg);
+    el('circle', {cx: C.x, cy: C.y, r: R, fill: '#1b5a34'}, svg);
+    const mown = el('g', {'clip-path': 'url(#hl-cut)'}, svg);
+    for (let i = 0, w = R / 7; i < 14; i += 2) el('rect', {x: C.x - R + i * w, y: C.y - R, width: w, height: 2 * R, fill: '#22693e'}, mown);
+    el('circle', {cx: C.x, cy: C.y, r: R, fill: 'url(#hl-lit)', stroke: '#e9efe9', 'stroke-width': 2}, svg);
+    el('circle', {cx: C.x, cy: C.y, r: RING, fill: 'none', stroke: 'rgba(255,255,255,.55)', 'stroke-dasharray': '3 5'}, svg);
+    el('rect', {x: 152, y: 124, width: 16, height: 72, rx: 2, fill: '#c2a574'}, svg);
     stumpsAt(svg, BAT.x, BAT.y + 10); const farStumps = stumpsAt(svg, BOWL_END.x, BOWL_END.y - 2);
     const fl = el('g', {}, svg), fielders = {};
     for (const f of s.field) {

@@ -51,6 +51,7 @@ function drawHero() {
   const names = META.teams.map(t => t.name), fmt = $('c-fmt').value, tt = heroTeams(), test = fmt === 'test';
   const side = i => `<button class="qh-team" data-side="${i}" title="Change team">${badge(tt[i], 'lg')}
     <span class="qh-nm">${esc(pickName(tt[i], names))}</span></button>`;
+  MD.stage(fmt, tt);
   $('hero').innerHTML = `<p class="qh-tag">Captain a real ${fmtLabel(fmt)} side, ${test ? 'over by over, for five days' : 'ball by ball'}.</p>
     <div class="qh-vs">${side(0)}<span class="qh-v">v</span>${side(1)}</div>
     <div class="seg qh-fmt" id="h-fmt">${HERO_FMTS.map(f => `<button data-f="${f}" aria-pressed="${fmt === f}" class="${fmt === f ? 'on' : ''}">${fmtLabel(f)}</button>`).join('')}</div>
@@ -335,7 +336,7 @@ async function loadRosterEstimates() {
 async function init() {
   META = await api('/api/meta?quick=1');
   setLeagueInfo(META.league_info);
-  drawModeTiles(); drawDoors();
+  drawModeTiles(); drawDoors(); MD.initStage();
   $('sheet-dim').onclick = closeSheet;
   document.addEventListener('keydown', e => {
     if (!sheetOpen()) return;

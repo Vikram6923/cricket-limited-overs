@@ -56,7 +56,7 @@ function drawCareers() {
       <b>${esc(c.name)}</b>
       <span class="muted small">${esc(c.league)}${c.ipl ? ' + IPL' : ''} · next: ${esc(c.season)} ${c.phase === 'auction' ? 'auction' : 'season'} · ${c.played} season${c.played === 1 ? '' : 's'} played${c.user ? ` · ${esc(c.user)}: ${c.titles} title${c.titles === 1 ? '' : 's'}` : ''}</span>
       <div class="sv-btns"><button class="btn sec" data-a="open">Open</button><button class="btn sec" data-a="delete">Delete</button></div></div>`).join('')
-    : '<div class="muted small">No careers yet.</div>';
+    : MD.empty('No careers yet', 'Pick a league, a season and a side below. Your seasons will be kept here.');
   $('k-list').querySelectorAll('.sv-item').forEach(el => {
     const id = el.dataset.id, c = list.find(x => x.id === id);
     el.querySelector('[data-a="open"]').onclick = () => openCareer(id);

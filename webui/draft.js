@@ -105,5 +105,5 @@ function drawDraftPool() {
   ], rows, {limit: 300, sort: {k: 'value', dir: -1}, onClick: r => { if (yours) draftPick({id: r.id}); }, empty: 'No players match'});
 }
 function drawBoard(el, teams, board, me) {
-  el.innerHTML = teams.map(t => `<div class="bcol ${t === me ? 'me' : ''}"><b>${esc(t)}${t === me ? ' (you)' : ''}</b><ol>${(board[t] || []).map(p => `<li>${esc(p.name)} <span class="muted">· ${esc(p.role)}${p.price ? ' · ' + cr(p.price) + (p.retained ? ' R' : '') : ''}</span></li>`).join('')}</ol></div>`).join('');
+  el.innerHTML = teams.map(t => `<div class="bcol ${t === me ? 'me' : ''}" style="${tStyle(t)}"><b>${badge(t, 'sm')} ${esc(t)}${t === me ? ' (you)' : ''}</b><ol>${(board[t] || []).map(p => `<li>${esc(p.name)} <span class="muted">· ${esc(p.role)}${p.price ? ' · ' + cr(p.price) + (p.retained ? ' R' : '') : ''}</span></li>`).join('')}</ol></div>`).join('');
 }

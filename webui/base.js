@@ -26,6 +26,10 @@ function showView(id) {
     'v-builder': 'builder', 'v-career': 'careers', 'v-captain': 'live', 'v-running': 'live', 'v-mp': 'live', 'v-door': 'home', 'v-pre': 'home'}[id] || '';
   document.querySelectorAll('[data-nav]').forEach(b => { if (b.closest('#nav,#tabbar')) b.classList.toggle('on', b.dataset.nav === nav); });
   document.body.dataset.view = id;
+  if (id !== 'v-captain') MD.title(null);
+  if (id === 'v-home') MD.ground();
+  if (id === 'v-setup') MD.ground($('c-fmt').value);
+  if ((id === 'v-running') !== (was && was.id === 'v-running')) MD.facts(id === 'v-running');
   if (id !== 'v-captain' && typeof BAT3D !== 'undefined') BAT3D.leave();
   if (id === 'v-setup' && META) loadRosterEstimates();
   if (id === 'v-home' && META && (!was || was.id !== id)) { drawHero(); drawHomeCont(); }

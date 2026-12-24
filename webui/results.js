@@ -29,6 +29,7 @@ async function showResults(run) {
   setDisplayTeams(RTEAMS);
   const lead = R.kind === 'series' ? (R.winner || '') : R.winner;
   $('r-hero').setAttribute('style', lead ? tStyle(lead) : '');
+  MD.ground(R.format); MD.result(lead);
   const single = R.fixtures.length === 1;
   const fc = R.first_class;                         // a first-class season: four-day matches, not Tests
   $('r-kick').textContent = fc ? `First-class · ${compName(R.format, R.competition)} ${fc.season} · ${R.fixtures.length} four-day matches`
@@ -256,7 +257,7 @@ async function showMatch(i) {
   i = Math.max(0, Math.min(M.length - 1, i)); CUR_MATCH = i;
   const f = M[i];
   $('m-sel').value = i; $('m-prev').disabled = i === 0; $('m-next').disabled = i === M.length - 1;
-  $('m-body').innerHTML = '<div class="muted">Loading…</div>';
+  $('m-body').innerHTML = '<div class="md-wait" role="status">Loading the match…</div>';
   const cache = MCACHE;
   const current = () => cache === MCACHE && CUR_MATCH === i;
   const pending = cache[f.match_no] ??= api('/api/match/' + f.match_no + runQ());

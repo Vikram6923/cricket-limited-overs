@@ -14,7 +14,7 @@ function initBuilder() {
 async function loadBuilderPool() {
   const fmt = $('b-fmt').value;
   if (!PLAYERS[fmt]) {
-    $('bp-table').innerHTML = '<div class="muted" style="padding:12px">Loading player database…</div>';
+    $('bp-table').innerHTML = '<div class="md-wait" role="status">Loading player database…</div>';
     try { PLAYERS[fmt] = await api('/api/players?fmt=' + fmt); }
     catch (e) { $('bp-table').innerHTML = `<div class="err" style="padding:12px">${esc(e.message)}</div>`; return; }
   }

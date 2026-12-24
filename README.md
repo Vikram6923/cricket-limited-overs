@@ -82,7 +82,10 @@ screen without scrolling (on a desktop the field sits on the left). Who bowls, w
 and the result open as sheets over it, with the suggestion first; *More* holds Sim to the next wicket / end of the
 innings / end of the match, the length (Key moments / Every ball), the highlights level, *My decisions*, the full
 scorecard, Show tips again and Stop. The rest of the site
-also works on a phone, with a tab bar at the bottom. A **Simple / Full stats** switch in the top bar
+also works on a phone, with a tab bar at the bottom. The pages stand on the game's own stadium: under lights for a
+T20, by day for an ODI, with a white sight screen for a Test, in the two sides' colours. A ball into the stumps marks
+a wait, a run in progress rolls a ball up the pitch, milestones are called out on the live screen and the winner gets
+confetti ([docs/ui_match_day.md](docs/ui_match_day.md)); all of it stands still if the device asks for less motion. A **Simple / Full stats** switch in the top bar
 decides how much you see: Simple (the default) keeps the screens to scores, names and plain words; Full stats adds
 the model's numbers (expected economy and strike rate, how settled a batter is, the replay code, the MVP formula).
 Each setup screen shows at most four choices (the teams, how many matches as 1 / 3 / 5 / 7 chips, a tournament's
@@ -933,7 +936,8 @@ server/            the Flask server by mode: core.py (app, visitors, storage), r
                    draft.py, auction.py, rooms.py (two players), careers.py, saved.py, usage.py (the hosted site's counts)
 webui/             the page: index.html, style.css, one script per screen (base, home, setup, draft, run, results,
                    matchcentre, stats, builder, app) and per room (captain, auction, career, two players),
-                   teams.js (team colours, badges); hawkeye.js (draws from the ball-tracking tables in
+                   teams.js (team colours, badges); matchday.js / .css (the stadium behind the pages, loaders, milestones, confetti;
+                   its pictures are in ground/); hawkeye.js (draws from the ball-tracking tables in
                    hawkeye_data.js: lengths, lines, speeds, wagon wheels); shotcharts.js (the match centre's wagon
                    wheel and pitch map, drawn from each innings' deliveries and the tracking tables); ballphys.js (ball flight, bounce, roll, pitches, running and
                    fielding), bat3d.js (the 3D batting view, Play shots, its replays and nets, and
@@ -999,6 +1003,8 @@ tests/             engine, tournament, mode and server tests; run_all.py runs th
 - [x] UI simplification phase 6: Key moments match length (the engine's `until: "key"` pause plays on between
       the first over, the 6 balls after a wicket and the last 3 overs; a summary line after each stretch) and
       three coach marks in the first captained match, plus one on the bowler sheet
+- [x] Match-day look: the stadium behind home, set-up and results, cricket loaders, a mown 2D field, milestones,
+      partnership and last overs on the live screen (docs/ui_match_day.md)
 - [x] First-visit tips on every screen (home, pre-match, setup, Two players and the room, draft and auction rooms,
       results, career, team builder) and a fourth match tip on *More*; Skip tips turns all off, Show tips again
       (home or More) resets them, per browser

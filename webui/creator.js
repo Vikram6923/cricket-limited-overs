@@ -14,7 +14,7 @@ async function openLook(p) {
   Object.assign(LOOK, {id: p.id, team: p.team || '', made: null, rec: null});
   $('lk-name').textContent = p.name;
   $('lk-team').textContent = p.team ? dn(p.team) : '';
-  $('lk-form').innerHTML = '<div class="muted">Loading…</div>';
+  $('lk-form').innerHTML = '<div class="md-wait" role="status">Loading…</div>';
   $('lk-msg').textContent = '';
   let d;
   try { d = await api('/api/look/' + encodeURIComponent(p.id) + '?fmt=' + ($('b-fmt') ? $('b-fmt').value : 't20')); }

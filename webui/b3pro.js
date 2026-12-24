@@ -65,6 +65,9 @@ const B3PRO = (() => {
       }
       collar.setIndex(keep);
       const uniform=combine(T,parts.uniform,collar);
+      // White leather, not a white light: under the floodlights pure white shoes burned out and glowed.
+      const at=uniform.attributes.position, tone=uniform.attributes.color.array;
+      for(let i=0;i<at.count;i++) if(at.getY(i)<.13) for(let k=3*i;k<3*i+3;k++) tone[k]*=.72;
       const striker=combine(T,uniform,extra.gloves);
       const helmet=combine(T,parts.helmet,extra.helmet);
       Object.assign(parts,{uniform,striker,helmet,pad:extra.pad});
@@ -75,7 +78,7 @@ const B3PRO = (() => {
     const dn = new Int8Array(h.count*4);
     for(let i=0;i<h.count;i++) for(let k=0;k<3;k++) dn[4*i+k]=normals[3*i+k];
     data = {T, parts, count:h.vertices, morph:{vi,d,dn,step:0.00001},
-      mat:new T.MeshStandardMaterial({vertexColors:true,roughness:0.57,side:T.DoubleSide})};
+      mat:new T.MeshStandardMaterial({vertexColors:true,roughness:0.82,side:T.DoubleSide})};
     // the shirt bends with the body and the pads don't: with one material for both, three.js checked its shader anew
     // each time it went from one to the other, on every frame
     data.skin=data.mat.clone();

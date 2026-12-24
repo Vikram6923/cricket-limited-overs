@@ -171,10 +171,9 @@ function liveState(q) {
   $('cap-cards').innerHTML = cardsHTML(q);
   if (q.kind === 'wait') return;              // two players, the other side choosing: this over stays as it was
   let balls = q.this_over;
-  if (!balls || q.unit === 'over') {          // a Test's bars come before an over: show the one just bowled                               // between balls: the over so far, from the balls just shown
-    const evs = (q.since || []).filter(e => e.innings === s.innings), last = evs[evs.length - 1];
-    balls = last ? evs.filter(e => e.over === last.over).map(e => e.sym) : [];
-  }
+  // between overs, and before a Test's (its bars come before an over): the whole of the over just bowled, not only
+  // the balls since the last question, which begin where he chose to sim the rest
+  if (!balls || q.unit === 'over') balls = s.over_balls || [];
   const legal = balls.filter(b => !/wd|nb/.test(b)).length;
   $('cap-over').innerHTML = balls.map((b, i) => i === balls.length - 1 && (q.since || []).length
     ? chip(b, true).replace('class="ball', 'class="ball pop') : chip(b, true)).join('')
@@ -187,7 +186,10 @@ function liveState(q) {
     if (CAP.striker && CAP.striker !== q.striker.id) say.push(`<b>${esc(sur(q.striker.name))}</b> on strike: ${BAT_WORD[q.striker.bars]}`);
     CAP.striker = q.striker.id;
   }
-  if (say.length) liveToast(say.join('<br>'), lb ? (lb.bowled ? 3200 : 1800) : 1100);
+  MD.title(s); $('cap-inn').innerHTML = MD.innings(s);
+  const mile = MD.milestone(s);                         // (the 3D view has its own cards for these)
+  if (mile && !b3PrefOf(q)) liveToast(mile, 2600);
+  else if (say.length) liveToast(say.join('<br>'), lb ? (lb.bowled ? 3200 : 1800) : 1100);
   if (q.kind !== 'ball') $('cap-bars').innerHTML = '';
 }
 function liveToast(html, ms = 1100) {
@@ -762,8 +764,8 @@ function b3Ready(q) {
     if (CAP.q === q) { main.disabled = false; focusDecision(); }
   });
 }
-/* a 3D ball is at the bat with no result yet, and it was sent within the last half second (then the usual pace) */
-const b3Waiting = () => !mpOn() && !!CAP.b3 && CAP.b3.st === 'wait' && Date.now() - CAP.sentAt < 500;
+/* a 3D ball is at the bat with no result yet, and it was sent within the last second or so (then the usual pace) */
+const b3Waiting = () => !mpOn() && !!CAP.b3 && CAP.b3.st === 'wait' && Date.now() - CAP.sentAt < 1200;
 /* what this shot makes of the coming ball, from the results the engine worked out beforehand for every shot (the
    question's `ready`; engine/match.py: ready_balls, ready_key, and ballmodel.py: q_step, which this follows): the
    same dice roll the ball when the shot arrives, so it is the ball that will be scored. Null: wait for the server. */

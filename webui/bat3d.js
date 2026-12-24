@@ -559,7 +559,7 @@ const BAT3D = (() => {
     const bc = L && L.hair ? '#' + new T.Color(L.hair).multiplyScalar(0.8).getHexString() : '#17120e';
     const skin = beard ? paintMat(skin0, BEARD_FS, {kAccent: {value: new T.Color(bc)}, kText: {value: new T.Color(beard, 0, 0)}, kTex: {value: null}},
       'beard|' + skin0.uuid + beard + bc) : skin0;
-    const cloth = mat(shirt), legs = mat(opt.legs || shirt), shoe = mat('#f2f2f2', {roughness: 0.55});
+    const cloth = mat(shirt), legs = mat(opt.legs || shirt), shoe = mat('#dcdcda', {roughness: 0.85});
     const put = (parent, gm, m, x, y, z) => { const o = new T.Mesh(gm, m); o.position.set(x, y, z); o.castShadow = true; parent.add(o); return o; };
     // the body (b3body.js: dress), coloured for the kit; the shaped figure's own parts only without it
     // trousers in the team's colour a shade darker than the shirt, so the kit does not read as one piece
@@ -631,7 +631,7 @@ const BAT3D = (() => {
     // left for a right-hander. A white moulded plate with dark straps, skinned to the body's forearm.
     const side = opt.armSide || ((L && L.bat_style) === 'left' ? 'r' : 'l');
     if (body && GV.arm_guard === 'std' && opt.pads && !opt.keeper && GEAR && GEAR['arm_guard_' + side]) {
-      for (const [k, m] of [['', mat('#f2f2f0', {roughness: 0.35, clearcoat: 0.5, clearcoatRoughness: 0.3})], ['_strap', mat('#24272d', {roughness: 0.85})]]) {
+      for (const [k, m] of [['', mat('#e9e9e6', {roughness: 0.6})], ['_strap', mat('#24272d', {roughness: 0.85})]]) {
         const sm = new T.SkinnedMesh(B3BODY.fitGear(f, GEAR['arm_guard_' + side + k]), m);
         sm.bind(f.body.mesh.skeleton, new T.Matrix4());
         sm.castShadow = true; B3BODY.cullRound(sm);
@@ -685,8 +685,8 @@ const BAT3D = (() => {
       // a batting helmet: the shell over the crown and down the back of the head, tilted so its front edge is above
       // the eyes; ear guards down to the jaw; the peak over the eyes; a grille of three bars in front of the face
       // (eyes, mouth, chin) with a bar down the middle and one each side into the ear guards
-      const hm = mat(opt.helmet, {roughness: 0.4, clearcoat: 0.8, clearcoatRoughness: 0.12, side: T.DoubleSide}), metal = GV.helmet === 'black'
-        ? mat('#26282c', {roughness: 0.45, metalness: 0.3}) : mat('#9aa3ad', {roughness: 0.3, metalness: 0.7});   // a black grille or steel
+      const hm = mat(opt.helmet, {roughness: 0.72, side: T.DoubleSide}), metal = GV.helmet === 'black'
+        ? mat('#26282c', {roughness: 0.6, metalness: 0.2}) : mat('#8b939c', {roughness: 0.5, metalness: 0.55});   // a black grille or steel
       // the shell and ear guards a little bigger on a bigger head (B3BODY.headFit), so the scalp stays inside
       const k = body ? Math.max(1, B3BODY.headFit(f, [0, 0.005, -0.008], [0.118 * 0.93, 0.118 * 0.92, 0.118]) * 1.02) : 1;
       if (GEAR) {
@@ -774,7 +774,7 @@ const BAT3D = (() => {
     if (MAT.flood) return MAT.flood;
     const t = canvasTex(32, 128, (c, w, h) => {
       const gy = c.createLinearGradient(0, h, 0, 0);
-      gy.addColorStop(0, 'rgba(0,0,0,1)'); gy.addColorStop(0.35, 'rgba(0,0,0,0.55)'); gy.addColorStop(1, 'rgba(0,0,0,0)');
+      gy.addColorStop(0, 'rgba(0,0,0,0)'); gy.addColorStop(0.07, 'rgba(0,0,0,1)'); gy.addColorStop(0.35, 'rgba(0,0,0,0.55)'); gy.addColorStop(1, 'rgba(0,0,0,0)');
       c.fillStyle = gy; c.fillRect(0, 0, w, h);
       c.globalCompositeOperation = 'destination-in';
       const gx = c.createLinearGradient(0, 0, w, 0);
@@ -1576,8 +1576,9 @@ const BAT3D = (() => {
     const SZ = SCREEN.z, scrSteel = mat('#b9bfc8', {roughness: 0.45, metalness: 0.5});
     const screenF = new T.MeshStandardMaterial({color: '#ffffff', roughness: 0.9, map: screenTex(false)});
     screenF.userData.paint = white => {
-      if (!!screenF.userData.white === white) return;
+      if (!!screenF.userData.white === white) return false;
       const old = screenF.map; screenF.map = screenTex(white); screenF.userData.white = white; old.dispose();
+      return true;
     };
     // its face, and all the steel (its back too) in one piece
     const screenM = new T.Mesh(new T.PlaneGeometry(15, 6.5), screenF);
@@ -1592,7 +1593,7 @@ const BAT3D = (() => {
     ballM.castShadow = true; scene.add(ballM);
     const ballSh = new T.Mesh(new T.CircleGeometry(0.075, 16), new T.MeshBasicMaterial({color: 0, transparent: true, opacity: 0.4, depthWrite: false}));
     ballSh.rotation.x = -Math.PI / 2; scene.add(ballSh);
-    const puff = new T.Mesh(new T.CircleGeometry(0.16, 16), new T.MeshBasicMaterial({color: '#e9dcae', transparent: true, opacity: 0, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4}));
+    const puff = new T.Mesh(new T.PlaneGeometry(0.4, 0.4), new T.MeshBasicMaterial({color: '#d8c79a', map: puffTex(), transparent: true, opacity: 0, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4}));
     puff.rotation.x = -Math.PI / 2; puff.position.y = 0.008; scene.add(puff);
     // dust kicked up where the ball lands (a few specks thrown up and out), and the marks it leaves for the over
     const dustG = new T.BufferGeometry(); dustG.setAttribute('position', new T.BufferAttribute(new Float32Array(3 * 18), 3));
@@ -2024,7 +2025,8 @@ const BAT3D = (() => {
       if (n !== S.night) { S.night = n; applyNight(); }
     }
     S.lightKey = key;
-    S.screenF.userData.paint(test && !st.day_night);
+    // the stands behind are a picture kept while the camera stands still: taken again with the screen's new colour
+    if (S.screenF.userData.paint(test && !st.day_night)) S.plate.invalidate();
   }
   function setNight(on) {
     lsPut(NIGHT_KEY, on ? 1 : 0);
@@ -2903,7 +2905,7 @@ const BAT3D = (() => {
     const x = clamp(50 + 50 * (S.realT - (S.runup - REL_LEAD)) / REL_SPAN, 0, 100);
     S.wrap.querySelector('.b3-rel-dot').style.left = `${x}%`;
   }
-  function release(ts) {
+  function release(ts, settle = true) {
     if (S.relTap !== null || S.bowled) return;
     const t = Math.max(0, (ts - S.runStart) / 1000);           // Use the event timestamp even if rendering dropped a frame.
     const e = relErr(t, S.runup, relW());
@@ -2913,6 +2915,7 @@ const BAT3D = (() => {
     el.querySelector('.b3-rel-w').textContent = relWord(e);
     el.classList.add('done');
     SND.wake();
+    if (settle) settleBall();
   }
   /* the bowling controls (plan 3.2): Normal (the marker and a tap) or Swipe (one swipe as he runs in) */
   const CTL_KEY = 'lo.bowlctl';
@@ -2933,28 +2936,38 @@ const BAT3D = (() => {
     const r = B3BALL.swipeBall(pts, {H: S.canvas.clientHeight, hand: S.d.hand, spin: S.d.spin, kind: S.aim.kind, kinds: S.kinds});
     if (!r.ok) { flashHint('Swipe up the screen, towards the batter'); return; }
     S.swipeRes = r;
-    release(ts);
+    release(ts, false);
     if (S.relTap !== null && r.pen > 0) S.relTap += (S.relTap < 0 ? -1 : 1) * r.pen;
+    settleBall();
     const len = r.aim.y < 0.25 ? 'Full toss' : LEN_WORD[HK.word(r.aim.y, S.d.spin, B3BALL.bowlerOf(S.q).pace)];
     S.wrap.querySelector('.b3-rel-w').textContent = `${BALLS[r.kind] || r.kind}, ${len.toLowerCase()} · ${relWord(S.relTap)}${r.pen >= 0.3 ? ', wobbly' : ''}`;
   }
-  /* he lets it go: the ball drawn from his aim and release, the batter's ball made from it, and sent */
-  function letGo() {
+  /* the ball, drawn from his aim and release, and sent: once he has tapped (about 0.3 s before it leaves the hand)
+     nothing about it changes any more. Sent only as it left the hand, a fast ball gave the engine 0.2 s to answer
+     before the batter had to start his stroke, and slowed in the air when it took longer. */
+  function settleBall() {
+    if (S.settled) return;
     const q = S.q, sw = S.swipeRes, e = S.relTap === null ? null : S.relTap;
     const a = sw ? {...sw.aim, kind: sw.kind} : S.aim;               // (swiped: where the swipe put it)
     const bowled = bowlBall(q, {kind: a.kind, aim: {y: a.y, line: a.line}, e, level: levelOf(), conf: confK()});
     const started = performance.now();
     const d = makeDelivery(q, bowled);
     S.releaseMs = performance.now() - started;
+    S.settled = {d, bowled};
+    S.bowledRec = B3BALL.bowledRecord(d, bowled);            // what the engine is told
+    if (S.onBall) S.onBall(S.bowledRec);
+  }
+  /* he lets it go */
+  function letGo() {
+    settleBall();
+    const {d, bowled} = S.settled;
     S.d = d; S.bowled = bowled; S.waitFrom = 0;
     if (S.aidOn && d.bounce) S.aid.position.set(d.bounce.p[0], 0.01, d.bounce.p[2]);
     S.aid.visible = !!(S.aidOn && d.bounce);
     S.bowlD.rel.set(...d.path[0].p);
     if (S.relTap === null) { S.wrap.querySelector('.b3-rel-w').textContent = relWord(null); S.wrap.querySelector('.b3-rel').classList.add('done'); }
     setTimeout(() => { if (S && S.mode === 'bowl' && !S.flow.is('runup')) relShow(false); }, 900);
-    const rec = B3BALL.bowledRecord(d, bowled);              // what the engine is told
-    S.bowledRec = rec;
-    if (S.onBall) S.onBall(rec);
+    if (S.res && !S.shot) cpuPlay(S.res);                    // (the answer was here before the ball left his hand)
   }
   /* the engine's ball, shown by the computer's batter (b3cpu.js): the stroke, when he swings (in timing windows from
      the moment), where it met the bat; the rest as played() does it for the person's swipe */
@@ -3518,10 +3531,22 @@ const BAT3D = (() => {
       S.dustV.push([(v[0] / sp) * U(r, 0.5, 1.6) * power + U(r, -0.6, 0.6), U(r, 0.4, 1.4) * power, (v[2] / sp) * U(r, 0.5, 1.6) * power + U(r, -0.5, 0.5)]);
     }
     S.dust.userData.spots.needsUpdate = true; S.dustT = 0; S.dust.material.opacity = 0.8;
+    S.puff.position.set(p[0], 0.008, p[2]);
+  }
+  function dustOff() { S.dustT = undefined; S.dust.material.opacity = S.puff.material.opacity = 0; }
+  /* a soft round haze */
+  function puffTex() {
+    return canvasTex(64, 64, (c, w, h) => {
+      const g = c.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2);
+      g.addColorStop(0, 'rgba(255,255,255,0.8)'); g.addColorStop(0.5, 'rgba(255,255,255,0.35)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+      c.fillStyle = g; c.fillRect(0, 0, w, h);
+    });
   }
   function dustStep(dt) {
     if (S.dustT === undefined || S.dustT > 0.7) return;
     S.dustT += dt;
+    // the haze on the ground under it: on the dust's own clock, so it is gone too when the bat meets the ball first
+    S.puff.material.opacity = 0.4 * Math.max(0, 1 - S.dustT / 0.6); S.puff.scale.setScalar(1 + 3 * S.dustT);
     const a = S.dust.userData.at;
     for (let i = 0, o = 0; o < a.length; i++, o += 4) {
       const v = S.dustV[i]; v[1] -= 3 * dt;
@@ -3547,7 +3572,7 @@ const BAT3D = (() => {
     if (!S.lastHk && S.onReview) S.onReview(null);
     const d = makeDelivery(q);                              // (bowling: a stand-in until he lets it go: the bowler's run, the field)
     S.q = q; S.d = d; S.shot = null; S.fw = null; feetShow(null); S.flow.go('ready'); S.res = null; S.batRun = false; S.ptrT = null;
-    S.bowled = null; S.relTap = null; S.onBall = null;
+    S.bowled = S.settled = null; S.relTap = null; S.onBall = null;
     S.runup = d.spin ? 1.05 : 1.5;
     cancelAnimationFrame(S.raf);
     // a rain break since the last ball of this match (the page's list of them grew): the shower, once
@@ -3681,7 +3706,7 @@ const BAT3D = (() => {
     if (!S || S.q !== q || S.st !== 'ready') throw new Error('The delivery changed. Please try again.');
     const send = data => { S.sentAt = performance.now(); onShot(data); };
     S.onShot = S.mode === 'bowl' ? null : send; S.onBall = S.mode === 'bowl' ? send : null;
-    S.shot = null; S.fw = null; feetShow(null); S.res = null; S.post = null; S.relTap = null; S.bowled = null; S.swipeRes = null; S.bswp = null;
+    S.shot = null; S.fw = null; feetShow(null); S.res = null; S.post = null; S.relTap = null; S.bowled = S.settled = null; S.swipeRes = null; S.bswp = null;
     if (S.mode === 'bowl') relShow(true);
     S.runup = S.bowlD.runup = B3BODY.runupTime(S.bowlD);
     S.fxT = []; S.counters = {calls:0, triangles:0};
@@ -3832,7 +3857,6 @@ const BAT3D = (() => {
       const s = BP.at(d.path, S.simT);
       placeBall(s.p, S.simT);
       const b = d.bounce;
-      if (b && S.simT >= b.t && S.simT - b.t < 0.6) { S.puff.position.set(b.p[0], 0.008, b.p[2]); S.puff.material.opacity = 0.7 * (1 - (S.simT - b.t) / 0.6); S.puff.scale.setScalar(1 + 3 * (S.simT - b.t)); }
       // the bounce: heard, a puff of dust, a mark left on the pitch (reading the length: section 9.2)
       if (b && !S.bounced && S.simT >= b.t) {
         S.bounced = true;
@@ -6753,7 +6777,7 @@ const BAT3D = (() => {
     talkExpert();
     for (const [f, p, r] of S.at0 || []) { f.g.position.copy(p); f.g.rotation.copy(r); f.ph = 0; f.moving = false; f.running = null; }
     resetWickets();
-    zingOff();
+    zingOff(); dustOff();
     for (const ev of P.events) ev.rp = false;
     S.trailPts = []; S.trailOn = 0; S.trailPrev = null; S.trail.visible = false;
     S.batRun = false; S.lastBall = null; S.ballM.visible = S.ballSh.visible = true; S.outLook = null;   // he watches the ball again in the replay
