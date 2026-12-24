@@ -3,6 +3,7 @@ every mode uses: the page itself, the catalogue, saved teams, starting a run, it
 from __future__ import annotations
 
 from .core import *  # noqa: F401,F403
+from . import usage
 from engine.conditions import venue_key
 from engine.season_book import SeasonBook
 from engine.test_series import home_grounds as test_grounds
@@ -25,6 +26,16 @@ class Job:
         self.winners: list = []                 # winner of each finished match (None: tie / no result)
         self.room: dict | None = None           # two players: the room the match belongs to
         self.career: str | None = None          # a career's season: the career's folder name (career_running)
+        self.usage: int | None = None           # --public: its row in the usage database (usage.py)
+        self.called = False                     # a person has made a decision in the match being played ...
+        self.captained = 0                      # ... and in how many of the finished ones
+
+    def answer(self, c: WaitingController, p: dict) -> bool:
+        """A person's answer {id, choice, auto, skip} to controller c's open question."""
+        q = c.pending
+        if q and q.get("kind") != "result" and not p.get("skip"):     # not "next match" or "simulate the rest"
+            self.called = True
+        return c.answer(int(p.get("id") or 0), p.get("choice"), p.get("auto"), p.get("skip"))
 
     def to_dict(self) -> dict:
         d = {"status": self.status, "title": self.title, "done": self.done, "total": self.total,
@@ -100,9 +111,12 @@ def league_test_grounds(league: str, teams: list[dict], specs: list[dict]) -> di
 def _run(job: Job, params: dict, v: Visitor) -> None:
     """The run in a background thread, for visitor v (two players: the host). The results go to v's last run
     (two players: to everyone in the room)."""
+    usage.run_started(job, params, v)
     try:
         def on_match(card):
             job.done += 1
+            job.captained += job.called
+            job.called = False
             job.winners.append(card["result"].get("winner"))
             if book:
                 book.add(card)
@@ -275,6 +289,7 @@ def _run(job: Job, params: dict, v: Visitor) -> None:
         job.status, job.error, job.detail = "error", friendly_error(e), traceback.format_exc()
     finally:
         job.finished = time.time()
+        usage.run_finished(job)
 
 
 # ------------------------------------------------------------------------------------------------ routes
@@ -676,7 +691,7 @@ def api_decide():
     c = job.controller if job and job.status == "running" else None
     if not c:
         return jsonify(error="No match is waiting for a decision."), 409
-    if not c.answer(int(p.get("id") or 0), p.get("choice"), p.get("auto"), p.get("skip")):
+    if not job.answer(c, p):
         return jsonify(error="That decision has already been made."), 409
     return jsonify(ok=True)
 

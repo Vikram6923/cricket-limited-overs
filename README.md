@@ -420,6 +420,12 @@ send to the other player. Without `--public` nothing changes: one user, the fold
 - **Housekeeping:** a run nobody has looked at for 15 minutes is stopped, idle rooms close after 3 hours, and a
   visitor's folder is deleted 30 days after their last visit. Each visitor keeps up to 100 teams, 30 saved runs and
   10 careers.
+- **Usage:** the site counts the browsers that open it (device, system, country), the days they came, and the matches
+  simulated and captained, in `results/usage.db`. Unlike visitors' folders this is never deleted. Set
+  `STATS_PASSWORD` (a long one of your own, not the friends' password) and open `/stats` to see the totals; the button
+  there leaves your own browsers out. No names, cookies or IP addresses are kept: different IP addresses are counted
+  by a keyed hash (the key is `results/usage.key`; don't give it away with the database). Countries come from
+  Cloudflare's `CF-IPCountry` header. The first start also counts what is still in the visitors' folders.
 - **One process only.** Runs in progress live in memory, so don't run several copies behind a load balancer, and
   don't use hosts that pause or multiply the app between requests (serverless platforms such as Cloud Run or
   Vercel).
@@ -436,7 +442,7 @@ SITE_PASSWORD='choose-one' docker compose up -d --build
 (or put `SITE_PASSWORD=...` in a `.env` file next to `docker-compose.yml`; git ignores it). This runs it as an
 unprivileged user in one container, reachable only from that computer on
 `http://127.0.0.1:5070`, with a 768 MB memory cap and the visitors' folders in a Docker volume (they survive
-restarts and upgrades). To put it on the internet, point a
+restarts and upgrades). `STATS_PASSWORD` goes in the same `.env`. To put it on the internet, point a
 [Cloudflare Tunnel](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/) at
 it: give it its own hostname (e.g. `cricket.example.com`), not a path under another site, because the page calls
 `/api/...` from the root. In the tunnel's `config.yml`, before the final 404 rule:
@@ -448,6 +454,21 @@ it: give it its own hostname (e.g. `cricket.example.com`), not a path under anot
 
 then `cloudflared tunnel route dns <tunnel> cricket.example.com` and restart cloudflared. To upgrade:
 `git pull && docker compose up -d --build`.
+
+**Moving to another server.** Everything worth keeping is in the volume. Keep the hostname: visitors' cookies belong
+to it, and without them they lose their saved runs and careers. Clone into a folder of the same name (it names the
+volume), copy `.env`, stop the old container and pack the volume; then on the new server make the empty volume, unpack
+into it (this keeps the dates, which decide when a folder is deleted, and the owner), start, and point the tunnel there:
+
+```bash
+docker compose stop          # old server, as root, in the project's folder
+tar czf cricket.tgz -C "$(docker volume inspect -f '{{.Mountpoint}}' cricket_cricket-results)" .
+docker compose up --no-start --build          # new server, with cricket.tgz copied there
+tar xzpf cricket.tgz --numeric-owner -C "$(docker volume inspect -f '{{.Mountpoint}}' cricket_cricket-results)"
+docker compose up -d
+```
+
+The same `tar czf` line, without the stop, is a backup.
 
 **Without a server:** run `python web_ui.py --public --host 127.0.0.1` on your computer and
 `cloudflared tunnel --url http://localhost:5070`, which prints a temporary `https://….trycloudflare.com` link. It
@@ -849,6 +870,7 @@ python tests/test_ready.py             # the ball worked out in the run-up for e
 python tests/test_ballphys.py          # the 3D view's ball physics against published numbers (swing, bounce, spin, pitches, running), where the bat met the ball, its people (IK, no skating feet, the bowler's release) and the tracking tables (lengths, speeds, wagon wheel) and the strokes picked for a ball and a swipe; matches the page's copy
 python tests/test_regressions.py       # the winning run, no-ball before wide, knockout tie-breaks, team saves, one answer per question
 python tests/test_show.py              # the 3D view's score bar and cards against the scorecards of whole matches
+python tests/test_usage.py             # the hosted site's usage counts: who is counted, matches captained, the owner's page
 python tests/test_live_play.py         # the live 3D screen without a GPU: ball numbering, timing taps, quality steps, quick start
 python tests/test_arms.py              # 3D poses: no arm inside the chest or the shoulders, in strokes, stances and fielding
 python tests/test_season_book.py       # the players' numbers so far in a series, season or career
@@ -902,7 +924,7 @@ engine/            match engine (library)
   fit/             scripts that learn the engine's tables from Cricsheet
 web_ui.py          starts the browser UI's server (--lan, --public, --jobs N: processes for league matches)
 server/            the Flask server by mode: core.py (app, visitors, storage), runs.py (the job that plays a run),
-                   draft.py, auction.py, rooms.py (two players), careers.py, saved.py
+                   draft.py, auction.py, rooms.py (two players), careers.py, saved.py, usage.py (the hosted site's counts)
 webui/             the page: index.html, style.css, one script per screen (base, home, setup, draft, run, results,
                    matchcentre, stats, builder, app) and per room (captain, auction, career, two players),
                    teams.js (team colours, badges); hawkeye.js (draws from the ball-tracking tables in
