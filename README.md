@@ -156,7 +156,7 @@ on a phone too. Modes:
     innings or a session, the over after a wicket, the new ball, the last hour), the next wicket, or the end of
     the session, the day or the innings. Your calls: the toss and the XI; **declare** (asked at the start of a
     session once real captains would, whenever the computer's captain would, and from a Declare button beside
-    the bars); **the follow-on**; **the new ball**; the bowler at each change (with a Change bowler button in
+    the bars or under More, after any ball when you play ball by ball); **the follow-on**; **the new ball**; the bowler at each change (with a Change bowler button in
     between); the next batter and **the nightwatchman**. Declarations and the follow-on show the chances either
     way from the win / draw / loss table. In a Test the batting bars trade time, not runs: over 60 Tests each,
     India scored 2.98 an over at bar 1 and 4.21 at bar 9 with 29 to 31 runs a wicket throughout. Your bowlers

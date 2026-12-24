@@ -575,6 +575,7 @@ function qBall(q) {
   if (b3On(q)) b3Ready(q);
   $('cap-over-btn').textContent = test ? 'Sim session' : 'Sim over';
   $('cap-over-btn').onclick = () => send(test ? 'session' : 'over');
+  $('cap-sim-ses').onclick = () => { closeSheet(); send('session'); };
   $('cap-sim-day').onclick = () => { closeSheet(); send('day'); };
   // he was playing the balls of this Test: a new innings (or the play after a day skipped) goes on ball by ball
   if (test && q.can_play && CAP.testBalls === q.match_key && b3PrefOf(q) && !B3_FAILED) { send('balls'); return; }
@@ -917,12 +918,14 @@ function moreSheet() {
   const ball = CAP.q && CAP.q.kind === 'ball' && CAP.qid === CAP.q.id;
   $('cap-sim-wkt').style.display = ball ? '' : 'none';
   // over the full screen the page's own buttons are out of reach: the ones that apply now, first
-  const acts = !ball || !BAT3D.isFull() ? [] : ['cap-over-btn', 'cap-declare', 'cap-change', ...(CAP.q.by_ball ? ['cap-b3'] : [])].filter(id => $(id));
+  // (Declare in every view: the chip beside the bars is easily missed)
+  const full = BAT3D.isFull(), test = capTest(CAP.q);
+  const acts = !ball ? [] : [...(full && !(test && !CAP.q.by_ball) ? ['cap-over-btn'] : []), 'cap-declare',
+    ...(full ? ['cap-change', ...(CAP.q.by_ball ? ['cap-b3'] : [])] : [])].filter(id => $(id));
   $('cap-more-acts').hidden = !acts.length;
   $('cap-more-acts').innerHTML = acts.map(id => `<button class="btn sec" data-act="${id}">${id === 'cap-b3' ? 'Over by over, from the next over' : esc($(id).textContent)}</button>`).join('');
   $('cap-more-acts').querySelectorAll('button').forEach(b => b.onclick = () => { closeSheet(); $(b.dataset.act).click(); });
-  const test = capTest(CAP.q);
-  $('cap-sim-day').style.display = ball && test ? '' : 'none';
+  $('cap-sim-ses').style.display = $('cap-sim-day').style.display = ball && test ? '' : 'none';
   $('cap-more').querySelector('.cap-len [data-l=all]').textContent = test && !CAP.q.by_ball ? 'Every over' : 'Every ball';
   $('cap-more').querySelector('.cap-len [data-l=key]').title = test
     ? 'You play the first over of an innings and a session, the over after a wicket, the new ball and the last hour'

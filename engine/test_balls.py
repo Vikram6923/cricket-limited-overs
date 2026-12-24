@@ -119,8 +119,7 @@ class BallDesk:
         q.update({
             "ball": inn.legal % 6 + 1,
             "this_over": list(seq), "delivery_n": len(inn.ball_log),
-            # a declaration and a change of bowler come between overs
-            "can_declare": q["can_declare"] and first, "advice": q["advice"] if first else None,
+            # a change of bowler comes between overs; a side may declare after any ball (the bars question's own)
             "can_change": q["can_change"] and first, "by_ball": True,
             "field": [{"id": p.id, "name": p.name, "keeper": p is inn.bowl.keeper, "look": look(p)}
                       for p in inn.bowl.players if p is not bowler]})
@@ -134,7 +133,7 @@ class BallDesk:
             if not self.has(team) or self.asked_first.pop(team.name, None) or not self.ball_pause(team, inn):
                 continue
             ans = self.ask_ball(team, inn, bowler, seq, base)
-            if ans.get("declare") and team is inn.bat and not seq and inn.number < 4 and self.m.declare_on:
+            if ans.get("declare") and team is inn.bat and inn.number < 4 and self.m.declare_on:
                 adv = self.declare_advice(inn, self.m.clock.left, 2)
                 self.note(team, "declare", self.when(inn), "declare", "bat on",
                           self._delta(adv["declare"], adv["bat_on"]) if adv else None)

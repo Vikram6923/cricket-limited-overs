@@ -4,7 +4,7 @@
 
 Going down to the balls and leaving each to the computer plays the same Test; what is foretold for a shot is the ball
 the engine then books; a shot and a ball bowled by hand are booked as such and keep the laws; "over", "wicket" and
-"overs" play on as far as they say; a declaration at an over's first ball ends the innings there; a change of bowler
+"overs" play on as far as they say; a declaration, after any ball, ends the innings there; a change of bowler
 bowls the over; two people never get ball questions."""
 from __future__ import annotations
 
@@ -124,17 +124,42 @@ def test_playing_on():
     assert len(over) > 60 and all(x["ball"] == 1 for x in q)
 
 
-def test_declared_at_an_overs_first_ball():
+def test_declared_after_any_ball():
+    for at, seed in ((1, 2), (4, 2), (2, 5), (6, 7)):
+        def ball(q):
+            assert q["can_declare"] == (q["side"] == "bat" and q["state"]["innings"] < 4)
+            if q["side"] == "bat" and q["over"] == 12 and q["ball"] == at:
+                assert not q["can_declare"] or q["advice"]
+                return {"declare": True}
+            return None
+        p = Player("India", ball=ball)
+        card = play(seed, {"India": p})
+        check_card(card)
+        mine = [i for i in card["innings"] if i["team"] == "India" and i.get("declared")]
+        assert mine and all(i["balls"] == 66 + at - 1 and i["ended"] == "declared" for i in mine), (at, mine)
+        assert sum(e["kind"] == "declaration" for e in card["events"]) == len(
+            [i for i in card["innings"] if i.get("declared")])
+        shown = [(b["innings"], b["n"]) for b in p.log]
+        assert len(shown) == len(set(shown)), "a ball was shown twice"
+        assert [d for d in card["captaincy"]["India"] if d["kind"] == "declare" and d["you"] == "declare"]
+
+
+def test_declared_after_a_wide():
+    done = []
+
     def ball(q):
-        if q["side"] == "bat" and q["over"] == 12:
-            assert q["can_declare"] == (q["ball"] == 1 and q["state"]["innings"] < 4) or q["delivery_n"] % 6
+        if q["side"] == "bat" and q["can_declare"] and q["ball"] == 1 and q["this_over"] and not done:
+            done.append(q["over"])
             return {"declare": True}
         return None
-    p = Player("India", ball=ball)
-    card = play(2, {"India": p})
-    check_card(card)
-    mine = [i for i in card["innings"] if i["team"] == "India" and i.get("declared")]
-    assert mine and all(str(i["overs"]) in ("11", "11.0") for i in mine), [(i["overs"]) for i in mine]
+    for seed in range(12):
+        p = Player("India", ball=ball)
+        card = play(seed, {"India": p})
+        check_card(card)
+        if done:
+            assert any(i.get("declared") and i["balls"] == 6 * (done[0] - 1) for i in card["innings"])
+            return
+    raise AssertionError("no over began with a wide or a no-ball")
 
 
 def test_change_of_bowler():

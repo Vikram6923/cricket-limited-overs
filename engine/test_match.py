@@ -232,7 +232,8 @@ class TestInnings(HandBalls, Scorebook):
         return mult
 
     def play_over(self) -> bool:
-        """One over. True: nothing was bowled, the person declared at its first ball (engine/test_balls.py)."""
+        """One over. True: nothing was bowled, the person declared at its first ball (engine/test_balls.py; declared
+        after that, the over is closed where it stands)."""
         m = self.m
         n = len(self.overs)
         self.over_from = self.runs             # for the live score's runs off this over
@@ -269,7 +270,11 @@ class TestInnings(HandBalls, Scorebook):
             shot = bowled = None
             if desk:                                  # a person playing ball by ball: his shot, or the ball he bowls
                 if desk.ball_turn(self, bowler, seq, base):
-                    return True
+                    if not seq:
+                        return True
+                    self.declare_event()              # declared part-way: the over closes as it does when all out
+                    self.declared, self.ended, self.done = True, "declared", True
+                    break
                 shot, bowled = desk.shots.pop(self.bat.name, None), desk.balls.pop(self.bowl.name, None)
             striker = self.striker
             if desk:                                  # with the person's bars (5 and 5: nothing changes)
