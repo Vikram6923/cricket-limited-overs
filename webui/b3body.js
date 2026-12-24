@@ -173,10 +173,61 @@ const B3BODY = (() => {
   }
   const hasMove = name => !!MOVES[name];
   const moveTime = name => (MOVES[name] ? (MOVES[name].n - 1) / MOVES[name].fps : 0);
+  // Retarget a captured arm independently of the legs and mirror it when the
+  // player uses the opposite hand. The caller can align the hand to a prop or partner.
+  function gestureArm(f, name, t, side, weight, source = side, align = null, contact = 0, adjust = null) {
+    const M = MOVES[name];
+    if (!M || weight <= 0) return false;
+    const x = clamp(t * M.fps, 0, M.n - 1), i = Math.floor(x), j = Math.min(i + 1, M.n - 1), u = x - i;
+    const sample = key => {
+      const a = i * M.w + M.off[key + source], b = j * M.w + M.off[key + source], p = M.f;
+      return V((side === source ? 1 : -1) * lerp(p[a], p[b], u), lerp(p[a + 1], p[b + 1], u), lerp(p[a + 2], p[b + 2], u));
+    };
+    const shoulder = f['sh' + side], elbow = f['el' + side];
+    const q1 = shoulder.quaternion.clone(), q2 = elbow.quaternion.clone();
+    const hand = sample('h');
+    if (adjust) hand.add(adjust);
+    const to = f.spine.localToWorld(hand);
+    const pole = f.spine.localToWorld(sample('e')).sub(shoulder.getWorldPosition(V()).add(to).multiplyScalar(0.5));
+    if (align) to.lerp(align, contact);
+    ik2(shoulder, elbow, to, pole, L.upper, L.fore);
+    shoulder.quaternion.slerp(q1, 1 - weight);
+    elbow.quaternion.slerp(q2, 1 - weight);
+    return true;
+  }
   /* where the move's pelvis is at time t (its own frame, x and z) */
   function moveRoot(name, t, out = V()) {
     const M = MOVES[name], x = clamp(t * M.fps, 0, M.n - 1), i = Math.floor(x), a = x - i, j = Math.min(i + 1, M.n - 1), o = M.off.hip;
     return out.set(lerp(M.f[i * M.w + o], M.f[j * M.w + o], a), 0, lerp(M.f[i * M.w + o + 2], M.f[j * M.w + o + 2], a));
+  }
+
+  function moveFoot(name, t, side) {
+    const M = MOVES[name], x = clamp(t*M.fps,0,M.n-1), i = Math.floor(x), j = Math.min(i+1,M.n-1);
+    const at = M.off['a'+side], k = i*M.w+at, n = j*M.w+at, u = x-i;
+    return V(lerp(M.f[k],M.f[n],u),lerp(M.f[k+1],M.f[n+1],u),lerp(M.f[k+2],M.f[n+2],u))
+      .sub(moveRoot(name,t));
+  }
+
+  let diveRig;
+  function divePush(f, phase, weight) {
+    if (!hasMove('fieldDivePush') || weight<=0) return;
+    const d = diveRig ||= rig(), t = phase*moveTime('fieldDivePush');
+    play(d,'fieldDivePush',t,null,moveRoot('fieldDivePush',t));
+    for (const [side] of SIDES) for (const joint of ['hip','knee','ankle'])
+      f[joint+side].quaternion.slerp(d[joint+side].quaternion,weight);
+  }
+  // Both running clips travel forward throughout the loop and its overlap.
+  // Sample their poses by travelled metres, so subtracting the clip root in
+  // play() cancels the matching world travel during a recorded foot plant.
+  function runFrame(M, start, z) {
+    const at = i => M.f[i * M.w + M.off.hip + 2];
+    let lo = start, hi = M.n - 1;
+    while (hi - lo > 1) {
+      const i = (hi + lo) >> 1;
+      if (at(i) <= z) lo = i;
+      else hi = i;
+    }
+    return (lo + clamp((z - at(lo)) / Math.max(.001, at(hi) - at(lo)), 0, 1)) / M.fps;
   }
   const PV = {}, PQ = {};
   /* reach: {k: 'L' or 'R', to: a world point, w}: that hand is moved w of the way there (the bowler's, to the ball).
@@ -261,11 +312,15 @@ const B3BODY = (() => {
   // Absolute distance and time keep the strides identical on replay seeks.
   function fieldRun(f, elapsed, distance, remaining, stopping, short = false, turn = 0, batter = false) {
     if (!MOVES.fieldStart || !MOVES.fieldRun || !MOVES.fieldStop) return false;
-    const sample = (key, t) => play(f, key, t, null, moveRoot(key, t));
-    const mix = (key, t, w) => {
+    const sample = (key, t, lateral) => {
+      const shift = moveRoot(key, t);
+      if (lateral !== undefined) shift.x = lateral;
+      play(f, key, t, null, shift);
+    };
+    const mix = (key, t, w, lateral) => {
       if (w <= 0) return;
       if (w < 1) f.fieldPose = grab(f, f.fieldPose);
-      sample(key, t);
+      sample(key, t, lateral);
       if (w < 1) blend(f, f.fieldPose, w);
     };
     // The first strides build up to a running cycle. Cross-fade overlapping
@@ -276,16 +331,23 @@ const B3BODY = (() => {
       else sample('fieldStart', Math.min(1.06, 0.12 + elapsed * 1.42));
     }
     if (sprint > 0) {
-      // 09_01 returns to left support after 22 frames. Use actual travelled
-      // metres for cadence so braking doesn't leave the legs sprinting.
+      // Match the distance travelled in each capture, scaled to this rig.
       const controlled = short && MOVES.fieldApproach;
       const clip = controlled ? 'fieldApproach' : 'fieldRun';
-      const period = (controlled ? 22 : 19) / 30;
-      const phase = ((distance - 1.05) / (controlled ? 2.67 : 3.45) % 1) * period;
-      const start = 0.1, overlap = 0.15;
+      const M = MOVES[clip];
+      if (!M.runCycle) {
+        const first = Math.round(.1 * M.fps), last = first + (controlled ? 22 : 19);
+        const start = moveRoot(clip, first / M.fps), end = moveRoot(clip, last / M.fps);
+        M.runCycle = {first, last, start, end, overlap: moveRoot(clip, first / M.fps + .15).z - start.z};
+      }
+      const {first, last, start, end, overlap} = M.runCycle;
+      const length = end.z - start.z, phase = (distance - 1.05) / f.g.scale.z % length;
+      // Remove the clip's overall sideways drift but retain the small
+      // transfer of weight between the boots within each stride.
+      const lateral = (end.x - start.x) * phase / length;
       if (sprint < 1) f.startPose = grab(f, f.startPose);
-      sample(clip, start + phase);
-      if (phase < overlap) mix(clip, start + phase + period, 1 - smooth(phase / overlap));
+      sample(clip, runFrame(M, first, start.z + phase), start.x + lateral);
+      if (phase < overlap) mix(clip, runFrame(M, last, end.z + phase), 1 - smooth(phase / overlap), end.x + lateral);
       if (sprint < 1) blend(f, f.startPose, sprint);
     }
     if (stopping) {
@@ -309,6 +371,21 @@ const B3BODY = (() => {
     ik2(f['hip'+side],f['knee'+side],target,pole,L.thigh,L.shin);
     old.slerp(new T.Quaternion().setFromAxisAngle(V(0,1,0),yaw+sign*0.18), weight);
     ankle.quaternion.copy(ankle.parent.getWorldQuaternion(new T.Quaternion()).invert().multiply(old));
+  }
+
+  // A world-space support target survives changes in the figure's heading.
+  // Retain the sampled knee's bend direction and keep the sole level.
+  function pinFoot(f, side, contact, weight, heading) {
+    if (weight <= 0) return;
+    const hip = f['hip' + side], knee = f['knee' + side], ankle = f['ankle' + side];
+    const at = ankle.getWorldPosition(V()), root = hip.getWorldPosition(V());
+    const pole = knee.getWorldPosition(V()).sub(root.clone().lerp(at, .5));
+    const facing = ankle.getWorldQuaternion(new T.Quaternion());
+    const target = at.lerp(contact, weight);
+    ik2(hip, knee, target, pole, L.thigh, L.shin);
+    if (heading !== undefined)
+      facing.slerp(new T.Quaternion().setFromAxisAngle(V(0,1,0), heading), weight);
+    ankle.quaternion.copy(knee.getWorldQuaternion(new T.Quaternion()).invert().multiply(facing));
   }
 
   /* standing: crouch 0 (upright) to 1 (the keeper's squat), feet spread, hands: side, ready, up, front, keeper, kfront,
@@ -1748,6 +1825,6 @@ const B3BODY = (() => {
     }
   }
 
-  return {keepPose, easePose, init, rig, stroll, hairUp, fieldPoses, startPoses, fieldStand, work, ik2, solve, moves, hasMove, moveTime, moveRoot, bowlMove, bowlEvents, runupTime, play, grab, blend, stand, gait, fieldRun, fieldPlant, bowl, bowlerAt, fitBowler, batter, batHands, keeperHands, throwArm, fieldThrow, L, KIND, model, look, kit, dress, reshape, wear, grip, headGroup, capHair, headFit, stature, joints, fitGear, facial, undress, cullRound, detail};
+  return {keepPose, easePose, init, rig, stroll, hairUp, fieldPoses, startPoses, fieldStand, work, ik2, solve, moves, hasMove, moveTime, gestureArm, moveRoot, moveFoot, divePush, bowlMove, bowlEvents, runupTime, play, grab, blend, stand, gait, fieldRun, fieldPlant, pinFoot, bowl, bowlerAt, fitBowler, batter, batHands, keeperHands, throwArm, fieldThrow, L, KIND, model, look, kit, dress, reshape, wear, grip, headGroup, capHair, headFit, stature, joints, fitGear, facial, undress, cullRound, detail};
 })();
 if (typeof module !== 'undefined') module.exports = B3BODY;

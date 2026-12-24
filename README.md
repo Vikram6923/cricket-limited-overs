@@ -313,12 +313,17 @@ on a phone too. Modes:
     if he made none), and each over ends with a summary. The 2D field shows the cards too. Now and then a small
     panel shows the chase, the partnership, the bowlers or, in a series, league or career, the season so far
     ("412 runs this season"). A round map shows where the fielders are.
-  - **Celebrations** in the 3D view: the picture cuts to the players for a fifty (bat raised), a hundred (helmet off,
-    in one of four ways, the partner's arm round him), a 50 or 100 partnership (gloves, then both bats up), five wickets (the ball held up), a
-    hat-trick and the win. A tap moves on; a switch turns the shots off. See
+  - **Celebrations** in the 3D view: the picture cuts to the players for a fifty (bat raised, a glove touch), a hundred (helmet
+    off, bat and helmet raised to the stands, his partner's pat on the shoulder), a 50 or 100 partnership (gloves, then
+    both bats up), five wickets (the ball held up to both sides, the others clapping), a hat-trick and the win. During
+    play the bowler, keeper and close fielders appeal, the batters acknowledge each other after a run, and a fielder
+    beaten to the rope shows it. A tap moves on; a switch turns the shots off. See
     [docs/celebrations.md](docs/celebrations.md). A rain break brings a shower over the ground before play goes on.
   - **The ground**: a painted wall with its rail and gates under the stands, boundary boards that stay readable
     under lights, and sun shadows for every player by day, on phones' Fast graphics too. At night the crowd shows under the lights. See [docs/bowling_plan.md](docs/bowling_plan.md).
+  - **Running and fielding** in the 3D view: feet stay planted as batters brake and turn at the crease and as the keeper
+    moves across, a run-out is a quick pick-up and throw at every length of run, and a batter who is out walks off
+    from the shot he played.
     How the players' movement was checked against films is in [docs/movement_checks.md](docs/movement_checks.md), how fast
     the view is, and what more speed would cost, in [docs/graphics_speed.md](docs/graphics_speed.md).
   - **Full screen**: choosing the next batter or bowler, declaring, skipping ahead and the end of the match all
@@ -816,7 +821,7 @@ python scripts/build_first_class_presets.py # County Championship, Sheffield and
 python scripts/build_surfaces.py       # the 3D view's real sky and the relief on the pitch, grass, pads and bat -> webui/b3tex/ (Poly Haven's CC0 assets; needs Node)
 blender -b --factory-startup --python scripts/build_gear.py  # the 3D view's helmet, cap, umpire's hat, bat, pads, stumps and bails -> webui/b3gear.bin (modelled from numbers; Blender 5.x, the portable zip will do)
 python scripts/build_body.py           # the 3D view's people -> webui/b3model.bin + webui/b3tex/ (MakeHuman's CC0 assets, downloaded by hand into data/raw/makehuman/)
-python scripts/fetch_mocap.py          # free motion capture for fielding and running (58 CMU clips, ~25 MB) -> data/raw/mocap/cmu/
+python scripts/fetch_mocap.py          # free motion capture for fielding and running (65 CMU clips, ~25 MB) -> data/raw/mocap/cmu/
 blender -b --factory-startup --python scripts/fbx_to_bvh.py  # the bowling pack's FBX -> data/raw/mocap/unity_bowling/bvh/ (only with the pack: see Credits)
 python scripts/build_moves.py          # the motion-capture moves the 3D view plays (after the lines above) -> webui/b3moves.json, and webui/b3bowl.json with the pack
 python scripts/build_hawkeye.py        # ball-tracking tables for the 3D view and highlights -> webui/hawkeye_data.js (downloads ~145 MB into data/raw/hawkeye/ first)
@@ -876,6 +881,7 @@ python tests/test_arms.py              # 3D poses: no arm inside the chest or th
 python tests/test_season_book.py       # the players' numbers so far in a series, season or career
 python tests/test_test_balls.py        # a Test played ball by ball by the person
 python tests/test_animation.py         # 3D poses: the bat meets the ball, the bowler's release, fielders' runs and pickups, running between the wickets
+python tests/test_run_outs.py          # 3D run-outs and singles: a real pick-up and throw every time, nobody standing about with the ball (needs Node)
 ```
 
 Optional checks: `python scripts/validate_ratings.py` (out-of-sample test of the ratings) and

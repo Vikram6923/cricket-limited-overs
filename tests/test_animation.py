@@ -101,6 +101,35 @@ class AnimationTests(unittest.TestCase):
                 else:
                     self.assertGreater(arrival["margin"], .05, arrival)
 
+    def test_steady_running_support(self):
+        cases = json.loads(subprocess.check_output(
+            ["node", "scripts/audit_foot_plant.mjs"], cwd=ROOT, text=True, encoding="utf-8"))
+        self.assertEqual(len(cases), 6)
+        for case in cases:
+            self.assertGreater(case["contacts"], 100, case)
+            self.assertLess(case["median"], .035 if case["short"] else .06, case)
+            self.assertLess(case["p95"], .20 if case["short"] else .30, case)
+            self.assertLess(case["seek"], 1e-6, case)
+
+    def test_braking_and_pivot_contacts(self):
+        contacts = [contact for case in self.report["runningPairs"] for contact in case["contacts"]]
+        self.assertEqual(len(contacts), 8)
+        for contact in contacts:
+            self.assertLess(contact["drift"], .5, contact)
+            self.assertLess(contact["twist"], 1, contact)
+            if contact["kind"] == "pivot":
+                self.assertGreater(contact["turn"], 45, contact)
+        self.assertLess(self.report["pursuit"]["brakeDriftCm"], .5)
+
+    def test_keeper_shuffle_and_reach(self):
+        self.assertEqual(len(self.report["keeperShuffle"]), 8)
+        for case in self.report["keeperShuffle"]:
+            self.assertLess(case["planted"], .5, case)
+            self.assertGreater(case["lift"], .045, case)
+            self.assertLess(case["peak"], 10, case)
+            self.assertLess(case["gap"], 3, case)
+            self.assertLess(case["seek"], .01, case)
+
     def test_fielders(self):
         chase = self.report["pursuit"]
         self.assertTrue(chase["captured"])
@@ -124,6 +153,44 @@ class AnimationTests(unittest.TestCase):
             self.assertLess(case["peak"], 15, case)
             if case["kind"].startswith("dive"):
                 self.assertLess(case["bootPeak"], 5, case)
+
+    def test_boundary_slides(self):
+        self.assertIn("fieldDivePush", self.report["clips"])
+        self.assertIn("fieldSlide", self.report["clips"])
+        cases = self.report["boundarySaves"]
+        self.assertEqual(len(cases), 18)
+        for case in cases:
+            self.assertTrue(case["slide"], case)
+            self.assertEqual(case["blocked"], [False] * 4, case)
+            self.assertLess(max(case["pickup"], case["release"]), 1, case)
+            self.assertGreater(case["travel"], 1, case)
+            self.assertLess(case["reachHip"], .35, case)
+            self.assertGreater(case["minAnkle"], .055, case)
+            self.assertGreater(case["margin"], .24, case)
+            self.assertLess(case["peak"], 20, case)
+            self.assertLess(case["seek"], .1, case)
+
+    def test_off_ball_reactions(self):
+        read = self.report["fieldRead"]
+        self.assertEqual(read["before"], 0, read)
+        self.assertGreater(read["after"], .10, read)
+        self.assertGreater(read["stagger"], .04, read)
+        self.assertLess(read["reduced"], read["after"] * .5, read)
+        self.assertLess(max(read["feet"], read["seek"]), .01, read)
+        gesture = self.report["gestures"]
+        self.assertGreater(gesture["lead"], gesture["reply"] + 10, gesture)
+        self.assertGreater(min(gesture["free"], gesture["partnerFree"]), 10, gesture)
+        self.assertGreater(gesture["boundary"], 10, gesture)
+        self.assertLess(max(gesture["appealBoot"], gesture["grip"], gesture["chaser"], gesture["boundaryBoot"]), .01, gesture)
+        self.assertLess(gesture["decisionSeam"], .08, gesture)
+
+    def test_batting_pad_clearance(self):
+        self.assertEqual(len(self.report["battingPads"]), 3)
+        for case in self.report["battingPads"]:
+            self.assertLess(case["before"], -.01, case)
+            self.assertGreaterEqual(case["after"], .002, case)
+            self.assertLessEqual(case["lift"], .10, case)
+            self.assertLess(max(case["bootDrift"], case["reset"]), .001, case)
 
     def test_keeper_recovery(self):
         self.assertEqual(len(self.report["recoveries"]), 4)
