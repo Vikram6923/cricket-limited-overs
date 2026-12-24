@@ -4054,13 +4054,24 @@ const BAT3D = (() => {
         kp.x = lerp(S.keeper.x, kl.x, k * k * (3 - 2 * k));
       }
       const rise = clamp((tau-(d.spin ? d.bounce?.t ?? d.tc : d.tc-0.16))/0.18,0,1);
-      const near = ball && S.st !== 'runup' && Math.abs(ball.z - kp.z) < 3.5 && ball.z < kp.z + 0.6
-        && !(S.post && S.post.tossT !== undefined && S.postT > S.post.tossT + 0.12);   // tossed on: his hands follow it a moment
+      // His hands go to a ball he can reach: out to it as it comes, and back as it goes past. (They went to any ball
+      // within 3.5 m, over his head too, and came back, each in one frame.) near: how far they have gone, 0 to 1.
+      let near = 0;
+      if (ball && S.st !== 'runup' && !(S.post && S.post.tossT !== undefined && S.postT > S.post.tossT + 0.12)) {   // tossed on: his hands follow it a moment
+        const sm = k => { k = clamp(k, 0, 1); return k * k * (3 - 2 * k); }, dz = kp.z - ball.z;
+        near = sm((3.5 - dz) / 1.6) * (1 - sm((-dz - 0.2) / 1.6)) * (1 - sm((Math.hypot(ball.x - kp.x, Math.max(0, ball.y - 1.7)) - 0.9) / 0.8));
+      }
+      if (dt > 0 && kf.near !== undefined && Math.abs(near - kf.near) > dt * 9) near = kf.near + Math.sign(near - kf.near) * dt * 9;
+      kf.near = near;
       const down = d.spin ? 0.95 : 0.78, sink = S.st === 'runup' ? clamp((tau + S.runup) / 0.7, 0, 1) : 1;   // stands between balls, sinks as the bowler runs in
       let crouch = S.st === 'ready' ? (d.spin ? 0.5 : 0.06) : S.st === 'post' || S.st === 'hold' ? 0.2 : lerp(lerp(d.spin ? 0.5 : 0.08, down, sink * sink * (3 - 2 * sink)),d.spin ? 0.45 : 0.3,rise*rise*(3-2*rise));
       // a ball coming through low: he stays down for it (risen, his gloves stop at about knee height)
-      if (near) crouch = Math.max(crouch, 0.2 + 0.65 * clamp((0.8 - ball.y) / 0.6, 0, 1));
-      B3BODY.stand(kf, {crouch, look, hands: S.st === 'ready' && !d.spin ? 'kfront' : 'keeper', hx: sway(5, 0.02), ...(near ? {handL: ball.clone().add(new T.Vector3(-0.06, 0, 0.05)), handR: ball.clone().add(new T.Vector3(0.06, 0, 0.05))} : {})});
+      if (near && ball) crouch = lerp(crouch, Math.max(crouch, 0.2 + 0.65 * clamp((0.8 - ball.y) / 0.6, 0, 1)), near);
+      B3BODY.stand(kf, {crouch, look, hands: S.st === 'ready' && !d.spin ? 'kfront' : 'keeper', hx: sway(5, 0.02)});
+      if (near && ball) {
+        kf.g.updateMatrixWorld(true);
+        gloves(kf, new T.Vector3(ball.x, ball.y, Math.min(ball.z + 0.05, kp.z - 0.25)), 0.4, near);
+      }
     }
     for (const [i, fl] of S.field.entries()) {
       const fg = fl.fig;
@@ -4254,6 +4265,7 @@ const BAT3D = (() => {
 
   // Use the same gather budget when selecting a route and playing it.
   // Plant first, then let the captured throwing stride take over.
+  const DIVE = 0.46;                             // from the push-off to the hands on the ball (s)
   function diveTiming(from, target, aim) {
     const dx=target.x-from.x, dz=target.z-from.z;
     const ax=aim.x-target.x, az=aim.z-target.z;
@@ -4420,7 +4432,9 @@ const BAT3D = (() => {
       const gather = m.catchT ?? m.pickT ?? m.dive.by ?? m.dive.t + 0.22;     // (by: a dive in vain, as the ball goes past)
       const tl = gather + (m.catchT !== undefined ? 0.26 : 0.055), te = m.dive.up + 0.35;
       const mocap = B3BODY.hasMove('getup') && te - tl > 0.3 + HOLD;
-      const down = ease((t - m.dive.t) / Math.max(0.01, gather - m.dive.t));
+      // He falls at nearly the same speed all the way, and is out of his running shape in the first third. (He used to
+      // stay upright for half of it and do the whole fall in what was left: his head at 24 m/s, twice a real dive.)
+      const fall = clamp((t - m.dive.t) / Math.max(0.01, gather - m.dive.t), 0, 1), down = 0.25 * fall + 0.75 * ease(fall);
       const up = ease((t - m.dive.up) / 0.35), k3 = down * (1 - up);
       g.rotation.order = 'YXZ';
       const airborne = (fall,k3) => {
@@ -4435,7 +4449,9 @@ const BAT3D = (() => {
         const pitch = high ? lerp(0.99, Math.PI / 2, fall) : Math.PI / 2;
         g.rotation.set(k3 * pitch, heading, 0);
         g.position.y = k3 * lift + 0.1 * Math.sin(Math.PI * down) * (1 - up);
-        B3BODY.stand(f, {hands: 'up', look:target, lean: 0.03, spread: 0.12});
+        // pushing off from bent knees, stretched out by two thirds of the way
+        const tuck = 0.55 * (1 - ease((t - m.dive.t) / Math.max(0.01, gather - m.dive.t) / 0.7));
+        B3BODY.stand(f, {hands: 'up', look:target, crouch: tuck, lean: 0.03 + 0.6 * tuck, spread: 0.12});
         f.kneeL.rotateX(0.48*k3);
         f.kneeR.rotateX(0.18*k3);
         if (m.catchT !== undefined || m.pickT !== undefined) {
@@ -4533,7 +4549,7 @@ const BAT3D = (() => {
       } else if (!mocap || t < tl) {
         if (down < 1) m.launch = B3BODY.grab(f,m.launch);
         airborne(ease((t-gather)/(tl-gather)),k3);
-        if (down < 1) B3BODY.blend(f,m.launch,ease(down/0.52));
+        if (down < 1) B3BODY.blend(f,m.launch,ease(fall/0.35));
       }
     }
   }
@@ -5163,7 +5179,16 @@ const BAT3D = (() => {
       rest.x+=.055*h*free;
       rest.y-=.068*free;
       rest.z-=.105*free;
+      const from = pos.clone();
       pos = pos.clone().lerp(base.add(rest), hands);
+      if (S.shot && S.shot.stroke === 'scoop') {
+        // from over his shoulder the straight way back runs through the middle of him, and the rule below, which keeps
+        // his hands off it, sent them from one side to the other in a frame: they go round in front of him
+        const round = p => { const a = Math.atan2(mid.z - p.z, (p.x - mid.x) * h); return a < -Math.PI / 2 ? a + 2 * Math.PI : a; };
+        const a = lerp(round(from), round(base), hands);
+        const r = lerp(Math.hypot(from.x - mid.x, from.z - mid.z), Math.hypot(base.x - mid.x, base.z - mid.z), hands);
+        pos.x = mid.x + r * Math.cos(a) * h; pos.z = mid.z - r * Math.sin(a);
+      }
       if (recovering) {
         const reach = S.shot.stroke==='reverse' ? .25 : capture.low ? .73 : .18;
         pos.z -= reach*arc;
@@ -5210,13 +5235,13 @@ const BAT3D = (() => {
       const c0 = pose(0);
       // once wanted it stays a moment (0.1 s on the screen): through a flick the bat goes in, out and back into his
       // hips over a few frames, and the hips going and coming back with it were away just when it came back (6 cm).
-      // In and out over a twentieth of a second, a few cm a frame: in time for the follow-through's first frames
+      // In and out over a thirteenth of a second (a twentieth was a twitch in a slog), a few cm a frame: in time for the follow-through's first frames
       // (held only where it does not make it worse: a cut's blade goes the other way round him; and not once he relaxes)
       const c1 = c0.left > 0.015 || S.roomHold > 0 ? pose(1) : null;
       let want = c0.left > 0.015 && c1.left < c0.left - 0.01 ? 1 : 0;
       if (want) S.roomHold = 0.1;
       else if (S.roomHold > 0) { S.roomHold -= dt; if (c1.left <= c0.left + 0.003 && !(S.relax > 0)) want = 1; }
-      const rate = S.relax > 0 ? 10 : 20;                     // (relaxing, slower, as it was: a fifth of a second)
+      const rate = S.relax > 0 ? 10 : 13;                     // (relaxing, slower, as it was: a fifth of a second)
       S.roomW = clamp(S.roomW + clamp(want - S.roomW, -rate * dt, rate * dt), 0, 1);
     }
     const c = pose(S.roomW);
@@ -6038,16 +6063,22 @@ const BAT3D = (() => {
     const rampFace=sh.stroke==='ramp' ? new T.Vector3(0,0,-1)
       .applyQuaternion(bladeRotation(dir,roll)) : null;
     // a miss is shown plainly missed: from behind the batter a bat 9 cm off the ball looks like a hit, so it passes
-    // at least 17 cm beside it (or, kept low, a hand's width over it)
+    // at least 17 cm beside it (or, kept low, a hand's width over it), and at most 30: a shot hopelessly out had him
+    // throw himself most of a metre past the ball in three frames
     const miss = m.cls === 'miss';
-    let su = miss && m.v >= TOE ? Math.sign(m.u || 1) * Math.max(Math.abs(m.u), 170) : m.u;
-    const sv = miss && m.v < TOE ? Math.min(m.v, -330) : m.v;
+    let su = miss && m.v >= TOE ? Math.sign(m.u || 1) * clamp(Math.abs(m.u), 170, 300) : m.u;
+    const sv = miss && m.v < TOE ? clamp(m.v, -450, -330) : m.v;
     const atFor = u => ball.clone().add(new T.Vector3(-u / 1000 * h, 0, 0.05)).addScaledVector(dir, sv / 1000).addScaledVector(dir, -0.59);
     // missed beside a ball into his body, the bat passes on the side clear of him (on the other side it would be
     // in his hips): either way it is a miss, by as much
     if (miss && m.v >= TOE) {
       const pen = u => bladeClear(atFor(u), dir).pen, p0 = pen(su), p1 = pen(-su);
       if (p1 < p0 - 0.02) su = -su;
+      // and on the side nearer him: past the far side of a ball he hurried at, he went after it with all of himself
+      else if (p1 < p0 + 0.01) {
+        const far = u => Math.abs((atFor(u).x - S.figs.bat.g.position.x) * h - 0.4);
+        if (far(-su) < far(su) - 0.15) su = -su;
+      }
     }
     const spot = ball.clone().add(new T.Vector3(-su / 1000 * h, 0, 0.05)).addScaledVector(dir, sv / 1000);
     let at = spot.clone().addScaledVector(dir, -0.59);
@@ -6067,6 +6098,19 @@ const BAT3D = (() => {
       const x = edge ? Math.sign(su || 1) * 0.057 : clamp(su / 1000, -0.04, 0.04);
       local = new T.Vector3(x * h, clamp(sv / 1000 - 0.59, -0.733, -0.253), -BP.RADIUS - 0.018);
       at = anchoredGrip(ball, local, dir, roll);
+    }
+    if (miss && captures() && sh.intent !== 'leave') {
+      // hurried, his bat gets as far as the time left lets it (he has as little as 0.05 s), if that still misses
+      // the ball by 17 cm: he need not throw himself at a ball he does not reach
+      const start = Math.max(sh.t, S.tcEff - 0.24), a = readBall(start).p, way = at.clone().sub(a), L = way.length();
+      const far = 0.25 + 4 * Math.max(0, S.tcEff - start), q = new T.Vector3();
+      const k0 = far / Math.max(L, 1e-6);
+      for (let i = 0; k0 < 1 && i < 24; i++) {                // that far, or a little less or more: short of the ball or past it
+        const k = k0 + (i % 2 ? -1 : 1) * 0.05 * Math.ceil(i / 2);
+        if (k >= 1 || k < 0.35 * k0) continue;
+        const p = a.clone().addScaledVector(way, k), s = clamp(q.copy(ball).sub(p).dot(dir), 0.2, 0.76);
+        if (q.addScaledVector(dir, -s).length() >= 0.17) { at = p; break; }
+      }
     }
     sh.hit = {at, dir, local, roll, rampFace, room: 0};
     return sh.hit;
@@ -6822,7 +6866,7 @@ const BAT3D = (() => {
       const thr = BP.fly(r.from, [(r.to[0] - r.from[0]) / r.tt, (r.to[1] - r.from[1]) / r.tt + 0.5 * 9.81 * r.tt, (r.to[2] - r.from[2]) / r.tt],
         {roll: false, drag: false, stop: q => q.t >= r.tt, maxT: r.tt + 0.01});
       P.path = full.slice(0, cut < 0 ? full.length : cut + 1).concat([{...hold, t: hit.t + 0.08}, {...hold, t: r.tG}], thr.slice(1).map(q => ({...q, t: q.t + r.tG})));
-      chase(x.f, to, {dive: hit.dive ? {t: Math.min(hit.t - 0.22, Math.max(0.1, hit.t - 0.36)), up: hit.t+r.recovery.rise-.35} : null, throwT: r.tG, aim: aimPoint,
+      chase(x.f, to, {dive: hit.dive ? {t: Math.min(hit.t - 0.22, Math.max(0.1, hit.t - DIVE)), up: hit.t+r.recovery.rise-.35} : null, throwT: r.tG, aim: aimPoint,
         barrier: !hit.dive && hit.p[1] < 0.18 && hit.t > 0.6 && !!hit.v &&
           (bp.x-home.x)*hit.v[0] + (bp.z-home.z)*hit.v[2] < -0.65*gap*Math.hypot(hit.v[0],hit.v[2]),
         both: !hit.dive && r.tG - hit.t > 0.6, target: new T.Vector3(...hit.p), pickT: hit.t, pickLow: hit.p[1] < 0.6});
@@ -6847,7 +6891,7 @@ const BAT3D = (() => {
       const dive = best.miss < x.dive + 1.2;
       // (a dive ends where his run had got him: sent all the way to the ball, he was put the last 0.7 m in one frame)
       chase(x.f, dive ? home.clone().lerp(bp, Math.max(0, home.distanceTo(bp) - Math.max(1.6, best.miss + 0.1)) / home.distanceTo(bp)) : bp,
-        {dive: dive ? {t: Math.min(s.t - 0.2, Math.max(0.1, s.t - 0.36)), by: s.t, up: s.t + 1.2} : null});
+        {dive: dive ? {t: Math.min(s.t - 0.2, Math.max(0.1, s.t - DIVE)), by: s.t, up: s.t + 1.2} : null});
     };
     // the batters' running: each run 17.5 m (ballphys.js: BATTER), turning 0.2 s at the end; they start ts after
     // the hit. Returns when the last run is made.

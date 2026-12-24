@@ -28,7 +28,10 @@ Speeds in metres a second. A sprinter's head moves at about 8; a hand in a hard 
 | the batter when no shot is played: straight to the end of leaving the ball | 28 | the bat goes up over a third of a second |
 | the non-striker from standing to walking, and back | 33 (his feet) | over a quarter of a second |
 | the keeper as the ball goes dead | 1.4 m in one frame | walks |
-| a dive | began 0.22 s before the ball | 0.36 s before it |
+| a dive, his head (bowler, slip, keeper, short fine leg) | 20 to 25, begun 0.36 s before the ball | at most 17, begun 0.46 s before it, from bent knees |
+| the keeper's gloves at a ball going past him, even over his head | 58 to 65 | they stay down for one out of reach, under 32 for any other |
+| a hurried shot that misses: he threw himself up to 0.8 m, past the ball | 25 to 27 | 16 to 22: the bat gets as far as the time allows and misses |
+| one scoop: the bat changed sides of him in one frame as he got up | 38 | it goes round in front of him |
 | after a scoop: the bat whipped from straight up to straight down in three frames, his body after it | 20 | 10: it comes over in front of him as he gets up |
 | a fielder diving at a ball he cannot reach: put the last 0.7 m in one frame | 43 | he lands where his run got him |
 | mid-off and mid-on as the run-up starts: 1.5 m back in one frame, every ball | 90 | they wait where their walk in starts |
@@ -41,9 +44,11 @@ frames. In the version of 23 December it caught the bowler's jump and the two fi
 50,000 looks at a player (a T20 batting, a T20 bowling, a Test), it caught one: the bowler running, in one slow
 frame. A further T20 then caught the scoop in the table above, so rarer strokes may still hide something.
 
-Still faster than real: the bowler's own dive to a ball hit back at him (about 25), a slip's or the keeper's dive to a
-fine one (22 to 24), the hands when a hurried shot behind the wicket is pressed late (up to 50) and the keeper's gloves
-going to some balls past him (up to 65). These were found last, by trying shots behind the wicket, and are the next to do.
+The dives, the gloves and the hurried shots were found last, by trying shots behind the wicket. After the fix, 56
+balls not used in making it gave eight movements a little over the limits (15 for a head, 32 for a hand): slips and
+the bowler diving at 16, a fielder's hand at 33, the batter's hips at 15 once, and the batter's head at 18 to 21 in
+three scoops and glides pressed as late as they can be, when he has 0.08 s to get down to the ball. Those last are the
+fastest left.
 
 ## Looks
 
