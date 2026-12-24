@@ -14,6 +14,8 @@ for (const g of games) {
   g.asked.forEach((q, i) => {
     const m = S.model(q), e = ball.get(`${q.state.innings}|${q.delivery_n}`), next = g.asked[i + 1];
     assert.ok(S.bar(m).includes(`${q.state.runs}/${q.state.wkts}`));
+    const pn = S.panel(q);
+    if (pn) { count('panel ' + pn.kind); assert.ok(!/undefined|NaN|null|Infinity/.test(S.panelHTML(pn)), S.panelHTML(pn)); }
     assert.ok(e, 'every ball asked about is told');
     const n = S.after(m, e), t = q.state.innings;
     for (const c of S.moments(m, e)) {
@@ -28,10 +30,13 @@ for (const g of games) {
       if (c.kind === 'win') {
         const r = g.result, won = c.win === 'bat' ? q.state.batting : q.state.bowling;
         if (!c.win) assert.equal(r.type, 'tie');
+        else if (g.test) { assert.equal(won, r.winner); assert.ok(r.text.includes(c.sub.replace(/, .*left$/, '')), `${c.sub} / ${r.text}`); }
         else { assert.equal(won, r.winner); assert.match(c.sub, new RegExp(`^by ${r.margin} ${r.by === 'runs' ? 'run' : 'wicket'}`)); }
       }
       if (c.kind === 'stand' && c.split.length) assert.ok(c.split[0][1] + c.split[1][1] <= c.total);
     }
+    // stumps is called only at the end of a day (a day the rain ended early is known only with the next question)
+    if (g.test && next && S.moments(m, e).some(c => c.stumps)) { count('stumps'); assert.notEqual(next.state.day, q.state.day); }
     if (!next || next.state.innings !== t) return;
     const k = S.model(next);
     checked++;
@@ -86,6 +91,22 @@ assert.match(S.note(base()), /hat-trick/);
   assert.equal(S.lastCard(before, later, [{runs: 1}, e]).runs, 31);
   assert.equal(S.lastCard(before, later, [{runs: 1}, {runs: 4}]), null);
   assert.equal(S.lastCard(null, later, []), null);
+}
+{ // a Test: beaten by an innings; the last over of a day; the panels with a season behind them
+  const t = {format: 'test', day: 3, session: 3, left_today: 1, left: 181, ball_age: 12, new_ball_in: 68, margin: 'trail by 40', wdl: [.1, .3, .6], target: null, max_overs: null, balls_left: null, innings: 3, lead: -40};
+  const lost = S.moments(S.model(base({state: {...t, wkts: 9, bowlers: []}})), {...W, extra_runs: 0});
+  assert.deepEqual([lost[1].kind, lost[1].win, lost[1].sub], ['win', 'bowl', 'by an innings and 40 runs']);
+  assert.deepEqual(kinds(base({state: {...t, lead: 0, wkts: 9, bowlers: []}}), W), ['out', 'innings']);
+  assert.equal(S.moments(S.model(base({state: t})), {runs: 1}).find(c => c.kind === 'over').name, 'Stumps, day 3');
+  const row = {matches: 6, inns: 6, runs: 412, outs: 4, hs: 93, fifties: 3, hundreds: 0, wkts: 9, conceded: 200, five_w: 0, label: 'This season'};
+  const so_far = {striker: {...row, career: {matches: 80, runs: 2980, wkts: 4}}, bowler: row}, got = new Set();
+  for (let o = 1; o < 40; o++) {
+    const p = S.panel({...base({on: {runs: 7, balls: 9}, state: {...t, overs_done: `${o}.0`, recent: []}}), so_far});
+    if (p) { got.add(p.kind); assert.ok(!/undefined|NaN|null|Infinity/.test(S.panelHTML(p)), S.panelHTML(p)); }
+  }
+  for (const k of ['day', 'chances', 'season']) assert.ok(got.has(k), k);
+  assert.match(S.panelHTML(S.panel({...base({state: {bowlers: []}}), so_far})), /412 runs/);
+  assert.match(S.note({...base({on: {runs: 15, balls: 9}, state: {bowlers: []}}), so_far}), /5 runs from 3,000/);
 }
 assert.equal(S.model({kind: 'toss', state: {}}), null);
 assert.equal(S.bar(null), '');

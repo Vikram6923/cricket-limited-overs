@@ -225,7 +225,13 @@ const g = BP.ground({pitch_runs: 1.02, pitch_wkt: 1.08, venue_runs: 0.97, venue_
 const pb = BP.pitchBall(g, 0.4, -1.3);
 const roll = BP.fly([0.2, 0.5, -1], [3, 0.8, -14], {e: 0.4, mu: 0.4, maxT: 12, decel: g.decel});
 const hit = BP.intercept(roll, {...BP.FIELDER, x: 4, z: -24});
-console.log(JSON.stringify({out, sw, g, pb, roll: roll[roll.length - 1], hit}));
+// the short cut the search for a stroke uses: every eighth sample and the last, the same ones to the last bit
+const eighth = [[3, 0.8, -14], [0, 7, -22], [6, 2, 1], [0.2, 12, -30]].every(v => {
+  const o = {e: 0.4, mu: 0.4, maxT: 12, decel: g.decel}, full = BP.fly([0.2, 0.5, -1], v, o), few = BP.fly([0.2, 0.5, -1], v, {...o, every: 8});
+  const want = full.filter((s, i) => i % 8 === 0 || i === full.length - 1), down = full.find(s => s.ev === 'bounce');
+  return few.length === want.length && few.tb === down.t && few.every((s, i) => s.t === want[i].t && s.p.every((x, k) => x === want[i].p[k]) && s.v.every((x, k) => x === want[i].v[k]));
+});
+console.log(JSON.stringify({out, sw, g, pb, roll: roll[roll.length - 1], hit, eighth}));
 """
 
 
@@ -628,6 +634,29 @@ const f4 = shots(4, 1500), f6 = shots(6, 1500), f1 = shots(1, 1500), lbw = shots
 out.hl = {four: offShare(f4), six: offShare(f6), single: offShare(f1),
   lbwShort: lbw.filter(x => x.len === 'short' && x.speed > 110).length / lbw.filter(x => x.speed > 110).length,
   speeds: [Math.min(...f4.map(x => x.speed)), Math.max(...f4.map(x => x.speed))]};
+// every field the highlights and the 3D view set keeps the laws, and there is more than one
+const seenF = {};
+for (const [phase, plans] of Object.entries(HL.FIELDS)) for (const [plan, kinds] of Object.entries(plans)) for (const [kind, list] of Object.entries(kinds)) list.forEach((names, i) => {
+  const where = `${phase} ${plan} ${kind} ${i}: `, bad = m => { throw new Error(where + m); };
+  for (const fmt of phase === 'test' ? ['test'] : ['t20', 'odi']) {
+    const max = phase === 'powerplay' ? 2 : phase === 'middle' && fmt === 'odi' ? 4 : 5, f = HL.keepRules(names, max);
+    if (f.length !== 9 || new Set(f).size !== 9) bad('not nine men');
+    if (f.some(n => !HL.POS[n])) bad('no such place: ' + f.filter(n => !HL.POS[n]));
+    const a = f.map(n => HL.POS[n][0]);
+    if (f.filter(n => HL.POS[n][1] >= 0.9).length > max) bad(`more than ${max} deep`);
+    if (a.filter(x => x < 0).length > 5) bad('more than five on the leg side');
+    if (a.filter(x => x < -95).length > 2) bad('more than two behind square leg');
+  }
+});
+for (let i = 0; i < 600; i++) {
+  const e = {innings: 1 + i % 2, over: 1 + i % 20, phase: ['powerplay', 'middle', 'death'][i % 3], plan: [2, 5, 8][i % 7 % 3], hand: i % 4 ? 'right' : 'left', bowl_type: i % 5 < 3 ? 'pace' : 'spin',
+    bowler: 'B' + i % 9, fresh: i % 6 === 0, fmt: 't20'};
+  const f = HL.fieldFor(e);
+  if (new Set(f).size !== 9) throw new Error('not nine men: ' + f);
+  if (f.join() !== HL.fieldFor(e).join()) throw new Error('the field changed between two looks');
+  (seenF[`${e.phase} ${e.plan} ${e.bowl_type}`] ||= new Set()).add(f.join());
+}
+if (Object.values(seenF).some(s => s.size < 2)) throw new Error('only one field for a phase');
 console.log(JSON.stringify(out));
 """
 
@@ -711,6 +740,7 @@ def twins():
     assert all(math.isclose(a, b, abs_tol=1e-9) for a, b in zip(roll[-1]["p"] + [roll[-1]["t"]], js["roll"]["p"] + [js["roll"]["t"]]))
     hit = bp.intercept(roll, {**bp.FIELDER, "x": 4, "z": -24})
     assert hit["dive"] == js["hit"]["dive"] and math.isclose(hit["t"], js["hit"]["t"], abs_tol=1e-9), (hit, js["hit"])
+    assert js["eighth"], "fly's every: 8 is not every eighth sample"
     print("the page's copy (node) agrees")
 
 

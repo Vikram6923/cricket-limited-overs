@@ -60,10 +60,12 @@
 .b3-wrap .b3-rel-w {bottom:28px; font-size:.85rem}
 .b3-wrap .b3-feet button,.b3-wrap .b3-kinds button {background-color:rgba(4,11,21,.77)}
 .b3-wrap .b3-kinds button.on {background:#ffdb6d; color:#221d0c}
-.b3-wrap .b3-feet {grid-auto-rows:36px}
+/* low on the left, clear of the panels that come up under the score bar (.b3-strap) */
+.b3-wrap .b3-feet {grid-auto-rows:36px; top:auto; bottom:62px; transform:none}
+.b3-wrap:has(.b3-coach:not([hidden])) .b3-feet {bottom:92px}
 .b3-wrap .b3-ctl button {min-height:40px; background-color:rgba(4,11,21,.75)}
 .b3-wrap .b3-ctl button.on,.b3-wrap .b3-loft[aria-pressed=true] {color:#ffdf84; border-color:#ffdf84}
-.b3-wrap .b3-flash {max-width:96%; font-size:clamp(1rem,3.7vh,2rem); white-space:normal; text-align:center}
+.b3-wrap .b3-flash {width:max-content; max-width:96%; font-size:clamp(1rem,3.7vh,2rem); white-space:normal; text-align:center}
 .b3-wrap .b3-rp {background:rgba(6,10,18,.88); letter-spacing:.12em}
 .b3-rping .b3-top,.b3-rping .b3-hint {visibility:hidden}
 
@@ -110,6 +112,34 @@
 .b3-say {position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%)}
 .b3-showing :is(.b3-top,.b3-hint,.b3-ctl,.b3-feet,.b3-bowl,.b3-rel,.b3-coach,.b3-trk,.b3-go,.b3-hk,.b3-sw) {visibility:hidden}
 
+/* the panel between balls (b3show.js: panel): under the bar at the left, off the line of the ball */
+.b3-strap {position:absolute; top:calc(var(--tv) + 8px); left:10px; z-index:2; width:min(270px,calc(100% - 20px)); pointer-events:none; color:#fff; font-variant-numeric:tabular-nums}
+.b3-strap:empty,:is(.b3-showing,.b3-trking,.b3-netsing,.b3-rping) .b3-strap {display:none}
+.b3-wrap:has(.b3-strap:not(:empty)) .b3-top {visibility:hidden}
+.tv-panel {background:#071222ea; border-left:5px solid var(--tc); padding:8px 12px 9px; animation:tvSide .35s cubic-bezier(.2,.8,.3,1)}
+@keyframes tvSide {from {opacity:0; transform:translateX(-16px)}}
+.tv-panel h4 {margin:0; font-size:.95rem; font-weight:750; line-height:1.2; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.tv-panel p {margin:1px 0 5px; font-size:.76rem; color:#c9d5e4}
+.tv-row {display:grid; grid-template-columns:minmax(0,1fr) auto; gap:0 10px; font-size:.8rem; line-height:1.5; color:#d5dfeb}
+.tv-row span {overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.tv-row b {color:#fff}
+.tv-row i {grid-column:1/-1; height:4px; background:#ffffff1f; margin-bottom:3px}
+.tv-row u {display:block; height:100%; background:var(--th)}
+
+@container b3 (min-width:551px) { .b3-wrap:not(.b3-nomap) .b3-fb {left:106px; right:106px} }        /* the results clear of the map */
+/* the field map (bat3d.js: mapDraw) */
+.b3-map {position:absolute; right:12px; top:calc(var(--tv) + 102px); width:88px; z-index:1; padding:0; border:0; background:none; color:#fff; display:grid; justify-items:center; gap:3px}
+.b3-map canvas {width:100%; aspect-ratio:1; display:block}
+.b3-map:disabled {pointer-events:none; opacity:1}
+.b3-map small {font-size:.72rem; font-weight:650; white-space:nowrap; padding:3px 9px; border-radius:99px; background:rgba(4,11,21,.8); border:1px solid rgba(255,255,255,.35)}
+.b3-map small:empty {display:none}
+:is(.b3-nomap,.b3-showing,.b3-trking,.b3-rping,.b3-netsing) .b3-map {display:none}
+
+@media(max-height:520px) and (min-width:551px) {          /* a phone on its side */
+  .b3-wrap:not(.b3-max) .b3-map {top:calc(var(--tv) + 42px); bottom:auto; width:78px; right:8px}
+  .b3-wrap:not(.b3-max) .b3-map canvas {width:62px}
+  .b3-wrap:not(.b3-max) .b3-trk {right:92px; top:calc(var(--tv) + 42px)}
+}
 .b3-card {position:absolute; left:50%; bottom:4%; z-index:2; width:min(560px,calc(100% - 20px)); transform:translateX(-50%); pointer-events:none; color:#fff; font-variant-numeric:tabular-nums}
 .b3-card:empty {display:none}
 .b3-card.on {animation:tvIn .32s cubic-bezier(.2,.8,.3,1)}
@@ -162,6 +192,14 @@
 .b3-volume input {min-width:0; accent-color:var(--brand); flex:1}
 .b3-gfx select {min-width:0; max-width:100%}
 @container b3 (max-width:550px) {
+  .b3-wrap .b3-map {width:86px; right:4px; top:auto; bottom:58px}
+  .b3-wrap .b3-map canvas {width:70px}
+  .b3-max .b3-map {bottom:116px}
+  .b3-wrap .b3-strap {width:46%; left:6px}
+  .b3-wrap .tv-panel {padding:5px 8px 6px; border-left-width:4px}
+  .b3-wrap .tv-row {font-size:.72rem; line-height:1.35}
+  .b3-wrap .tv-panel h4 {font-size:.84rem}
+  .b3-wrap .tv-panel p {margin-bottom:2px; font-size:.7rem}
   .b3-wrap .b3-ctl {left:6px; right:6px; justify-content:flex-end; gap:4px}
   .b3-wrap .b3-ctl button {min-width:38px; padding:0 9px}
   .b3-wrap .b3-feet {grid-template-columns:repeat(3,36px)}
@@ -191,8 +229,10 @@
 .b3-netsing .b3-nets-k button,.b3-netsing .b3-nets-x {min-height:30px}
 .b3-netsing .b3-nets {top:8px; width:min(350px,calc(100% - 16px))}
 .b3-netsing .b3-top,.b3-netsing .b3-hint {visibility:hidden}
-.b3-netsing .b3-feet {top:58%}
 .b3-netsing .b3-nets-s {font-size:.69rem}
+/* the line on what was played on, over the 3D view: under the score bar on the right, where the swipe hint is otherwise */
+.cl-field:has(.b3-wrap) .cl-gap {top:66px; left:auto; right:8px; transform:none; max-width:46%; font-size:.76rem; white-space:normal; text-align:right}
+.cl-field:has(.cl-gap:not([hidden])) .b3-hint,.b3-bowling:has(.b3-strap:not(:empty)) .b3-hint {visibility:hidden}
 /* Reserve a compact score line and use the rest of a short screen for play. */
 @media (min-width:560px) and (max-height:520px) {
   body:has(#v-captain.on.live .b3-wrap) {padding:0}
@@ -227,4 +267,41 @@
 }
 @media (prefers-reduced-motion:reduce) {
   *,*::before,*::after {animation-duration:.01ms!important; animation-iteration-count:1!important; transition-duration:.01ms!important; scroll-behavior:auto!important}
+}
+/* Bowling: the list of balls has the left side, so a panel comes up on the right, beside the field map; in a low view it
+   is its title and one line, and it gives way to the line on what was played on (.cl-gap). In the lowest views (a small
+   phone, upright) there is no panel, and the balls stand in two columns under the score bar. */
+@container b3 (max-height:729px) {
+  .b3-bowling .b3-strap {left:auto; right:112px}
+}
+@container b3 (max-height:519px) {
+  .b3-bowling .tv-panel .tv-row {display:none}
+  .b3-bowling .tv-panel.bowlers .tv-row:first-of-type {display:grid}
+  .b3-bowling .tv-panel p {margin-bottom:0}
+}
+@container b3 (max-height:729px) and (max-width:550px) {
+  .b3-bowling .b3-strap {left:auto; right:6px}
+}
+.cl-field:has(.cl-gap:not([hidden])) .b3-bowling:not(.b3-max) .b3-strap {display:none}
+@container b3 (max-height:399px) {
+  .b3-wrap .tv-panel .tv-row {display:none}
+}
+@container b3 (max-height:399px) and (min-width:551px) {
+  .b3-wrap .b3-bowl {top:calc(50% + 14px)}
+}
+@container b3 (max-height:399px) and (max-width:550px) {
+  .b3-wrap .b3-bowl {bottom:44px}
+}
+@media (max-height:520px),(max-height:700px) and (max-width:559px) {
+  .cl-field:has(.b3-wrap) .cl-gap {white-space:nowrap; padding:3px 10px; font-size:.7rem; max-width:50%}
+}
+@media (max-height:700px) and (max-width:559px) {
+  .cl-field:has(.b3-bowling) .cl-gap {display:none}
+}
+@container b3 (max-height:299px) {
+  .b3-wrap .b3-strap,.cl-field:has(.cl-gap:not([hidden])) .b3-map {display:none}
+  .b3-wrap .b3-feet {grid-auto-rows:29px; bottom:52px}
+  .b3-wrap .b3-bowl {top:calc(var(--tv) + 6px); bottom:auto; transform:none; max-width:64%}
+  .b3-wrap .b3-kinds {display:grid; grid-template-columns:1fr 1fr; gap:3px}
+  .b3-wrap .b3-aimw {display:none}
 }

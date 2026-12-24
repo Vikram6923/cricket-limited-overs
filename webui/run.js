@@ -136,6 +136,11 @@ async function poll() {
     if (ev) b3Show(CAP.b3, ev);
   }
   if (st.status === 'done' && CAP.b3 && CAP.b3.st === 'show') { POLL_T = setTimeout(poll, 300); return; }
+  if (st.status === 'done' && st.captain && BAT3D.isFull() && document.body.dataset.view === 'v-captain') {
+    if (typeof seenFlush === 'function') await seenFlush(null);
+    $('go-btn').disabled = false; $('last-btn').style.display = '';
+    CAP.b3 = null; fullEnd(); return;
+  }
   if (PRE.on && running && st.captain) { preRender(st); POLL_T = setTimeout(poll, 250); return; }
   PRE.on = false;
   $('go-btn').disabled = running;

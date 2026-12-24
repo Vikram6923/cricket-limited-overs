@@ -242,13 +242,23 @@ const B3VENUE = (() => {
     const audience=new T.MeshBasicMaterial({map:atlas,alphaTest:.42,side:T.DoubleSide});
     audience.onBeforeCompile=shader=>{
       shader.uniforms.wave=wave;
-      shader.vertexShader='attribute vec2 reaction; uniform vec3 wave;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
+      shader.vertexShader='attribute vec2 reaction; uniform vec3 wave; varying vec2 vSeat;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
         #include <begin_vertex>
         float t=wave.x-reaction.x*.37;
         float activeFan=step(0.,t)*step(reaction.x,wave.y);
         vMapUv.y-=.5*activeFan;
         transformed.y+=reaction.y*(activeFan*.19*abs(sin(t*8.+reaction.x*7.))
                        +wave.z*.032*sin(wave.x*2.7+reaction.x*35.));
+        // how far off he sits, and how much of the sky he sees: the back rows are under the deck or the roof above
+        float up=position.y<14. ? (position.y-2.2)/10.3 : (position.y-15.)/10.;
+        vSeat=vec2(distance(cameraPosition.xz,(modelMatrix*vec4(position,1.)).xz),1.08-.34*smoothstep(.35,1.,up));
+      `);
+      // a stand far off is one soft mass, not confetti: its colours run together with the distance
+      shader.fragmentShader='varying vec2 vSeat;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
+        #include <map_fragment>
+        float far=.42*smoothstep(35.,125.,vSeat.x);
+        vec3 grey=vec3(dot(diffuseColor.rgb,vec3(.3,.59,.11)));
+        diffuseColor.rgb=mix(diffuseColor.rgb,.62*mix(diffuseColor.rgb,grey,.25)+vec3(.082,.085,.095),far)*vSeat.y;
       `);
     };
     const spectators=new T.Mesh(fans,audience);

@@ -76,6 +76,9 @@ const B3PRO = (() => {
     for(let i=0;i<h.count;i++) for(let k=0;k<3;k++) dn[4*i+k]=normals[3*i+k];
     data = {T, parts, count:h.vertices, morph:{vi,d,dn,step:0.00001},
       mat:new T.MeshStandardMaterial({vertexColors:true,roughness:0.57,side:T.DoubleSide})};
+    // the shirt bends with the body and the pads don't: with one material for both, three.js checked its shader anew
+    // each time it went from one to the other, on every frame
+    data.skin=data.mat.clone();
   }
 
   function bind(geo,morph) {
@@ -98,7 +101,7 @@ const B3PRO = (() => {
     if (name==='uniform') {
       const kit=(f.faceRole==='bat' || f.faceRole==='ns') && parts.striker ? parts.striker : parts.uniform;
       f.matchKit=!!parts.striker;
-      obj=new T.SkinnedMesh(B3BODY.fitGear(f,kit),mat);
+      obj=new T.SkinnedMesh(B3BODY.fitGear(f,kit),data.skin);
       obj.bind(f.body.mesh.skeleton,new T.Matrix4());
       B3BODY.cullRound(obj);
     } else obj=new T.Mesh(parts[name],mat);

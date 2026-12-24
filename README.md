@@ -310,13 +310,22 @@ on a phone too. Modes:
     Both see afterwards what was bowled and what was expected.
   - **The score, as on TV**, in the 3D view: a bar with both batters' runs and balls, the target or partnership, the
     bowler's figures and this over is up at all times. When a batter is out a card shows his score (a duck walks past
-    if he made none), and each over ends with a summary. The 2D field shows the cards too.
+    if he made none), and each over ends with a summary. The 2D field shows the cards too. Now and then a small
+    panel shows the chase, the partnership, the bowlers or, in a series, league or career, the season so far
+    ("412 runs this season"). A round map shows where the fielders are.
   - **Celebrations** in the 3D view: the picture cuts to the players for a fifty (bat raised), a hundred (helmet off,
-    in one of four ways), a 50 or 100 partnership (gloves, then both bats up), five wickets (the ball held up), a
+    in one of four ways, the partner's arm round him), a 50 or 100 partnership (gloves, then both bats up), five wickets (the ball held up), a
     hat-trick and the win. A tap moves on; a switch turns the shots off. See
     [docs/celebrations.md](docs/celebrations.md). A rain break brings a shower over the ground before play goes on.
   - **The ground**: a painted wall with its rail and gates under the stands, boundary boards that stay readable
-    under lights, and sun shadows for every player by day, on phones' Fast graphics too. At night the crowd shows under the lights. T20s and ODIs, one person. See [docs/bowling_plan.md](docs/bowling_plan.md).
+    under lights, and sun shadows for every player by day, on phones' Fast graphics too. At night the crowd shows under the lights. See [docs/bowling_plan.md](docs/bowling_plan.md).
+    How the players' movement was checked against films is in [docs/movement_checks.md](docs/movement_checks.md), how fast
+    the view is, and what more speed would cost, in [docs/graphics_speed.md](docs/graphics_speed.md).
+  - **Full screen**: choosing the next batter or bowler, declaring, skipping ahead and the end of the match all
+    happen over the 3D view, without leaving it.
+  - **Tests in 3D**: against the computer, *Play shots* and *Bowl yourself* beside the bars go down to the balls of an
+    innings, in whites, with the red ball, a white sight screen and a pitch that wears by the day. *Over by over*
+    goes back to the bars.
   - **Opponent captains: Expert / Average / Easy.** Expert is the engine's own best calls. Weaker computer
     captains sometimes make another call (bowler, next batter, a swap in the XI, the toss, the Impact Player
     moment), the less costly ones more often, so their mistakes are plausible. Measured over 900 IPL 2024 games:
@@ -841,6 +850,9 @@ python tests/test_ballphys.py          # the 3D view's ball physics against publ
 python tests/test_regressions.py       # the winning run, no-ball before wide, knockout tie-breaks, team saves, one answer per question
 python tests/test_show.py              # the 3D view's score bar and cards against the scorecards of whole matches
 python tests/test_live_play.py         # the live 3D screen without a GPU: ball numbering, timing taps, quality steps, quick start
+python tests/test_arms.py              # 3D poses: no arm inside the chest or the shoulders, in strokes, stances and fielding
+python tests/test_season_book.py       # the players' numbers so far in a series, season or career
+python tests/test_test_balls.py        # a Test played ball by ball by the person
 python tests/test_animation.py         # 3D poses: the bat meets the ball, the bowler's release, fielders' runs and pickups, running between the wickets
 ```
 
@@ -899,7 +911,7 @@ webui/             the page: index.html, style.css, one script per screen (base,
                    fielding), bat3d.js (the 3D batting view, Play shots, its replays and nets, and
                    Bowl yourself), b3ball.js (its ball: from the bowler, or from where you aimed), b3cpu.js
                    (the computer's batter when you bowl), b3flow.js (its states), b3show.js (its score bar and TV cards), b3scene.js (its
-                   celebration shots),
+                   celebration shots), b3arms.js (keeps arms out of the chest),
                    b3shots.js (its strokes: which one for a ball and a swipe, and its shape), b3body.js (its people: joints, IK, the
                    run cycle, the bowling action, the batter's stance and stride, and the skinned body from
                    b3model.bin) and b3sound.js (its sounds, made
@@ -1025,8 +1037,8 @@ Featured player faces incorporate [Infinite, 3D Head Scan](https://sketchfab.com
   `scripts/build_tailoring.py`), and their faces (`webui/b3tex/face_*.jpg`) are crops of the same CC0 skins.
   Thanks to the MakeHuman community for releasing them free.
 - **Motion capture: [CMU Graphics Lab Motion Capture Database](http://mocap.cs.cmu.edu)**, in Bruce Hahne's BVH
-  conversion ([mirror](https://github.com/meshula/cmu-mocap)), for fielding and running: runs, stops, turns,
-  dives, get-ups, throws and catches. CMU allows it in research and commercial products, but not direct resale of the data. The data used in this project was
+  conversion ([mirror](https://github.com/meshula/cmu-mocap)), for fielding, running and celebrations: runs, stops, turns,
+  dives, get-ups, throws, catches, walks and a roar. CMU allows it in research and commercial products, but not direct resale of the data. The data used in this project was
   obtained from mocap.cs.cmu.edu. The database was created with funding from NSF EIA-0196217. The clips and what
   each is used for are listed in `scripts/fetch_mocap.py`; the raw files stay in `data/raw/mocap/` (git-ignored).
 - **Batting strokes: club-cricket videos by [Acabashi](https://commons.wikimedia.org/wiki/User:Acabashi)** on

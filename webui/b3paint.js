@@ -22,6 +22,27 @@ const B3PAINT = (() => {
     t.colorSpace = T.NoColorSpace;
     return t;
   }
+  /* the grass's own colour close to the camera, 2 m of it over and over: blades lying every way, the light ones
+     yellower, the dark ones bluer, about a mean of half grey. It multiplies the painted ground (bat3d.js: bladed); far
+     off its small pictures come out as that grey, so nothing has to fade it. */
+  function bladeTex() {
+    const t = canvasTex(512, 512, (g, w, h) => {
+      const r = rng('turf'); g.fillStyle = '#7c7c7c'; g.fillRect(0, 0, w, h); g.lineCap = 'round';
+      const wrap = (x, y, dx, dy) => { for (const ox of [0, -w, w]) for (const oy of [0, -h, h]) if (x + ox > -20 && x + ox < w + 20 && y + oy > -20 && y + oy < h + 20) { g.beginPath(); g.moveTo(x + ox, y + oy); g.lineTo(x + ox + dx, y + oy + dy); g.stroke(); } };
+      for (let i = 0; i < 15000; i++) {
+        const k = r(), a = r() * Math.PI * 2, l = 3 + r() * 7, v = k < 0.5 ? 66 + r() * 36 : 134 + r() * 56;
+        g.strokeStyle = k < 0.5 ? `rgba(${v * 0.9 | 0},${v | 0},${v * 1.02 | 0},.55)` : `rgba(${v * 1.05 | 0},${v | 0},${v * 0.78 | 0},.5)`;
+        g.lineWidth = 0.7 + r() * 0.9; wrap(r() * w, r() * h, Math.cos(a) * l, Math.sin(a) * l);
+      }
+      // level it: each channel's mean to the middle, so the ground keeps its colour
+      const im = g.getImageData(0, 0, w, h), px = im.data, m = [0, 0, 0];
+      for (let i = 0; i < px.length; i += 4) for (let c = 0; c < 3; c++) m[c] += px[i + c];
+      for (let i = 0; i < px.length; i += 4) for (let c = 0; c < 3; c++) px[i + c] += 127.5 - 4 * m[c] / px.length;
+      g.putImageData(im, 0, 0);
+    }, {repeat: [1, 1]});
+    t.colorSpace = T.NoColorSpace;
+    return t;
+  }
   function canvasTex(w, h, draw, o = {}) {
     const c = document.createElement('canvas'); c.width = w; c.height = h;
     draw(c.getContext('2d'), w, h);
@@ -31,8 +52,13 @@ const B3PAINT = (() => {
     return t;
   }
   function speckle(g, w, h, amt, r) {               // per-pixel grain, so a surface is not a flat colour up close
-    const im = g.getImageData(0, 0, w, h), px = im.data;
-    for (let i = 0; i < px.length; i += 4) { const n = (r() - 0.5) * amt; px[i] += n; px[i + 1] += n; px[i + 2] += n * 0.6; }
+    // a table of it, read on from a new place in every row: a random number for each of 4 million took half a second
+    const im = g.getImageData(0, 0, w, h), px = im.data, N = 65535, a = new Int16Array(N + 1), b = new Int16Array(N + 1);
+    for (let i = 0; i <= N; i++) { const n = (r() - 0.5) * amt; a[i] = Math.round(n); b[i] = Math.round(n * 0.6); }
+    for (let y = 0, i = 0; y < h; y++) {
+      let k = Math.floor(r() * N);
+      for (const end = i + 4 * w; i < end; i += 4) { k = (k + 1) & N; const n = a[k]; px[i] += n; px[i + 1] += n; px[i + 2] += b[k]; }
+    }
     g.putImageData(im, 0, 0);
   }
   function blotches(g, w, h, n, size, cols, alpha, r) {
@@ -65,22 +91,23 @@ const B3PAINT = (() => {
     return canvasTex(2048, 2048, (g, w, h) => {
       const r = rng('grass'), px = w / (2 * R);              // canvas pixels per metre
       const cx = x => w / 2 + x * px, cz = z => h / 2 + (z - BP.CENTRE_Z) * px;   // canvas top = the bowler's end
-      g.fillStyle = '#397539'; g.fillRect(0, 0, w, h);
+      g.fillStyle = '#407a38'; g.fillRect(0, 0, w, h);
       // Diagonal return passes of the mower. Paint the square separately
       // in pitch coordinates so its six spare wickets stay parallel to play.
       g.save(); g.translate(w/2, h/2); g.rotate(0.49);
       const band = 5.6 * px;
       for (let i = -18; i < 18; i++) {
-        g.fillStyle = i % 2 ? '#dbef8521' : '#0129180d';
+        g.fillStyle = i % 2 ? '#dbef851a' : '#0129180a';
         g.fillRect(i*band, -h, band, 2*h);
-        g.fillStyle = i % 2 ? '#eee6870f' : '#202e1508';
+        g.fillStyle = i % 2 ? '#eee6870a' : '#202e1506';
         g.fillRect(-w, i*band, 2*w, band);
       }
       g.restore();
       const shade = g.createRadialGradient(w/2,h/2,0,w/2,h/2,w/2);
       shade.addColorStop(0, '#cec85b17'); shade.addColorStop(0.73, '#efde7b07'); shade.addColorStop(1, '#09223766');
       g.fillStyle = shade; g.fillRect(0,0,w,h);
-      g.fillStyle = '#7f9347b8'; g.fillRect(cx(-11.6), h/2-13*px, 23.2*px, 26*px);
+      // the square, cut shorter: no line round it, the grass thins over a couple of metres
+      for (let k = 0; k < 9; k++) { const o = 0.28 * k; g.fillStyle = '#7f934736'; g.beginPath(); g.roundRect(cx(-12.4+o), h/2-(14-o)*px, (24.8-2*o)*px, (28-2*o)*px, (2.4-.2*k)*px); g.fill(); }
       const strips = ['#658746','#9a925a','#708746',null,'#998a54','#788c43','#65863f'];
       strips.forEach((color,i) => {
         if (!color) return;
@@ -126,16 +153,55 @@ const B3PAINT = (() => {
       speckle(g, w, h, 18, r);
     });
   }
+  /* the square again, SQUARE m of it at 43 px a metre instead of 13, over the part of the ground its middle is: that
+     part of the ground's picture made larger, and on it what is too fine for it - the edges of the strips, the seams
+     the roller leaves, straw, bare earth and old creases at the ends of the used ones */
+  const SQUARE = [23.8, 25.6];
+  function squareTex(ground, R) {
+    return canvasTex(1024, 1101, (g, w, h) => {
+      const r = rng('square'), px = w / SQUARE[0], src = ground.image, k = src.width / (2 * R);
+      g.drawImage(src, src.width / 2 - SQUARE[0] / 2 * k, src.height / 2 - SQUARE[1] / 2 * k, SQUARE[0] * k, SQUARE[1] * k, 0, 0, w, h);
+      const worn = [0.12, 0.85, 0.3, null, 1, 0.4, 0.1], top = h / 2 - 12 * px, len = 24 * px;
+      worn.forEach((u, i) => {
+        if (u === null) return;
+        const x0 = w / 2 + ((i - 3) * 3.05 - 1.5) * px, sw = 3 * px;
+        // straw where it was played on, thickest down the middle
+        for (let j = 0; j < 2600 * (0.35 + u); j++) {
+          const c = 0.5 + (r() + r() + r() - 1.5) * 0.36, a = (r() - 0.5) * 0.7;
+          g.strokeStyle = r() < 0.6 ? `rgba(226,205,142,${(0.1 + 0.2 * u * r()).toFixed(3)})` : `rgba(70,86,38,${(0.1 + 0.14 * r()).toFixed(3)})`;
+          g.lineWidth = 0.8 + r(); const X = x0 + c * sw, Y = top + r() * len, l = 2 + r() * 7;
+          g.beginPath(); g.moveTo(X, Y); g.lineTo(X + Math.sin(a) * l, Y + Math.cos(a) * l); g.stroke();
+        }
+        // greener grass standing between it and the next, so each strip has its edge
+        for (const e of [0, 1]) for (let j = 0; j < 1500; j++) {
+          const X = x0 + e * sw + (r() + r() - 1) * 0.24 * px, Y = top + r() * len;
+          g.fillStyle = r() < 0.7 ? 'rgba(66,100,40,.2)' : 'rgba(124,150,70,.24)'; g.fillRect(X, Y, 1 + r(), 2 + r() * 4);
+        }
+        if (u < 0.6) return;
+        for (const s of [-1, 1]) {
+          const z = h / 2 + s * BP.PITCH_LEN / 2 * px, mid = x0 + sw / 2;
+          for (let j = 0; j < 420; j++) {                      // where they landed and took guard: earth
+            const a = r() * Math.PI * 2, d = Math.sqrt(r()) * 0.75 * px;
+            g.fillStyle = r() < 0.7 ? `rgba(118,84,48,${(0.1 + 0.16 * r()).toFixed(3)})` : 'rgba(214,190,140,.16)';
+            g.fillRect(mid + Math.cos(a) * d * 1.1, z - s * 1.3 * px + Math.sin(a) * d * 1.5, 1 + r() * 3, 1 + r() * 3);
+          }
+          g.fillStyle = 'rgba(250,246,232,.2)';                // what is left of the creases
+          for (let X = mid - 1.8 * px; X < mid + 1.8 * px; X += 3) if (r() < 0.7) { g.fillRect(X, z - s * BP.CREASE * px, 3, 2); if (Math.abs(X - mid) < 1.3 * px) g.fillRect(X, z, 3, 2); }
+        }
+      });
+      speckle(g, w, h, 14, r);
+    });
+  }
   /* the pitch, 3.05 m x 24 m: tan with grain, a grassier edge, cracks, and the scuffed areas where the batter
      takes guard and the bowler lands. Its look follows its character (ballphys.js: ground): green with grass, pale
      and cracked when dry, darker when slow; more cracks and scuffs as it wears. */
   const PITCH_LOOK = {
-    good: {mid: '#bd9e6b', side: '#b49c62', grass: 0.35, cracks: 26},
+    good: {mid: '#c8ae80', side: '#bcab78', grass: 0.35, cracks: 26},
     flat: {mid: '#dac792', side: '#cdb984', grass: 0.25, cracks: 14},
-    hard: {mid: '#cdb27b', side: '#c0a670', grass: 0.3, cracks: 22},
+    hard: {mid: '#d2ba89', side: '#c4ae7c', grass: 0.3, cracks: 22},
     green: {mid: '#b3b779', side: '#a6ad6e', grass: 0.9, cracks: 8},
     dry: {mid: '#e0cf9f', side: '#d4c08e', grass: 0.12, cracks: 70},
-    slow: {mid: '#bea777', side: '#b39c6c', grass: 0.3, cracks: 34},
+    slow: {mid: '#bfab80', side: '#b4a275', grass: 0.3, cracks: 34},
   };
   function pitchTex(kind = 'good', wear = 0) {
     const L = PITCH_LOOK[kind] || PITCH_LOOK.good;
@@ -475,5 +541,5 @@ const B3PAINT = (() => {
     return t;
   }
 
-  return {init, setAniso, aniso, BATS, grassBump, canvasTex, speckle, blotches, grassTex, pitchTex, skyTex, skyNightTex, glowTex, trailTex, crowdTex, wallTex, boardTex, ballTex, kitTex, batTex};
+  return {init, setAniso, aniso, BATS, grassBump, bladeTex, SQUARE, squareTex, canvasTex, speckle, blotches, grassTex, pitchTex, skyTex, skyNightTex, glowTex, trailTex, crowdTex, wallTex, boardTex, ballTex, kitTex, batTex};
 })();

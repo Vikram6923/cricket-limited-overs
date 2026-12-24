@@ -9,22 +9,78 @@
 const HL = (() => {
   const C = {x: 160, y: 160}, R = 150, RING = 64;
   const BAT = {x: 160, y: 192}, BOWL_END = {x: 160, y: 128};
+  // where a fielder stands: the angle, how far to the rope (0-1), or for a close catcher ('c') how far from the bat.
+  // Slips for a spinner stand up by the keeper ("near")
   const POS = {
-    slip: [150, 'c', 30], gully: [115, 'c', 44], point: [92, 0.4], cover: [58, 0.42], 'mid-off': [18, 0.44],
-    'mid-on': [-18, 0.44], midwicket: [-58, 0.42], 'square leg': [-95, 0.4], 'short fine leg': [-150, 0.36],
-    'short third man': [140, 0.4], 'third man': [140, 0.93], 'deep point': [95, 0.93], 'deep cover': [60, 0.93],
-    'long-off': [14, 0.94], 'long-on': [-14, 0.94], 'deep midwicket': [-55, 0.93], 'deep square leg': [-92, 0.93],
-    'fine leg': [-150, 0.93]};
+    slip: [150, 'c', 30], 'second slip': [141, 'c', 32], 'third slip': [133, 'c', 33], gully: [115, 'c', 44], 'near slip': [150, 'c', 8.5], 'leg slip': [-150, 'c', 10],
+    'short leg': [-62, 'c', 8], 'silly point': [66, 'c', 8.5], point: [92, 0.4], 'backward point': [106, 0.42], cover: [58, 0.42], 'extra cover': [42, 0.45], 'short cover': [48, 0.28],
+    'mid-off': [18, 0.44], 'mid-on': [-18, 0.44], midwicket: [-58, 0.42], 'short midwicket': [-46, 0.28], 'square leg': [-95, 0.4], 'backward square leg': [-114, 0.42],
+    'short fine leg': [-150, 0.36], 'short third man': [140, 0.4], 'third man': [140, 0.93], 'deep backward point': [113, 0.93], 'deep point': [95, 0.93], 'deep cover': [60, 0.93],
+    'deep extra cover': [42, 0.93], 'long-off': [14, 0.94], 'long-on': [-14, 0.94], 'cow corner': [-36, 0.94], 'deep midwicket': [-55, 0.93], 'deep square leg': [-92, 0.93],
+    'deep backward square': [-112, 0.93], 'fine leg': [-150, 0.93]};
+  /* The fields, by phase, what the bowling side is after (its bars) and pace or spin: a few usual ones for each, nine
+     men besides the keeper and the bowler. Every one keeps the rules (tests/test_ballphys.py checks them all): at most
+     two deep in the powerplay and five after it (four in the middle overs of an ODI: keepRules), five on the leg side,
+     two of them behind square. */
+  const sets = (...xs) => xs.map(x => x.split(', '));
   const FIELDS = {
-    powerplay: {attack: ['slip', 'gully', 'point', 'cover', 'mid-off', 'mid-on', 'midwicket', 'third man', 'fine leg'],
-      normal: ['slip', 'point', 'cover', 'mid-off', 'mid-on', 'midwicket', 'square leg', 'third man', 'fine leg'],
-      contain: ['point', 'cover', 'mid-off', 'mid-on', 'midwicket', 'square leg', 'short fine leg', 'deep point', 'deep square leg']},
-    middle: {attack: ['slip', 'point', 'cover', 'mid-off', 'mid-on', 'midwicket', 'square leg', 'long-on', 'deep midwicket'],
-      normal: ['point', 'cover', 'mid-off', 'mid-on', 'midwicket', 'short fine leg', 'long-on', 'deep midwicket', 'deep point'],
-      contain: ['point', 'cover', 'mid-on', 'short third man', 'long-off', 'long-on', 'deep midwicket', 'deep square leg', 'deep point']},
-    death: {attack: ['slip', 'point', 'cover', 'mid-off', 'short fine leg', 'long-on', 'deep midwicket', 'deep square leg', 'third man'],
-      normal: ['point', 'short third man', 'short fine leg', 'cover', 'long-off', 'long-on', 'deep midwicket', 'deep square leg', 'deep point'],
-      contain: ['short third man', 'short fine leg', 'mid-on', 'cover', 'long-off', 'long-on', 'deep midwicket', 'deep square leg', 'deep point']}};
+    powerplay: {
+      attack: {pace: sets('slip, gully, point, cover, mid-off, mid-on, midwicket, third man, fine leg', 'slip, second slip, point, cover, mid-off, mid-on, square leg, third man, fine leg',
+        'slip, second slip, backward point, cover, mid-off, mid-on, midwicket, short fine leg, deep square leg', 'slip, gully, cover, mid-off, mid-on, midwicket, backward square leg, deep point, fine leg'),
+      spin: sets('near slip, point, cover, mid-off, mid-on, midwicket, short fine leg, long-on, deep square leg', 'near slip, short leg, point, cover, mid-off, midwicket, square leg, long-on, deep midwicket',
+        'near slip, backward point, extra cover, mid-off, mid-on, short midwicket, short fine leg, deep cover, deep midwicket')},
+      normal: {pace: sets('slip, point, cover, mid-off, mid-on, midwicket, square leg, third man, fine leg', 'backward point, cover, extra cover, mid-off, mid-on, midwicket, square leg, third man, fine leg',
+        'slip, backward point, cover, mid-off, mid-on, midwicket, short fine leg, third man, deep square leg', 'point, extra cover, mid-off, mid-on, midwicket, short fine leg, short third man, deep point, deep square leg',
+        'point, cover, mid-off, mid-on, midwicket, backward square leg, short third man, deep cover, fine leg'),
+      spin: sets('point, cover, mid-off, mid-on, midwicket, short fine leg, short third man, long-on, deep midwicket', 'near slip, backward point, extra cover, mid-off, mid-on, midwicket, short fine leg, long-on, deep square leg',
+        'point, extra cover, mid-off, mid-on, short midwicket, square leg, short third man, deep cover, deep midwicket')},
+      contain: {pace: sets('point, cover, mid-off, mid-on, midwicket, square leg, short fine leg, deep point, deep square leg', 'backward point, extra cover, mid-off, mid-on, midwicket, short fine leg, short third man, deep cover, deep midwicket',
+        'point, cover, mid-off, mid-on, midwicket, short fine leg, short third man, deep backward point, deep square leg'),
+      spin: sets('point, cover, mid-off, mid-on, square leg, short fine leg, short third man, long-on, deep midwicket', 'backward point, extra cover, mid-off, mid-on, midwicket, short fine leg, short third man, deep cover, deep square leg')}},
+    middle: {
+      attack: {pace: sets('slip, point, cover, mid-off, mid-on, midwicket, square leg, long-on, deep midwicket', 'slip, gully, point, cover, mid-off, mid-on, midwicket, deep square leg, fine leg',
+        'slip, backward point, cover, mid-off, mid-on, short midwicket, square leg, third man, deep square leg', 'slip, short cover, point, mid-off, mid-on, midwicket, deep point, deep square leg, fine leg'),
+      spin: sets('near slip, point, cover, mid-off, mid-on, midwicket, square leg, long-on, deep midwicket', 'near slip, short leg, point, cover, mid-off, midwicket, long-on, deep midwicket, deep cover',
+        'near slip, silly point, point, extra cover, mid-off, midwicket, short fine leg, long-on, deep square leg', 'near slip, leg slip, point, cover, mid-off, mid-on, long-on, deep midwicket, deep cover')},
+      normal: {pace: sets('point, cover, mid-off, mid-on, midwicket, short fine leg, long-on, deep midwicket, deep point', 'backward point, cover, mid-off, mid-on, midwicket, short third man, deep square leg, fine leg, deep cover',
+        'point, extra cover, mid-off, mid-on, midwicket, short fine leg, third man, deep midwicket, deep backward point', 'point, cover, mid-off, mid-on, square leg, short third man, deep cover, deep square leg, long-on',
+        'backward point, extra cover, mid-off, midwicket, short fine leg, third man, long-on, deep square leg, deep cover'),
+      spin: sets('point, cover, mid-off, midwicket, short fine leg, long-on, deep midwicket, deep square leg, deep cover', 'near slip, backward point, extra cover, midwicket, short fine leg, long-off, long-on, deep midwicket, deep point',
+        'point, cover, mid-on, short fine leg, short third man, long-off, deep midwicket, deep square leg, deep cover', 'point, extra cover, midwicket, square leg, short third man, long-off, long-on, deep midwicket, deep cover')},
+      contain: {pace: sets('point, cover, mid-on, short third man, long-off, long-on, deep midwicket, deep square leg, deep point', 'backward point, extra cover, midwicket, short fine leg, long-off, long-on, deep midwicket, deep square leg, deep cover',
+        'point, cover, mid-off, midwicket, third man, long-on, deep midwicket, deep square leg, deep backward point'),
+      spin: sets('point, cover, midwicket, short fine leg, long-off, long-on, deep midwicket, deep square leg, deep cover', 'backward point, extra cover, short fine leg, short third man, long-off, long-on, cow corner, deep square leg, deep point',
+        'point, cover, midwicket, short third man, long-off, long-on, deep midwicket, deep backward square, deep extra cover')}},
+    death: {
+      attack: {pace: sets('slip, point, cover, mid-off, short fine leg, long-on, deep midwicket, deep square leg, third man', 'slip, backward point, cover, mid-off, midwicket, long-on, deep square leg, fine leg, deep point',
+        'point, short cover, mid-off, short midwicket, short fine leg, long-off, long-on, deep midwicket, deep point'),
+      spin: sets('near slip, point, cover, mid-off, short fine leg, long-on, deep midwicket, deep square leg, deep cover', 'near slip, point, extra cover, midwicket, short fine leg, long-off, long-on, deep midwicket, deep cover')},
+      normal: {pace: sets('point, short third man, short fine leg, cover, long-off, long-on, deep midwicket, deep square leg, deep point', 'backward point, extra cover, midwicket, short fine leg, third man, long-off, long-on, deep square leg, deep cover',
+        'point, cover, mid-off, short fine leg, third man, long-on, deep midwicket, deep square leg, deep cover', 'point, extra cover, midwicket, short third man, long-off, long-on, deep midwicket, fine leg, deep backward point'),
+      spin: sets('point, cover, short third man, short fine leg, long-off, long-on, deep midwicket, deep square leg, deep cover', 'backward point, extra cover, midwicket, short fine leg, long-off, long-on, cow corner, deep square leg, deep point')},
+      contain: {pace: sets('short third man, short fine leg, mid-on, cover, long-off, long-on, deep midwicket, deep square leg, deep point', 'backward point, short third man, extra cover, midwicket, long-off, long-on, cow corner, deep square leg, deep backward point',
+        'point, cover, short fine leg, midwicket, third man, long-off, long-on, deep midwicket, deep cover'),
+      spin: sets('point, cover, short fine leg, midwicket, long-off, long-on, deep midwicket, deep square leg, deep cover', 'backward point, extra cover, short third man, short fine leg, long-off, long-on, cow corner, deep square leg, deep extra cover')}},
+    test: {
+      attack: {pace: sets('slip, second slip, third slip, gully, point, cover, mid-off, mid-on, fine leg', 'slip, second slip, gully, short leg, point, mid-off, mid-on, square leg, fine leg', 'slip, second slip, gully, cover, mid-off, mid-on, midwicket, square leg, fine leg'),
+      spin: sets('near slip, short leg, silly point, point, cover, mid-off, mid-on, midwicket, deep square leg', 'near slip, short leg, leg slip, point, cover, mid-off, mid-on, short midwicket, long-on', 'near slip, silly point, backward point, extra cover, mid-off, mid-on, midwicket, square leg, deep midwicket')},
+      normal: {pace: sets('slip, second slip, gully, point, cover, mid-off, mid-on, midwicket, fine leg', 'slip, second slip, point, cover, mid-off, mid-on, midwicket, square leg, fine leg', 'slip, gully, backward point, extra cover, mid-off, mid-on, square leg, third man, fine leg'),
+      spin: sets('near slip, short leg, point, cover, mid-off, mid-on, midwicket, square leg, deep midwicket', 'near slip, backward point, extra cover, mid-off, mid-on, midwicket, square leg, long-on, deep square leg', 'near slip, silly point, point, cover, mid-off, mid-on, midwicket, deep midwicket, deep point')},
+      contain: {pace: sets('slip, point, cover, mid-off, mid-on, midwicket, deep point, deep square leg, fine leg', 'backward point, extra cover, mid-off, mid-on, midwicket, square leg, third man, deep square leg, deep cover'),
+      spin: sets('near slip, point, cover, mid-off, midwicket, long-on, deep midwicket, deep square leg, deep cover', 'point, extra cover, mid-off, mid-on, midwicket, short fine leg, long-off, deep midwicket, deep point')}}};
+  const RING_OF = {'third man': 'short third man', 'deep backward point': 'backward point', 'deep point': 'point', 'deep cover': 'cover', 'deep extra cover': 'extra cover', 'long-off': 'mid-off', 'long-on': 'mid-on',
+    'cow corner': 'short midwicket', 'deep midwicket': 'midwicket', 'deep square leg': 'square leg', 'deep backward square': 'backward square leg', 'fine leg': 'short fine leg'};
+  const isDeep = n => POS[n][1] >= 0.9;
+  /* no more than `max` men deep: the ones who would not leave a man on top of another come in to the ring */
+  function keepRules(names, max) {
+    const out = [...names];
+    while (out.filter(isDeep).length > max) {
+      const i = out.findIndex(n => isDeep(n) && !out.includes(RING_OF[n]));
+      if (i < 0) break;
+      out[i] = RING_OF[out[i]];
+    }
+    return out;
+  }
   const LEN_X = {yorker: 292, full: 258, good: 214, short: 160};      // bounce point on the side strip
   const LEN_H = {yorker: 4, full: 18, good: 30, short: 46};           // height reaching the batter
   const LEN_ZB = {yorker: 0.95, full: 0.82, good: 0.66, short: 0.45};  // bounce point, top-down
@@ -63,11 +119,30 @@ const HL = (() => {
   }
   const angDist = (a, b) => Math.abs(((a - b + 540) % 360) - 180);
 
+  /* the field for a ball: one of the usual ones for the phase, the plan and the kind of bowling. A bowler has his own
+     for each hand and keeps it through his spell, now and then changed for an over; a new batter gets a man round the
+     bat (fresh). The men stand a little differently each over (a few degrees, a few metres). */
   function fieldFor(e) {
-    const plan = e.plan <= 3 ? 'contain' : e.plan >= 7 ? 'attack' : 'normal';
-    return FIELDS[e.phase] ? FIELDS[e.phase][plan] : FIELDS.middle[plan];
+    const plan = e.plan <= 3 ? 'contain' : e.plan >= 7 ? 'attack' : 'normal', fmt = e.fmt || fmtNow, test = fmt === 'test';
+    const phase = test ? 'test' : FIELDS[e.phase] ? e.phase : 'middle', list = FIELDS[phase][plan][e.bowl_type === 'spin' ? 'spin' : 'pace'];
+    const his = rng(`field|${e.innings}|${phase}|${plan}|${e.bowler || e.bowl_type}|${e.hand}`), now = rng(`field|${e.innings}|${e.over}|${e.hand}`);
+    let i = Math.floor(his() * list.length);
+    if (now() < 0.3) i = Math.floor(now() * list.length);
+    let names = keepRules(list[i], phase === 'powerplay' ? 2 : phase === 'middle' && fmt === 'odi' ? 4 : 5);
+    const slip = e.bowl_type === 'spin' ? 'near slip' : 'slip';
+    if (e.fresh && plan !== 'contain' && phase !== 'death' && !names.includes(slip)) {
+      const j = names.findIndex(n => /^(extra cover|short third man|cover|mid-off)$/.test(n));
+      if (j >= 0) names = names.map((n, k) => (k === j ? slip : n));
+    }
+    return names;
   }
-  function place(name, hand) { const p = POS[name]; return p[1] === 'c' ? at(p[0], 0, hand, p[2]) : at(p[0], p[1], hand); }
+  /* where he stands; key: a small shift of his own for the over (none for a man round the bat) */
+  function place(name, hand, key) {
+    const p = POS[name];
+    if (p[1] === 'c') return at(p[0], 0, hand, p[2]);
+    const r = key ? rng(`${key}|${name}`) : () => 0.5;
+    return at(p[0] + between(r, -5, 5), Math.min(0.955, p[1] * between(r, 0.96, 1.04)), hand);
+  }
 
   // what the ball did, from what the engine says happened
   function plan(e) {
@@ -86,7 +161,8 @@ const HL = (() => {
       }
       return best;
     };
-    const field = fieldFor(e).map(n => ({name: n, a: POS[n][0], deep: POS[n][1] >= 0.9, p: place(n, hand)}));
+    const spot = `at|${e.innings}|${e.over}|${hand}`;
+    const field = fieldFor(e).map(n => ({name: n, a: POS[n][0], deep: isDeep(n), p: place(n, hand, spot)}));
     const keeper = {x: BAT.x, y: BAT.y + 22};
     const s = {hand, field, keeper, len: 'good', line: 0, shot: null, label: '', color: 'var(--text)', runs: e.runs,
       ran: e.ran || 0, stumps: false, catcher: null, chaser: null, speed: spin ? Math.round(between(r, 80, 95)) : Math.round(between(r, 126, 148))};
@@ -123,7 +199,7 @@ const HL = (() => {
       s.label = 'STUMPED'; s.color = 'var(--red)';
     } else if (w === 'caught_keeper') {
       s.len = lenOf('caught', ['good', 'good', 'short']);
-      s.catcher = {name: e.fielder, p: e.fielder_role === 'keeper' ? keeper : place('slip', hand)};
+      s.catcher = {name: e.fielder, p: e.fielder_role === 'keeper' ? keeper : place(spin ? 'near slip' : 'slip', hand)};
       s.shot = {to: s.catcher.p, h: 6, kind: 'edge'}; s.label = 'CAUGHT BEHIND'; s.color = 'var(--red)';
     } else if (w === 'caught_bowler') {
       s.len = lenOf('caught', ['full', 'good']);
@@ -429,5 +505,5 @@ const HL = (() => {
     return `<div class="seg hl-seg">${[['all', 'Every ball'], ['key', 'Wickets &amp; boundaries'], ['off', 'Off']].map(([k, t]) =>
       `<button data-h="${k}" class="${k === v ? 'on' : ''}">${t}</button>`).join('')}</div>`;
   }
-  return {play, stop, plan, level, setLevel, selectHTML, segHTML, idle, watch};
+  return {FIELDS, POS, keepRules, fieldFor, play, stop, plan, level, setLevel, selectHTML, segHTML, idle, watch};
 })();

@@ -54,6 +54,7 @@ class Controller:
         self.manual_kinds = set(DEFAULT_KINDS if manual is None else manual)
         self.skip: dict | None = None          # {"scope": "innings"|"match"|"all", "match": key, "innings": n}
         self.context: dict = {}                # set by the tournament runner: stage, match number
+        self.book = None                       # the players' numbers so far (engine/season_book.py), if the run has one
         self.last_card: dict | None = None     # the match just finished, for its full scorecard on the result pause
         self.last_balls: list = []             # its balls the person has not been shown, when no question followed them
 
@@ -70,6 +71,13 @@ class Controller:
             if s["match"] == match_key and (s["scope"] == "match" or s["innings"] == innings):
                 return False
         return True
+
+    def numbers(self, question: dict) -> dict:
+        """{"so_far": {"striker": .., "bowler": ..}}: their season (and career) before this match, for the screen."""
+        if self.book is None or question.get("kind") != "ball":
+            return {}
+        got = {k: self.book.line((question.get(k) or {}).get("id") or "") for k in ("striker", "bowler")}
+        return {"so_far": got} if any(got.values()) else {}
 
     def decide(self, question: dict):
         return None
@@ -108,7 +116,7 @@ class WaitingController(Controller):
             self._reply = None
             secs = self.clock.get(question.get("kind"))
             self._deadline = time.time() + secs if secs else None
-            self.pending = {"id": self._n, **question, "context": dict(self.context),
+            self.pending = {"id": self._n, **question, **self.numbers(question), "context": dict(self.context),
                             "seconds": secs or None, "deadline": self._deadline}
 
     def wait(self):

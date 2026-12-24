@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from .core import *  # noqa: F401,F403
 from engine.conditions import venue_key
+from engine.season_book import SeasonBook
 from engine.test_series import home_grounds as test_grounds
 
 # ------------------------------------------------------------------------------------------------ job
@@ -103,6 +104,8 @@ def _run(job: Job, params: dict, v: Visitor) -> None:
         def on_match(card):
             job.done += 1
             job.winners.append(card["result"].get("winner"))
+            if book:
+                book.add(card)
             if job.cancel:
                 raise Stopped()
         fmt, comp, year = params["fmt"], params.get("comp"), int(params["year"])
@@ -116,6 +119,10 @@ def _run(job: Job, params: dict, v: Visitor) -> None:
         control = {job.controller.team: job.controller} if job.controller else None   # a side the user captains
         if job.controllers:                    # two players, each captaining a side
             control = dict(job.controllers)
+        # a captained run keeps the players' numbers so far, for the live screen; one match has none to keep
+        book = SeasonBook(params["mode"]) if control and job.total > 1 else None
+        for ctl in (control or {}).values():
+            ctl.book = book
         skill = AllBut(params.get("opponents") or "expert", job.controller.team) if job.controller else None
         test_kw = test_options(params) if fmt == "test" else {}   # every Test's length and ball (a Test competition)
         if params["mode"] == "league":
@@ -162,6 +169,8 @@ def _run(job: Job, params: dict, v: Visitor) -> None:
                             "purse": sm["purse"]}
         elif params["mode"] == "career":
             car = load_career(params["career"], v)
+            if book:
+                book.career = car.stats
             res = play_tournament(car.specs(), **car.play_args(), rain=rain_, on_match=on_match, control=control,
                                   skill=skill)
             res["career"] = {"id": params["career"], "name": car.name, "season": car.season_label}

@@ -37,6 +37,7 @@ const B3SHOW = (() => {
       bowler: {name: (q.bowler || {}).name || '', runs: fig.runs || 0, wkts: fig.wkts || 0, balls: ballsOf(fig.overs), maidens: fig.maidens || 0,
         streak: fig.streak || 0},
       stand: {runs: ps.runs || 0, balls: ps.balls || 0, split: (ps.split || []).map(x => [...x])},
+      test: s.format === 'test' ? {day: s.day, session: s.session, last: s.left_today === 1 && !s.timeless, behind: s.innings === 3 && s.lead < 0 ? -s.lead : 0} : null,
       over: [...(q.this_over || [])], overStart: s.over_runs != null ? s.runs - s.over_runs : null, out: null};
   }
   const legalBall = e => e.extra !== 'w' && e.extra !== 'nb';
@@ -85,6 +86,23 @@ const B3SHOW = (() => {
       stats: [[p.fours, word(p.fours, 'four')], [p.sixes, word(p.sixes, 'six')], [rate(p.runs, p.balls) ?? '–', 'strike rate']],
       foot: [`${side(s.batting).short} ${e.score}`], dur: 3};
   }
+  /* what happened while balls were played on without being shown (a Sim, Key moments), over the view that stays up in
+     full screen: whoever was out last, the innings over and what the other side needs, or the runs since (gap: the
+     page's line for the stretch, as text) */
+  function meanwhile(prev, q, evs, gap) {
+    const s = q.state || {}, a = prev && prev.state, t = side(s.batting);
+    if (a && a.innings && s.innings && a.innings !== s.innings && s.target) return {kind: 'innings', who: null, team: t, name: t.name, big: String(s.target), word: 'TO WIN',
+      sub: s.max_overs ? `off ${s.max_overs} overs` : '', stats: [], foot: [], dur: 4};
+    const c = lastCard(prev, q, evs);
+    if (c) return {...c, foot: gap ? [gap] : c.foot};
+    return gap && s.runs !== undefined ? {kind: 'innings', who: null, team: t, name: t.name, big: `${s.runs}/${s.wkts}`, word: '', sub: gap, stats: [], foot: [], dur: 4} : null;
+  }
+  /* the bar for a state that is not waiting on a ball (who is in next, who bowls) */
+  function standing(q) {
+    const s = q.state || {}, men = (s.batters || []).filter(b => b.at_crease).sort((x, y) => (y.on_strike ? 1 : 0) - (x.on_strike ? 1 : 0));
+    const bn = s.recent && s.recent.length ? s.recent[s.recent.length - 1].bowler : '';
+    return men.length ? model({...q, striker: q.striker || men[0], non_striker: q.non_striker || men[1], bowler: q.bowler && q.bowler.name ? q.bowler : {name: bn}}) : null;
+  }
   const crossed = (a, b) => (Math.floor(b / 50) > Math.floor(a / 50) ? 50 * Math.floor(b / 50) : 0);
   const overDone = (m, n) => n.legal > m.legal && n.legal % 6 === 0;
 
@@ -127,7 +145,10 @@ const B3SHOW = (() => {
         foot: [score, `${ov} overs`], dur: stand === 50 ? 3.6 : 4.4});
     }
     if (over) {
-      if (m.target == null) out.push({kind: 'innings', who: null, team: bat, name: bat.name, big: `${n.runs}/${n.wkts}`, word: allOut ? 'ALL OUT' : 'INNINGS OVER', sub: `in ${ov} overs`, stats: [], foot: [], dur: 2.8});
+      const short = m.test && m.test.behind ? m.test.behind - (n.runs - m.runs) : 0;      // a Test lost with an innings to spare
+      if (short > 0) out.push({kind: 'win', win: 'bowl', who: 'bowler', team: bowl, name: '', big: `${bowl.name.toUpperCase()} WIN`, sub: `by an innings and ${plural(short, 'run')}`,
+        stats: [], foot: [`${bat.short} ${n.runs}/${n.wkts} (${ov})`], dur: 5});
+      else if (m.target == null) out.push({kind: 'innings', who: null, team: bat, name: bat.name, big: `${n.runs}/${n.wkts}`, word: allOut ? 'ALL OUT' : 'INNINGS OVER', sub: `in ${ov} overs`, stats: [], foot: [], dur: 2.8});
       else {
         const won = n.runs >= m.target ? 'bat' : n.runs === m.target - 1 ? null : 'bowl', by = m.target - 1 - n.runs;
         out.push({kind: 'win', win: won, who: won === 'bat' ? 'pair' : won ? 'bowler' : null, team: won === 'bowl' ? bowl : bat, name: '', big: won ? `${(won === 'bat' ? bat : bowl).name.toUpperCase()} WIN` : 'SCORES LEVEL',
@@ -137,7 +158,7 @@ const B3SHOW = (() => {
     } else if (overDone(m, n)) {
       const r = m.overStart != null ? n.runs - m.overStart : overTotal(n.over), w = n.over.filter(x => /^W/.test(x)).length;
       const maiden = n.over.every(x => /^(\.|W|\d*l?b)$/.test(x)) && !(w && r);          // byes are not the bowler's
-      out.push({kind: 'over', who: null, team: bat, name: `End of over ${n.legal / 6}`, big: '', runs: r, balls: n.over, wkts: w, maiden,
+      out.push({kind: 'over', who: null, team: bat, name: m.test && m.test.last ? `Stumps, day ${m.test.day}` : `End of over ${n.legal / 6}`, stumps: !!(m.test && m.test.last), big: '', runs: r, balls: n.over, wkts: w, maiden,
         sub: maiden ? (w ? 'Wicket maiden' : 'Maiden over') : plural(r, 'run') + (w ? `, ${plural(w, 'wicket')}` : ''), stats: [], foot: [score, chase(n)].filter(Boolean), men: [n.on, n.off].filter((p, i) => p && !(n.out && (i ? 'off' : 'on') === n.out)),
         bowler: n.bowler, dur: 2.2});
     }
@@ -156,12 +177,19 @@ const B3SHOW = (() => {
     }
     return n;
   }
-  const chase = m => (m.target != null && m.left != null && m.runs < m.target ? `need ${m.target - m.runs} off ${m.left}` : '');
+  const chase = m => (m.target != null && m.left != null && m.runs < m.target ? `need ${m.target - m.runs} off ${m.left}`
+    : m.target != null && m.test && m.runs < m.target ? `need ${m.target - m.runs}` : '');
+  const SESSIONS = ['morning', 'afternoon', 'evening'];
+  const dayOf = m => (m.test && m.test.day ? `Day ${m.test.day}, ${SESSIONS[(m.test.session || 1) - 1]}` : '');
   /* the side's own fifties (100, 150, ...): a line under the bar while play goes on, no pause */
   function teamMark(m, e) {
     const k = crossed(m.runs, after(m, e).runs);
     return k >= 50 && !m.superOver ? `${side(m.batting).name} ${k} up` : '';
   }
+  /* his season so far with this innings in it, and his career's (engine/season_book.py); null without one */
+  const live = (r, runs, wkts) => (r && r.matches ? {...r, runs: r.runs + runs, hs: Math.max(r.hs, runs), wkts: r.wkts + wkts} : null);
+  /* the next round number he is close to: 500 for the season, 1,000 in his career */
+  const nearly = (n, step, within) => { const to = step - n % step; return to <= within ? {to, at: n + to} : null; };
   /* a line before the ball, as a commentator would say it: he is on 49 or 99, on a hat-trick, or new at the crease */
   function note(q) {
     const m = model(q);
@@ -170,11 +198,77 @@ const B3SHOW = (() => {
     if (m.bowler.streak >= 2) return `${surname(m.bowler.name)} is on a hat-trick`;
     if (m.bowler.wkts === 4) return `${surname(m.bowler.name)} has four: one more for five`;
     if (next && to <= 6) return `${surname(p.name)} is ${plural(to, 'run')} from ${next === 50 ? 'a fifty' : next === 100 ? 'a hundred' : next}`;
+    const sf = q.so_far && q.so_far.striker, sr = live(sf, p.runs, 0), big = sf && sf.career && nearly(sf.career.runs + p.runs, 1000, 9), sn = sr && sr.runs > 100 && nearly(sr.runs, 100, 6);
+    if (big) return `${surname(p.name)} is ${plural(big.to, 'run')} from ${big.at.toLocaleString('en')} in this career`;
+    if (sn) return `${surname(p.name)} is ${plural(sn.to, 'run')} from ${sn.at} for ${sr.label.toLowerCase()}`;
     if (p.balls === 0 && m.legal > 0) return `${p.name}, first ball${q.striker.sr ? ` · usual strike rate ${Math.round(q.striker.sr)}` : ''}`;
     return '';
   }
 
+  /* a small panel between balls, as the television has one now and then: the chase, where the first innings is
+     heading, the stand, the bowlers so far, the last few overs, a new man in or a bowler back on. One an over at the
+     most (key), chosen by the over and what there is to say; it is up while the ball waits to be bowled and goes when
+     the run-up starts, so it never holds play up. null when there is nothing worth a panel. rows: [label, value, how
+     far across its bar, 0 to 1, or nothing]. */
+  function panel(q) {
+    const m = model(q), s = q.state;
+    if (!m || q.nets || m.superOver) return null;
+    const over = Math.floor(m.legal / 6), t = side(m.batting), b = side(m.bowling), key = `${m.innings}|${over}`;
+    const p = m.on, sf = q.so_far || {}, bat = live(sf.striker, p.runs, 0), bwl = live(sf.bowler, 0, m.bowler.wkts);
+    const batRows = bat && [[bat.label, plural(bat.runs, 'run')], bat.outs ? ['Average', (bat.runs / bat.outs).toFixed(1)] : null, ['Highest', bat.hs],
+      bat.hundreds ? ['Hundreds', bat.hundreds] : bat.fifties ? ['Fifties', bat.fifties] : null];
+    const career = r => (r && r.career ? r.career : null);
+    if (p.balls === 0 && m.wkts > 0 && m.legal > 0) return {key: `${m.innings}|in|${p.name}`, kind: 'new', team: t, title: p.name, sub: `In at ${m.wkts} down`,
+      rows: (batRows ? [...batRows.slice(0, 2), q.striker.sr ? ['Strike rate', Math.round(q.striker.sr)] : null]
+        : [q.striker.sr ? ['Usual strike rate', Math.round(q.striker.sr)] : null, ['Score', `${m.runs}/${m.wkts}`]]).filter(Boolean)};
+    if (m.legal % 6 || !over) return null;                              // the rest at the start of an over
+    if (m.bowler.balls === 0) return {key, kind: 'on', team: b, title: m.bowler.name, sub: 'Into the attack',
+      rows: [q.bowler.kind ? ['Bowls', q.bowler.kind] : null, q.bowler.econ ? ['Usual economy', q.bowler.econ.toFixed(1)] : null,
+        bwl && bwl.wkts ? [bwl.label, plural(bwl.wkts, 'wicket')] : null].filter(Boolean)};
+    const rr = (r, n) => (n ? 6 * r / n : 0), crr = rr(m.runs, m.legal), all = [];
+    if (m.target != null && m.left > 0 && m.runs < m.target) {
+      const need = rr(m.target - m.runs, m.left), top = Math.max(crr, need, 1), w = s.win_prob;
+      all.push({kind: 'chase', title: 'The chase', sub: `${m.target - m.runs} needed off ${m.left}`, rows: [['Scoring at', crr.toFixed(1), crr / top], ['Needed', need.toFixed(1), need / top],
+        ...(w != null ? [[`${t.short} chance`, `${Math.round(100 * w)}%`, w]] : [])]});
+    } else if (m.target == null && m.overs && over >= 4) {
+      const at = r => Math.round(m.runs + r * (m.overs - m.legal / 6)), up = Math.max(2, Math.round(crr / 4));
+      all.push({kind: 'heading', title: 'Where they could finish', sub: `Scoring at ${crr.toFixed(1)} an over`,
+        rows: [[`At ${crr.toFixed(1)}`, at(crr)], [`At ${(crr + up).toFixed(1)}`, at(crr + up)], ...(q.projected ? [['Forecast', q.projected]] : [])]});
+    }
+    if (m.test) {
+      const w = s.wdl, lead = s.margin ? s.margin[0].toUpperCase() + s.margin.slice(1) : '';
+      all.push({kind: 'day', title: dayOf(m), sub: lead || `${plural(s.left_today, 'over')} left today`, rows: [lead ? ['Overs left today', s.left_today] : null,
+        ['This ball', `${s.ball_age} overs old`], s.new_ball_in ? ['New ball in', plural(s.new_ball_in, 'over')] : ['New ball', 'available']].filter(Boolean)});
+      if (w) all.push({kind: 'chances', title: 'How it stands', sub: `${plural(s.left, 'over')} left in the match`,
+        rows: [[`${t.short} win`, `${Math.round(100 * w[0])}%`, w[0]], ['Draw', `${Math.round(100 * w[1])}%`, w[1]], [`${b.short} win`, `${Math.round(100 * w[2])}%`, w[2]]]});
+    }
+    if (m.stand.runs >= 25 && m.stand.split.length === 2) {
+      const [x, y] = m.stand.split, top = Math.max(x[1], y[1], 1);
+      all.push({kind: 'pair', title: `Partnership ${m.stand.runs}`, sub: `off ${plural(m.stand.balls, 'ball')}`, rows: [x, y].map(z => [surname(z[0]), z[1], z[1] / top])});
+    }
+    const bowl = (s.bowlers || []).filter(x => ballsOf(x.overs) >= 6).sort((x, y) => y.wkts - x.wkts || x.runs / ballsOf(x.overs) - y.runs / ballsOf(y.overs)).slice(0, 3);
+    if (bowl.length > 1) all.push({kind: 'bowlers', team: b, title: `${b.name} bowling`, sub: 'best so far', rows: bowl.map(x => [surname(x.name), `${x.wkts}-${x.runs} (${x.overs})`])});
+    const rec = (s.recent || []).filter(o => o.runs != null).slice(-4);
+    if (rec.length === 4) {
+      const top = Math.max(...rec.map(o => o.runs), 1), sum = rec.reduce((a, o) => a + o.runs, 0);
+      all.push({kind: 'recent', title: 'The last four overs', sub: plural(sum, 'run'), rows: rec.map(o => [`Over ${o.over}`, o.runs, o.runs / top])});
+    }
+    if (p.balls >= 20 && p.runs) {
+      const four = 4 * p.fours + 6 * p.sixes;
+      all.push({kind: 'bat', title: p.name, sub: `${p.runs} off ${p.balls}`, rows: [['Strike rate', rate(p.runs, p.balls)], ['In boundaries', four, four / p.runs], ['Run', p.runs - four, 1 - four / p.runs]]});
+    }
+    if (batRows && p.balls && bat.inns) all.push({kind: 'season', title: p.name, sub: career(sf.striker) ? `${career(sf.striker).runs.toLocaleString('en')} career runs before today` : `${bat.matches} ${bat.matches === 1 ? 'match' : 'matches'} before today`, rows: batRows.filter(Boolean)});
+    if (bwl && bwl.wkts >= 3) all.push({kind: 'season', team: b, title: m.bowler.name, sub: career(sf.bowler) ? `${career(sf.bowler).wkts} career wickets before today` : 'With the ball',
+      rows: [[bwl.label, plural(bwl.wkts, 'wicket')], sf.bowler.wkts ? ['Runs a wicket', (bwl.conceded / sf.bowler.wkts).toFixed(1)] : null, bwl.five_w ? ['Five-wicket hauls', bwl.five_w] : null].filter(Boolean)});
+    if (!all.length || (over % 2 && all.length < 3)) return null;       // little to say: every other over
+    return {team: t, key, ...all[(7 * over + m.innings) % all.length]};
+  }
+
   // ------------------------------------------------------------------ as HTML
+  function panelHTML(c) {
+    return `<div class="tv-panel ${c.kind}" style="--tc:${c.team.c};--th:${c.team.hi}"><h4>${html(c.title)}</h4><p>${html(c.sub)}</p>${c.rows.map(([l, v, w]) =>
+      `<div class="tv-row"><span>${html(l)}</span><b>${html(v)}</b>${w == null ? '' : `<i><u style="width:${Math.round(100 * Math.max(0, Math.min(1, w)))}%"></u></i>`}</div>`).join('')}</div>`;
+  }
   const chipCls = b => (/^W/.test(b) ? 'w' : b === '6' ? 'six' : b === '4' ? 'four' : b === '.' ? 'dot' : /[a-z]/.test(b) ? 'x' : '');
   const chips = list => list.map(b => `<i class="${chipCls(b)}">${b === '.' ? '&bull;' : html(b)}</i>`).join('');
   /* the bar: the side and its score; the batters, the striker marked; under them the chase (or the stand), the bowler
@@ -187,7 +281,7 @@ const B3SHOW = (() => {
     const men = [[m.on, true, m.out === 'on'], [m.off, false, m.out === 'off']].filter(x => x[0]).sort((a, b) => (a[0].name < b[0].name ? -1 : 1));
     const ch = chase(m), b = m.bowler;
     return `<div class="tv-r1"><span class="tv-team" style="background:${t.c};color:${t.f}">${html(t.short)}</span><span class="tv-sc"><b>${m.runs}/${m.wkts}</b><small>${oversOf(m.legal)}</small></span>${men.map(x => man(...x)).join('')}</div>
-      <div class="tv-r2"><span class="tv-need">${ch ? html(ch[0].toUpperCase() + ch.slice(1)) : `Partnership ${m.stand.runs}`}</span><span class="tv-bowl"><em>${html(surname(b.name))}</em> <b>${b.wkts}-${b.runs}</b> <small>${oversOf(b.balls)}</small></span><span class="tv-over">${chips(m.over.slice(-8))}</span></div>`;
+      <div class="tv-r2"><span class="tv-need">${html([ch ? ch[0].toUpperCase() + ch.slice(1) : `Partnership ${m.stand.runs}`, dayOf(m)].filter(Boolean).join(' · '))}</span><span class="tv-bowl"><em>${html(surname(b.name))}</em> <b>${b.wkts}-${b.runs}</b> <small>${oversOf(b.balls)}</small></span><span class="tv-over">${chips(m.over.slice(-8))}</span></div>`;
   }
   /* the bar in words, for a screen reader */
   const barText = m => (m ? `${side(m.batting).name} ${m.runs} for ${m.wkts}, ${oversOf(m.legal)} overs. ${m.on.name} ${m.on.runs} off ${m.on.balls}${m.off ? `, ${m.off.name} ${m.off.runs} off ${m.off.balls}` : ''}` : '');
@@ -208,6 +302,6 @@ const B3SHOW = (() => {
   /* a card in words, for a screen reader */
   const cardText = c => (c.kind === 'out' ? `${c.name} ${c.sub}, ${c.runs} off ${c.balls}.` : [c.word || c.big, c.name, c.sub].filter(Boolean).join(', ') + '.');
 
-  return {model, after, moments, teamMark, note, bar, barText, card, cardText, lastCard, overTotal, side, surname};
+  return {model, after, moments, meanwhile, standing, teamMark, note, panel, panelHTML, bar, barText, card, cardText, lastCard, overTotal, side, surname};
 })();
 if (typeof module !== 'undefined') module.exports = B3SHOW;

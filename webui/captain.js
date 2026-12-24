@@ -99,6 +99,9 @@ const MAIN_OVER = '&#9654;&nbsp; Next over <kbd class="full-only">Space</kbd>';
 function capReplay(q, ask, prev) {
   const gap = gapLine(prev, q);
   $('cap-gap').innerHTML = gap; $('cap-gap').hidden = !gap;
+  document.body.classList.toggle('cap-ask', q.kind !== 'ball');      // full screen: the button to the open question (style.css)
+  // full screen: a ball that is not played in 3D is not shown there either (2D from here)
+  if (q.kind === 'ball' && !b3On(q) && BAT3D.isFull()) BAT3D.unmount();
   const evs = gap && (capLen() === 'key' || capTest(q)) ? (q.since || []).slice(-1) : q.since || [];   // the summary says the rest
   const land = now => {
     if (CAP.land !== land) return;
@@ -120,6 +123,7 @@ function capReplay(q, ask, prev) {
     if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); skip(); }
   };
   if (!evs.length) { land(); if (q.kind === 'ball' && !b3On(q)) HL.idle($('hl-box'), nextBall(q)); return; }
+  if (BAT3D.isFull()) { BAT3D.meanwhile(prev, q, evs, $('cap-gap').textContent); land(); return; }
   HL.play(evs, $('hl-box'), {onLand: () => { land(false); fieldCard(B3SHOW.lastCard(prev, q, evs)); }, fmt: (q.state || {}).format});
 }
 /* the TV card over the 2D field (b3show.js): who is out and for how many, a fifty, a partnership; gone by itself, or
@@ -275,9 +279,10 @@ async function capSend(choice, extra = {}) {
   if (CAP.qid === 'sent' || CAP.submitting === CAP.q) return;
   const question = CAP.submitting = CAP.q;
   if (CAP.preparing || (question.kind === 'ball' && !CAP.b3 && b3On(question))) {
+    const stay = !CAP.preparing && BAT3D.isFull();      // full screen: the ground stays up while balls are played on
     CAP.preparing = null;
     $('hl-box').classList.remove('preparing');
-    BAT3D.unmount();
+    if (!stay) BAT3D.unmount();
   }
   // the match's own balls go with the answer; another match's, or any once this one is over (its result), on their own
   try {
@@ -482,6 +487,7 @@ function qImpact(q) {
 
 function qResult(q) {
   capShow('result', `<h3>${esc(dnText(q.result || 'Match over', CAP.teams || []))}</h3>
+    ${/^No result/.test(q.result || '') ? '<div class="sb-line">Rain: too few overs were played for a result.</div>' : ''}
     ${(q.scores || []).map(s => `<div class="sb-line">${esc(dnText(s, CAP.teams || []))}</div>`).join('')}
     ${q.pom && q.pom.name ? `<div class="sb-line">Player of the match: <b>${esc(q.pom.name)}</b> (${esc(dn(q.pom.team))})</div>` : ''}
     ${mpResultSeries()}
@@ -489,6 +495,22 @@ function qResult(q) {
   $('cap-cont').onclick = () => capSend(null);
   $('cap-res-card').onclick = () => resultCard(q);
   if ($('v-captain').classList.contains('live')) $('cap-main').onclick = () => capSend(null);
+}
+
+/* the match over in full screen: how it ended, over the view, before the screen changes to the match's pages */
+async function fullEnd() {
+  let r = null;
+  try { r = await api('/api/results'); } catch (e) { /* the pages say so */ }
+  const go = () => { closeSheet(); document.body.classList.remove('cap-ask'); showResults(); };
+  if (!r || !BAT3D.isFull()) { go(); return; }
+  const tt = r.teams || CAP.teams || [], one = r.fixtures && r.fixtures.length === 1 ? r.fixtures[0] : null;
+  const say = r.result || (one && one.result) || (r.winner ? dn(r.winner) + ' win' : 'Match over');
+  document.body.classList.add('cap-ask');
+  openSheet(`<h3>${esc(dnText(say, tt))}</h3>
+    ${one && Array.isArray(one.scores) ? one.scores.map(s => `<div class="sb-line">${esc(dnText(typeof s === 'string' ? s : [s.team, s.score].filter(Boolean).join(' '), tt))}</div>`).join('') : ''}
+    <div class="cap-actions"><button class="btn go" id="cap-end">${one ? 'See the scorecard' : 'See the results'}</button></div>`);
+  $('cap-end').onclick = go;
+  actMain(one ? 'See the scorecard' : 'See the results', go, false);
 }
 
 /* the result pause's full scorecard: every innings of the match just played, before the next one starts */
@@ -554,7 +576,9 @@ function qBall(q) {
   $('cap-over-btn').textContent = test ? 'Sim session' : 'Sim over';
   $('cap-over-btn').onclick = () => send(test ? 'session' : 'over');
   $('cap-sim-day').onclick = () => { closeSheet(); send('day'); };
-  if (test) drawBars();                        // with the Declare / Change bowler chip wired to this question
+  // he was playing the balls of this Test: a new innings (or the play after a day skipped) goes on ball by ball
+  if (test && q.can_play && CAP.testBalls === q.match_key && b3PrefOf(q) && !B3_FAILED) { send('balls'); return; }
+  if (capTest(q)) drawBars();                        // with the Declare / Change bowler chip wired to this question
   $('cap-sim-wkt').onclick = () => { closeSheet(); send('wicket'); };
   CAP.keys = e => {
     if (/INPUT|SELECT|TEXTAREA|BUTTON|A/.test(e.target.tagName) || sheetOpen()) return;
@@ -601,12 +625,13 @@ function drawBars() {
   const who = bat ? (CAP.view === 'ns' ? q.non_striker : q.striker) : q.bowler, other = CAP.view === 'ns' ? q.striker : q.non_striker;
   const words = bat ? BAT_WORD : BOWL_WORD, v = CAP.vals[who.id];
   const chips = (bat ? `<button class="ns-chip" id="cap-ns">${CAP.view === 'ns' ? 'Back to striker' : `${esc(sur(other.name))}: ${BAT_WORD[CAP.vals[other.id]]} &#9662;`}</button>` : '')
-    + (q.unit === 'over' ? testBarChips(q) : '');
+    + (capTest(q) ? testBarChips(q) : '');
   $('cap-bars').innerHTML = `<div class="bars-h"><span class="who"><b>${esc(sur(who.name))}</b>’s ${bat ? 'approach' : 'plan'}</span>
       <button class="info" id="cap-info" title="How the bars work">i</button>
       ${chips ? `<span class="bh-chips">${chips}</span>` : ''}
       ${b3Can(q) ? (bat ? `<button class="b3-tog ${b3PrefOf(q) ? 'on' : ''}" id="cap-b3" aria-pressed="${b3PrefOf(q)}" title="Face the ball yourself in 3D: swipe or drag to play each shot">&#127951; Play shots</button>`
         : `<button class="b3-tog ${b3PrefOf(q) ? 'on' : ''}" id="cap-b3" aria-pressed="${b3PrefOf(q)}" title="Bowl each ball yourself in 3D: aim, pick the ball, time the release">&#127919; Bowl yourself</button>`) : ''}
+      ${capTest(q) ? testPlayChip(q) : ''}
       <span class="word"><small class="full-only">${v} · </small>${words[v]}</span></div>${barsHTML(who.id, v, words)}${bat && mpOn() && CAP.view !== 'ns' ? mpPlayHTML() : ''}`;
   if (bat && mpOn()) mpPlayWire();
   $('cap-bars').querySelectorAll('.cbars button').forEach(b => {
@@ -625,7 +650,7 @@ function drawBars() {
   }
   if ($('cap-ns')) $('cap-ns').onclick = () => { CAP.view = CAP.view === 'ns' ? 'st' : 'ns'; drawBars(); };
   if ($('cap-b3')) $('cap-b3').onclick = () => b3Toggle(q);
-  if (q.unit === 'over' && CAP.send) testBarWire(q, CAP.send);
+  if (capTest(q) && CAP.send) testBarWire(q, CAP.send);
   $('cap-info').onclick = () => { CAP.sheetKind = 'info'; openSheet(bat
     ? `<h3>Approach</h3><p>Higher = more runs, more risk. 5 is how real teams bat here.</p><p class="muted" style="margin-top:8px">Keys 1–9, Space = next ${q.unit === 'over' ? 'over' : 'ball'}.</p>
        ${q.unit === 'over' ? '<p class="muted small" style="margin-top:8px">In a Test the bars trade time, not runs: batting faster costs wickets at about the same rate, so an innings is shorter, not smaller. Lower bars last longer.</p>' : ''}
@@ -639,9 +664,11 @@ function setBars(v) {
   const who = q.side === 'bat' ? (CAP.view === 'ns' ? q.non_striker : q.striker) : q.bowler;
   const tabbing = document.activeElement.closest('.cbars');
   CAP.vals[who.id] = v;
+  if (q.side === 'bowl') BAT3D.setField(v);             // the men move at once in 3D
   drawBars();
   if (tabbing) $('cap-bars').querySelector('[aria-checked=true]')?.focus({preventScroll: true});
 }
+BAT3D.onField(setBars);
 document.addEventListener('keydown', e => {
   if (sheetOpen() || e.defaultPrevented || (e.target.closest('button') && ['Enter', ' '].includes(e.key) && !BAT3D.busy())) return;
   if (BAT3D.onKey(e)) { e.preventDefault(); return; }
@@ -666,12 +693,15 @@ const b3PrefOf = q => (q && q.side === 'bowl' ? b3BowlPref() : b3Pref());
 // until both have chosen: docs/bowling_plan.md step 11)
 const b3Can = q => !!q && q.kind === 'ball' && (q.side === 'bowl' || (q.side === 'bat' && !mpOn())) && q.unit !== 'over' && BAT3D.supported();
 const b3On = q => b3Can(q) && b3PrefOf(q);
+function b3Turn(q, on) {
+  B3_FAILED = false;
+  lsSet(q.side === 'bowl' ? B3B_KEY : B3_KEY, on ? '1' : '0');
+}
 function b3Toggle(q) {
   if (CAP.b3 || CAP.qid !== q.id) return;
+  if (q.by_ball && b3On(q)) { CAP.testBalls = ''; CAP.send('overs'); return; }     // a Test: the rest of the over is played, then over by over
   const enable = !b3On(q);
-  B3_FAILED = false;
-  if (q.side === 'bowl') lsSet(B3B_KEY, enable ? '1' : '0');
-  else lsSet(B3_KEY, enable ? '1' : '0');
+  b3Turn(q, enable);
   drawBars();
   $('cap-b3')?.focus({preventScroll:true});
   if (b3On(q)) b3Ready(q);
@@ -886,9 +916,14 @@ function moreSheet() {
   $('bsheet-in').appendChild($('cap-more'));
   const ball = CAP.q && CAP.q.kind === 'ball' && CAP.qid === CAP.q.id;
   $('cap-sim-wkt').style.display = ball ? '' : 'none';
+  // over the full screen the page's own buttons are out of reach: the ones that apply now, first
+  const acts = !ball || !BAT3D.isFull() ? [] : ['cap-over-btn', 'cap-declare', 'cap-change', ...(CAP.q.by_ball ? ['cap-b3'] : [])].filter(id => $(id));
+  $('cap-more-acts').hidden = !acts.length;
+  $('cap-more-acts').innerHTML = acts.map(id => `<button class="btn sec" data-act="${id}">${id === 'cap-b3' ? 'Over by over, from the next over' : esc($(id).textContent)}</button>`).join('');
+  $('cap-more-acts').querySelectorAll('button').forEach(b => b.onclick = () => { closeSheet(); $(b.dataset.act).click(); });
   const test = capTest(CAP.q);
   $('cap-sim-day').style.display = ball && test ? '' : 'none';
-  $('cap-more').querySelector('.cap-len [data-l=all]').textContent = test ? 'Every over' : 'Every ball';
+  $('cap-more').querySelector('.cap-len [data-l=all]').textContent = test && !CAP.q.by_ball ? 'Every over' : 'Every ball';
   $('cap-more').querySelector('.cap-len [data-l=key]').title = test
     ? 'You play the first over of an innings and a session, the over after a wicket, the new ball and the last hour'
     : 'You play the first over, the over after a wicket and the last 3 overs';

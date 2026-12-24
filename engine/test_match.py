@@ -25,6 +25,7 @@ from .data import FORMATS, Player, baseline, basics, player
 from .match import Team
 from .ballmodel import winning_delivery
 from .scorebook import BatInns, Scorebook
+from .test_balls import HandBalls
 from .test_situation import TestSituation, tail_role, tail_table
 
 FMT = "test"
@@ -118,7 +119,7 @@ class Clock:
         return out
 
 
-class TestInnings(Scorebook):
+class TestInnings(HandBalls, Scorebook):
     """One Test innings: no over limit; it ends all out, declared, with the target reached, or when time is up."""
     __test__ = False             # not a test class (the name starts with Test)
 
@@ -185,7 +186,10 @@ class TestInnings(Scorebook):
                 self.declare_event()
                 self.declared, self.ended, self.done = True, "declared", True
                 break
-            self.play_over()
+            if self.play_over():               # a person, ball by ball, declared before its first ball
+                self.declare_event()
+                self.declared, self.ended, self.done = True, "declared", True
+                break
             if not self.done:
                 if self.legal % 6 == 0:
                     self.striker, self.non_striker = self.non_striker, self.striker
@@ -209,9 +213,29 @@ class TestInnings(Scorebook):
         call = test_captain.take_new_ball(self.m.crng, spin, n - self.ball_start - test_captain.NEW_BALL_OVERS)
         return self.m.desk.new_ball(self, n, call) if self.m.desk else call
 
-    def play_over(self) -> None:
+    def situation(self, bowler: Player) -> dict:
+        """The multipliers of the situation for the coming ball, before a person's bars."""
+        m, sit = self.m, self.m.sit
+        if not m.use_situation:
+            return NO_SITUATION
+        if self.target is None:
+            cell = sit.cell(self.number, self.wkts, self.lead0 + self.runs)
+        else:
+            cell = sit.cell(4, self.wkts, 0, self.target - self.runs, m.clock.left)
+        mult = sit.multipliers(cell, self.striker.balls, bowler.bowl_type or "unknown", m.overs_bowled,
+                               len(self.overs) - self.ball_start)
+        if m.use_matchups:
+            mult = sit.with_matchup(mult, self.striker.p.bat_hand, bowler.id)
+        if m.use_tail and self.wkts >= m.tail_wkts and (not m.desk or m.desk.farms(self)):
+            mult = sit.with_tail(mult, tail_role(self.striker.pos, self.non_striker.pos, self.wkts),
+                                 self.wkts, self.legal % 6)
+        return mult
+
+    def play_over(self) -> bool:
+        """One over. True: nothing was bowled, the person declared at its first ball (engine/test_balls.py)."""
         m = self.m
         n = len(self.overs)
+        self.over_from = self.runs             # for the live score's runs off this over
         day, session = m.clock.day, m.clock.session
         due = False
         desk = m.desk
@@ -242,27 +266,19 @@ class TestInnings(Scorebook):
         # the batting side's chances now (time lost before this over is nobody's doing)
         v = wdl.value(self.number, self.wkts, self.x(), left) if wdl else 0.0
         while balls < 6 and not self.done:
+            shot = bowled = None
+            if desk:                                  # a person playing ball by ball: his shot, or the ball he bowls
+                if desk.ball_turn(self, bowler, seq, base):
+                    return True
+                shot, bowled = desk.shots.pop(self.bat.name, None), desk.balls.pop(self.bowl.name, None)
             striker = self.striker
-            if m.use_situation:
-                if self.target is None:
-                    cell = sit.cell(self.number, self.wkts, self.lead0 + self.runs)
-                else:
-                    cell = sit.cell(4, self.wkts, 0, self.target - self.runs, left)
-                mult = sit.multipliers(cell, self.striker.balls, btype, m.overs_bowled, age)
-                if m.use_matchups:
-                    mult = sit.with_matchup(mult, striker.p.bat_hand, bowler.id)
-                if m.use_tail and self.wkts >= m.tail_wkts and (not desk or desk.farms(self)):
-                    mult = sit.with_tail(mult, tail_role(striker.pos, self.non_striker.pos, self.wkts),
-                                         self.wkts, balls)
+            if desk:                                  # with the person's bars (5 and 5: nothing changes)
+                o = self.roll(m.rng, base, bowler, PHASE, self.situation(bowler), shot, bowled)
+                desk.ball(self, bowler, o, seq, shot, bowled)
             else:
-                mult = NO_SITUATION
-            if desk:                                  # a person's bars (5 and 5: nothing changes)
-                mult = sit.with_bars(mult, *desk.bars_for(self, bowler))
-            o = m.model.delivery(m.rng, base, self.striker.p, bowler, PHASE, btype, mult, False)
-            if self.target is not None:
-                o = winning_delivery(o, self.target - self.runs)
-            if desk:
-                desk.ball(self, bowler, o, seq)
+                o = m.model.delivery(m.rng, base, striker.p, bowler, PHASE, btype, self.situation(bowler), False)
+                if self.target is not None:
+                    o = winning_delivery(o, self.target - self.runs)
             if o.legal:
                 balls += 1
                 self.legal += 1
@@ -397,7 +413,7 @@ class TestMatch:
         always played out (otherwise the captains agree a draw in it when no result is possible). injuries:
         False = nobody is hurt (otherwise at the fitted rates, from their own random stream: test_conditions
         .injuries; a side with a bench may bring in a like-for-like replacement, from 2019)."""
-        self.year, self.venue = year, venue
+        self.fmt, self.year, self.venue = FMT, year, venue
         self.comp = comp or FORMATS[FMT]["intl"]
         self.seed = seed if seed is not None else random.randrange(1 << 30)
         self.rng = random.Random(self.seed)
@@ -485,6 +501,10 @@ class TestMatch:
         self.to_field = self.gap(self.inj["field"]["per_ball"]) if self.inj else math.inf
 
     # ------------------------------------------------------------------ helpers
+    def bars_of(self, team: Team, p: Player, inn=None) -> int:
+        """A player's bars, for the record of a ball (engine/test_balls.py)."""
+        return self.desk.bars_of(team, p)
+
     def credit(self, striker_id: str, bowler_id: str, d: float) -> None:
         self.wpa[striker_id] = self.wpa.get(striker_id, 0.0) + d
         self.wpa[bowler_id] = self.wpa.get(bowler_id, 0.0) - d

@@ -43,7 +43,8 @@ const BP = (() => {
      opt: cs (swing coefficient), spin ([ω_x, ω_y, ω_z] rad/s), turn (sideways m/s added at the first bounce: the
      seam), e, mu, roll (roll on the ground when the bounces die down), decel (the outfield's rolling friction, m/s²),
      drag (false: none, for a throw aimed as a plain parabola), stop(s). Samples carry the spin as w when there is
-     one. */
+     one. every: n keeps only each n-th sample and the last (the same steps are taken; .tb on the list is when it first
+     landed): for trying many strokes, where making and dropping thousands of samples was most of the time. */
   function fly(p0, v0, opt = {}) {
     const e = opt.e ?? 0.55, mu = opt.mu ?? 0.35, cs = opt.cs || 0, maxT = opt.maxT ?? 8;
     const KD = opt.drag === false ? 0 : K_DRAG, DEC = opt.decel ?? ROLL_DECEL;
@@ -53,18 +54,19 @@ const BP = (() => {
     const sample = ev => { const s = {t, p: [...p], v: [...v], ev, bounces}; if (w) s.w = [...w]; return s; };
     // Trial angles in deliver() need just the first impact, never an entire flight.
     const probe = opt.firstBounceOnly;
-    const out = probe ? null : [sample(null)];
+    const out = probe ? null : [sample(null)], every = opt.every || 1;
+    let n = 0, kept = true, landed = null;
     while (t < maxT) {
-      const sp = Math.hypot(v[0], v[1], v[2]);
+      const sp = Math.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);      // (Math.hypot is several times slower, and this runs thousands of times a ball)
       if (rolling) {
-        const h = Math.hypot(v[0], v[2]);
-        if (h < 0.05) { v = [0, 0, 0]; t += dt; out.push(sample('stop')); break; }
+        const h = Math.sqrt(v[0] * v[0] + v[2] * v[2]);
+        if (h < 0.05) { v = [0, 0, 0]; t += dt; out.push(sample('stop')); kept = true; break; }
         const k = Math.max(0, h - (DEC + KD * h * h) * dt) / h;
         v[0] *= k; v[2] *= k;
       } else {
         let mx = 0, my = 0, mz = 0;                       // Magnus: KS C_L v² (ω × v) / (|ω| |v|)
         if (w) {
-          const wm = Math.hypot(w[0], w[1], w[2]);
+          const wm = Math.sqrt(w[0] * w[0] + w[1] * w[1] + w[2] * w[2]);
           if (wm > 1 && sp > 1) {
             const k = KS * CL(RADIUS * wm / sp) * sp / wm;
             mx = k * (w[1] * v[2] - w[2] * v[1]); my = k * (w[2] * v[0] - w[0] * v[2]); mz = k * (w[0] * v[1] - w[1] * v[0]);
@@ -107,10 +109,15 @@ const BP = (() => {
         if (p[2] > 3) return null;
         continue;
       }
+      if (landed === null && ev === 'bounce') landed = t;
+      kept = ++n % every === 0;
+      if (!kept && !opt.stop) continue;
       const s = sample(ev);
-      out.push(s);
+      if (kept) out.push(s);
       if (opt.stop && opt.stop(s)) break;
     }
+    if (!kept) out.push(sample(null));
+    if (every > 1) out.tb = landed ?? out[out.length - 1].t;
     return out;
   }
 
@@ -300,7 +307,7 @@ const BP = (() => {
     for (let i = 0; i < 50; i++) { const m = (lo + hi) / 2; if (runDist(m, f) < d) lo = m; else hi = m; }
     return (lo + hi) / 2;
   }
-  const inField = p => Math.hypot(p[0], p[2] - CENTRE_Z) < ROPE - 0.3;
+  const inField = p => p[0] * p[0] + (p[2] - CENTRE_Z) * (p[2] - CENTRE_Z) < (ROPE - 0.3) * (ROPE - 0.3);
   /* Where a fielder f (x, z, react, vmax, tau, reach, dive) first gets to a ball on `path` (t from the hit): the
      first sample, at or below height h, that he can reach standing (within reach of where he has run to), or
      diving (within dive) when that is a quarter of a second sooner. Only inside the rope; a ball that has stopped
@@ -314,7 +321,7 @@ const BP = (() => {
       if (!inField(s.p)) { last = null; break; }
       last = s;
       if (s.p[1] > h) continue;
-      const d = Math.hypot(s.p[0] - f.x, s.p[2] - f.z), r = runDist(s.t, f);
+      const dx = s.p[0] - f.x, dz = s.p[2] - f.z, d = Math.sqrt(dx * dx + dz * dz), r = runDist(s.t, f);
       if (!dive && r >= d - dv) dive = {t: s.t, i, p: s.p, v: s.v, d};
       if (r >= d - reach) { stand = {t: s.t, i, p: s.p, v: s.v, d}; break; }
     }
