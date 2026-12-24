@@ -25,7 +25,7 @@ const S = {q, wrap, mode:'bowl', st:'runup', runup:2, runStart:1000, ballM:{}, b
 S.flow = F.machine(S);
 let now = 2500, aborted = 0;
 const env = {S, B3FLOW:F, ...B, document:{hidden:false}, performance:{now:()=>now},
-  cancelAnimationFrame:noop, clearTimeout, idle:noop, loop:noop, SND:{ambient:noop, wake:noop},
+  cancelAnimationFrame:noop, clearTimeout, idle:noop, loop:noop, SND:{ambient:noop, wake:noop}, TALK:{stop:noop},
   batPose:noop, people:noop, relW:()=>.12, relStep:noop, bowlLens:noop,
   letGo:()=>{ S.d = d; S.bowled = {speed:118.4}; }};
 vm.runInNewContext(['release','tick','hud','visibility','seamAt'].map(routine).join('\n'), env);

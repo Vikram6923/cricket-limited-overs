@@ -10,7 +10,7 @@
 
 const SND = (() => {
   const KEY = 'bat3d.sound';
-  let ctx = null, out = null, noise = null, amb = null, master = null, bed = null, BED = .045;
+  let ctx = null, out = null, stands = null, noise = null, amb = null, master = null, bed = null, BED = .045;
   let rec = null, asked = false;                          // the recordings: {hits, crowd (buffers), cues}
   let level = 90;
   try {
@@ -44,6 +44,7 @@ const SND = (() => {
     out.threshold.value = -10; out.ratio.value = 4;
     master = ctx.createGain(); master.gain.value = level / 100;
     out.connect(master); master.connect(ctx.destination);
+    stands = ctx.createGain(); stands.gain.value = 1; stands.connect(out);      // the crowd, all of it (hush)
     noise = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
     const d = noise.getChannelData(0);
     let s = 12345;                                       // the same noise every time
@@ -205,7 +206,7 @@ const SND = (() => {
       else side.connect(env);
       src.start(t + dt, cue[0], cue[1]); src.stop(t + d + 0.2);
     }
-    env.connect(out);
+    env.connect(stands);
     up.push({gain: env.gain, till: t + d});
   }
   /* the crowd. level 0-1: a boundary 0.6, a six 0.9, a wicket 1; how long it lasts (s). what it does:
@@ -245,7 +246,7 @@ const SND = (() => {
     env.gain.setValueAtTime(0.0001, t);
     env.gain.linearRampToValueAtTime(0.5 * level, t + 0.35);
     env.gain.setTargetAtTime(0.0001, t + 0.35 + dur * 0.4, dur * 0.3);
-    src.connect(fl); fl.connect(fl2); fl2.connect(env); env.connect(out);
+    src.connect(fl); fl.connect(fl2); fl2.connect(env); env.connect(stands);
     src.start(t, Math.random()); src.stop(t + dur * 2.5);
     const claps = Math.round(18 * level * dur);            // hands clapping in the stands
     for (let i = 0; i < claps; i++) burst(t + 0.2 + Math.random() * dur, 'bandpass', 1400 + Math.random() * 1600, 2, 0.05 + 0.05 * Math.random(), 0.001, 0.006);
@@ -254,7 +255,7 @@ const SND = (() => {
   function ambient(play) {
     if (!play) { bed = null; if (amb) { for (const x of amb) try { x.stop(); } catch (e) { /* stopped */ } amb = null; } return; }
     if (amb || !ready()) return;
-    const g = ctx.createGain(); bed = g.gain; g.connect(out);
+    const g = ctx.createGain(); bed = g.gain; g.connect(stands);
     if (rec) {                                             // the same loop on both sides, half of it apart
       const [at, len] = rec.cues.crowd.bed[0];
       BED = 0.17; amb = [];
@@ -270,6 +271,26 @@ const SND = (() => {
     }
     bed.setValueAtTime(0.0001, ctx.currentTime); bed.setTargetAtTime(BED, ctx.currentTime, 0.4);
   }
+  /* the crowd dips to `to` of itself for so many seconds, under the commentary (b3talk.js) */
+  function hush(dur, to = 0.5) {
+    if (!ready()) return;
+    const now = ctx.currentTime, g = stands.gain;
+    g.cancelScheduledValues(now);
+    g.setTargetAtTime(to, now, 0.07);
+    g.setTargetAtTime(1, now + dur, 0.3);
+  }
+  /* a recorded line (the bytes of a small MP3), as soon as it is decoded: a promise of the function that cuts it short */
+  function speech(bytes, g = 1) {
+    if (!ready()) return null;
+    return new Promise(yes => {
+      const play = buf => {
+        const src = ctx.createBufferSource(), env = ctx.createGain(); src.buffer = buf; env.gain.value = g;
+        src.connect(env); env.connect(out); src.start();
+        yes(() => { const t = ctx.currentTime; env.gain.setTargetAtTime(0.0001, t, 0.03); try { src.stop(t + 0.15); } catch (e) { /* over */ } });
+      };
+      const p = ctx.decodeAudioData(bytes, play, () => yes(null)); if (p && p.catch) p.catch(() => yes(null));
+    });
+  }
   function vibrate(p) {
     if (!on || !p || !navigator.vibrate) return;
     if (navigator.userActivation && !navigator.userActivation.hasBeenActive) return;   // not before a tap (the browser refuses)
@@ -281,5 +302,5 @@ const SND = (() => {
     try { localStorage.setItem(KEY, on ? '1' : '0'); } catch (e) { /* private window */ }
     if (!on) ambient(false); else wake();
   }
-  return {wake, bat, bounce, step, stumps, crowd, ambient, set, setVolume, volume: () => level, isOn: () => on};
+  return {wake, bat, bounce, step, stumps, crowd, ambient, hush, speech, set, setVolume, volume: () => level, isOn: () => on};
 })();

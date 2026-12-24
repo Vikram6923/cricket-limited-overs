@@ -1359,7 +1359,7 @@ const BAT3D = (() => {
       <div class="b3-rel" hidden aria-hidden="true"><i class="b3-rel-win"></i><i class="b3-rel-mid"></i><i class="b3-rel-dot"></i><span class="b3-rel-w"></span></div>
       <button class="b3-trk" type="button" hidden title="Ball tracking of the last ball (T)">&#x25CE; Tracking</button>
       <div class="b3-flash"></div><div class="b3-fb"></div><div class="b3-up"></div>
-      <div class="b3-card" aria-hidden="true"></div><div class="b3-say" aria-live="polite"></div>
+      <div class="b3-card" aria-hidden="true"></div><div class="b3-say" aria-live="polite"></div><div class="b3-cap" aria-hidden="true"></div>
       <div class="b3-hk" hidden></div>
       <div class="b3-nets" hidden><div class="b3-nets-h"><b>Nets</b><span class="b3-nets-k" role="radiogroup" aria-label="Bowler">${Object.entries(NETS_KINDS).map(([k, v]) => `<button type="button" data-k="${k}" role="radio">${v.word}</button>`).join('')}</span><button class="b3-nets-x" type="button" title="Back to the match">Leave</button></div>
         <div class="b3-nets-ch" aria-hidden="true"><i class="b3-nets-win"></i><i class="b3-nets-mid"></i></div><div class="b3-nets-s"></div></div>
@@ -1406,6 +1406,8 @@ const BAT3D = (() => {
         <p class="muted small">If your shots are always called early or late, move this (a phone’s screen can lag), or let it be measured: <button class="btn sec sm b3-cal-go" type="button">Measure my timing</button></p>
         <label class="b3-opt b3-aid"><input type="checkbox"> Show where the ball will pitch (to learn lengths)</label>
         <label class="b3-opt b3-sndc"><input type="checkbox"> Sound and vibration</label>
+        <label class="b3-opt b3-talkc"><input type="checkbox"> Commentary (with the sound on)</label>
+        <label class="b3-opt b3-wordsc"><input type="checkbox"> Show the commentary as words</label>
         <label class="b3-volume">Volume <input type="range" min="0" max="100"></label>
         <label class="b3-opt b3-bloom"><input type="checkbox"> Bloom · Sharp or Auto</label>
         <label class="b3-opt b3-ao"><input type="checkbox"> Ambient occlusion · Sharp or Auto</label>
@@ -3084,6 +3086,15 @@ const BAT3D = (() => {
     volume.value = SND.volume();
     volume.oninput = () => SND.setVolume(volume.valueAsNumber);
     S.wrap.querySelector('.b3-snd').onclick = () => setSound(!SND.isOn());
+    const tk = pn.querySelector('.b3-talkc input'), tw = pn.querySelector('.b3-wordsc input');
+    TALK.load();
+    tk.checked = TALK.isOn(); tk.onchange = () => TALK.set(tk.checked);
+    tw.checked = TALK.hasWords(); tw.onchange = () => { TALK.setWords(tw.checked); S.wrap.querySelector('.b3-cap').textContent = ''; };
+    TALK.onShow((text, dur) => {
+      const el = S && S.wrap.querySelector('.b3-cap');
+      if (!el) return;
+      el.textContent = text; clearTimeout(S.capT); S.capT = setTimeout(() => { el.textContent = ''; }, 1000 * dur + 900);
+    });
     S.wrap.querySelector('.b3-night').onclick = () => setNight(!S.night);
     S.wrap.querySelector('.b3-full').onclick = () => setFull(!S.full);
     S.wrap.querySelector('.b3-menu').onclick = ev => { ev.stopPropagation(); document.getElementById('cap-more-btn')?.click(); };
@@ -3119,6 +3130,7 @@ const BAT3D = (() => {
     b.textContent = on ? '\u{1F50A}' : '\u{1F507}'; b.setAttribute('aria-pressed', on ? 'true' : 'false');
     S.wrap.querySelector('.b3-sndc input').checked = on;
     if (on && S.st !== 'idle') SND.ambient(true);
+    if (!on) TALK.stop();
   }
 
   /* Measure the timing offset (research doc, 9.8): a ball crosses a line every 0.9 s; the person swipes as it
@@ -3440,6 +3452,8 @@ const BAT3D = (() => {
     W.shot = full && scenes().start(c);                       // (after the card is in: the shot is framed above it)
     if (!W.shot && S.scenes) S.scenes.end();
     S.wrap.querySelector('.b3-say').textContent = B3SHOW.cardText(c);
+    if (c.kind === 'out') talkExpert();
+    else if (TALK.isOn() && S.tvm && S.res) { const x = TALK.card(c, B3SHOW.after(S.tvm, S.res), S.toldBig); if (x) TALK.say(x.key, x.pri); }
     if (CHEER[c.kind]) crowdUp(c.kind === 'mark' && c.mark === 50 ? 0.8 : CHEER[c.kind], Math.min(4, W.dur * 0.7), c.kind === 'win' || c.kind === 'five' || c.kind === 'hat' ? 'roar' : 'clap');
   }
   function showStep(dt) {
@@ -3661,6 +3675,7 @@ const BAT3D = (() => {
     S.wrap.querySelector('.b3-go').hidden = true; S.wrap.querySelector('.b3-trk').hidden = true;
     S.wrap.querySelector('.b3-hint').textContent = '';
     SND.wake(); SND.ambient(true);
+    talkBefore();
     if (S.mode !== 'bowl' && S.aidOn && S.d.bounce) { S.aid.position.set(S.d.bounce.p[0], 0.01, S.d.bounce.p[2]); S.aid.visible = true; }
     S.last = performance.now();
     loop();
@@ -3673,6 +3688,34 @@ const BAT3D = (() => {
     if (S.waitNote) S.wrap.querySelector('.b3-hint').textContent = '';
     if (S.mode === 'bowl' && !S.shot && S.bowled) cpuPlay(e);
     if (S.st === 'wait' || (S.shot && S.simT >= S.tcEff)) startPost();
+  }
+  /* the commentary (b3talk.js): a word as he runs in; what the hit was and what came of it, each when it is seen; the
+     expert over the replay, or over the card if there was none; the cards */
+  function talkBefore() {
+    if (!TALK.isOn() || S.q.nets) return;
+    TALK.load(true);
+    if (!S.tvm) return;
+    TALK.innings(S.tvm.innings);
+    S.told = TALK.follow(S.told, `${S.q.match_key}|${S.tvm.innings}`, S.tvm);
+    const k = TALK.before(S.q, S.tvm, S.told);
+    if (k) TALK.say(k, 0);
+  }
+  function talkBall(e, P) {
+    if (!TALK.isOn() || S.q.nets || !S.tvm) return;
+    const h = S.d.hand, path = P.path || [], C = S.contact.p;
+    let far = C, top = 0;
+    for (const q of path) { if (Math.hypot(q.p[0] - C[0], q.p[2] - C[2]) > Math.hypot(far[0] - C[0], far[2] - C[2])) far = q.p; if (q.t <= P.sayT) top = Math.max(top, q.p[1]); }
+    const kind = contactKind(e), slip = P.moves.some(x => x.low && x.catchT != null);
+    const c = {e, m: S.tvm, kind, shot: S.shot, ang: Math.atan2((far[0] - C[0]) * h, -(far[2] - C[2])) / D2R, high: !!kind && top > 4.5, sayT: P.sayT, appealT: P.appealT, slip};
+    S.expert = null; S.toldBig = false;
+    for (const x of TALK.ball(c)) { P.events.push({t: x.t, fn: () => { S.toldBig ||= x.pri > 1; TALK.say(x.key, x.pri); }}); }
+    const n = B3SHOW.after(S.tvm, e), him = n.out === 'off' ? n.off : n.on;
+    S.expert = TALK.expert(e, kind, n.out ? him : null);
+    if (S.told) S.told = TALK.seen(S.told, e, n);
+  }
+  function talkExpert() {
+    const k = S.expert; S.expert = null;
+    if (k) { S.toldBig = true; TALK.say(k, 1, 3); }
   }
   function finish() {
     if (!S || !S.done) return;
@@ -3706,7 +3749,7 @@ const BAT3D = (() => {
       S.ptr = S.ptrT = S.aimPtr = S.bswp = null;
       if (S.swp) swipeEnd();
       clearTimeout(S.chord?.timer); S.chord = null; S.held?.clear();
-      SND.ambient(false);
+      SND.ambient(false); TALK.stop();
       return;
     }
     if (S.suspended == null) return;
@@ -6398,6 +6441,7 @@ const BAT3D = (() => {
   function rpStart() {
     const d = S.d, P = S.post;
     S.flow.go('replay');
+    talkExpert();
     for (const [f, p, r] of S.at0 || []) { f.g.position.copy(p); f.g.rotation.copy(r); f.ph = 0; f.moving = false; f.running = null; }
     resetWickets();
     zingOff();
@@ -6684,6 +6728,7 @@ const BAT3D = (() => {
       if (near) P.events.push({t: 0.3, fn: () => SND.crowd(near, 1.5, 'ooh')});
     }
     if (k === 'middle' && q >= 0.45) S.stopT = 0.075;
+    talkBall(e, P);
   }
   /* what the bat (or pad) did, for the sound: middle, edge, block, pad, or nothing (left, beaten, a wide) */
   function contactKind(e) {
@@ -7232,7 +7277,7 @@ const BAT3D = (() => {
   function unmount() {
     requestId++;
     if (!S) return;
-    SND.ambient(false);
+    SND.ambient(false); TALK.stop();
     showEnd();
     S.lastHk = null;
     if (S.onReview) S.onReview(null);

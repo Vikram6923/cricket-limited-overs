@@ -218,7 +218,7 @@ on a phone too. Modes:
     fours, sixes and singles where real ones go (see Credits). A wide is a ball you see go wide: the 3D view draws
     it at the bowler's rate, behind your legs or past the guideline, and the engine takes its call.
     The bat and the crowd are real recordings (club
-    matches and big crowds; docs/sound.md), the rest is made in the page (M mutes), phones vibrate on contact, a good shot freezes for an instant, and after each
+    matches and big crowds; docs/sound.md), the rest is made in the page (M mutes), a commentator calls the big moments without giving the result away (docs/commentary_design.md; computer-made voices, recorded with Google's Gemini; words on screen if you like), phones vibrate on contact, a good shot freezes for an instant, and after each
     ball you are told your timing in ms. *Measure my timing* under *?* sets the time offset for a laggy screen
     by having you swipe to a beat (or set it by hand); until then it allows for the screen's own delay, worked out
     from how fast the view is drawing, so a slow phone's first match is fair too. *Show the pitching spot* helps a beginner read the length,
@@ -932,7 +932,7 @@ webui/             the page: index.html, style.css, one script per screen (base,
                    wheel and pitch map, drawn from each innings' deliveries and the tracking tables); ballphys.js (ball flight, bounce, roll, pitches, running and
                    fielding), bat3d.js (the 3D batting view, Play shots, its replays and nets, and
                    Bowl yourself), b3ball.js (its ball: from the bowler, or from where you aimed), b3cpu.js
-                   (the computer's batter when you bowl), b3flow.js (its states), b3show.js (its score bar and TV cards), b3scene.js (its
+                   (the computer's batter when you bowl), b3flow.js (its states), b3show.js (its score bar and TV cards), b3talk.js (its commentary: the lines and any recordings are in talk/), b3scene.js (its
                    celebration shots), b3arms.js (keeps arms out of the chest),
                    b3shots.js (its strokes: which one for a ball and a swipe, and its shape), b3body.js (its people: joints, IK, the
                    run cycle, the bowling action, the batter's stance and stride, and the skinned body from
