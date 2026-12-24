@@ -2068,8 +2068,8 @@ const BAT3D = (() => {
     S.camera.fov = camFov(); S.camera.updateProjectionMatrix();
     S.camera.position.copy(S.camPos); S.camera.lookAt(S.look);
   }
-  function crowdUp(level, dur) {
-    SND.crowd(level, dur);
+  function crowdUp(level, dur, what) {
+    SND.crowd(level, dur, what);
     if (!S.reduced && !S.rp) S.cheer = {t0: performance.now(), dur: dur * 1000, a: Math.min(1, level)};
   }
   /* rain (engine/rain.py decides when and how much play it costs; the page says so): a shower over the ground when
@@ -3440,7 +3440,7 @@ const BAT3D = (() => {
     W.shot = full && scenes().start(c);                       // (after the card is in: the shot is framed above it)
     if (!W.shot && S.scenes) S.scenes.end();
     S.wrap.querySelector('.b3-say').textContent = B3SHOW.cardText(c);
-    if (CHEER[c.kind]) crowdUp(c.kind === 'mark' && c.mark === 50 ? 0.8 : CHEER[c.kind], Math.min(4, W.dur * 0.7));
+    if (CHEER[c.kind]) crowdUp(c.kind === 'mark' && c.mark === 50 ? 0.8 : CHEER[c.kind], Math.min(4, W.dur * 0.7), c.kind === 'win' || c.kind === 'five' || c.kind === 'hat' ? 'roar' : 'clap');
   }
   function showStep(dt) {
     const W = S.show;
@@ -6678,6 +6678,11 @@ const BAT3D = (() => {
     // the contact (step 6): the sound of what the bat did, and a beat held on a ball off the middle
     const k = contactKind(e), q = S.shot.q;
     if (k) SND.bat(k, clamp(0.4 + 0.6 * q, 0.3, 1));
+    // the crowd on one that got away: an edge that was not caught, or a ball that beat him
+    if (!e.wicket && !e.extra) {
+      const near = k === 'edge' ? 0.55 : !k && S.shot.intent !== 'leave' && Math.random() < 0.4 ? 0.35 : 0;
+      if (near) P.events.push({t: 0.3, fn: () => SND.crowd(near, 1.5, 'ooh')});
+    }
     if (k === 'middle' && q >= 0.45) S.stopT = 0.075;
   }
   /* what the bat (or pad) did, for the sound: middle, edge, block, pad, or nothing (left, beaten, a wide) */
@@ -6762,7 +6767,7 @@ const BAT3D = (() => {
     const run = (f, to, t0, t1) => P.moves.push({f: f.fig, from: f.fig.g.position.clone(), to, t0, t1});
     // a fielder (or batter) running with his own legs (ballphys.js: runDist), facing the ball when he gets there
     const chase = (f, to, o = {}) => P.moves.push({f: f.fig, yaw0: f.fig.g.rotation.y, from: f.fig.g.position.clone(), to: to.clone().setY(0), t0: 0, prof: f.prof, look: 'ball', ...o});
-    const cheer = (t, level, dur) => P.events.push({t, fn: () => crowdUp(level, dur)});
+    const cheer = (t, level, dur, what) => P.events.push({t, fn: () => crowdUp(level, dur, what)});
     // off an edge the ball goes where the edge sends it, not where he aimed: an outside edge fine on the off side
     // (a thin one to the keeper and slips, a thick one squarer, to gully and third man), an inside edge fine on
     // the leg side, a leading edge up in front of square on the off side, off the gloves anywhere behind
@@ -6950,7 +6955,7 @@ const BAT3D = (() => {
       P.path = on.concat([{t: tp, p: hitP, v: [0, 0, 0]}],
         BP.fly(hitP, [0.4 * h * (hitP[0] * h > 0 ? 1 : -1), 0.6, -2.2], {stop: s => s.t > 1.2}).slice(1).map(s => ({...s, t: s.t + tp})));
       P.events.push({t: tp, fn: () => SND.bat('pad', 1)});
-      cheer(tp + 0.1, 0.75, 1.6); P.appealT = tp + 0.15;             // the appeal
+      cheer(tp + 0.1, 0.75, 1.6, 'appeal'); P.appealT = tp + 0.15;             // the appeal
       if (tr.pad && tr.out) {
         const r0 = tp + 1.1;
         P.events.push({t: r0, fn: () => hkStart(tr, r0)});
@@ -7044,6 +7049,7 @@ const BAT3D = (() => {
       const gap = home.distanceTo(to), stand = gap > 1e-3 ? home.clone().lerp(to, Math.max(0, gap - (dive ? 1.5 : 0.25)) / gap) : home;
       const single = dive && gap > 4 ? (u[0]*(to.z-home.z)-u[2]*(to.x-home.x)>0 ? 'L' : 'R') : null;
       chase(f, stand, {catchT: tl, single, target: new T.Vector3(...path[path.length - 1].p), dive: dive ? {t: tl - 0.25, up: tl + 0.9} : null});
+      if (tl > 1.5) cheer(0.6, 0.45, 1.5, 'rise');           // as for a six: the crowd does not know yet either
       cheer(tl, 1, 2.8);
       say(`CAUGHT${e.fielder ? ' · ' + String(e.fielder).split(/\s+/).pop() : ''}`, '#ff5d5d', tl); P.path = path; P.end = tl + (dive ? 1.65 : 0.9); return P;
     }
@@ -7066,7 +7072,7 @@ const BAT3D = (() => {
       const near = byAngle(a, true), u = BP.dir(a, h), R = ropeAt(a) - 1;
       if (near) chase(near, new T.Vector3(C[0] + u[0] * R, 0, C[2] + u[2] * R), {t0: 0.1});
       const over = P.path.findIndex(x => !BP.inField(x.p)), tOver = over > 0 ? P.path[over].t : endT();
-      cheer(0.6, 0.45, 1.5); cheer(tOver, 0.95, 3);
+      cheer(0.6, 0.45, 1.5, 'rise'); cheer(tOver, 0.95, 3);
       P.onSay = () => { S.shake = {t: 0, dur: 0.3, amp: 0.05}; };
       say('SIX', '#3ee08f', tOver); P.end = Math.min(5, Math.max(endT(), tOver + 0.6)); return P;
     }

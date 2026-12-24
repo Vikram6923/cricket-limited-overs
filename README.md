@@ -217,8 +217,8 @@ on a phone too. Modes:
     slower balls and full tosses at the death, a quick's own pace kept from ball to ball), and the highlights send
     fours, sixes and singles where real ones go (see Credits). A wide is a ball you see go wide: the 3D view draws
     it at the bowler's rate, behind your legs or past the guideline, and the engine takes its call.
-    Bat, ball, stumps and crowd make sounds (made in the
-    page, no sound files; M mutes), phones vibrate on contact, a good shot freezes for an instant, and after each
+    The bat and the crowd are real recordings (club
+    matches and big crowds; docs/sound.md), the rest is made in the page (M mutes), phones vibrate on contact, a good shot freezes for an instant, and after each
     ball you are told your timing in ms. *Measure my timing* under *?* sets the time offset for a laggy screen
     by having you swipe to a beat (or set it by hand); until then it allows for the screen's own delay, worked out
     from how fast the view is drawing, so a slow phone's first match is fair too. *Show the pitching spot* helps a beginner read the length,
@@ -936,8 +936,8 @@ webui/             the page: index.html, style.css, one script per screen (base,
                    celebration shots), b3arms.js (keeps arms out of the chest),
                    b3shots.js (its strokes: which one for a ball and a swipe, and its shape), b3body.js (its people: joints, IK, the
                    run cycle, the bowling action, the batter's stance and stride, and the skinned body from
-                   b3model.bin) and b3sound.js (its sounds, made
-                   with WebAudio), with three.js kept in vendor/three; no scripts or fonts loaded
+                   b3model.bin) and b3sound.js (its sounds: recordings
+                   in sounds/, and some made with WebAudio), with three.js kept in vendor/three; no scripts or fonts loaded
                    from the internet
 scripts/           data pipeline: download, raw stats, Afghanistan, pre-2002 players, Test career totals,
                    styles, ratings, league presets, validation
@@ -1070,6 +1070,13 @@ Featured player faces incorporate [Infinite, 3D Head Scan](https://sketchfab.com
   The other strokes are adapted from those nine. Each clip's source video is listed in `webui/b3capture.js`.
   Because the motion is derived from CC BY-SA footage, **`webui/b3capture.js` is licensed CC BY-SA 4.0, not MIT.**
   The videos themselves stay in `data/raw/mocap/` (git-ignored). Thanks to Acabashi for releasing them.
+- **Bat and crowd sounds**, cut, cleaned and mixed by `scripts/build_sounds.py` from recordings on Wikimedia Commons: the
+  bat from ten films of club cricket by [Acabashi](https://commons.wikimedia.org/wiki/User:Acabashi)
+  ([CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)); the crowd from
+  [Football, Austria v Sweden](https://commons.wikimedia.org/wiki/File:WWS_FootballAustriavs.Sweden.ogg) by Work With Sounds / Torsten Nilsson
+  ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)), [India v Pakistan, 30 March 2011](https://commons.wikimedia.org/wiki/File:2011-03-30_-_India_v_Pakistan.ogv)
+  by Veronica Lee ([CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)), and applause by thore and an "ohhh" by starlite (public domain).
+  Each file and what it is used for is in `docs/sound.md`. **The files in `webui/sounds/` are licensed CC BY-SA 4.0, not MIT.**
 - **Bowling actions: "Cricket Bowling Animations"** by Hamza Khan, a free pack on the Unity Asset Store (eight
   actions: fast, medium, finger and wrist spin, both arms). The Asset Store's licence lets a game ship it but not
   a public repository, so it is not in this one: add it to your own Unity account, download it in the Unity
@@ -1084,6 +1091,6 @@ Featured player faces incorporate [Infinite, 3D Head Scan](https://sketchfab.com
   `scripts/build_hawkeye.py`: length, line and speed mixes and wagon wheels); the per-ball files are downloaded
   into `data/raw/hawkeye/`, which git ignores, and are never published.
 
-Code licence: [MIT](LICENSE), except `webui/b3capture.js` (CC BY-SA 4.0, see above). Data keeps the licences of its sources above.
+Code licence: [MIT](LICENSE), except `webui/b3capture.js` and `webui/sounds/` (CC BY-SA 4.0, see above). Data keeps the licences of its sources above.
 
 This is a fan project. It is not affiliated with the ICC, any board, league or team.
