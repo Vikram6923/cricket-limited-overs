@@ -5,6 +5,7 @@ books stay in order, and the web routes play, simulate and keep his matches.
     python tests/test_player_career.py"""
 from __future__ import annotations
 
+import copy
 import json
 import sys
 import tempfile
@@ -79,6 +80,26 @@ def seasons(task) -> tuple:
     return lvl, seed, len(where), len(in_ipl), benched, sum(c.totals.get(k, {}).get("m", 0) for k in ("state", "ipl")), "ipl" in c.flags
 
 
+def prices(k: int) -> tuple:
+    """What teams pay for a real uncapped player and for the created one when they believe exactly the same of both
+    (his twin), over a dozen auctions: (his name, average price, the twin's, was the twin's lot kept)."""
+    c = make("middle", 1, start=60, age=22, at_state=True)
+    w, ip = c.world, c.ipl
+    ip.phase = "advance"
+    ip.advance(w._noticed())
+    ip.free[PC.ME] = 0
+    ids = [p for p in ip.free if p != PC.ME and not w.players[p]["overseas"] and not ip.capped(p)]
+    seen = ip.seen_player
+    real = sorted(ids, key=lambda p: -c.value(seen(p)))[k]
+    twin = copy.copy(seen(real))
+    twin.id, twin.name = PC.ME, "Twin"
+    ip.seen_player = lambda pid, *a, **kw: twin if pid == PC.ME else seen(pid, *a, **kw)
+    w.players[PC.ME]["born"] = w.players[real]["born"]
+    got = [ip.auction(seed=s, watch=PC.ME) for s in range(12)]
+    return (w.players[real]["name"], sum(a.lots[real].price or 0 for a in got) / 12, sum(a.lots[PC.ME].price or 0 for a in got) / 12,
+            all(a.watched for a in got))
+
+
 def web() -> str:
     import web_ui
     web_ui.LOCAL.root = Path(tempfile.mkdtemp())
@@ -128,8 +149,13 @@ def main() -> None:
     with ProcessPoolExecutor(5) as ex:
         jobs = [ex.submit(resume), ex.submit(web)]
         got = [ex.submit(seasons, t) for t in ((74, 1), (74, 2), (30, 3))]
+        cost = [ex.submit(prices, k) for k in (0, 2)]
         for j in jobs:
             print(j.result())
+        for j in cost:
+            name, a, b, kept = j.result()
+            print(f"prices: {name} {a:.0f} lakh, a created player seen as his equal {b:.0f}")
+            assert kept and abs(a - b) <= max(60, 0.3 * max(a, b)), (name, a, b)
         rows = [g.result() for g in got]
     for r in rows:
         print("level %d (seed %d): state squad %d, IPL squad %d, left out %d times, %d matches of state and IPL, bought %s" % r)
