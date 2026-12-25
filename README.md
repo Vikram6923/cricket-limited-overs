@@ -128,10 +128,12 @@ on a phone too. Modes:
   offered), rated on those years, and batting where they batted then. Ratings for those years are either blended
   with the player's career (default; the most accurate) or based on those years only (closer to what he did then,
   noisier).
-- **League Season:** any season of eleven franchise leagues (IPL 2008-26, BBL, PSL, CPL, SA20, ILT20, BPL, LPL,
+- **League Season:** any season of eleven franchise leagues (IPL 2008-27, BBL, PSL, CPL, SA20, ILT20, BPL, LPL,
   MLC, T20 Blast, Super Smash) with the real squads (everyone who played for each franchise that season), that
   season's overseas limit (taken from the real XIs: IPL 4, BBL 3, ...), a double round robin and IPL-style
-  playoffs. IPL games from 2023 use the Impact Player rule.
+  playoffs. IPL games from 2023 use the Impact Player rule. IPL 2027 has the squads as they stood after the
+  auction of December 2026 (`data/announced_squads.json`), less the newcomers who have no T20 record in the data;
+  its conditions are those of 2026.
 - **Mushtaq Ali Trophy** (Seasons & careers): India's domestic T20 with its 38 state sides. A real season's groups
   and format, 4 points a win, then that season's knockouts (Super League, quarter-finals or preliminary
   quarter-finals) and, from 2020-21, the Plate with promotion and relegation. Real squads for 2015-16 and 2017-18

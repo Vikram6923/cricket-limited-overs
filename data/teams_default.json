@@ -2201,5 +2201,1039 @@
   ],
   "max_overseas": 4,
   "home_venue": "Rajiv Gandhi International Stadium, Uppal, Hyderabad"
+ },
+ {
+  "name": "Chennai Super Kings 2027",
+  "players": [
+   {
+    "id": "4d7f517e",
+    "name": "AJ Hosein"
+   },
+   {
+    "id": "fcc21ace",
+    "name": "A Kamboj"
+   },
+   {
+    "id": "b2b4f545",
+    "name": "A Mhatre"
+   },
+   {
+    "id": "844e79d1",
+    "name": "D Brevis"
+   },
+   {
+    "id": "cc61ee8f",
+    "name": "Gurjapneet Singh"
+   },
+   {
+    "id": "59559bc2",
+    "name": "J Overton"
+   },
+   {
+    "id": "7b679de5",
+    "name": "Kartik Sharma"
+   },
+   {
+    "id": "765a4731",
+    "name": "Mukesh Choudhary"
+   },
+   {
+    "id": "efc04be7",
+    "name": "Noor Ahmad"
+   },
+   {
+    "id": "2ed569a0",
+    "name": "RD Chahar"
+   },
+   {
+    "id": "dee07622",
+    "name": "RS Ghosh"
+   },
+   {
+    "id": "45a43fe2",
+    "name": "RD Gaikwad"
+   },
+   {
+    "id": "a4cc73aa",
+    "name": "SV Samson"
+   },
+   {
+    "id": "f088b960",
+    "name": "SN Khan"
+   },
+   {
+    "id": "a4e37e47",
+    "name": "S Dube"
+   },
+   {
+    "id": "7a8bd078",
+    "name": "S Gopal"
+   },
+   {
+    "id": "cf59b3f0",
+    "name": "Urvil Patel"
+   },
+   {
+    "id": "e148e6bd",
+    "name": "PR Veer"
+   },
+   {
+    "id": "fb2d1dda",
+    "name": "N Rana"
+   },
+   {
+    "id": "46a9bea1",
+    "name": "TU Deshpande"
+   },
+   {
+    "id": "eef2536f",
+    "name": "Avesh Khan"
+   },
+   {
+    "id": "05b1aef8",
+    "name": "NG Smith"
+   },
+   {
+    "id": "f787e0eb",
+    "name": "J Edwards"
+   }
+  ],
+  "overseas": [
+   "4d7f517e",
+   "844e79d1",
+   "59559bc2",
+   "efc04be7",
+   "05b1aef8",
+   "f787e0eb"
+  ],
+  "max_overseas": 4,
+  "home_venue": "MA Chidambaram Stadium, Chepauk, Chennai"
+ },
+ {
+  "name": "Delhi Capitals 2027",
+  "players": [
+   {
+    "id": "84d9c311",
+    "name": "Ashutosh Sharma"
+   },
+   {
+    "id": "7c3c0337",
+    "name": "Auqib Nabi"
+   },
+   {
+    "id": "2e171977",
+    "name": "AR Patel"
+   },
+   {
+    "id": "d67d5f00",
+    "name": "DA Miller"
+   },
+   {
+    "id": "b17e2f24",
+    "name": "KL Rahul"
+   },
+   {
+    "id": "68c56d09",
+    "name": "KA Jamieson"
+   },
+   {
+    "id": "f834dcfc",
+    "name": "L Ngidi"
+   },
+   {
+    "id": "fb5f69e4",
+    "name": "M Tiwari"
+   },
+   {
+    "id": "2cffab74",
+    "name": "Mukesh Kumar"
+   },
+   {
+    "id": "8b3e9c7c",
+    "name": "PP Shaw"
+   },
+   {
+    "id": "f89d3b11",
+    "name": "Sameer Rizvi"
+   },
+   {
+    "id": "51ec3919",
+    "name": "T Vijay"
+   },
+   {
+    "id": "85b3fab2",
+    "name": "T Stubbs"
+   },
+   {
+    "id": "5ffc0565",
+    "name": "V Nigam"
+   },
+   {
+    "id": "1e66c162",
+    "name": "JD Unadkat"
+   },
+   {
+    "id": "78c12883",
+    "name": "S Baker"
+   },
+   {
+    "id": "b5a12740",
+    "name": "M Beardman"
+   },
+   {
+    "id": "b11d8647",
+    "name": "Ashwin Hebbar"
+   },
+   {
+    "id": "57590dbb",
+    "name": "PI Walter"
+   },
+   {
+    "id": "926c7443",
+    "name": "SU Parakh"
+   },
+   {
+    "id": "919a3be2",
+    "name": "RR Pant"
+   },
+   {
+    "id": "36619795",
+    "name": "Zeeshan Ansari"
+   }
+  ],
+  "overseas": [
+   "d67d5f00",
+   "68c56d09",
+   "f834dcfc",
+   "85b3fab2",
+   "78c12883",
+   "b5a12740",
+   "57590dbb"
+  ],
+  "max_overseas": 4,
+  "home_venue": "Arun Jaitley Stadium, Delhi"
+ },
+ {
+  "name": "Gujarat Titans 2027",
+  "players": [
+   {
+    "id": "c8f5f961",
+    "name": "Anuj Rawat"
+   },
+   {
+    "id": "50c09020",
+    "name": "Ashok Sharma"
+   },
+   {
+    "id": "9a46c4e5",
+    "name": "GD Phillips"
+   },
+   {
+    "id": "0f721006",
+    "name": "JO Holder"
+   },
+   {
+    "id": "81049310",
+    "name": "J Yadav"
+   },
+   {
+    "id": "99b75528",
+    "name": "JC Buttler"
+   },
+   {
+    "id": "e62dd25d",
+    "name": "K Rabada"
+   },
+   {
+    "id": "57ca01b3",
+    "name": "Kumar Kushagra"
+   },
+   {
+    "id": "025c4400",
+    "name": "MJ Suthar"
+   },
+   {
+    "id": "2f49c897",
+    "name": "Mohammed Siraj"
+   },
+   {
+    "id": "12314277",
+    "name": "Arshad Khan"
+   },
+   {
+    "id": "3cea23da",
+    "name": "N Sindhu"
+   },
+   {
+    "id": "85e0cf10",
+    "name": "M Prasidh Krishna"
+   },
+   {
+    "id": "c7a995d3",
+    "name": "R Sai Kishore"
+   },
+   {
+    "id": "39a2dfa8",
+    "name": "R Tewatia"
+   },
+   {
+    "id": "5f547c8b",
+    "name": "Rashid Khan"
+   },
+   {
+    "id": "d5130a30",
+    "name": "B Sai Sudharsan"
+   },
+   {
+    "id": "b4b99816",
+    "name": "Shubman Gill"
+   },
+   {
+    "id": "25f7b7d6",
+    "name": "T Banton"
+   },
+   {
+    "id": "f19ccfad",
+    "name": "Washington Sundar"
+   },
+   {
+    "id": "acdc62f5",
+    "name": "A Nortje"
+   },
+   {
+    "id": "5e941faa",
+    "name": "YV Rathod"
+   },
+   {
+    "id": "f986ca1a",
+    "name": "HV Patel"
+   },
+   {
+    "id": "970ddd24",
+    "name": "Suryansh Shedge"
+   }
+  ],
+  "overseas": [
+   "9a46c4e5",
+   "0f721006",
+   "99b75528",
+   "e62dd25d",
+   "5f547c8b",
+   "25f7b7d6",
+   "acdc62f5"
+  ],
+  "max_overseas": 4,
+  "home_venue": "Narendra Modi Stadium, Ahmedabad"
+ },
+ {
+  "name": "Kolkata Knight Riders 2027",
+  "players": [
+   {
+    "id": "d7017798",
+    "name": "A Raghuvanshi"
+   },
+   {
+    "id": "e4cdf230",
+    "name": "AS Roy"
+   },
+   {
+    "id": "eaa76d3c",
+    "name": "C Green"
+   },
+   {
+    "id": "bf74b130",
+    "name": "FH Allen"
+   },
+   {
+    "id": "77b1aa15",
+    "name": "Harshit Rana"
+   },
+   {
+    "id": "5d2eea49",
+    "name": "Kartik Tyagi"
+   },
+   {
+    "id": "93b4fc78",
+    "name": "MK Pandey"
+   },
+   {
+    "id": "c695b423",
+    "name": "PH Solanki"
+   },
+   {
+    "id": "be24ead0",
+    "name": "Ramandeep Singh"
+   },
+   {
+    "id": "0a509d6b",
+    "name": "RK Singh"
+   },
+   {
+    "id": "650d5e49",
+    "name": "R Powell"
+   },
+   {
+    "id": "d7cdefa9",
+    "name": "Sarthak Ranjan"
+   },
+   {
+    "id": "11061889",
+    "name": "SR Dubey"
+   },
+   {
+    "id": "9d430b40",
+    "name": "SP Narine"
+   },
+   {
+    "id": "4663bd23",
+    "name": "TL Seifert"
+   },
+   {
+    "id": "7c3b3b78",
+    "name": "VG Arora"
+   },
+   {
+    "id": "5b7ab5a9",
+    "name": "CV Varun"
+   },
+   {
+    "id": "e087956b",
+    "name": "BA Stokes"
+   },
+   {
+    "id": "d1a60072",
+    "name": "N Wadhera"
+   },
+   {
+    "id": "4b685e2d",
+    "name": "DW Lawrence"
+   },
+   {
+    "id": "4885bbe6",
+    "name": "Yudhvir Singh"
+   },
+   {
+    "id": "79b35258",
+    "name": "Sairaj Patil"
+   },
+   {
+    "id": "77255a9e",
+    "name": "RA Tripathi"
+   },
+   {
+    "id": "97290faf",
+    "name": "S Joseph"
+   }
+  ],
+  "overseas": [
+   "eaa76d3c",
+   "bf74b130",
+   "650d5e49",
+   "9d430b40",
+   "4663bd23",
+   "e087956b",
+   "4b685e2d",
+   "97290faf"
+  ],
+  "max_overseas": 4,
+  "home_venue": "Eden Gardens, Kolkata"
+ },
+ {
+  "name": "Lucknow Super Giants 2027",
+  "players": [
+   {
+    "id": "8e514b4c",
+    "name": "Abdul Samad"
+   },
+   {
+    "id": "6a26221c",
+    "name": "AK Markram"
+   },
+   {
+    "id": "b483905d",
+    "name": "Akash Singh"
+   },
+   {
+    "id": "d8d67045",
+    "name": "Akshat Raghuwanshi"
+   },
+   {
+    "id": "44aac2f0",
+    "name": "Arjun Tendulkar"
+   },
+   {
+    "id": "2d140b79",
+    "name": "AA Kulkarni"
+   },
+   {
+    "id": "872b03f7",
+    "name": "A Badoni"
+   },
+   {
+    "id": "13fc5c6d",
+    "name": "DS Rathi"
+   },
+   {
+    "id": "989889ff",
+    "name": "JP Inglis"
+   },
+   {
+    "id": "b1ad996b",
+    "name": "MP Yadav"
+   },
+   {
+    "id": "c33d8116",
+    "name": "Mohsin Khan"
+   },
+   {
+    "id": "1c84109e",
+    "name": "MD Choudhary"
+   },
+   {
+    "id": "3241e3fd",
+    "name": "N Pooran"
+   },
+   {
+    "id": "80b2fb19",
+    "name": "Prince Yadav"
+   },
+   {
+    "id": "f9e6e7ef",
+    "name": "Shahbaz Ahmed"
+   },
+   {
+    "id": "23eeb873",
+    "name": "DL Chahar"
+   },
+   {
+    "id": "83c3e8e3",
+    "name": "SH Johnson"
+   },
+   {
+    "id": "327b58d3",
+    "name": "PVD Chameera"
+   },
+   {
+    "id": "8d2c70ad",
+    "name": "Kuldeep Yadav"
+   },
+   {
+    "id": "e94915e6",
+    "name": "SM Curran"
+   }
+  ],
+  "overseas": [
+   "6a26221c",
+   "989889ff",
+   "3241e3fd",
+   "83c3e8e3",
+   "327b58d3",
+   "e94915e6"
+  ],
+  "max_overseas": 4,
+  "home_venue": "Bharat Ratna Shri Atal Bihari Vajpayee Ekana Cricket Stadium, Lucknow"
+ },
+ {
+  "name": "Mumbai Indians 2027",
+  "players": [
+   {
+    "id": "d45c29b1",
+    "name": "Ashwani Kumar"
+   },
+   {
+    "id": "172dff15",
+    "name": "C Bosch"
+   },
+   {
+    "id": "462411b3",
+    "name": "JJ Bumrah"
+   },
+   {
+    "id": "e4a0deae",
+    "name": "MJ Santner"
+   },
+   {
+    "id": "fffa744b",
+    "name": "Naman Dhir"
+   },
+   {
+    "id": "372455c4",
+    "name": "Q de Kock"
+   },
+   {
+    "id": "5b615e7c",
+    "name": "Raghu Sharma"
+   },
+   {
+    "id": "ba6b2f91",
+    "name": "RA Bawa"
+   },
+   {
+    "id": "740742ef",
+    "name": "RG Sharma"
+   },
+   {
+    "id": "e66732f8",
+    "name": "RD Rickelton"
+   },
+   {
+    "id": "1abb78f8",
+    "name": "SN Thakur"
+   },
+   {
+    "id": "d014d5ac",
+    "name": "SE Rutherford"
+   },
+   {
+    "id": "271f83cd",
+    "name": "SA Yadav"
+   },
+   {
+    "id": "b0482a1d",
+    "name": "Tilak Varma"
+   },
+   {
+    "id": "9caf69a1",
+    "name": "WG Jacks"
+   },
+   {
+    "id": "64839cb3",
+    "name": "M Pathirana"
+   },
+   {
+    "id": "989006c5",
+    "name": "D Joshi"
+   },
+   {
+    "id": "e48a4814",
+    "name": "Krish Bhagat"
+   },
+   {
+    "id": "244048f6",
+    "name": "Arshdeep Singh"
+   }
+  ],
+  "overseas": [
+   "172dff15",
+   "e4a0deae",
+   "372455c4",
+   "e66732f8",
+   "d014d5ac",
+   "9caf69a1",
+   "64839cb3"
+  ],
+  "max_overseas": 4,
+  "home_venue": "Wankhede Stadium, Mumbai"
+ },
+ {
+  "name": "Punjab Kings 2027",
+  "players": [
+   {
+    "id": "8f6dd463",
+    "name": "Azmatullah Omarzai"
+   },
+   {
+    "id": "e1b9f3a9",
+    "name": "BJ Dwarshuis"
+   },
+   {
+    "id": "fe366f34",
+    "name": "C Connolly"
+   },
+   {
+    "id": "c05edf8e",
+    "name": "Harpreet Brar"
+   },
+   {
+    "id": "d9273ee7",
+    "name": "MP Stoinis"
+   },
+   {
+    "id": "d621b427",
+    "name": "Musheer Khan"
+   },
+   {
+    "id": "9418198b",
+    "name": "P Simran Singh"
+   },
+   {
+    "id": "b5797845",
+    "name": "Priyansh Arya"
+   },
+   {
+    "id": "26989d80",
+    "name": "Shashank Singh"
+   },
+   {
+    "id": "85ec8e33",
+    "name": "SS Iyer"
+   },
+   {
+    "id": "0494fa6e",
+    "name": "Vishnu Vinod"
+   },
+   {
+    "id": "54e52590",
+    "name": "Vijaykumar Vyshak"
+   },
+   {
+    "id": "3b53243a",
+    "name": "XC Bartlett"
+   },
+   {
+    "id": "4b31f3a3",
+    "name": "Yash Thakur"
+   },
+   {
+    "id": "57ee1fde",
+    "name": "YS Chahal"
+   },
+   {
+    "id": "0a67aec0",
+    "name": "Akash Deep"
+   },
+   {
+    "id": "a818c1be",
+    "name": "TA Boult"
+   },
+   {
+    "id": "f12fe2a1",
+    "name": "T Dahiya"
+   },
+   {
+    "id": "1f84183a",
+    "name": "Nikhil Chaudhary"
+   },
+   {
+    "id": "402f8494",
+    "name": "RJ Gleeson"
+   },
+   {
+    "id": "378daa89",
+    "name": "Aman Hakim Khan"
+   },
+   {
+    "id": "dbe50b21",
+    "name": "HH Pandya"
+   },
+   {
+    "id": "99258814",
+    "name": "Gurnoor Brar"
+   }
+  ],
+  "overseas": [
+   "8f6dd463",
+   "e1b9f3a9",
+   "fe366f34",
+   "d9273ee7",
+   "3b53243a",
+   "a818c1be",
+   "1f84183a",
+   "402f8494"
+  ],
+  "max_overseas": 4,
+  "home_venue": "Maharaja Yadavindra Singh International Cricket Stadium, New Chandigarh"
+ },
+ {
+  "name": "Rajasthan Royals 2027",
+  "players": [
+   {
+    "id": "133bbd61",
+    "name": "Brijesh Sharma"
+   },
+   {
+    "id": "3ff033bb",
+    "name": "MD Shanaka"
+   },
+   {
+    "id": "bcf325d2",
+    "name": "Dhruv Jurel"
+   },
+   {
+    "id": "f0af99a7",
+    "name": "D Ferreira"
+   },
+   {
+    "id": "5574750c",
+    "name": "JC Archer"
+   },
+   {
+    "id": "60aa2db3",
+    "name": "LG Pretorius"
+   },
+   {
+    "id": "465aa633",
+    "name": "N Burger"
+   },
+   {
+    "id": "df064e1a",
+    "name": "Ravi Bishnoi"
+   },
+   {
+    "id": "fe93fd9d",
+    "name": "RA Jadeja"
+   },
+   {
+    "id": "04a418e8",
+    "name": "R Parag"
+   },
+   {
+    "id": "ce820073",
+    "name": "Sandeep Sharma"
+   },
+   {
+    "id": "6b2ff18f",
+    "name": "SB Dubey"
+   },
+   {
+    "id": "92500ad5",
+    "name": "SS Mishra"
+   },
+   {
+    "id": "470f446b",
+    "name": "V Suryavanshi"
+   },
+   {
+    "id": "02dfebbe",
+    "name": "Yash Raj Punja"
+   },
+   {
+    "id": "6c19c6e5",
+    "name": "YBK Jaiswal"
+   },
+   {
+    "id": "5318ee68",
+    "name": "Nahid Rana"
+   },
+   {
+    "id": "4a9a8c3d",
+    "name": "Pukhraj Mann"
+   },
+   {
+    "id": "9c643d7b",
+    "name": "JM Coles"
+   },
+   {
+    "id": "8cf9814c",
+    "name": "Mohammed Shami"
+   },
+   {
+    "id": "cf0ccafa",
+    "name": "M Siddharth"
+   }
+  ],
+  "overseas": [
+   "3ff033bb",
+   "f0af99a7",
+   "5574750c",
+   "60aa2db3",
+   "465aa633",
+   "5318ee68",
+   "9c643d7b"
+  ],
+  "max_overseas": 4,
+  "home_venue": "Sawai Mansingh Stadium, Jaipur"
+ },
+ {
+  "name": "Royal Challengers Bengaluru 2027",
+  "players": [
+   {
+    "id": "82c10dac",
+    "name": "Abhinandan Singh"
+   },
+   {
+    "id": "2e81a32d",
+    "name": "B Kumar"
+   },
+   {
+    "id": "2c25d4f5",
+    "name": "D Padikkal"
+   },
+   {
+    "id": "dadbdb68",
+    "name": "JA Duffy"
+   },
+   {
+    "id": "800d2d97",
+    "name": "JM Sharma"
+   },
+   {
+    "id": "ff154ecd",
+    "name": "JM Cox"
+   },
+   {
+    "id": "03806cf8",
+    "name": "JR Hazlewood"
+   },
+   {
+    "id": "5b8c830e",
+    "name": "KH Pandya"
+   },
+   {
+    "id": "ee1b6c27",
+    "name": "N Thushara"
+   },
+   {
+    "id": "3d284ca3",
+    "name": "PD Salt"
+   },
+   {
+    "id": "c740ea83",
+    "name": "RM Patidar"
+   },
+   {
+    "id": "b8527c3d",
+    "name": "Rasikh Salam"
+   },
+   {
+    "id": "c5aef772",
+    "name": "R Shepherd"
+   },
+   {
+    "id": "9440ef41",
+    "name": "Suyash Sharma"
+   },
+   {
+    "id": "f1f99156",
+    "name": "TH David"
+   },
+   {
+    "id": "a24be938",
+    "name": "VR Iyer"
+   },
+   {
+    "id": "ba607b88",
+    "name": "V Kohli"
+   },
+   {
+    "id": "7210d461",
+    "name": "Yash Dayal"
+   },
+   {
+    "id": "7dcb9bc9",
+    "name": "M Shahrukh Khan"
+   },
+   {
+    "id": "e86754b2",
+    "name": "TK Curran"
+   }
+  ],
+  "overseas": [
+   "dadbdb68",
+   "ff154ecd",
+   "03806cf8",
+   "ee1b6c27",
+   "3d284ca3",
+   "c5aef772",
+   "f1f99156",
+   "e86754b2"
+  ],
+  "max_overseas": 4,
+  "home_venue": "M Chinnaswamy Stadium, Bengaluru"
+ },
+ {
+  "name": "Sunrisers Hyderabad 2027",
+  "players": [
+   {
+    "id": "f29185a1",
+    "name": "Abhishek Sharma"
+   },
+   {
+    "id": "a3b0600d",
+    "name": "Aniket Verma"
+   },
+   {
+    "id": "cad40f5e",
+    "name": "BA Carse"
+   },
+   {
+    "id": "5750bcb4",
+    "name": "E Malinga"
+   },
+   {
+    "id": "25228673",
+    "name": "Harsh Dubey"
+   },
+   {
+    "id": "235c2bb6",
+    "name": "H Klaasen"
+   },
+   {
+    "id": "752f7486",
+    "name": "Ishan Kishan"
+   },
+   {
+    "id": "aad0c365",
+    "name": "Nithish Kumar Reddy"
+   },
+   {
+    "id": "ded9240e",
+    "name": "PJ Cummins"
+   },
+   {
+    "id": "ece7b6b3",
+    "name": "PP Hinge"
+   },
+   {
+    "id": "280fff14",
+    "name": "Sakib Hussain"
+   },
+   {
+    "id": "d7423da1",
+    "name": "S Arora"
+   },
+   {
+    "id": "7b44eb3e",
+    "name": "Shivang Kumar"
+   },
+   {
+    "id": "c1e53c3f",
+    "name": "R Smaran"
+   },
+   {
+    "id": "ba5e1069",
+    "name": "R Ravindra"
+   },
+   {
+    "id": "ad3b6e95",
+    "name": "Abishek Porel"
+   },
+   {
+    "id": "548516a6",
+    "name": "Ravi Singh"
+   },
+   {
+    "id": "1fc6ef83",
+    "name": "SD Hope"
+   },
+   {
+    "id": "48a1d7b7",
+    "name": "SO Hetmyer"
+   },
+   {
+    "id": "a2f46292",
+    "name": "KK Ahmed"
+   },
+   {
+    "id": "9eb1455b",
+    "name": "NT Ellis"
+   },
+   {
+    "id": "ce794613",
+    "name": "T Natarajan"
+   }
+  ],
+  "overseas": [
+   "cad40f5e",
+   "5750bcb4",
+   "235c2bb6",
+   "ded9240e",
+   "ba5e1069",
+   "1fc6ef83",
+   "48a1d7b7",
+   "9eb1455b"
+  ],
+  "max_overseas": 4,
+  "home_venue": "Rajiv Gandhi International Stadium, Uppal, Hyderabad"
  }
 ]
