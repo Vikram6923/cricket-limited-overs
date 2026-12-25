@@ -560,7 +560,11 @@ impl Innings {
     pub(crate) fn situation(&self, m: &Match, bowler: Pid) -> Mult {
         let inn = if self.target.is_none() { 1 } else { 2 };
         let striker = &m.pool[self.cards[self.striker].p];
-        let mut sit = if m.use_situation {
+        let mut sit = if !m.use_situation {
+            Mult::default()
+        } else if self.super_over {
+            m.sit.super_over(self.legal, self.runs, self.target)
+        } else {
             m.sit.multipliers(
                 inn,
                 self.legal + self.offset(m),
@@ -570,8 +574,6 @@ impl Innings {
                 self.cards[self.striker].balls,
                 self.par_k(m),
             )
-        } else {
-            Mult::default()
         };
         if m.use_matchups {
             sit = m

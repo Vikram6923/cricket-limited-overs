@@ -313,10 +313,18 @@ impl Scorebook {
         json!({"runs": p.runs, "balls": p.balls, "split": [[name(p.a), p.a_runs], [name(p.b), p.b_runs]]})
     }
 
-    pub fn bowler_line(&self, pool: &[Player], f: &BowlFig) -> Value {
-        json!({"name": pool[f.p].name, "overs": format!("{}.{}", py::floordiv(f.balls, 6), py::modulo(f.balls, 6)),
+    /// kind: how he bowls, where the board shows it
+    pub fn bowler_line(&self, pool: &[Player], f: &BowlFig, kind: Option<String>) -> Value {
+        let mut v = json!({"name": pool[f.p].name});
+        if let Some(k) = kind {
+            v["kind"] = k.into();
+        }
+        let line = json!({"overs": format!("{}.{}", py::floordiv(f.balls, 6), py::modulo(f.balls, 6)),
                "maidens": f.maidens, "runs": f.runs, "wkts": f.wkts,
-               "streak": self.streak.get(&f.p).copied().unwrap_or(0)})
+               "streak": self.streak.get(&f.p).copied().unwrap_or(0)});
+        let line = line.as_object().expect("an object").clone();
+        v.as_object_mut().expect("an object").extend(line);
+        v
     }
 
     pub fn fig(&mut self, p: Pid) -> &mut BowlFig {

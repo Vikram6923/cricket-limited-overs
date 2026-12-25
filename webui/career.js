@@ -127,14 +127,18 @@ function renderCareer() {
   if ($('kc-auction')) $('kc-auction').onclick = careerAuction;
   if ($('kc-auto')) $('kc-auto').onclick = () => careerAuction(true);
   if ($('kc-play')) $('kc-play').onclick = playCareerSeason;
+  careerTail();
+}
+/* the lower half of every career's page: news, honours, titles, the squads and the leaders. tag: words after a
+   team's name in the squad picker */
+function careerTail(tag = () => '') {
+  const c = CAR, me = c.user;
   $('kc-news').innerHTML = newsHTML(c);
-  // honours
   $('kc-hist').innerHTML = honoursHTML(c);
   document.querySelectorAll('.kc-open').forEach(b => b.onclick = () => showResults(b.dataset.run));
   const titles = Object.entries(c.titles).sort((a, b) => b[1] - a[1]);
   $('kc-titles').innerHTML = titles.length ? titles.map(([t, n]) => `<li class="${t === me ? 'crease' : ''}">${esc(t)} <span>${'🏆'.repeat(Math.min(n, 10))} ${n}</span></li>`).join('') : '<li class="muted">No titles yet.</li>';
-  // squads
-  fillSelect($('kc-team'), c.teams.map(t => ({v: t, t: t === me ? `${t} (yours)` : t})));
+  fillSelect($('kc-team'), c.teams.map(t => ({v: t, t: t + (t === me ? ' (yours)' : '') + tag(t)})));
   $('kc-team').value = CAR_TEAM; $('kc-team').onchange = () => { CAR_TEAM = $('kc-team').value; drawCareerSquad(); };
   drawCareerSquad();
   careerLeaders();
@@ -185,16 +189,8 @@ function renderStateCareer() {
   const line = (g, ts) => `<div class="kicker" style="margin-top:6px">${esc(g)}</div>
     <div class="small">${ts.map(t => t === me ? `<b>${esc(t)}</b>` : esc(t)).join(' · ')}</div>`;
   $('kc-groups').innerHTML = Object.entries(c.groups).map(([g, ts]) => line(g, ts)).join('') + line('Plate', c.plate);
-  $('kc-news').innerHTML = newsHTML(c);
-  $('kc-hist').innerHTML = honoursHTML(c);
   drawIplPanel();
-  document.querySelectorAll('.kc-open').forEach(b => b.onclick = () => showResults(b.dataset.run));
-  const titles = Object.entries(c.titles).sort((a, b) => b[1] - a[1]);
-  $('kc-titles').innerHTML = titles.length ? titles.map(([t, k]) => `<li class="${t === me ? 'crease' : ''}">${esc(t)} <span>${'🏆'.repeat(Math.min(k, 10))} ${k}</span></li>`).join('') : '<li class="muted">No titles yet.</li>';
-  fillSelect($('kc-team'), c.teams.map(t => ({v: t, t: t + (t === me ? ' (yours)' : '') + (tier(t) === 'Plate' ? ' · Plate' : '')})));
-  $('kc-team').value = CAR_TEAM; $('kc-team').onchange = () => { CAR_TEAM = $('kc-team').value; drawCareerSquad(); };
-  drawCareerSquad();
-  careerLeaders();
+  careerTail(t => tier(t) === 'Plate' ? ' · Plate' : '');
 }
 /* a Test career: the Test nations season after season; no auction, no money */
 function renderTestCareer() {
@@ -213,15 +209,7 @@ function renderTestCareer() {
      <div class="au-act"><button class="btn go" id="kc-play">▶ Play season ${esc(c.season)}</button>
        <span class="muted small">${c.matches} Tests</span></div>`;
   $('kc-play').onclick = playCareerSeason;
-  $('kc-news').innerHTML = newsHTML(c);
-  $('kc-hist').innerHTML = honoursHTML(c);
-  document.querySelectorAll('.kc-open').forEach(b => b.onclick = () => showResults(b.dataset.run));
-  const titles = Object.entries(c.titles).sort((a, b) => b[1] - a[1]);
-  $('kc-titles').innerHTML = titles.length ? titles.map(([t, k]) => `<li class="${t === me ? 'crease' : ''}">${esc(t)} <span>${'🏆'.repeat(Math.min(k, 10))} ${k}</span></li>`).join('') : '<li class="muted">No titles yet.</li>';
-  fillSelect($('kc-team'), c.teams.map(t => ({v: t, t: t + (t === me ? ' (yours)' : '')})));
-  $('kc-team').value = CAR_TEAM; $('kc-team').onchange = () => { CAR_TEAM = $('kc-team').value; drawCareerSquad(); };
-  drawCareerSquad();
-  careerLeaders();
+  careerTail();
 }
 /* the IPL alongside a state career: last season, contracts by state, titles, IPL leaders */
 function drawIplPanel() {

@@ -26,18 +26,20 @@ function initAuctionForm() {
 }
 const aLeague = () => META.leagues.find(x => x.id === $('a-league').value);
 function aSeasonIdx() { const l = aLeague(); return l ? l.seasons.findIndex(s => s.season === $('a-season').value) : -1; }
-function aNames() {
-  const k = Math.max(2, Math.min(16, +$('a-k').value || 2)), box = $('a-names');
+/* a name box for each team of a draft or an auction (2 to 16), keeping the names already typed */
+function nameBoxes(k, box, changed) {
+  k = Math.max(2, Math.min(16, +k || 2));
   const old = [...box.querySelectorAll('input')].map(i => i.value);
   box.innerHTML = '';
   for (let i = 0; i < k; i++) {
     const inp = document.createElement('input');
     inp.type = 'text'; inp.maxLength = 40; inp.style.marginBottom = '4px';
     inp.value = old[i] !== undefined ? old[i] : (META.draft_teams[i] || `Team ${i + 1}`);
-    inp.oninput = aRefresh; box.appendChild(inp);
+    inp.oninput = changed; box.appendChild(inp);
   }
-  aRefresh();
+  changed();
 }
+function aNames() { nameBoxes($('a-k').value, $('a-names'), aRefresh); }
 function aTeams() {
   if ($('a-pool').value === 'years') return [...$('a-names').querySelectorAll('input')].map(i => i.value.trim());
   const l = aLeague(), s = l && l.seasons[aSeasonIdx()];
@@ -94,7 +96,6 @@ function openAuctionRoom(d) {          // d.state null: the two-player room rend
   fillSelect($('ap-status'), [{v: 'sale', t: 'For sale'}, {v: '', t: 'Everyone'}, {v: 'pool', t: 'Still to come'}, {v: 'sold', t: 'Sold'},
     {v: 'retained', t: 'Retained'}, {v: 'unsold', t: 'Unsold'}]);
   ['ap-search', 'ap-role', 'ap-status'].forEach(id => $(id).oninput = drawAuctionPool);
-  $('au-fold').onclick = () => document.body.classList.toggle('au-fold');
   if (!WISH_WIRED) {          // top-bid inputs live in the players table, the wishlist and the set preview
     WISH_WIRED = true;
     $('v-auction').addEventListener('change', e => {
@@ -210,7 +211,7 @@ async function playAuctionLeague() {
        venues: [...$('c-venues').selectedOptions].map(o => o.value), seed: $('c-seed').value.trim(), rain: $('c-rain').checked,
        rounds: +$('a-rounds').value, knockout: $('a-ko').value}
     : {mode: 'auction', fmt: 't20', seed: $('a-seed').value.trim(), rain: $('a-rain').checked};
-  if (me) { body.captain = me; body.opponents = $('a-opp').value; body.manual = ['toss', 'xi', 'bowler', 'batter', 'result', ...(impact ? ['impact'] : []), ...($('a-ball').checked ? ['ball'] : [])]; CAP.impact = impact; }
+  if (me) { body.captain = me; body.opponents = $('a-opp').value; body.manual = ['toss', 'xi', 'bowler', 'batter', 'result', ...(st.fmt === 'test' ? TEST_ONLY_KINDS : []), ...(impact ? ['impact'] : []), ...($('a-ball').checked ? ['ball'] : [])]; CAP.impact = impact; }
   try { await api('/api/run', body); poll(); }
   catch (e) { $('au-msg').textContent = e.message; toast(e.message, true); }
 }

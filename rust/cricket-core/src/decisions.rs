@@ -644,7 +644,15 @@ impl Match<'_> {
                        "at_crease": (k == inn.striker || k == inn.non_striker) && !c.out})
             })
             .collect();
-        let bowlers: Vec<Value> = inn.figs.values().map(|f| inn.bowler_line(&self.pool, f)).collect();
+        let kind = |p: Pid| {
+            let x = &self.pool[p];
+            text_or(&x.bowl_kind, &text_or(&x.bowl_type, "")).replace('_', " ")
+        };
+        let bowlers: Vec<Value> = inn
+            .figs
+            .values()
+            .map(|f| inn.bowler_line(&self.pool, f, Some(kind(f.p))))
+            .collect();
         let tail = |v: &[Value], n: usize| v[v.len().saturating_sub(n)..].to_vec();
         let recent: Vec<Value> = tail(&inn.overs, 4)
             .iter()

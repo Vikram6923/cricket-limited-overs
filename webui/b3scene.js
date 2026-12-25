@@ -25,12 +25,7 @@ const B3SCENE = (() => {
     const FACE = Math.atan2(F.x, F.z);
     let C = null;
 
-    const turn = (f, yaw, k = 1) => {
-      let d = yaw - f.g.rotation.y;
-      d = Math.atan2(Math.sin(d), Math.cos(d));
-      f.g.rotation.y += d * k;
-    };
-    const local = (f, x, y, z) => { f.g.updateMatrixWorld(true); return f.g.localToWorld(V(x, y, z)); };
+    const turn = (f, yaw, k = 1) => { f.g.rotation.y = lerpYaw(f.g.rotation.y, yaw, k); };
     const handOf = f => (f === env.S().figs.ns ? ((env.S().q.non_striker || {}).hand === 'left' ? -1 : 1) : env.S().d.hand);
     /* which side (figure's x) his bat hand is, as a runner carries it: the right for a right-hander (-x) */
     const batSide = f => -handOf(f), sideKey = s => (s > 0 ? 'L' : 'R');
@@ -41,7 +36,6 @@ const B3SCENE = (() => {
       placeBat(batOf(f), hand, dir);
       B3BODY.batHands(f, dir, handOf(f), 0, 0, 1, true);
     };
-    const down = (f, s) => V(s * 0.12, -0.96, 0.27).applyQuaternion(f.g.quaternion);
 
     /* ---------------------------------------------------------------- the body between the big gestures
        A man standing is never still and never symmetrical: his weight is over one leg, he sways and breathes, when he
@@ -327,7 +321,7 @@ const B3SCENE = (() => {
       const near = big ? 0.74 : 0.9;
       let there = false, spot = null, arrival = null;
       return {
-        look: () => V().copy(a.g.position).lerp(b.g.position, 0.5 * ramp(C.t, tMeet - 0.75, tMeet - 0.1)), wide: C.t > tMeet - 0.7 ? 1.7 : 1.35,
+        look: () => V().copy(a.g.position).lerp(b.g.position, 0.5 * ramp(C.t, tMeet - 0.75, tMeet - 0.1)), wide: () => C.t > tMeet - 0.7 ? 1.7 : 1.35,
         shots: big ? [[0, 0.35, 2.66, -0.1], [tUp + 0.45, 0.84, 2.66, 0.24 * side], [tMeet - 0.48, 0.54, 2.13, -0.2 * side]] : [[0, 0.3, 2.58, -0.12], [tMeet - 0.67, 0.55, 2.14, -0.15]],
         step(t, dt) {
           const going = t < walk, meet = ramp(t, tMeet - 0.69, tMeet - 0.08);
@@ -396,7 +390,7 @@ const B3SCENE = (() => {
       const ta = at(-0.41, 0.07), tb = at(0.41, -0.07);
       let ga = false, gb = false, met = null;
       return {
-        look: () => at(0, 0), wide: C.t < 0.85 ? 3.15 : 2.25,
+        look: () => at(0, 0), wide: () => C.t < 0.85 ? 3.15 : 2.25,
         shots: big ? [[0, 0.34, 2.08, -0.12], [2.35, 0.75, 2.5, 0.16]] : [[0, 0.34, 2.08, -0.12]],
         step(t, dt) {
           ga = ga || go(a, ta, 1.5, dt, {carry: carryKey(a), look: eyes(b)}); gb = gb || go(b, tb, 1.4, dt, {carry: carryKey(b), look: eyes(a)});
@@ -521,7 +515,7 @@ const B3SCENE = (() => {
         f.g.updateMatrixWorld(true);
       };
       return {
-        look: () => f.g.position.clone().lerp(mid, ramp(C.t, stop, stop + 0.6)), wide: C.t > stop ? 2.0 : 1.7, follow: true, shots: [[0, 0.4, 2.35, -0.1], [stop + 0.75, 0.5, 2.05, 0.25]],
+        look: () => f.g.position.clone().lerp(mid, ramp(C.t, stop, stop + 0.6)), wide: () => C.t > stop ? 2.0 : 1.7, follow: true, shots: [[0, 0.4, 2.35, -0.1], [stop + 0.75, 0.5, 2.05, 0.25]],
         step(t, dt) {
           if (!there[0]) { there[0] = go(f, spot(0), run * (1 - 0.6 * ramp(t, stop - 0.6, stop)), dt, {look: eyes(f).add(F.clone().multiplyScalar(5)), arms}); }
           m.forEach((x, i) => { there[i + 1] = there[i + 1] || go(x, spot(i + 1), (5.9 - 0.25 * i) * (1 - 0.45 * ramp(t, stop, stop + 0.6)), dt, {look: eyes(f)}); });
@@ -569,7 +563,7 @@ const B3SCENE = (() => {
       place(a, at(-1.75, 0.2), FACE - 1.2); place(b, at(1.75, -0.2), FACE + 1.2);
       let ga = false, gb = false, met = null;
       return {
-        look: () => at(0, 0), wide: C.t > 0.9 ? 1.8 : 3.2, shots: [[0, 0.35, 2.35, -0.1], [1.05, 0.7, 2.1, 0.15], [2.55, 0.65, 2.5, -0.15]],
+        look: () => at(0, 0), wide: () => C.t > 0.9 ? 1.8 : 3.2, shots: [[0, 0.35, 2.35, -0.1], [1.05, 0.7, 2.1, 0.15], [2.55, 0.65, 2.5, -0.15]],
         step(t, dt) {
           ga = ga || go(a, at(-0.27, 0.07), 3.4, dt, {carry: carryKey(a), look: eyes(b)}); gb = gb || go(b, at(0.27, -0.07), 3.4, dt, {carry: carryKey(b), look: eyes(a)});
           if (ga && gb && met === null) met = t;
@@ -627,7 +621,8 @@ const B3SCENE = (() => {
       const [t0, low, high, turned] = D.shots[i], cut = C.shot !== i;
       C.shot = i;
       C.at = C.at && !cut ? C.at.lerp(want, D.follow ? 1 : 1 - Math.exp(-dt * 3)) : want.clone();
-      C.span = C.span && !cut ? lerp(C.span, D.wide, 1 - Math.exp(-dt * 2.5)) : D.wide;
+      const wide = typeof D.wide === 'function' ? D.wide() : D.wide;
+      C.span = C.span && !cut ? lerp(C.span, wide, 1 - Math.exp(-dt * 2.5)) : wide;
       C.room ||= env.room();
       const half = Math.tan(fov * Math.PI / 360), {top, bottom} = C.room, u = C.t - t0;
       const tall = Math.max((high - low) / Math.max(0.3, 1 - top - bottom), C.span / cam.aspect);
@@ -650,8 +645,7 @@ const B3SCENE = (() => {
       S.camera.fov = C.fov; S.camera.updateProjectionMatrix();
       C = null;
     }
-    return {start, step, end, on: () => !!C, KINDS};
+    return {start, step, end, on: () => !!C};
   }
   return {make};
 })();
-if (typeof module !== 'undefined') module.exports = B3SCENE;

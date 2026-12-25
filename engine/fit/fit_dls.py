@@ -22,7 +22,8 @@ from collections import defaultdict
 
 from ..calibrate import SUITES, fixtures, seed_for
 from ..data import DATA, FORMATS
-from .fit_rain import LEAGUE_HOME, RAW, first_innings_states, matches
+from ..leagues import HOME
+from .fit_rain import RAW, first_innings_states, matches
 
 GRID = {"t20": [5, 8, 10, 12, 15, 20], "odi": [20, 25, 30, 35, 40, 50]}
 SIM_SUITES = {"t20": ["t20i", "ipl"], "odi": ["odi"]}
@@ -102,7 +103,7 @@ def fit_wickets(rows: list, b: float) -> tuple[float, list]:
 def real_rows(fmt: str) -> list:
     sched = FORMATS[fmt]["overs"]
     zips = ([(RAW / "odis_male_json.zip", None)] if fmt == "odi" else
-            [(RAW / "t20s_male_json.zip", None)] + [(RAW / "leagues" / f"{k}_json.zip", k) for k in LEAGUE_HOME])
+            [(RAW / "t20s_male_json.zip", None)] + [(RAW / "leagues" / f"{k}_json.zip", k) for k in HOME])
     rows = []
     for z, league in zips:
         if not z.exists():

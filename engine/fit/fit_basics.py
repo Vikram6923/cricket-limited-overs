@@ -52,17 +52,13 @@ def keepers(fmt: str | None = None) -> set[str]:
     for pid, s in styles.items():
         if "keeper" in (s.get("role") or "").lower():
             out.add(pid)
-    for f in ("odi", "t20", "t20_league"):
+    for f in ("odi", "t20", "t20_league") + (("test",) if fmt == "test" else ()):
         p = ROOT / "data" / "raw_stats" / f"players_{f}.json"
         if p.exists():
             for pid, r in json.loads(p.read_text(encoding="utf-8")).items():
                 if r["field"]["stumpings"] >= 2:
                     out.add(pid)
     if fmt == "test":
-        p = ROOT / "data" / "raw_stats" / "players_test.json"
-        for pid, r in json.loads(p.read_text(encoding="utf-8")).items():
-            if r["field"]["stumpings"] >= 2:
-                out.add(pid)
         p = ROOT / "data" / "raw_stats" / "test_careers.json"
         for pid, q in (json.loads(p.read_text(encoding="utf-8")) if p.exists() else {}).items():
             if q["keeper_tests"] >= max(1, q["tests"] / 2):

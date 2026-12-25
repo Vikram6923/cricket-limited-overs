@@ -29,7 +29,6 @@
     <button data-nav="builder">Teams</button>
   </nav>
   <span class="spacer"></span>
-  <button class="btn sec sm" id="last-btn" style="display:none" onclick="showResults()">Last results</button>
   <button class="pill" id="status-pill" style="display:none" data-nav="live" title="Back to the match"></button>
   <div class="seg detail-sw" id="detail-sw" title="How much detail to show"><button data-d="simple">Simple</button><button data-d="full">Full stats</button></div>
 </header>
@@ -40,7 +39,6 @@
     <div class="setup-h"><span class="mic" id="su-ic"></span><div><h1 id="su-title">Match or series</h1><p class="muted" id="su-blurb"></p></div></div>
     <div class="setup-grid">
       <div class="setup-main card">
-  
 
   <!-- Match / Series -->
   <div class="form on" id="f-series">
@@ -203,13 +201,9 @@
         <label class="test-only" title="Only asked when Next batter is left to the computer"><input type="checkbox" value="nightwatchman" checked> Nightwatchman</label>
       </div>
       <div class="hint" style="margin:4px 0 0">Unticked: the computer decides.</div>
-      <div class="fg" style="margin-top:8px"><label>Opponent captains</label><select id="l-opp">
-        <option value="expert">Expert - the engine's best calls (as before)</option>
-        <option value="average">Average - a loose call now and then</option>
-        <option value="easy">Easy - loose calls often, sometimes bad ones</option></select>
+      <div class="fg" style="margin-top:8px"><label>Opponent captains</label><select id="l-opp" data-opp></select>
         <div class="hint full-only lo-only" style="margin:4px 0 0">Applies to every computer-captained side. Measured over 900 IPL games: an expert side wins 51% against Expert, 56% against Average, 66% against Easy.</div>
         <div class="hint full-only test-only" style="margin:4px 0 0">Expert declares, enforces the follow-on and changes the bowling as real captains do. A weaker captain sometimes gives the over to the wrong bowler and misjudges a declaration or the follow-on. Measured over 1,000 to 1,500 Tests between two identical sides, for three sides: the expert captain's share (wins plus half the draws) is 50 to 54% against Average and 58 to 64% against Easy.</div></div></div>
-    <div class="fg"><label>Teams</label><div class="roster" id="l-teams"></div></div>
     <div class="fg"><label>Replay code (optional)</label><input type="text" id="l-seed" placeholder="random"></div>
     <div class="fg lo-only"><label><input type="checkbox" id="l-rain" checked style="width:auto;margin-right:6px">Rain (DLS)</label><div class="hint full-only" style="margin:4px 0 0">Interruptions as often as in real matches in the host country (the league's home country).</div></div>
     </details>
@@ -243,10 +237,7 @@
         <label title="Only asked when Next batter is left to the computer"><input type="checkbox" value="nightwatchman" checked> Nightwatchman</label>
       </div>
       <div class="hint" style="margin:4px 0 0">Unticked: the computer decides.</div>
-      <div class="fg" style="margin-top:8px"><label>Opponent captains</label><select id="fc-opp">
-        <option value="expert">Expert - the engine's best calls</option>
-        <option value="average">Average - a loose call now and then</option>
-        <option value="easy">Easy - loose calls often, sometimes bad ones</option></select></div></div>
+      <div class="fg" style="margin-top:8px"><label>Opponent captains</label><select id="fc-opp" data-opp></select></div></div>
     <div class="fg"><label>Sides</label><div class="roster" id="fc-teams"></div></div>
     <div class="fg"><label>Replay code (optional)</label><input type="text" id="fc-seed" placeholder="random"></div>
     </details>
@@ -275,10 +266,7 @@
         <label title="Set each batter's aggression and each bowler's plan (1-9 bars) and play ball by ball, an over at a time, or to the next wicket"><input type="checkbox" value="ball" checked> Ball by ball</label>
       </div>
       <div class="hint" style="margin:4px 0 0">Unticked: the computer decides.</div>
-      <div class="fg" style="margin-top:8px"><label>Opponent captains</label><select id="dm-opp">
-        <option value="expert">Expert - the engine's best calls</option>
-        <option value="average">Average - a loose call now and then</option>
-        <option value="easy">Easy - loose calls often, sometimes bad ones</option></select></div></div>
+      <div class="fg" style="margin-top:8px"><label>Opponent captains</label><select id="dm-opp" data-opp></select></div></div>
     <div class="fg"><label>Groups</label><div class="roster" id="dm-teams"></div></div>
     <div class="fg"><label>Replay code (optional)</label><input type="text" id="dm-seed" placeholder="random"></div>
     <div class="fg"><label><input type="checkbox" id="dm-rain" checked style="width:auto;margin-right:6px">Rain (DLS)</label><div class="hint full-only" style="margin:4px 0 0">Interruptions as often as in real matches in India.</div></div>
@@ -347,10 +335,7 @@
     <div class="fg"><label id="a-retain-lbl">Retain players from</label><select id="a-retain"></select></div>
     <div class="fg" id="a-captain-box"><label><input type="checkbox" id="a-captain" checked style="width:auto;margin-right:6px">Captain my team in the league</label>
       <label style="margin-top:6px" title="Set each batter's aggression and each bowler's plan (1-9 bars) and play ball by ball"><input type="checkbox" id="a-ball" checked style="width:auto;margin-right:6px">Ball by ball</label>
-      <div class="fg" style="margin-top:8px"><label>Opponent captains</label><select id="a-opp">
-        <option value="expert">Expert - the engine's best calls (as before)</option>
-        <option value="average">Average - a loose call now and then</option>
-        <option value="easy">Easy - loose calls often, sometimes bad ones</option></select>
+      <div class="fg" style="margin-top:8px"><label>Opponent captains</label><select id="a-opp" data-opp></select>
         <div class="hint full-only" style="margin:4px 0 0">Applies to every computer-captained side. Measured over 900 IPL games: an expert side wins 51% against Expert, 56% against Average, 66% against Easy.</div></div></div>
     <div id="a-season-more"><div class="fg"><label><input type="checkbox" id="a-rain" checked style="width:auto;margin-right:6px">Rain (DLS)</label></div></div>
     <div id="a-years-more" style="display:none">
@@ -448,10 +433,7 @@
         <label class="test-only" title="Only asked when Next batter is left to the computer"><input type="checkbox" value="nightwatchman" checked> Nightwatchman</label>
       </div>
       <div class="hint" style="margin:4px 0 0">Unticked: the computer decides.</div>
-      <div class="fg" style="margin-top:8px"><label>Opponent captains</label><select id="g-opp">
-        <option value="expert">Expert - the engine's best calls (as before)</option>
-        <option value="average">Average - a loose call now and then</option>
-        <option value="easy">Easy - loose calls often, sometimes bad ones</option></select>
+      <div class="fg" style="margin-top:8px"><label>Opponent captains</label><select id="g-opp" data-opp></select>
         <div class="hint full-only" style="margin:4px 0 0">Applies to every computer-captained side. Measured over 900 IPL games: an expert side wins 51% against Expert, 56% against Average, 66% against Easy.</div></div></div>
     <div class="fg" id="c-era-box"><label>Era &amp; grounds <span class="muted" id="c-auto"></span></label>
       <div class="seg2">
@@ -472,8 +454,6 @@
     </details>
   </div>
 
-  
-
     </div>
     <div class="startbar" id="go-wrap"><div class="sum"><b id="su-sum-t"></b> <span id="su-sum"></span><div class="err" id="go-err"></div></div>
       <button class="btn go big" id="go-btn">&#9654;&nbsp; Start</button></div>
@@ -491,7 +471,6 @@
     <div class="doors" id="home-doors"></div>
     <div class="full-only"><div class="sec-h"><h2>All modes</h2></div>
     <div class="groups" id="home-modes"></div></div>
-    <p class="small muted" id="home-note" style="margin-top:18px"></p>
     <button class="lnk small tips-again" id="tips-again"><span class="q-ic">?</span> Show tips again</button>
   </div></section>
 
@@ -692,7 +671,6 @@
   <!-- auction room -->
   <section class="view" id="v-auction">
     <div class="au-top">
-      <button class="btn sec au-fold-btn" id="au-fold" title="Show or hide the setup sidebar">☰</button>
       <h2 id="au-title">Auction</h2>
       <span class="turn" id="au-turn"></span>
       <span class="muted small" id="au-progress"></span>

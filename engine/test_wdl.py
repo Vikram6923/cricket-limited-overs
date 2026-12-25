@@ -29,7 +29,6 @@ class WDL:
         self.x0, self.xs, self.nx = t["x0"], t["x_step"], t["nx"]
         self.ls, self.nl = t["l_step"], t["nl"]
         self.runs_per_win = t["runs_per_win"]
-        self.tests = t.get("tests")
         # [innings - 1][wickets] -> flat list over (overs-left node, x node)
         self.win = [[[v / 1000 for v in row] for row in t["win"][str(i)]] for i in (1, 2, 3, 4)]
         self.draw = [[[v / 1000 for v in row] for row in t["draw"][str(i)]] for i in (1, 2, 3, 4)]

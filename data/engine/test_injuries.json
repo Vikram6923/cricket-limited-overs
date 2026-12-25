@@ -5,7 +5,7 @@
  "back_match": 7,
  "absent": 38,
  "lost_since": 33,
- "replaced_since": 25,
+ "replaced_since": 20,
  "subs_from": 2019,
  "retire": {
   "per_ball": 2.739451363663917e-05,
@@ -15,5 +15,5 @@
  "field": {
   "per_ball": 2.2148755706218904e-05
  },
- "replaced": 0.7575757575757576
+ "replaced": 0.6060606060606061
 }

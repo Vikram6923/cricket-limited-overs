@@ -113,6 +113,29 @@ pub struct Situation {
     pub balls: i64,
 }
 
+/// data/engine/super_over.json: multipliers for a ball of a super over (engine/fit/fit_super_over.py).
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SuperOver {
+    pub super_overs: i64,
+    /// runs needed a ball
+    pub need_edges: Vec<f64>,
+    /// metric -> factor for the side batting first
+    pub first: Keyed<f64>,
+    /// the same for the chasing side, by need group
+    pub chase: Vec<Keyed<f64>>,
+    pub balls: SuperOverBalls,
+    /// metric -> further factor in an ODI
+    pub odi_scale: Keyed<f64>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SuperOverBalls {
+    pub first: i64,
+    pub chase: Vec<i64>,
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct WinModel {
@@ -453,6 +476,16 @@ pub struct TableCache {
     dls: Slot<Dls>,
     impact: Slot<Impact>,
     delivery: Slot<Delivery>,
+    super_over: OnceLock<SuperOver>,
+}
+
+impl Data {
+    /// data/engine/super_over.json, for T20s and ODIs alike
+    pub fn super_over(&self) -> &SuperOver {
+        self.tables
+            .super_over
+            .get_or_init(|| Data::must(self.parse("engine/super_over.json")))
+    }
 }
 
 macro_rules! accessors {

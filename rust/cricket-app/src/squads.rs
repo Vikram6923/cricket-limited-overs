@@ -177,13 +177,16 @@ impl<H: Host> App<H> {
 
     /// A request's seed, or a new one.
     pub(crate) fn seed_of(&mut self, d: &Value) -> Answer<i64> {
-        match text(d, "seed").map(str::trim).filter(|s| !s.is_empty()) {
-            Some(s) => s.parse().or_else(|_| refuse("The seed must be a whole number.")),
-            None => Ok(d["seed"]
-                .as_i64()
-                .filter(|s| *s != 0)
-                .unwrap_or_else(|| self.host.new_seed())),
-        }
+        let none = |v: &Value| !truthy(Some(v)) || v.as_str().is_some_and(|s| s.trim().is_empty());
+        let code = match &d["seed"] {
+            v if none(v) => return Ok(self.host.new_seed()),
+            Value::String(s) => s.trim().parse().ok(),
+            v => v.as_i64(),
+        };
+        code.map_or_else(
+            || refuse("The replay code is a whole number, or empty for a new match each time."),
+            Ok,
+        )
     }
 
     pub(crate) fn not_busy(&self) -> Answer<()> {
@@ -450,9 +453,9 @@ impl<H: Host> App<H> {
     }
 
     /// The finished auction before a career's season, if that is the one held.
-    pub(crate) fn career_auction(&mut self, id: &str, season: &str) -> Answer<Option<&Auction>> {
+    pub(crate) fn career_auction(&mut self, id: &str) -> Answer<Option<(&Auction, &Value)>> {
         let held = self.the_auction()?;
-        let is_it = |k: &Value| k["career"] == id && k["season"] == season;
-        Ok(held.filter(|h| h.it.done() && is_it(&h.kept)).map(|h| &h.it))
+        let held = held.filter(|h| h.it.done() && h.kept["career"] == id);
+        Ok(held.map(|h| (&h.it, &h.kept["season"])))
     }
 }

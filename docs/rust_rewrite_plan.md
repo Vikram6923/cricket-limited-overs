@@ -1067,3 +1067,48 @@ when there is no network. The site is 54 MB (172 files), the app 23.7 MB with th
 a Test ball by ball on the Rust engine, India's declaration after 7.3 overs (25/3d) from the page's own button with the 3D view on,
 the same match after loading the page again, and the auction's two merged lists at a phone's width. Not tried again: the app on a
 phone, simulated or real.
+
+### `main` merged a third time: super overs fitted to real ones, the code audit's fixes (2026-12-26)
+
+Eight commits of `main` (2aff7f1 to 05b2161). The golden file was made again there on purpose: super overs, the spin table and the
+ODI ratings change results for the same seed. Ported:
+
+| `engine/`, `server/` | What is new | `rust/` |
+|---|---|---|
+| `situation.py`, `match.py`, `data/engine/super_over.json` | super overs have their own table for scoring, wickets and the target | `tables.rs`, `situation.rs`, `match.rs` |
+| `scorebook.py`, `match.py`, `test_control.py` | a bowler's line in a pause says what he bowls (left-arm wrist spin is spin) | `scorebook.rs`, `decisions.rs`, `test_control.rs` |
+| `auction.py` | the accelerated round: computer teams count the unsold players as supply; the players still to come | `auction.rs` |
+| `tournament.py`, `test_series.py`, `test_career.py` | a player hurt and replaced keeps his place in the figures; leagues of three groups reach a final | `tournament.rs`, `test_series.rs`, `test_career.rs` |
+| `render.py` | the report of a chase cut by rain names the DLS target | `render.rs` |
+| `history.py`, `data/raw_stats/pre2002_players.json` | pre-2002 players of two countries; a period's nations counted in one pass | `history.rs` |
+| `career.py`, `first_class.py`, `look.py` | capped Afghanistan players count as capped; County 2023's rules; a nation from the leagues he played in | `career.rs`, `first_class.rs`, `look.rs` |
+| `data.py`, `data/engine/positions_*.json` | batting positions from a small file, not from the raw figures | `data.rs` |
+| `server/` (`core.py`, `runs.py`, `careers.py`, `draft.py`) | a wrong replay code says so; a changed franchise keeps its home and overseas places; an auction of a career that is gone | `cricket-app/src/`: `squads.rs`, `runs.rs`, `teams.rs`, `careers.rs`, `catalogue.rs` |
+
+- **Not needed by Rust:** `pool.py` and the worker processes, the calibrations and `fit/`, the kept looks' and seasons' caches and the
+  player list's ETag (one process, one user), `server/rooms.py` (two players need the server), and the refactors that change no result.
+- Conflicts: `engine/test_situation.py` and `server/careers.py`: both sides' fixes kept. The fixes of "Problems" above are all still
+  there (`git diff main -- engine server` shows them and nothing else).
+- The engine's version is 0.1.4, as matches go differently: one kept half played by 0.1.3 is dropped.
+- `scripts/trace_diff.py` has a new case, `super_over`: 13 tied T20s and ODIs, ball by ball. `scripts/rust_app.py` has a new case,
+  `groups`, and asks for wrong replay codes, a changed franchise and unknown careers. New Rust tests: two nations, everyone who
+  played, three groups, a changed franchise with a wrong code.
+- `scripts/build_web.py` also writes `super_over.json` and leaves the career positions out of the raw figures, as they have files now.
+
+**Checklist of section 6:**
+
+1. Every changed runtime function is ported (table above), or named as not needed.
+2. One new engine table, `super_over.json`, with its structs in `tables.rs`; `positions_*.json` is new too; no other table changed its fields.
+3. Golden matches in Python: ok (63 and 26 Tests).
+4. Golden matches in Rust: ok (63 and 26 Tests).
+5. Traces, ball by ball: 66 of 66 single matches identical (the 53 golden ones and the 13 with super overs).
+6. `rust/SYNCED_WITH` = 05b2161fad77e55cb857181c138b87e3f4995a2f.
+
+**Other checks**, *measured*: Python suite 58 of 58; the Rust tests; `rust_players.py` 150,392 of 150,392 players (the ratings
+changed); `rust_captain.py` 286 of 286 runs of all 50 cases (53,000 questions); `rust_app.py` 26 of 26 cases (6,285 calls);
+`rust_tests.py` 66 of 66 Tests; `rust_manage.py --n 1` 24 of 24. They found one difference: the place of `pct` in a Test table's row.
+It was put right and the 12 runs that showed it were played again.
+
+**The site and the app:** the site is 54 MB (176 files), its data 34.1 MB (7.3 MB gzipped); the app 25.5 MB with the same files, byte
+for byte. In the built-in browser: a T20, the whole IPL 2027 auction with only computer teams, and a series with a match decided in
+a super over. Not tried again: the app on a phone, simulated or real.

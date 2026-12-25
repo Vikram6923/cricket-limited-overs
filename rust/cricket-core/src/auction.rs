@@ -446,6 +446,8 @@ pub struct Auction {
     prev_lot: Option<OnBlock>,
     sales: Vec<Value>,
     phase: &'static str,
+    /// the accelerated round: the players named whose turn has not come
+    again: Option<Vec<String>>,
     /// per user: None (asked), "set", "all": the computer bids for them; "wish": by their wishlist
     autos: IndexMap<String, Option<String>>,
     wishes: IndexMap<String, IndexMap<String, Wish>>,
@@ -572,6 +574,7 @@ impl Auction {
             prev_lot: None,
             sales: Vec::new(),
             phase: "retain",
+            again: None,
             autos: users.iter().map(|u| (u.clone(), None)).collect(),
             wishes: users.iter().map(|u| (u.clone(), IndexMap::new())).collect(),
             pauses: users.iter().map(|u| (u.clone(), true)).collect(),
@@ -720,10 +723,12 @@ impl Auction {
             .iter()
             .map(|t| self.xi_n - self.xi(&self.squad[t], None).1)
             .sum();
+        // (the last round offers unsold players again)
+        let supply = if self.phase == "accelerated" { "unsold" } else { "pool" };
         let mut left: Vec<f64> = self
             .lots
             .values()
-            .filter(|x| x.status == "pool")
+            .filter(|x| x.status == supply)
             .map(|x| x.var)
             .collect();
         sort_by_key_f(&mut left, |x| -x);
@@ -1088,7 +1093,8 @@ impl Auction {
                 let mut again: Vec<&Lot> = self.lots.values().filter(|x| x.status == "unsold").collect();
                 again.retain(|x| named.contains(&x.id));
                 again.sort_by_key(|x| -x.est);
-                let ids = again.into_iter().map(|x| x.id.clone()).collect();
+                let ids: Vec<String> = again.into_iter().map(|x| x.id.clone()).collect();
+                self.again = Some(ids.clone());
                 self.sets.push(("Accelerated round".into(), ids));
                 self.set_no = self.sets.len() as i64 - 1;
                 self.at = At::Lot(self.sets.len() - 1, 0);
@@ -1121,6 +1127,9 @@ impl Auction {
                 }
                 At::Lot(n, i) => {
                     let (name, ids) = &self.sets[n];
+                    if let Some(again) = &mut self.again {
+                        *again = ids[i.min(ids.len())..].to_vec(); // the one before has been offered
+                    }
                     let Some(pid) = ids.get(i).cloned() else {
                         if self.phase == "accelerated" {
                             self.fill_up();
@@ -1860,10 +1869,10 @@ impl Auction {
                    "player": self.lots[&l.id].row(), "user_max": me.and_then(|u| l.user_max.get(u))})
         });
         let sold: Vec<&Value> = self.sales.iter().filter(|x| truthy(x.get("team"))).collect();
-        let set = usize::try_from(self.set_no).ok().and_then(|n| self.sets.get(n));
         let now = self.lot.as_ref().map(|l| &l.id);
-        let coming = |i: &&String| self.lots[*i].status == "pool" && Some(*i) != now;
-        let upcoming: Vec<&String> = set.into_iter().flat_map(|(_, ids)| ids).filter(coming).collect();
+        let coming = self.upcoming();
+        let left = coming.len(); // of the current set, with the lot being sold
+        let upcoming: Vec<&String> = coming.into_iter().filter(|i| Some(*i) != now).collect();
         let sets: Vec<Value> = self
             .sets
             .iter()
@@ -1878,12 +1887,22 @@ impl Auction {
                "user_auto": me.and_then(|u| self.autos[u].as_ref()),
                "waiting": self.questions.keys().filter(|u| Some(u.as_str()) != me).collect::<Vec<_>>(),
                "prev_lot": self.prev_lot.as_ref().map(|l| json!({"id": l.id, "log": l.log})),
-               "set_no": self.set_no, "sets": sets, "upcoming": upcoming,
+               "set_no": self.set_no, "sets": sets, "upcoming": upcoming, "left": left,
                "sales": self.sales.iter().rev().take(12).collect::<Vec<_>>(), "n_sold": sold.len(),
                "spent": sold.iter().map(|x| int(&x["price"])).sum::<i64>(), "news": self.news,
                "has_prev": self.has_prev, "wish": self.wish_of(me), "pause_sets": self.pause_of(me),
                "planner": me.map(|u| self.planner(u)), "needs": needs,
                "report": self.report.as_ref().filter(|_| self.done())})
+    }
+
+    /// `_upcoming`: the players of the current set not yet offered.
+    fn upcoming(&self) -> Vec<&String> {
+        if let Some(again) = &self.again {
+            return again.iter().collect();
+        }
+        let set = usize::try_from(self.set_no).ok().and_then(|n| self.sets.get(n));
+        let ids = set.into_iter().flat_map(|(_, ids)| ids);
+        ids.filter(|i| self.lots[*i].status == "pool").collect()
     }
 
     /// `summary`: for the results page: squads with prices, purse left, the top buys.

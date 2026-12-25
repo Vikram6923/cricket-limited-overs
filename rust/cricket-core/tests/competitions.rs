@@ -4,7 +4,7 @@
 use cricket_core::data::{Data, Fmt, Source};
 use cricket_core::history::{IntlYears, team_name};
 use cricket_core::render::full_text;
-use cricket_core::tournament::{match_count, play_tournament, records};
+use cricket_core::tournament::{match_count, match_players, play_tournament, records};
 use serde_json::{Value, json};
 use std::path::PathBuf;
 
@@ -102,6 +102,56 @@ fn records_skip_a_stopped_chase() {
     for k in ["biggest_wins_by_wickets", "narrowest_chases"] {
         assert_eq!(rec[k].as_array().unwrap().len(), 1);
         assert_eq!(rec[k][0]["match_no"], 1);
+    }
+}
+
+/// Kepler Wessels played for two nations: each has its own years of him.
+#[test]
+fn one_player_two_nations() {
+    let iy = IntlYears::new(&data(), Fmt::Odi).unwrap();
+    let years = |n: &str, a, b| iy.appearances(n, a, b).get("3bedaff0").copied();
+    assert_eq!(years("Australia", 1983, 1985).map(f64::round), Some(54.0));
+    assert_eq!(years("South Africa", 1991, 1994).map(f64::round), Some(55.0));
+    assert_eq!(years("South Africa", 1983, 1990), None);
+    assert_eq!(years("Australia", 1986, 1994), None);
+}
+
+/// A Test player hurt and replaced played in the match, as did the man who came in for him.
+#[test]
+fn everyone_who_played() {
+    let p = |id: &str| json!({"id": id, "name": id.to_uppercase()});
+    let card = json!({"xi": {"A": [p("a1"), p("a3")], "B": [p("b1")]},
+                      "replacements": [{"team": "A", "out_id": "a2", "out": "A2", "in_id": "a3", "in": "A3"}]});
+    let who = match_players(&card);
+    let ids: Vec<&str> = who["A"].iter().map(|p| p.0.as_str()).collect();
+    assert_eq!((ids, who["B"].len()), (vec!["a1", "a3", "a2"], 1));
+}
+
+/// Three groups: the best three go through to a final of the two best group winners, or to semi-finals with the best
+/// second.
+#[test]
+fn three_groups() {
+    let data = data();
+    let iy = IntlYears::new(&data, Fmt::T20).unwrap();
+    let sides = [
+        "India",
+        "Australia",
+        "England",
+        "Pakistan",
+        "South Africa",
+        "New Zealand",
+    ];
+    let teams: Vec<Value> = sides
+        .iter()
+        .map(|n| {
+            iy.historical_team(&data, n, 2010, 2014, Some(15), None, "blend")
+                .unwrap()
+        })
+        .collect();
+    for (knockout, matches) in [("final", 1), ("semis", 3)] {
+        let args = json!({"teams": teams, "fmt": "t20", "groups": 3, "knockout": knockout, "seed": 1});
+        let r = play_tournament(&data, &args).unwrap();
+        assert_eq!(r["knockouts"].as_array().unwrap().len(), matches, "{knockout}");
     }
 }
 

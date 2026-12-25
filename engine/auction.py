@@ -55,7 +55,7 @@ import random
 from dataclasses import dataclass, field
 from functools import lru_cache
 
-from .data import DATA, FORMATS, baseline, player
+from .data import DATA, FORMATS, baseline, player, raw_players
 from .selection import bowler_mask, value_parts
 
 PURSE = 12000                        # lakh (Rs 120 crore)
@@ -162,12 +162,10 @@ def first_cap() -> dict:
     """pid -> first year of international cricket (T20I or ODI; Afghanistan from Wikipedia)."""
     out: dict = {}
     for f in ("players_t20.json", "players_odi.json"):
-        path = DATA / "raw_stats" / f
-        if path.exists():
-            for pid, r in json.loads(path.read_text(encoding="utf-8")).items():
-                ys = [int(y) for y in (r.get("by_year") or {})]
-                if ys:
-                    out[pid] = min(min(ys), out.get(pid, 9999))
+        for pid, r in raw_players(f).items():
+            ys = [int(y) for y in r["by_year"]]
+            if ys:
+                out[pid] = min(min(ys), out.get(pid, 9999))
     path = DATA / "raw_stats" / "afghanistan_players.json"
     if path.exists():
         for r in json.loads(path.read_text(encoding="utf-8")):
@@ -286,7 +284,6 @@ class Auction:
         self.squad_min = min(SQUAD_MIN, int(0.85 * len(self.lots) / len(self.teams)))
         if self.squad_min < 11:
             raise ValueError(f"Only {len(self.lots)} players for {len(self.teams)} teams: not enough for squads.")
-        self.overseas_max = OVERSEAS_MAX
         self.news: list[str] = []
         home = sum(not x.overseas for x in self.lots.values())
         if any(x.overseas for x in self.lots.values()) and home < (self.squad_min - OVERSEAS_MAX) * len(self.teams):
@@ -311,6 +308,8 @@ class Auction:
                     self.lots[pid].prev = t
         self.has_prev = any(x.prev for x in self.lots.values())
         self._replacement()
+        self.phase = "retain"
+        self.again: list[str] | None = None    # the accelerated round: the players named whose turn has not come
         self.lam0 = self.lam = self._lambda()
         self._price(self.lam0)
         for t in self.kept or {}:              # mini auction, contracts not known: expected prices, scaled down
@@ -323,14 +322,12 @@ class Auction:
         self.lot: dict | None = None
         self.prev_lot: dict | None = None    # the lot before (its bids, for the room to replay)
         self.sales: list[dict] = []
-        self.phase = "retain"
         # per user: None (asked), "set", "all": the computer bids for them; "wish": by their wishlist
         self.autos: dict[str, str | None] = {u: None for u in self.users}
         self.wishes: dict[str, dict] = {u: {} for u in self.users}    # user -> player -> {"max": lakh|None, "ask"}
         self.pauses = {u: True for u in self.users}       # wishlist mode: stop before each set to change the list
         self.questions: dict[str, dict] = {}   # the open question of each user who has one
         self._seq = 0
-        self._started = False
         self._gen = self._flow()
         if start:
             self._advance(None)
@@ -343,11 +340,6 @@ class Auction:
     @property
     def user_auto(self) -> str | None:
         return self.autos.get(self.user)
-
-    @user_auto.setter
-    def user_auto(self, v) -> None:
-        if self.user is not None:
-            self.autos[self.user] = v
 
     @property
     def wish(self) -> dict:
@@ -454,7 +446,8 @@ class Auction:
         """Market rate (lakh per run per match): free money over the runs above replacement left for open places."""
         free = sum(max(0, self._free(t)) for t in self.teams)
         open_ = sum(self.xi_n - self._xi(self.squad[t])[1] for t in self.teams)
-        left = sorted((x.var for x in self.lots.values() if x.status == "pool"), reverse=True)[:max(open_, 1)]
+        supply = "unsold" if self.phase == "accelerated" else "pool"        # (the last round offers unsold players again)
+        left = sorted((x.var for x in self.lots.values() if x.status == supply), reverse=True)[:max(open_, 1)]
         return SPEND * free / max(sum(left), 1.0)
 
     def _rate(self, t: str) -> float:
@@ -467,7 +460,7 @@ class Auction:
 
     def can_buy(self, t: str, x: Lot) -> bool:
         return (len(self.squad[t]) < SQUAD_MAX
-                and (not x.overseas or sum(self.lots[i].overseas for i in self.squad[t]) < self.overseas_max))
+                and (not x.overseas or sum(self.lots[i].overseas for i in self.squad[t]) < OVERSEAS_MAX))
 
     def worth(self, t: str, x: Lot, noise: bool = True, rate: float | None = None) -> int:
         """The most team t would pay for x (lakh), within what it can afford (rate: the team's money rate, if
@@ -485,10 +478,9 @@ class Auction:
         """Resume the flow with msg = (user, answer) (None to start it). The flow yields {user: question} for
         everyone asked at this moment; a question that is the same as before keeps its number (seq)."""
         try:
-            qs = self._gen.send(msg) if self._started else next(self._gen)
+            qs = self._gen.send(msg)
         except StopIteration:
             qs = {}
-        self._started = True
         old, self.questions = self.questions, {}
         for u, q in (qs or {}).items():
             o = old.get(u)
@@ -710,8 +702,10 @@ class Auction:
         name = "Accelerated round"
         self.sets.append((name, [x.id for x in again]))
         self.set_no = len(self.sets) - 1
+        self.again = [x.id for x in again]
         for x in again:
             yield from self._sell(x.id, name)
+            self.again.remove(x.id)
         # fill up
         for t in self.teams:
             while len(self.squad[t]) < self.squad_min:
@@ -735,10 +729,6 @@ class Auction:
     def retain_candidates(self, t: str) -> list[str]:
         return sorted((x.id for x in self.lots.values() if x.prev == t and x.status == "pool"),
                       key=lambda i: -self.lots[i].est)
-
-    @staticmethod
-    def retain_cost(capped: int, uncapped: int) -> int:
-        return sum(CAPPED_COST[:capped]) + UNCAPPED_COST * uncapped
 
     def retain_error(self, t: str, ids: list[str]) -> str | None:
         cands = set(self.retain_candidates(t))
@@ -844,7 +834,6 @@ class Auction:
             if ask and not (leader is None and bidders):
                 # everyone asked at once; the first answer counts (two people: the first paddle up wins the bid)
                 u, a = yield {u: self._bid_question(u, x, nxt) for u in ask}
-                a = a or {}
                 if a.get("bid"):
                     lot["price"], lot["leader"] = nxt, u
                     lot["log"].append({"team": u, "price": nxt, "in": still})
@@ -888,7 +877,6 @@ class Auction:
         if ask_h:
             a = yield from self._ask_one(holder, {"kind": "rtm_use", "player": x.row(), "buyer": buyer, "price": price,
                                                   "advice": self.worth(holder, x, noise=False), "cards": self.rtm[holder]})
-            a = a or {}
             use = value(holder) >= price if a.get("auto") else bool(a.get("yes"))
         else:
             use = value(holder) >= price
@@ -901,7 +889,6 @@ class Auction:
             a = yield from self._ask_one(buyer, {"kind": "rtm_raise", "player": x.row(), "holder": holder,
                                                  "price": price, "cap": cap_b,
                                                  "advice": self.worth(buyer, x, noise=False)})
-            a = a or {}
             if not a.get("auto"):
                 new = int(a.get("amount") or price)
         if new is None:                       # the computer's raise: half way to what he is worth to the buyer
@@ -916,7 +903,6 @@ class Auction:
         elif ask_h and new > price:
             a = yield from self._ask_one(holder, {"kind": "rtm_match", "player": x.row(), "buyer": buyer,
                                                   "price": new, "advice": self.worth(holder, x, noise=False)})
-            a = a or {}
             match = value(holder) >= new if a.get("auto") else bool(a.get("yes"))
         elif ask_h:
             match = True
@@ -965,7 +951,7 @@ class Auction:
         """Open places in team t's best XI (keeper / bowler / other) and overseas places left in the squad."""
         _, picks = self._xi_pick(self.squad[t])
         out = {sl: sum(1 for s_, i in picks if s_ == sl and i is None) for sl in ("keeper", "bowler", "other")}
-        out["os_left"] = self.overseas_max - sum(self.lots[i].overseas for i in self.squad[t])
+        out["os_left"] = OVERSEAS_MAX - sum(self.lots[i].overseas for i in self.squad[t])
         return out
 
     def to_you(self, user: str | None = None) -> dict:
@@ -999,7 +985,6 @@ class Auction:
             first[order[0]] += 1
             for t in order[:top]:
                 made[t] += 1
-        buys = [x for x in self.lots.values() if x.status == "sold" and x.price is not None and x.buyer]
         bought = [s_ for s_ in self.sales if s_["how"] in ("bid", "rtm")]
         by_bid = {s_["id"] for s_ in bought}
         deal = lambda x: {"name": x.name, "team": x.buyer, "role": x.role, "price": x.price, "est": x.est,
@@ -1020,7 +1005,7 @@ class Auction:
         teams.sort(key=lambda r: -(r["wins"] if sims else r["strength"]))
         for n, r in enumerate(sorted(teams, key=lambda r: -r["strength"])):
             r["rank"] = n + 1
-        bid = [x for x in buys if x.id in by_bid]
+        bid = [x for x in self.lots.values() if x.id in by_bid]
         return {"teams": teams, "top_n": top, "scale": scale,
                 "bargains": [deal(x) for x in sorted(bid, key=lambda x: x.price - x.est)[:8]],
                 "dearest": [deal(x) for x in sorted(bid, key=lambda x: x.est - x.price)[:8]]}
@@ -1063,14 +1048,21 @@ class Auction:
                 "waiting": [u for u in self.questions if u != me],
                 "prev_lot": {"id": self.prev_lot["id"], "log": self.prev_lot["log"]} if self.prev_lot else None,
                 "set_no": self.set_no, "sets": [{"name": n, "n": len(ids)} for n, ids in self.sets],
-                "upcoming": [i for i in (self.sets[self.set_no][1] if 0 <= self.set_no < len(self.sets) else [])
-                             if self.lots[i].status == "pool" and i != (self.lot or {}).get("id")],
+                "upcoming": [i for i in self._upcoming() if i != (self.lot or {}).get("id")],
+                "left": len(self._upcoming()),              # of the current set, with the lot being sold
                 "sales": self.sales[-12:][::-1], "n_sold": len(sold), "spent": sum(s["price"] for s in sold),
                 "news": self.news, "has_prev": self.has_prev,
                 "wish": self.wishes.get(me, {}), "pause_sets": self.pauses.get(me, True),
                 "planner": self.planner(me) if me else None,
                 "needs": {t: self.needs(t) for t in self.teams},
                 "report": self._report() if self.done else None}
+
+    def _upcoming(self) -> list[str]:
+        """The players of the current set not yet offered."""
+        if self.again is not None:
+            return self.again
+        ids = self.sets[self.set_no][1] if 0 <= self.set_no < len(self.sets) else []
+        return [i for i in ids if self.lots[i].status == "pool"]
 
     def _report(self) -> dict:
         if getattr(self, "_rep", None) is None:     # the auction is over: worked out once

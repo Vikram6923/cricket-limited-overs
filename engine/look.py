@@ -34,6 +34,7 @@ import random
 from functools import lru_cache
 
 from .data import DATA, Player, ratings
+from .leagues import FIRST_CLASS, LEAGUES
 
 VERSION = 2
 STORE = DATA / "looks.json"
@@ -90,9 +91,8 @@ NATION_REGION = {
     "Jersey": "europe_oceania", "Guernsey": "europe_oceania",
 }
 # a player known only from a franchise league: the league's country, as a weaker guess (mixed with "mixed")
-LEAGUE_NATION = {"league:ipl": "India", "league:psl": "Pakistan", "league:bpl": "Bangladesh", "league:lpl": "Sri Lanka",
-                 "league:cpl": "West Indies", "league:bbl": "Australia", "league:ntb": "England",
-                 "league:ssm": "New Zealand", "league:sa20": "South Africa"}
+# (engine/leagues.py; the ILT20's and Major League Cricket's players come from everywhere)
+LEAGUE_NATION = {c: lg.home for c, lg in {**LEAGUES, **FIRST_CLASS}.items() if c not in ("ilt", "mlc")}
 # the face's two-sided keys (MakeHuman's, -1..1) and the head shapes (0..1): scripts/build_body.py
 FACE = ["head-fat", "head-wide", "head-long", "nose-wide", "nose-long", "nose-hump", "nose-flare", "chin-jut",
         "chin-wide", "jaw", "mouth-wide", "lips", "brows", "brow-angle", "forehead", "ears", "cheeks"]
@@ -106,8 +106,9 @@ def _rng(*parts: str) -> random.Random:
 
 
 @lru_cache(maxsize=None)
-def nation(pid: str) -> str:
-    """his national side where any format's ratings know one, else his main league's country, else ''"""
+def _side(pid: str) -> tuple[str, bool]:
+    """(his national side where any format's ratings know one, else his main league's country, else ''; whether it is
+    only the league's)"""
     league = ""
     for fmt in ("test", "odi", "t20"):
         try:
@@ -117,28 +118,20 @@ def nation(pid: str) -> str:
         if t.startswith("league:"):
             league = league or t
         elif t and t != "unknown":
-            return t
-    return LEAGUE_NATION.get(league, "")
+            return t, False
+    return LEAGUE_NATION.get((league.split(":") + [""])[1], ""), True       # "league:ipl", "league:sma:Kerala"
+
+
+def nation(pid: str) -> str:
+    return _side(pid)[0]
 
 
 def _weights(pid: str) -> list[float]:
-    n = nation(pid)
+    n, guess = _side(pid)
     w = REGIONS[NATION_REGION.get(n, "mixed")]
-    if n and n in LEAGUE_NATION.values() and not _has_intl(pid):   # a league-only guess: half way to anyone
+    if n and guess:                                # half way to anyone
         w = [(a + b) / 2 for a, b in zip(w, REGIONS["mixed"])]
     return w
-
-
-@lru_cache(maxsize=None)
-def _has_intl(pid: str) -> bool:
-    for fmt in ("test", "odi", "t20"):
-        try:
-            t = (ratings(fmt)["players"].get(pid) or {}).get("team") or ""
-        except FileNotFoundError:
-            continue
-        if t and not t.startswith("league:") and t != "unknown":
-            return True
-    return False
 
 
 def bowl_action(p: Player) -> str | None:
@@ -156,7 +149,18 @@ def bowl_action(p: Player) -> str | None:
 
 
 def made(p: Player) -> dict:
-    """the record made from his id (and nation): the same every time"""
+    """the record made from his id (and nation): the same every time. A ball's question carries 13 of them, so each
+    is made once; the caller gets his own copy"""
+    rec = _made(p.id, p.name, p.bat_hand, p.bowl_type, p.bowl_kind, p.bowl_arm, bool(p.keeper))
+    return {k: dict(v) if isinstance(v, dict) else v for k, v in rec.items()}
+
+
+@lru_cache(maxsize=2048)
+def _made(pid: str, name: str, bat_hand: str | None, bowl_type: str | None, bowl_kind: str | None,
+          bowl_arm: str | None, keeper: bool) -> dict:
+    """made() by all it is made from: the fields of Player that bones, kit and bowl_action read, too"""
+    p = Player(pid, name, bat_hand=bat_hand, bowl_type=bowl_type, bowl_kind=bowl_kind, bowl_arm=bowl_arm,
+               keeper=keeper)
     r = _rng("look", p.id)
     tone = r.choices(range(len(SKINS)), weights=_weights(p.id))[0]
     light = tone <= 1
@@ -309,9 +313,20 @@ def own(pid: str) -> dict | None:
     return _stored().get(pid)
 
 
+def _to_change() -> dict:
+    """the records on disk, to change and write back. A file that is there but cannot be read (edited by hand) counts
+    as no records while playing; writing over it would lose them, so here it is a ValueError"""
+    if not STORE.exists():
+        return {}
+    try:
+        return json.loads(STORE.read_text(encoding="utf-8"))
+    except ValueError as e:
+        raise ValueError(f"{STORE.name} cannot be read ({e}). Mend or remove it, then save again.") from e
+
+
 def save(pid: str, rec: dict) -> None:
     """set a player's record (a player creator's save); only the fields given are kept as his own"""
-    data = dict(_stored())
+    data = _to_change()
     data[pid] = {k: v for k, v in rec.items() if k != "v"}
     STORE.write_text(json.dumps(data, indent=1, sort_keys=True), encoding="utf-8")
     _stored.cache_clear()
@@ -319,7 +334,7 @@ def save(pid: str, rec: dict) -> None:
 
 def forget(pid: str) -> None:
     """back to his made record"""
-    data = dict(_stored())
+    data = _to_change()
     if data.pop(pid, None) is not None:
         STORE.write_text(json.dumps(data, indent=1, sort_keys=True), encoding="utf-8")
     _stored.cache_clear()

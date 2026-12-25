@@ -12,10 +12,11 @@ sys.path.insert(0, str(ROOT))
 
 from engine import simulate_match  # noqa: E402
 from engine.control import Controller  # noqa: E402
+from engine.fit.fit_aggression import squads  # noqa: E402
 from engine.situation import Situation  # noqa: E402
 from test_engine import check_card  # noqa: E402
 
-TEAMS = {t["name"]: t for t in json.loads((ROOT / "data" / "teams_default.json").read_text(encoding="utf-8"))}
+TEAMS = squads()
 GAMES = {"t20": ("India T20 2024", "Australia T20 2024", "t20i_full", 2024),
          "odi": ("India ODI 2023", "Australia ODI 2023", "odi_full", 2023)}
 
@@ -141,19 +142,19 @@ def main() -> None:
             if card["result"].get("type") == "no_result" or len(card["innings"]) > 2:
                 continue
             assert check(c.asked, card), (until, seed, len(c.asked))
-    # higher batting bars score faster and lose many more wickets (a side batting first, same seeds; the rate
-    # rises only a little over a whole innings because the tail comes in sooner)
+    # higher batting bars score faster and lose many more wickets (a side batting first, same seeds). The
+    # rate is that of the first 8 overs: over a whole innings the tail of a real XI comes in sooner and evens it out
     a, b, comp, year = GAMES["t20"]
     rate, wk = {}, {}
     for bars in (2, 8):
         r = bl = w = 0
-        for seed in range(60):
+        for seed in range(160):
             card = simulate_match(TEAMS[a], TEAMS[b], "t20", comp, year, seed=seed, control={a: Dials(a, bat=bars)},
                                   toss=a, decision="bat")
-            r += card["innings"][0]["runs"]
-            bl += card["innings"][0]["balls"]
+            r += sum(o["runs"] for o in card["innings"][0]["overs_log"][:8])
+            bl += min(8, len(card["innings"][0]["overs_log"]))
             w += card["innings"][0]["wickets"]
-        rate[bars], wk[bars] = 6 * r / bl, w / 60
+        rate[bars], wk[bars] = r / bl, w / 160
     assert rate[8] > rate[2] and wk[8] > wk[2] + 2, (rate, wk)
     print("aggression tests passed: run rate", {k: round(v, 2) for k, v in rate.items()},
           "wickets", {k: round(v, 1) for k, v in wk.items()})

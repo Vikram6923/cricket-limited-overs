@@ -15,7 +15,7 @@ from __future__ import annotations
 import json
 from functools import lru_cache
 
-from .data import DATA, RAW_STATS, _keepers
+from .data import DATA, RAW_STATS, _keepers, raw_players
 
 FULL_MEMBERS = {"Afghanistan", "Australia", "Bangladesh", "England", "India", "Ireland", "New Zealand", "Pakistan",
                 "South Africa", "Sri Lanka", "West Indies", "Zimbabwe"}   # as in scripts/build_ratings.py
@@ -27,20 +27,20 @@ FMT_NAME = {"t20": "T20", "odi": "ODI", "test": "Test"}
 @lru_cache(maxsize=None)
 def _intl_years(fmt: str) -> dict:
     """pid -> {year: {team: matches}} for international matches only."""
-    path = DATA / "raw_stats" / RAW_STATS[fmt][0]
-    out = {}
-    for pid, r in json.loads(path.read_text(encoding="utf-8")).items():
-        out[pid] = {int(y): rec.get("teams") or {} for y, rec in (r.get("by_year") or {}).items()}
+    out = {pid: {int(y): dict(rec["teams"]) for y, rec in r["by_year"].items()}
+           for pid, r in raw_players(RAW_STATS[fmt][0]).items()}
     if fmt == "odi":   # before Cricsheet: Wikipedia career totals, matches spread evenly over the years
         pre = DATA / "raw_stats" / "pre2002_players.json"
         for pid, q in (json.loads(pre.read_text(encoding="utf-8")) if pre.exists() else {}).items():
-            ys = range(q["first"], q["last"] + 1)
-            if not q.get("matches") or not ys:
-                continue
-            by = out.setdefault(pid, {})
-            for y in ys:
-                if y not in by:
-                    by[y] = {q["nation"]: q["matches"] / len(ys)}
+            covered = set(out.get(pid, ()))
+            for part in q.get("nations") or [q]:       # two nations: each with its own years (Kepler Wessels)
+                ys = range(part["first"], part["last"] + 1)
+                if not part.get("matches") or not ys:
+                    continue
+                by = out.setdefault(pid, {})
+                for y in ys:
+                    if y not in covered:
+                        by.setdefault(y, {})[part["nation"]] = part["matches"] / len(ys)
     if fmt == "test":  # before and outside Cricsheet (1877 on): career totals, Tests spread evenly over the years
         pre = DATA / "raw_stats" / "test_careers.json"
         for pid, q in (json.loads(pre.read_text(encoding="utf-8")) if pre.exists() else {}).items():
@@ -77,15 +77,18 @@ def appearances(fmt: str, nation: str, y1: int, y2: int) -> dict:
 @lru_cache(maxsize=256)
 def nations(fmt: str, y1: int, y2: int, min_players: int = MIN_PLAYERS) -> tuple:
     """Nations with at least min_players players in the period, most matches first: ((name, approx matches), ...)."""
-    apps: dict = {}
+    apps: dict = {}                      # nation -> [appearances, players]
     for by in _intl_years(fmt).values():
+        his: dict = {}                   # as appearances() counts them, for every nation in one pass
         for y, teams in by.items():
             if y1 <= y <= y2:
                 for t, n in teams.items():
                     a = apps.setdefault(t, [0, 0])
                     a[0] += n
-    for t in apps:
-        apps[t][1] = len(appearances(fmt, t, y1, y2))
+                    his[t] = his.get(t, 0) + n
+        for t, n in his.items():
+            if n:
+                apps[t][1] += 1
     rows = [(t, round(a[0] / 11)) for t, a in apps.items() if a[1] >= min_players]
     return tuple(sorted(rows, key=lambda r: (-r[1], r[0])))
 

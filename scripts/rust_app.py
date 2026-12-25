@@ -153,6 +153,13 @@ class Pair:
         self.check(url, a, b)
         return a[1]
 
+    def give(self, name: str, v):
+        """A kept file put there for both, as if an earlier version had written it."""
+        from server import core
+        (core.TEAMS.parent / name).write_text(json.dumps(v), encoding="utf-8")
+        self.rs.kept[name] = json.dumps(v)
+        self.restart()
+
     def restart(self):
         """The Rust side stopped and started again. A finished run is then only its results (Flask's job: the same)."""
         self.rs.start()
@@ -256,6 +263,11 @@ def teams(x: Pair, seed: int):
                  {"name": "It's", "players": ps[:12]}, {"name": "Ours", "players": ps[:15], "replace": "Mine"},
                  {"name": "Ours", "players": ps[:15], "replace": "Nobody"}):
         x.call("/api/team", body)
+    # a franchise side keeps its ground and its overseas limit when it is changed
+    own = x.call("/api/teams")
+    own[2] |= {"overseas": [p["id"] for p in own[2]["players"][:4]], "max_overseas": 4, "home_venue": "Eden Gardens"}
+    x.give("teams.json", own)
+    x.call("/api/team", {"name": "City", "players": own[2]["players"][2:14], "replace": own[2]["name"]})
     x.call("/api/team/delete", {"name": saved[1]["name"]})
     x.restart()
     x.call("/api/teams?estimates=1")
@@ -292,6 +304,13 @@ def refusals(x: Pair, seed: int):
                  {**w, "home_series": "x"}, {**w, "teams": SIDES[:3] + [IND]}):
         x.call("/api/run", body)
         x.settle()
+    for code in ("x", "1.5", 1.5, " ", 0, "0", " 12 ", True, None):           # the replay code
+        x.call("/api/run", {**d, "seed": code, "matches": 7})
+        x.call("/api/run", {"mode": "league", "league": "ipl", "season": "1999", "seed": code})
+    x.call("/api/run", {**T20, "mode": "league", "fmt": "test", "league": "nope", "seed": "x"})
+    x.call("/api/draft/start", {"fmt": "t20", "y1": 2010, "y2": 2016, "teams": ["A", "B"], "seed": "one"})
+    x.call("/api/auction/start", {"pool": "season", "league": "ipl", "season": "2023", "seed": "one"})
+    x.call("/api/career/new", {"league": "mlc", "season": "2024", "seed": "one"})
     x.call("/api/saved", {"name": "x"})
     x.call("/api/saved/delete", {"id": ""})
     x.call("/api/saved/rename", {"id": "x", "name": "y"})
@@ -328,6 +347,14 @@ def tournaments(x: Pair, seed: int):
     x.play({**T20, "mode": "tournament", "teams": [IND, AUS, ENG, PAK], "groups": 2, "knockout": "final", "seed": str(seed)})
     x.play({**T20, "mode": "tournament", "teams": OLD, "knockout": "ipl", "seed": str(seed), "squad_size": 15,
             "year": 2011, "comp": "t20i"})
+
+
+def groups(x: Pair, seed: int):
+    """Three groups and more: who goes through."""
+    six = [IND, AUS, ENG, PAK, "South Africa T20 2024", "New Zealand T20 2024"]
+    for n, ko in ((3, "final"), (3, "semis"), (2, "semis"), (3, "super_league")):
+        x.play({**T20, "mode": "tournament", "teams": six, "groups": n, "knockout": ko, "seed": str(seed)})
+    x.play({**TEST, "mode": "tournament", "teams": SIDES, "groups": 2, "knockout": "final", "seed": str(seed)})
 
 
 def tests(x: Pair, seed: int):
@@ -571,6 +598,8 @@ def career_league(x: Pair, seed: int):
         x.call("/api/career/new", body)
     x.call("/api/career?id=nothing")
     x.call("/api/career/rename", {"id": "nothing", "name": "x"})
+    x.call("/api/career/auction", {"id": "nothing"})
+    x.call("/api/career/auction_done", {"id": "nothing"})
     x.call("/api/run", {"mode": "career", "career": "nothing"})
     user = x.call("/api/meta?quick=1")["leagues"]
     user = next(lg for lg in user if lg["id"] == "mlc")["seasons"][0]["teams"][1]["franchise"]
@@ -602,7 +631,7 @@ def career_test(x: Pair, seed: int):
 
 
 CASES = [first_class, draft, auction, auction_years, career_league, career_state, career_test,
-         catalogue, looks, teams, refusals, saved, series, tournaments, league, league_odi, cup, captain, captain_league,
+         catalogue, looks, teams, refusals, saved, series, tournaments, groups, league, league_odi, cup, captain, captain_league,
          captain_cup, tests, test_cups, championship, league_test, captain_test]
 
 

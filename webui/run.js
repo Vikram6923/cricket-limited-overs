@@ -25,11 +25,14 @@ function drawSaved() {
     el.querySelector('[data-a="open"]').onclick = () => showResults(id);
     el.querySelector('[data-a="rename"]').onclick = async () => {
       const name = prompt('New name', s.name);
-      if (name) { META.saved = (await api('/api/saved/rename', {id, name})).saved; drawSaved(); aRefresh(); }
+      if (!name) return;
+      try { META.saved = (await api('/api/saved/rename', {id, name})).saved; drawSaved(); aRefresh(); }
+      catch (e) { toast(e.message, true); }
     };
     el.querySelector('[data-a="delete"]').onclick = async () => {
       if (!confirm(`Delete the saved run “${s.name}”? This cannot be undone.`)) return;
-      META.saved = (await api('/api/saved/delete', {id})).saved; drawSaved(); aRefresh();
+      try { META.saved = (await api('/api/saved/delete', {id})).saved; } catch (e) { toast(e.message, true); return; }
+      drawSaved(); aRefresh();
       if (R_RUN === id) showView('v-home');
     };
   });
@@ -72,13 +75,10 @@ function payload() {
 /* captain a side in Series / Tournament / Classic / Draft (League Season and Auction have their own picker) */
 const histName = e => e.y1 === e.y2 ? `${e.nation} ${e.y1}` : `${e.nation} ${e.y1}-${String(e.y1).slice(0, 2) === String(e.y2).slice(0, 2) ? String(e.y2).slice(-2) : e.y2}`;
 function capSides() {
-  if (MODE === 'series') return [$('s-t1').value, $('s-t2').value];
-  if (MODE === 'tournament') return [...document.querySelectorAll('#t-list input:checked')].map(i => i.value);
-  if (MODE === 'wtc') return wtcTeams();
   if (MODE === 'classic') return [$('cs-r1').firstChild, $('cs-r2').firstChild].map(r => r ? histName(r.entry()) : '');
   if (MODE === 'classic_t') return [...$('ct-rows').children].map(r => histName(r.entry()));
   if (MODE === 'draft') return DRAFT && DRAFT.done && DRAFT.user ? [DRAFT.user] : [];
-  return [];
+  return condTeams();
 }
 function capOptions() {
   const sides = capSides();
@@ -138,7 +138,7 @@ async function poll() {
   if (st.status === 'done' && CAP.b3 && CAP.b3.st === 'show') { POLL_T = setTimeout(poll, 300); return; }
   if (st.status === 'done' && st.captain && BAT3D.isFull() && document.body.dataset.view === 'v-captain') {
     if (typeof seenFlush === 'function') await seenFlush(null);
-    $('go-btn').disabled = false; $('last-btn').style.display = '';
+    $('go-btn').disabled = false;
     CAP.b3 = null; fullEnd(); return;
   }
   if (PRE.on && running && st.captain) { preRender(st); POLL_T = setTimeout(poll, 250); return; }
@@ -153,7 +153,7 @@ async function poll() {
     $('run-bar').style.width = (st.total ? Math.round(100 * st.done / st.total) : 0) + '%';
     $('run-count').textContent = `${st.done} of ${st.total} ${/Test/.test(st.title || '') || (CAR && CAR.kind === 'test' && /season/.test(st.title || '')) ? 'Tests' : 'matches'} · ${fmtTime(st.elapsed)} elapsed`;
     POLL_T = setTimeout(poll, 500);
-  } else if (st.status === 'done') { $('last-btn').style.display = ''; if (typeof seenFlush === 'function') await seenFlush(null); MD.played(st.captain && CAP.q ? CAP.q.team : null); showResults(); }
+  } else if (st.status === 'done') { if (typeof seenFlush === 'function') await seenFlush(null); MD.played(st.captain && CAP.q ? CAP.q.team : null); showResults(); }
   else if (st.status === 'error') showError(st);
   else if (st.status === 'stopped') { toast('Simulation stopped.'); goHome(); }
 }

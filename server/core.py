@@ -12,7 +12,7 @@ web_ui.py starts it (python web_ui.py) and still offers every name (web_ui.app, 
 """
 from __future__ import annotations
 
-import argparse
+import hashlib
 import hmac
 import ipaddress
 import json
@@ -26,7 +26,6 @@ import threading
 import time
 import mimetypes
 import traceback
-import webbrowser
 from collections import Counter
 from functools import lru_cache
 from pathlib import Path
@@ -66,8 +65,14 @@ VISITORS_DIR = ROOT / "results" / "visitors"   # --public: one folder per visito
 SEASONS = ROOT / "data" / "league_seasons.json"   # every season of 11 leagues (scripts/build_league_presets.py)
 
 
+@lru_cache(maxsize=1)
+def _league_seasons(path: Path, stamp: float) -> dict:
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
 def league_seasons() -> dict:
-    return json.loads(SEASONS.read_text(encoding="utf-8")) if SEASONS.exists() else {}
+    """Read once, and again when the file changes. Everyone shares it: copy a season before changing it."""
+    return _league_seasons(SEASONS, SEASONS.stat().st_mtime) if SEASONS.exists() else {}
 
 
 def league_season(league: str | None, season: str | None) -> dict | None:
@@ -475,6 +480,15 @@ def home_ground(entry, fmt: str, v: Visitor | None = None) -> str | None:
     return home_grounds().get(fmt, {}).get(top[0][0]) if top and top[0][1] >= 6 else None
 
 
+def replay_code(d: dict) -> int | None:
+    """The replay code (seed) of a request, None when it was left empty; a ValueError in words if it is no code."""
+    s = str(d.get("seed") or "").strip()
+    try:
+        return int(s) if s else None
+    except ValueError:
+        raise ValueError("The replay code is a whole number, or empty for a new match each time.") from None
+
+
 def team_spec(entry, fmt: str = "t20", squad_size: int | None = history.SQUAD_SIZE, years_mode: str = "blend",
               v: Visitor | None = None) -> dict:
     """A saved team (by name, from v's teams) or a historical team ({"nation", "y1", "y2"}; squad = the most-capped
@@ -624,6 +638,13 @@ def players(fmt: str) -> list[dict]:
                     "bowl_avg": (w.get("ref") or {}).get("avg"),
                     "first": min(years) if years else "", "last": max(lasts) if lasts else ""})
     return out
+
+
+@lru_cache(maxsize=None)
+def players_json(fmt: str) -> tuple[bytes, str]:
+    """players() as the browser gets it, with an ETag: the ratings do not change while the server runs."""
+    body = app.json.dumps(players(fmt)).encode("utf-8")
+    return body, hashlib.sha256(body).hexdigest()[:20]
 
 
 # ------------------------------------------------------------------------------------------------ two players: the rooms

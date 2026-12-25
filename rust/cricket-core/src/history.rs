@@ -45,6 +45,15 @@ struct Raw {
 
 #[derive(Deserialize)]
 struct Pre2002 {
+    #[serde(flatten)]
+    all: Pre2002Part,
+    /// two nations: each with its own years (Kepler Wessels)
+    #[serde(default)]
+    nations: Option<Vec<Pre2002Part>>,
+}
+
+#[derive(Deserialize)]
+struct Pre2002Part {
     nation: String,
     first: i64,
     last: i64,
@@ -100,15 +109,18 @@ impl IntlYears {
                 .parse_optional("raw_stats/pre2002_players.json")
                 .map_err(|e| e.to_string())?;
             for (pid, q) in pre.into_iter().flatten() {
-                let ys = years(q.first, q.last);
-                let m = q.matches.unwrap_or(0.0);
-                if m == 0.0 || ys.is_empty() {
-                    continue;
-                }
-                let b = by.entry(pid).or_default();
-                for y in &ys {
-                    if !b.contains_key(y) {
-                        b.insert(*y, IndexMap::from([(q.nation.clone(), m / ys.len() as f64)]));
+                let covered: Vec<i64> = by.get(&pid).map_or(Vec::new(), |b| b.keys().copied().collect());
+                let parts = q.nations.filter(|n| !n.is_empty()).unwrap_or_else(|| vec![q.all]);
+                for part in parts {
+                    let ys = years(part.first, part.last);
+                    let m = part.matches.unwrap_or(0.0);
+                    if m == 0.0 || ys.is_empty() {
+                        continue;
+                    }
+                    let b = by.entry(pid.clone()).or_default();
+                    for y in ys.iter().filter(|y| !covered.contains(y)) {
+                        let share = m / ys.len() as f64;
+                        b.entry(*y).or_default().insert(part.nation.clone(), share);
                     }
                 }
             }
@@ -172,20 +184,24 @@ impl IntlYears {
     /// `nations`: nations with at least `min_players` players in the period, most matches first (name, about how
     /// many matches).
     pub fn nations(&self, y1: i64, y2: i64, min_players: usize) -> Vec<(String, i64)> {
-        let mut total: IndexMap<&str, f64> = IndexMap::new();
+        // nation -> appearances, players
+        let mut total: IndexMap<&str, (f64, usize)> = IndexMap::new();
         for b in self.by.values() {
-            for (y, teams) in b {
-                if (y1..=y2).contains(y) {
-                    for (t, n) in teams {
-                        *total.entry(t.as_str()).or_insert(0.0) += n;
-                    }
+            let mut his: IndexMap<&str, f64> = IndexMap::new(); // as `appearances` counts them
+            for (_, teams) in b.iter().filter(|(y, _)| (y1..=y2).contains(*y)) {
+                for (t, n) in teams {
+                    total.entry(t).or_default().0 += n;
+                    *his.entry(t).or_insert(0.0) += n;
                 }
+            }
+            for (t, _) in his.iter().filter(|(_, n)| **n != 0.0) {
+                total[t].1 += 1;
             }
         }
         let mut rows: Vec<(String, i64)> = total
             .iter()
-            .filter(|(t, _)| self.appearances(t, y1, y2).len() >= min_players)
-            .map(|(t, n)| (t.to_string(), py::round_int(n / 11.0)))
+            .filter(|(_, (_, players))| *players >= min_players)
+            .map(|(t, (n, _))| (t.to_string(), py::round_int(n / 11.0)))
             .collect();
         rows.sort_by(|a, b| (-a.1, &a.0).cmp(&(-b.1, &b.0)));
         rows

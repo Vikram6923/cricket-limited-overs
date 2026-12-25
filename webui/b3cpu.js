@@ -17,17 +17,7 @@
 'use strict';
 
 const B3CPU = (() => {
-  const rngOf = seed => {                         // mulberry32, as b3ball.js
-    let a = 0;
-    for (const ch of String(seed)) a = Math.imul(a ^ ch.charCodeAt(0), 2654435761) >>> 0;
-    return () => {
-      a = (a + 0x6D2B79F5) >>> 0; let t = a;
-      t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-    };
-  };
-  const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
-  const pick = (r, w) => { let u = r() * Object.values(w).reduce((a, b) => a + b, 0); for (const k in w) { u -= w[k]; if (u <= 0) return k; } return Object.keys(w)[0]; };
+  const {rng: rngOf, clamp, pickW: pick} = B3BALL;
 
   /* where the ball went for these runs, degrees from straight (+ off side): the wagon wheel for the runs and the
      length; a little rule without the tables */

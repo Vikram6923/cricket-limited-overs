@@ -118,7 +118,7 @@ impl Job {
     pub(crate) fn to_value(&self, now: f64) -> Value {
         let elapsed = py::round(self.finished.unwrap_or(now) - self.started, 1);
         let mut d = json!({"status": self.status, "title": self.title, "done": self.done, "total": self.total,
-                           "elapsed": elapsed, "error": self.error, "detail": self.detail, "mp": false});
+                           "elapsed": elapsed, "error": self.error, "detail": self.detail});
         if let Some(t) = &self.captain {
             d["captain"] = json!({"team": t, "manual": self.manual, "pending": self.pending, "skip": self.skip});
             if self.status == "done" {
@@ -413,16 +413,13 @@ impl<H: Host> App<H> {
         let Some(fmt) = fmt else {
             return refuse("Choose T20, ODI or Test.");
         };
+        let seed = self.seed_of(p)?;
         let test = fmt == Fmt::Test;
         let (test_kw, test_words) = if test { test_options(p)? } else { Default::default() };
         let captained = |s: &Value| match text(p, "captain") {
-            Some(c) if !names(&s["teams"]).contains(&c) => {
-                let side = if mode == "firstclass" { "side" } else { "team" };
-                refuse(format!("Choose a {side} from this season to captain."))
-            }
+            Some(c) if !names(&s["teams"]).contains(&c) => refuse("Choose a team from this season to captain."),
             c => Ok(c.map(String::from)),
         };
-        let seed = self.seed_of(p)?;
         // what every mode shares; each adds its own
         let mut args = json!({"fmt": fmt.name(), "comp": p["comp"], "year": int_or(p, "year", 2025)?, "seed": seed,
                               "rain": truthy(p.get("rain")), "venues": p["venues"]});

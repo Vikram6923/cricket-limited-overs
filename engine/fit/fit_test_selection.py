@@ -28,7 +28,6 @@ from collections import defaultdict
 from datetime import date
 
 from .. import test_captain, test_conditions
-from ..conditions import venue_key
 from ..data import baseline, player
 from ..test_selection import EXPERIENCE_WEIGHT, FEATURES, XI, best_xi, bowler_mask, features, utilities
 from . import fit_selection as fs

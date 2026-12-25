@@ -35,7 +35,7 @@ import math
 import re
 from functools import lru_cache
 
-from .data import DATA, METRICS, phase_names, ratings
+from .data import DATA, METRICS, _keepers, phase_names, ratings
 from .leagues import competition
 
 FIT_BALLS = 300                 # balls in each format for a player to count in the fit
@@ -258,19 +258,13 @@ def mapping(src: str, tgt: str) -> dict:
         for m in METRICS:
             xs = [_x(src, s, side, m) for s, _ in pairs]
             ys = [_x(tgt, t, side, m) for _, t in pairs]
-            n = len(xs)
-            if n < 20:
+            if len(pairs) < 20:
                 out[side][m] = (0.0, 0.0, 0.0, 0.0, 0.0)
                 out["country"][side][m] = {}
                 continue
-            mx, my = sum(xs) / n, sum(ys) / n
-            sxx = sum((x - mx) ** 2 for x in xs)
-            syy = sum((y - my) ** 2 for y in ys)
-            sxy = sum((x - mx) * (y - my) for x, y in zip(xs, ys))
-            b = sxy / sxx if sxx else 0.0
-            r2 = sxy * sxy / (sxx * syy) if sxx and syy else 0.0
-            out[side][m] = (my - b * mx, b, r2, min(ys), max(ys))
-            out["country"][side][m] = _country_fix([(_country(t), y - (my - b * mx) - b * x)
+            (a, b), r2 = _ols(list(zip(xs, ys)))
+            out[side][m] = (a, b, r2, min(ys), max(ys))
+            out["country"][side][m] = _country_fix([(_country(t), y - a - b * x)
                                                     for (_, t), x, y in zip(pairs, xs, ys)])
     bowlers = [(S[p], T[p]) for p in both if (S[p].get("bowl") or {}).get("balls", 0) >= FIT_BALLS
                and (T[p].get("bowl") or {}).get("balls", 0) >= FIT_BALLS and _opm(S[p]) and _opm(T[p])]
@@ -394,7 +388,6 @@ def record(fmt: str, pid: str) -> dict | None:
         opm = dom["opm"] * dfit["opm"]                    # his domestic overs a match, scaled
     else:
         opm = _opm(rec) * fit["opm"]
-    from .data import _keepers
     row = {k: rec.get(k) for k in ("name", "team", "dob", "bat_hand", "bowl_type", "bowl_kind", "bowl_arm",
                                     "bat_role", "bowl_role", "position", "cricinfo_id")}
     row.update(source="estimated", estimated_from=src, estimated_with=DOMESTIC[fmt] if used else None,

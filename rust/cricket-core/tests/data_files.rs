@@ -33,6 +33,7 @@ fn every_file_parses() {
     d.check(Fmt::Test).unwrap_or_else(|e| panic!("{e}"));
     assert!(d.impact(Fmt::T20).is_some() && d.impact(Fmt::Odi).is_none());
     assert!(d.depth(Fmt::T20).is_some());
+    assert_eq!(d.super_over().chase.len(), d.super_over().need_edges.len() + 1);
 }
 
 #[test]

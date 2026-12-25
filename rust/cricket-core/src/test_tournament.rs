@@ -92,9 +92,9 @@ pub fn test_table(cards: &[Value], teams: &[String]) -> Vec<Value> {
         .map(|(i, (pct, won, ratio, t, r))| {
             json!({"team": t, "played": r.played, "won": won, "lost": r.lost, "drawn": r.drawn, "tied": r.tied,
                    "no_result": 0, "points": r.points, "runs_for": r.made.0, "wkts_for": r.made.1,
-                   "runs_against": r.gave.0, "wkts_against": r.gave.1, "nrr": ratio, "pct": pct,
+                   "runs_against": r.gave.0, "wkts_against": r.gave.1, "nrr": ratio,
                    "for": format!("{}/{}", r.made.0, r.made.1), "against": format!("{}/{}", r.gave.0, r.gave.1),
-                   "pos": i + 1})
+                   "pct": pct, "pos": i + 1})
         })
         .collect()
 }

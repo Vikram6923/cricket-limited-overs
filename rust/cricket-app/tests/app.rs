@@ -241,6 +241,37 @@ fn drafts_auctions_and_careers_go_on() {
     assert!(!b.kept.keys().any(|k| k.starts_with("careers/")));
 }
 
+/// A side bought at an auction keeps its ground and its overseas limit when it is changed, and a replay code that is no
+/// number is refused.
+#[test]
+fn a_changed_franchise_and_a_wrong_code() {
+    let mut b = Browser::open(BTreeMap::new());
+    let mut teams = b.call("/api/teams", None).1;
+    let ids: Vec<Value> = (0..14).map(|i| teams[2]["players"][i]["id"].clone()).collect();
+    teams[2]["overseas"] = ids[..4].into();
+    (teams[2]["max_overseas"], teams[2]["home_venue"]) = (4.into(), "Eden Gardens".into());
+    b.kept.insert("teams.json".into(), teams.to_string());
+    let mut b = Browser::open(b.kept);
+    let new = json!({"name": "City", "replace": teams[2]["name"],
+                     "players": teams[2]["players"].as_array().unwrap()[2..14]});
+    let (status, r) = b.call("/api/team", Some(new));
+    assert_eq!(status, 200, "{r}");
+    let city = r["teams"].as_array().unwrap().last().unwrap();
+    assert_eq!(city["overseas"], Value::from(ids[2..4].to_vec()));
+    assert_eq!(
+        (&city["max_overseas"], &city["home_venue"]),
+        (&json!(4), &json!("Eden Gardens"))
+    );
+
+    for code in [json!("x"), json!("1.5"), json!(1.5)] {
+        let mut run = series();
+        run["seed"] = code;
+        let (status, r) = b.call("/api/run", Some(run));
+        assert_eq!(status, 400);
+        assert!(r["error"].as_str().unwrap().starts_with("The replay code"), "{r}");
+    }
+}
+
 #[test]
 fn local_times() {
     let mut b = Browser::open(BTreeMap::new());

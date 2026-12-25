@@ -49,7 +49,6 @@ def balls_next(w: int, balls_left: int, n: int) -> tuple:
     overs until 30 real innings support it)."""
     t = _table()["balls_next"]
     ol = -(-balls_left // 6)
-    s, cnt = [0.0] * 11, 0
     for spread in range(20):
         s, cnt = [0.0] * 11, 0
         for o in range(ol - spread, ol + spread + 1):
@@ -122,15 +121,9 @@ def attack_value(players: list[Player], keeper: Player | None, fmt: str, base: d
     from .captain import player_capacity
     vals = vals or Values(fmt, base)
     left = FORMATS[fmt]["overs"] if overs is None else overs
-    rows = sorted(((vals.bowl(p), cap[p] if cap is not None else player_capacity(p, fmt))
+    rows = sorted(((vals.bowl(p), cap[p] if cap is not None else player_capacity(p, fmt), p)
                    for p in players if p is not keeper), key=lambda r: -r[0])
-    v = 0.0
-    for rate, c in rows:
-        take = min(c, left)
-        if take > 0:
-            v += take * rate
-            left -= take
-    return v + left * UNFILLED
+    return _fill(rows, left)
 
 
 def _fill(rows: list, left: float) -> float:
@@ -155,16 +148,6 @@ def _allowed(players: list[Player], max_overseas: int | None, out: Player, inn: 
     if max_overseas is None or not inn.overseas:
         return True
     return sum(1 for p in players if p.overseas) - out.overseas < max_overseas
-
-
-def _insert(rem: list[Player], inn: Player, vals: Values) -> int:
-    """Where a substitute batter goes in the order still to come: ahead of the first weaker batter."""
-    v = vals.bat(inn)
-    return next((i for i, p in enumerate(rem) if vals.bat(p) < v), len(rem))
-
-
-def _rem_value(rem: list[Player], balls: tuple, vals: Values) -> float:
-    return sum(vals.bat(p) * b for p, b in zip(rem, balls))
 
 
 # ───────────────────────── innings break ─────────────────────────

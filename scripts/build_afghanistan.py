@@ -10,7 +10,7 @@ data. This script gathers what we can use instead for the ratings step:
   * league record  - pointer to data/raw_stats/players_t20_league.json (ball-by-ball, with phase splits)
 
 Reads   data/raw/people.csv, data/raw_stats/players_{t20,t20_league}.json, Wikipedia/Wikidata (cached)
-Writes  data/raw_stats/afghanistan_players.json, data/raw_stats/afghanistan_players.csv
+Writes  data/raw_stats/afghanistan_players.json
 
     python scripts/build_afghanistan.py            # uses cached Wikipedia pages where present
     python scripts/build_afghanistan.py --refresh  # re-fetch the Wikipedia/Wikidata pages
@@ -305,7 +305,6 @@ def main(argv: list[str] | None = None) -> int:
 
     STATS.mkdir(parents=True, exist_ok=True)
     (STATS / "afghanistan_players.json").write_text(json.dumps(out, indent=1, ensure_ascii=False), encoding="utf-8")
-    write_csv(out, STATS / "afghanistan_players.csv")
 
     linked = sum(1 for p in out if p["cricsheet_id"])
     with_league = [p for p in out if p["league_t20"]]
@@ -315,29 +314,6 @@ def main(argv: list[str] | None = None) -> int:
     if unlinked:
         print(f"  not in Cricsheet register: {', '.join(unlinked)}")
     return 0
-
-
-def write_csv(players: list[dict], path: Path) -> None:
-    cols = ["name", "wiki_title", "cricinfo_id", "cricsheet_id", "dob", "batting_style", "bowling_style", "role",
-            "odi_mat", "odi_runs", "odi_bat_avg", "odi_wkts", "odi_bowl_avg",
-            "t20i_mat", "t20i_runs", "t20i_bat_avg", "t20i_wkts", "t20i_bowl_avg",
-            "league_mat", "league_runs", "league_sr", "league_wkts", "league_econ", "leagues"]
-    with open(path, "w", encoding="utf-8", newline="") as f:
-        w = csv.writer(f)
-        w.writerow(cols)
-        for p in players:
-            row = [p["name"], p["wiki_title"], p["cricinfo_id"], p["cricsheet_id"], p["dob"], p["batting_style"],
-                   p["bowling_style"], p["role"]]
-            for fmt in ("odi", "t20i"):
-                c = p["infobox"].get(fmt) or {}
-                lst = p["lists"].get(fmt) or {}
-                row += [c.get("matches") or lst.get("matches"), c.get("runs") or lst.get("runs"),
-                        c.get("bat_avg") or lst.get("bat_avg"), c.get("wkts") or lst.get("wkts"),
-                        c.get("bowl_avg") or lst.get("bowl_avg")]
-            lg = p["league_t20"] or {}
-            row += [lg.get("matches"), lg.get("runs"), lg.get("bat_sr"), lg.get("wkts"), lg.get("econ"),
-                    " ".join(f"{k}:{v}" for k, v in (lg.get("leagues") or {}).items())]
-            w.writerow(row)
 
 
 if __name__ == "__main__":

@@ -128,18 +128,28 @@ impl<H: Host> App<H> {
         }
         let mut teams = self.load_teams()?;
         let list = teams.as_array_mut().expect("a list of teams");
+        let players: Vec<Value> = ps.iter().map(|p| json!({"id": p["id"], "name": p["name"]})).collect();
+        let mut team = json!({"name": name, "players": players});
         if let Some(original) = text(d, "replace") {
-            if !list.iter().any(|t| t["name"] == original) {
+            let Some(old) = list.iter().find(|t| t["name"] == original) else {
                 let gone = "The original team no longer exists. Reload your teams.";
                 return Err(Fail::Http(409, gone.into()));
+            };
+            // a franchise side keeps its home ground and overseas limit (its new players count as home players)
+            for k in ["overseas", "max_overseas", "home_venue"] {
+                if let Some(v) = old.get(k) {
+                    team[k] = v.clone();
+                }
+            }
+            if let Some(ids) = team.get_mut("overseas").and_then(Value::as_array_mut) {
+                ids.retain(|i| ps.iter().any(|p| p["id"] == *i));
             }
             list.retain(|t| t["name"] != original);
         }
         if list.iter().any(|t| t["name"] == name) {
             return refuse(format!("There is already a team called {}.", repr(&name)));
         }
-        let players: Vec<Value> = ps.iter().map(|p| json!({"id": p["id"], "name": p["name"]})).collect();
-        list.push(json!({"name": name, "players": players}));
+        list.push(team);
         self.host.put("teams.json", teams.to_string());
         Ok(json!({"teams": teams}))
     }

@@ -447,10 +447,8 @@ fn count_at(h: &Positions, k: i64) -> i64 {
     h.iter().find(|(s, _)| *s == k).map_or(0, |(_, n)| *n)
 }
 
-struct RawStats {
-    positions: HashMap<String, Positions>,
-    years: HashMap<String, Vec<IntMap<RawYear>>>,
-}
+/// Player -> his raw per-year records, one map per raw-stats file he is in.
+type RawYears = HashMap<String, Vec<IntMap<RawYear>>>;
 
 /// `data/ratings_<fmt>_years.json`: side -> player -> year -> [balls, A_runs, E_runs, A_wkt, ..., V_runs].
 #[derive(Debug, Default, Deserialize)]
@@ -492,7 +490,8 @@ struct PerFmt {
     ratings: OnceLock<Ratings>,
     basics: OnceLock<Basics>,
     keepers: OnceLock<HashSet<String>>,
-    raw: OnceLock<RawStats>,
+    raw: OnceLock<RawYears>,
+    positions: OnceLock<HashMap<String, Positions>>,
     typical: OnceLock<IndexMap<String, Vec<f64>>>,
     years: OnceLock<YearRows>,
     has_ratings: OnceLock<bool>,
@@ -619,35 +618,47 @@ impl Data {
             .contains(pid)
     }
 
-    fn raw(&self, fmt: Fmt) -> &RawStats {
-        self.fmts[fmt.index()].raw.get_or_init(|| {
-            let mut positions: HashMap<String, Positions> = HashMap::new();
-            let mut years: HashMap<String, Vec<IntMap<RawYear>>> = HashMap::new();
-            for f in fmt.raw_stats() {
-                let file: Option<Pairs<RawPlayer>> = Data::must(self.parse_optional(&format!("raw_stats/{f}")));
-                for (pid, r) in file.map(|f| f.0).into_iter().flatten() {
-                    let h = positions.entry(pid.clone()).or_default();
-                    for (k, v) in r.positions.iter().flat_map(|p| p.iter()) {
-                        add_count(h, *k, *v);
-                    }
-                    years
-                        .entry(pid)
-                        .or_default()
-                        .push(r.by_year.unwrap_or(IntMap(Vec::new())));
-                }
-            }
-            RawStats { positions, years }
+    /// The players of a format's raw-stats files, file by file.
+    fn raw_players(&self, fmt: Fmt) -> impl Iterator<Item = (String, RawPlayer)> {
+        fmt.raw_stats().iter().flat_map(|f| {
+            let file: Option<Pairs<RawPlayer>> = Data::must(self.parse_optional(&format!("raw_stats/{f}")));
+            file.map(|f| f.0).into_iter().flatten()
         })
     }
 
-    /// Batting-position histogram from the raw stats (`_positions(fmt).get(pid)`).
+    /// Batting-position histogram (`_positions(fmt).get(pid)`): every match needs them, so they have a small file of
+    /// their own, data/engine/positions_<fmt>.json. Without it: from the raw stats.
     pub fn positions(&self, fmt: Fmt, pid: &str) -> Option<&Positions> {
-        self.raw(fmt).positions.get(pid)
+        let read = || {
+            let file: Option<HashMap<String, IntMap<i64>>> =
+                Data::must(self.parse_optional(&format!("engine/positions_{fmt}.json")));
+            if let Some(all) = file {
+                return all.into_iter().map(|(pid, h)| (pid, h.0)).collect();
+            }
+            let mut out: HashMap<String, Positions> = HashMap::new();
+            for (pid, r) in self.raw_players(fmt) {
+                let h = out.entry(pid).or_default();
+                for (k, v) in r.positions.iter().flat_map(|p| p.iter()) {
+                    add_count(h, *k, *v);
+                }
+            }
+            out
+        };
+        self.fmts[fmt.index()].positions.get_or_init(read).get(pid)
     }
 
     /// His raw per-year records, one map per raw-stats file he is in (`year_records(fmt).get(pid)`).
     pub fn year_records(&self, fmt: Fmt, pid: &str) -> &[IntMap<RawYear>] {
-        self.raw(fmt).years.get(pid).map_or(&[], |v| v.as_slice())
+        let read = || {
+            let mut out = RawYears::new();
+            for (pid, r) in self.raw_players(fmt) {
+                let by_year = r.by_year.unwrap_or(IntMap(Vec::new()));
+                out.entry(pid).or_default().push(by_year);
+            }
+            out
+        };
+        let all = self.fmts[fmt.index()].raw.get_or_init(read);
+        all.get(pid).map_or(&[], |v| v.as_slice())
     }
 
     /// data/ratings_<fmt>_years.json (empty if there is none): `periods.load_years`.

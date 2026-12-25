@@ -6,7 +6,6 @@ use cricket_core::first_class;
 use cricket_core::leagues::{FIRST_CLASS, LEAGUES};
 use cricket_core::state_career;
 use cricket_core::test_career;
-use cricket_core::test_series::home_grounds;
 use cricket_core::tournament::match_count;
 use indexmap::IndexMap;
 use serde::Deserialize;
@@ -157,8 +156,6 @@ impl<H: Host> App<H> {
             .map(|l| json!({"id": l.code, "label": l.label, "long": l.long, "badge": l.badge}))
             .collect();
         // nations with Test grounds (a series' host)
-        let mut hosts: Vec<String> = home_grounds(self.data).into_iter().map(|x| x.0).collect();
-        hosts.sort();
         let has_results = !self.host.keys("last/summary.json").is_empty();
         let saved = self.saved_runs()?;
         Ok(json!({
@@ -176,7 +173,6 @@ impl<H: Host> App<H> {
             "test_career": test_careers(self.data),
             "job": self.job.as_ref().map(|j| j.to_value(self.host.now())),
             "public": false,
-            "test_hosts": hosts,
             "modes": MODES,
         }))
     }

@@ -172,7 +172,7 @@ def test_the_captain_sees_estimated_figures_and_the_domestic_record():
     info = stand_in.estimate_info("test", p)
     assert info["est"] in ("ODI", "T20") and info["dom"].startswith("First-class: ") and "avg 45.25" in info["dom"]
     assert stand_in.estimate_info("test", player("test", "dcce6f09")) == {"est": None}
-    assert "estimate_info" in Desk.pinfo.__code__.co_names and "estimate_info" in Match.pinfo.__code__.co_names
+    assert "estimate_info" in Match.pinfo.__code__.co_names and {"Match", "pinfo"} <= set(Desk.pinfo.__code__.co_names)   # a Test shows it too
 
 
 def test_an_ipl_side_plays_an_odi_and_a_test():

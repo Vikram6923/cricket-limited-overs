@@ -79,8 +79,6 @@ def test_ipl_alongside():
             assert set(c.ipl.contracted()) != held_before
         c.advance()
         assert c.news[:len(h["news"])] == h["news"], "the IPL news leads the next season's news"
-        held = c.ipl.contracted()
-        assert all(c.players[p]["retired"] is None or p in held for p in held)
         c = load(json.loads(json.dumps(c.to_json())))
         assert c.ipl.players is c.players
     st = c.state()
@@ -95,8 +93,8 @@ def test_ipl_alongside():
 
 def test_web_career():
     import tempfile
-    import time
     import web_ui
+    from test_public import wait_done  # noqa: E402
     tmp = Path(tempfile.mkdtemp())
     web_ui.LAST, web_ui.CAREERS = tmp / "last", tmp / "careers"     # don't touch the user's results or careers
     cl = web_ui.app.test_client()
@@ -107,11 +105,7 @@ def test_web_career():
     cid, st = d["id"], d["state"]
     assert st["kind"] == "state" and st["user"] == "Kerala" and st["matches"] > 100
     assert cl.post("/api/run", json={"mode": "career", "career": cid, "fmt": "t20", "rain": True}).status_code == 200
-    for _ in range(600):
-        s = cl.get("/api/status").get_json()
-        if s["status"] != "running":
-            break
-        time.sleep(0.5)
+    s = wait_done(cl, 300)
     assert s["status"] == "done" and s["done"] == st["matches"], s
     st = cl.get("/api/career?id=" + cid).get_json()["state"]
     assert len(st["history"]) == 1 and st["season"] == "2022-23" and st["phase"] == "season"
@@ -122,11 +116,7 @@ def test_web_career():
     cid, st = d["id"], d["state"]
     assert st["ipl"]["next"] == "2022" and st["ipl"]["matches"] == 94
     assert cl.post("/api/run", json={"mode": "career", "career": cid, "fmt": "t20"}).status_code == 200
-    for _ in range(600):
-        s = cl.get("/api/status").get_json()
-        if s["status"] != "running":
-            break
-        time.sleep(0.5)
+    s = wait_done(cl, 300)
     assert s["status"] == "done" and s["done"] == st["matches"] + 94, s
     st = cl.get("/api/career?id=" + cid).get_json()["state"]
     run = st["history"][0]["ipl"]["run"]

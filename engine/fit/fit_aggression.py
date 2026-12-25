@@ -77,7 +77,7 @@ def fit(fmt: str) -> dict:
             runs = wk = legal = 0
             prev_nb = False
             for ov in inn["overs"]:
-                ph = phase_of(ov["over"], cfg)
+                ph = phase_of(ov["over"], fmt)
                 bp = brow.get(ph)
                 for d in ov["deliveries"]:
                     bid, wid = reg.get(d["batter"]), reg.get(d["bowler"])
@@ -114,7 +114,7 @@ def fit(fmt: str) -> dict:
                         en[2] += v * ro_b
                     if not wide:
                         faced[bid] += 1
-                    prev_nb = nb
+                    prev_nb = nb or (prev_nb and wide)       # a wide does not use up the free hit
                     if not wide and not nb:
                         legal += 1
                     runs += d["runs"]["total"]
@@ -179,89 +179,69 @@ SCAN = {"t20": ("t20i_full", 2024, "India T20 2024", "Australia T20 2024", 300),
         "odi": ("odi_full", 2023, "India ODI 2023", "Australia ODI 2023", 200)}
 
 
-def scan(fmt: str, ks: list[float]) -> None:
-    """First-innings totals of a side batting at fixed bars 3-7 for each wicket-value scale k (bowling at 5)."""
-    import statistics
+def squads() -> dict:
+    """The default teams by name, as squads the engine picks an XI from ("players" would play all 15)."""
+    saved = json.loads((ROOT / "data" / "teams_default.json").read_text(encoding="utf-8"))
+    return {t["name"]: {"name": t["name"], "squad": [p["id"] for p in t["players"]]} for t in saved}
+
+
+def fixed(name: str, side: str, bars: int):
+    """A captain of `name` who bats ("bat") or bowls ("bowl") at the same bars all match."""
     from engine.control import Controller
-    from engine.match import simulate_match
-    from engine.situation import aggression_table
-    comp, year, a, b, n = SCAN[fmt]
-    teams = {t["name"]: t for t in json.loads((ROOT / "data" / "teams_default.json").read_text(encoding="utf-8"))}
 
     class Fixed(Controller):
-        def __init__(self, bars):
-            super().__init__(a, {"ball"})
-            self.bars = bars
-
         def decide(self, q):
-            if q["kind"] == "ball" and q["side"] == "bat":
-                return {"bat": {q["striker"]["id"]: self.bars, q["non_striker"]["id"]: self.bars}}
-            return None
+            if q["kind"] != "ball" or q["side"] != side:
+                return None
+            who = (q["striker"], q["non_striker"]) if side == "bat" else (q["bowler"],)
+            return {side: {p["id"]: bars for p in who}}
+    return Fixed(name, {"ball"})
+
+
+def first_totals(fmt: str, side: str) -> str:
+    """Mean first-innings totals with SCAN's first team batting (or bowling) at fixed bars 3-7."""
+    import statistics
+    from engine.match import simulate_match
+    comp, year, a, b, n = SCAN[fmt]
+    teams = squads()
+    return "  ".join(f"bars {bars}: " + format(statistics.mean(
+        simulate_match(teams[a], teams[b], fmt, comp, year, seed=seed, control={a: fixed(a, side, bars)},
+                       toss=a if side == "bat" else b, decision="bat")["innings"][0]["runs"]
+        for seed in range(n)), ".1f") for bars in (3, 4, 5, 6, 7))
+
+
+def scan(fmt: str, ks: list[float]) -> None:
+    """First-innings totals of a side batting at fixed bars 3-7 for each wicket-value scale k (bowling at 5)."""
+    from engine.situation import aggression_table
     tab = aggression_table(fmt)
     for k in ks:
         for r in tab["phases"].values():
             R, VW, VR = r["envelope"]
             r["slope"]["wkt"] = (R / k - r["slope"]["run_out"] * VR) / VW
-        tot = {}
-        for bars in (3, 4, 5, 6, 7):
-            tot[bars] = statistics.mean(
-                simulate_match(teams[a], teams[b], fmt, comp, year, seed=seed, control={a: Fixed(bars)},
-                               toss=a, decision="bat")["innings"][0]["runs"] for seed in range(n))
-        print(f"k {k}: " + "  ".join(f"bars {x}: {t:.1f}" for x, t in tot.items()), flush=True)
+        print(f"k {k}: " + first_totals(fmt, "bat"), flush=True)
 
 
 def scan_bowl(fmt: str, gs: list[float]) -> None:
     """The opponents' first-innings totals against a side bowling at fixed plan bars 3-7, for each edge m."""
-    import statistics
-    from engine.control import Controller
-    from engine.match import simulate_match
     from engine.situation import aggression_table
-    comp, year, a, b, n = SCAN[fmt]
-    teams = {t["name"]: t for t in json.loads((ROOT / "data" / "teams_default.json").read_text(encoding="utf-8"))}
-
-    class Fixed(Controller):
-        def __init__(self, bars):
-            super().__init__(a, {"ball"})
-            self.bars = bars
-
-        def decide(self, q):
-            if q["kind"] == "ball" and q["side"] == "bowl":
-                return {"bowl": {q["bowler"]["id"]: self.bars}}
-            return None
     tab = aggression_table(fmt)
     for g in gs:
         tab["bowl_edge"] = g
-        tot = {}
-        for bars in (3, 4, 5, 6, 7):
-            tot[bars] = statistics.mean(
-                simulate_match(teams[a], teams[b], fmt, comp, year, seed=seed, control={a: Fixed(bars)},
-                               toss=b, decision="bat")["innings"][0]["runs"] for seed in range(n))
-        print(f"edge {g}: " + "  ".join(f"bars {x}: {t:.1f}" for x, t in tot.items()), flush=True)
+        print(f"edge {g}: " + first_totals(fmt, "bowl"), flush=True)
 
 
 def scan_contain(fmt: str, ms: list[float], n: int = 400) -> None:
     """Win % of a side that contains all game (plan bar 1) against Normal, for each contain edge: containing
     pays when defending a target (squeezing the rate beats taking wickets), which first-innings totals can't
     show, so this edge is chosen by results: containing all game should win no more often than Normal."""
-    from engine.control import Controller
     from engine.match import simulate_match
     from engine.situation import aggression_table
     comp, year, a, b, _ = SCAN[fmt]
-    teams = {t["name"]: t for t in json.loads((ROOT / "data" / "teams_default.json").read_text(encoding="utf-8"))}
-
-    class Fixed(Controller):
-        def __init__(self, bars):
-            super().__init__(a, {"ball"})
-            self.bars = bars
-
-        def decide(self, q):
-            if q["kind"] == "ball" and q["side"] == "bowl":
-                return {"bowl": {q["bowler"]["id"]: self.bars}}
-            return None
+    teams = squads()
 
     def win(bars):
         return 100 * sum(simulate_match(teams[a], teams[b], fmt, comp, year, seed=seed,
-                                        control={a: Fixed(bars)})["result"].get("winner") == a
+                                        control={a: fixed(a, "bowl", bars)})["result"].get("winner") == a
                          for seed in range(n)) / n
     tab = aggression_table(fmt)
     print(f"normal: win {win(5):.1f}%", flush=True)

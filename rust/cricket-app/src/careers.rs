@@ -190,14 +190,18 @@ impl<H: Host> App<H> {
     /// POST /api/career/auction_done
     pub(crate) fn career_auction_done(&mut self, d: &Value) -> Answer<Value> {
         let (id, data) = (text(d, "id").unwrap_or(""), self.data);
+        if self.career_auction(id)?.is_none() {
+            return refuse("Finish the auction first.");
+        }
         let Some(mut c) = self.load_career(id)? else {
             return unknown();
         };
-        let due = c.phase() == "auction";
-        match self.career_auction(id, &c.season_label())? {
-            None => return refuse("Finish the auction first."),
+        let (due, now) = (c.phase() == "auction", c.season_label());
+        match self.career_auction(id)? {
+            Some((_, season)) if *season != now => return refuse("Finish the auction first."), // an earlier season's
             Some(_) if !due => return refuse("This auction is already saved."),
-            Some(a) => c.apply_auction(data, a),
+            Some((a, _)) => c.apply_auction(data, a),
+            None => unreachable!("held a moment ago"),
         }
         self.save_career(id, &c);
         self.career_reply(id, &c)

@@ -23,7 +23,6 @@ async function showResults(run) {
   $('r-mp').style.display = mpOn() && R.mode === 'mp' && !R_RUN ? '' : 'none';
   MCACHE = {};
   showView('v-results');
-  $('last-btn').style.display = '';
   const fmt = fmtLabel(R.format), tests = R.format === 'test';
   RTEAMS = [...new Set([...(R.teams || []), ...R.fixtures.flatMap(f => f.teams)])];
   setDisplayTeams(RTEAMS);
@@ -235,7 +234,7 @@ function recordsHTML(rec) {
     card('Fastest fifties', rec.fastest_fifties, x => `<b>${x.balls} balls</b> ${esc(x.name)}${m(x)}`),
     card('Fastest hundreds', rec.fastest_hundreds, x => `<b>${x.balls} balls</b> ${esc(x.name)}${m(x)}`),
     card('Wins by an innings', rec.biggest_wins_by_an_innings, x => `<span class="w">${esc(dn(x.winner))}</span> by an innings and ${x.margin} run${x.margin === 1 ? '' : 's'} <span class="muted">v ${esc(dn(x.loser))}</span>${m(x)}`),
-    card('Biggest wins by runs', rec.biggest_wins_by_runs, x => `<span class="w">${esc(dn(x.winner))}</span> by ${x.margin} runs <span class="muted">v ${esc(dn(x.loser))}</span>${m(x)}`),
+    card('Biggest wins by runs', rec.biggest_wins_by_runs, x => `<span class="w">${esc(dn(x.winner))}</span> by ${x.margin} run${x.margin === 1 ? '' : 's'} <span class="muted">v ${esc(dn(x.loser))}</span>${m(x)}`),
     card('Biggest wins by wickets', rec.biggest_wins_by_wickets, x => `<span class="w">${esc(dn(x.winner))}</span> by ${x.margin} wkt${x.margin === 1 ? '' : 's'} <span class="muted">${x.balls_left === undefined ? 'v ' + esc(dn(x.loser)) : `(${x.balls_left} ball${x.balls_left === 1 ? '' : 's'} left)`}</span>${m(x)}`),
     card('Wins by wickets', rec.wins_by_wickets, x => `<span class="w">${esc(dn(x.winner))}</span> by ${x.margin} wkt${x.margin === 1 ? '' : 's'} <span class="muted">v ${esc(dn(x.loser))}</span>${m(x)}`),
     card('Closest finishes', [...(rec.super_overs || []).map(x => ({...x, so: true})), ...(rec.narrowest_wins_by_runs || []), ...(rec.narrowest_chases || []), ...(rec.narrowest_wins_by_wickets || [])]

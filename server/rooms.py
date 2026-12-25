@@ -50,13 +50,8 @@ def _mp_kinds(kinds) -> set:
     return set(kinds) & set(KINDS) - {"result"} if isinstance(kinds, list) else set(DEFAULT_KINDS) - {"result"} | {"ball"}
 
 
-def _mp_job(r: dict) -> bool:
-    """Has the room's match started (it is running or just finished)?"""
-    return r.get("job") is not None
-
-
 def _mp_running(r: dict) -> bool:
-    return _mp_job(r) and r["job"].status == "running"
+    return r.get("job") is not None and r["job"].status == "running"
 
 
 def _mp_record_new() -> dict:
@@ -132,7 +127,6 @@ def _mp_start(r: dict) -> str | None:
     names = [s["dname"] for s in r["seats"]] if d else [_mp_label(t1), _mp_label(t2)]
     league = bool(d) and len(d.teams) > 2
     n = 1 if league else st.get("series") or 1
-    ctl = _mp_controllers(r, names, league, n)
     if league:
         ko = _mp_ko(len(d.teams))
         job = Job(f"Draft league - {len(d.teams)} teams, players from {d.y1}-{d.y2} - two players",
@@ -141,12 +135,6 @@ def _mp_start(r: dict) -> str | None:
         job = Job(f"{names[0]} v {names[1]} - two players" + (", drafted squads" if d else "")
                   + ((f", {n}-Test series" + (", stops when decided" if st.get("best_of") else "")
                       if st["fmt"] == "test" else f", best of {n}") if n > 1 else ""), n)
-    job.controllers = ctl
-    job.mp_league = league
-    job.room = r
-    r["job"], r["names"] = job, names
-    for s in r["seats"]:
-        s["ready"] = False
     params = {"mode": "mp", **{k: st[k] for k in ("fmt", "comp", "year", "venues", "seed", "rain", "series",
                                                     "host", "best_of")},
               "length": st.get("length"), "day_night": st.get("day_night")}
@@ -156,8 +144,19 @@ def _mp_start(r: dict) -> str | None:
                                   "years": [d.y1, d.y2], "players": names})
     else:
         params["specs"] = [team_spec(t, st["fmt"], v=s["visitor"]) for t, s in zip((t1, t2), r["seats"])]
-    threading.Thread(target=_run, args=(job, params, r["seats"][0]["visitor"]), daemon=True).start()
+    _mp_launch(r, job, params, names, league, n)
     return None
+
+
+def _mp_launch(r: dict, job: Job, params: dict, names: list, league: bool, n: int) -> None:
+    """Start the room's match, series or league."""
+    job.controllers = _mp_controllers(r, names, league, n)
+    job.mp_league = league
+    job.room = r
+    r["job"], r["names"] = job, names
+    for s in r["seats"]:
+        s["ready"] = False
+    threading.Thread(target=_run, args=(job, params, r["seats"][0]["visitor"]), daemon=True).start()
 
 
 def _mp_controllers(r: dict, names: list, league: bool, n: int) -> dict:
@@ -203,14 +202,7 @@ def _mp_auction_play(r: dict) -> str | None:
         title = f"{names[0]} v {names[1]} - two players, auction squads" + (
             "" if n < 2 else f", {n}-Test series" if fmt == "test" else f", best of {n}")
         total = n
-    job = Job(title, total)
-    job.controllers = _mp_controllers(r, names, league, n)
-    job.mp_league = league
-    job.room = r
-    r["job"], r["names"] = job, names
-    for s_ in r["seats"]:
-        s_["ready"] = False
-    threading.Thread(target=_run, args=(job, params, r["seats"][0]["visitor"]), daemon=True).start()
+    _mp_launch(r, Job(title, total), params, names, league, n)
     return None
 
 
@@ -542,7 +534,7 @@ def api_mp_state():
     out = {"code": r["code"], "you": i, "seats": seats, "settings": r["settings"], "urls": _mp_urls(r),
            "lan": bool(app.config.get("LAN") or app.config.get("MULTI")), "public": bool(app.config.get("MULTI")),
            "now": now, "record": r["record"]}
-    if not _mp_job(r):
+    if r.get("job") is None:                  # the match has not started
         if r.get("auction") is not None:
             try:
                 v = int(request.args["v"]) if request.args.get("v") else None
@@ -551,7 +543,6 @@ def api_mp_state():
             out["auction"] = _mp_auction_state(r, i, v)
             if i != "spectator":
                 gone = now - r["seats"][1 - i]["seen"]
-                out["opp_gone"] = round(gone)
                 out["can_take"] = gone > MP_GONE and r["auction"].autos.get(r["auction"].users[1 - i]) != "all" \
                     and not r["auction"].done
             return jsonify(phase="auction", **out)
@@ -560,7 +551,6 @@ def api_mp_state():
         out["draft"] = _mp_draft_state(r, i)
         if i != "spectator":
             gone = now - r["seats"][1 - i]["seen"]
-            out["opp_gone"] = round(gone)
             out["can_take"] = gone > MP_GONE and not r["seats"][1 - i].get("auto") and not r["draft"].done
         return jsonify(phase="draft", **out)
     job = r["job"]

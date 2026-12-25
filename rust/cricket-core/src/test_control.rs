@@ -279,7 +279,11 @@ impl<'d> TestMatch<'d> {
                        "at_crease": (k == inn.striker || k == inn.non_striker) && !x.out})
             })
             .collect();
-        let bowlers: Vec<Value> = inn.figs.values().map(|f| inn.bowler_line(&self.pool, f)).collect();
+        let bowlers: Vec<Value> = inn
+            .figs
+            .values()
+            .map(|f| inn.bowler_line(&self.pool, f, None))
+            .collect();
         let tail = |v: &'_ [Value], n: usize| v[v.len().saturating_sub(n)..].to_vec();
         let recent: Vec<Value> = tail(&inn.overs, 4)
             .iter()

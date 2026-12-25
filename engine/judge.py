@@ -21,7 +21,7 @@ import math
 import random
 
 from .captain import WICKET_VALUE, bowling_cost
-from .data import FORMATS, phase_at
+from .data import phase_at
 from . import impact
 
 LEVELS = {                     # (chance of a loose decision, softmax temperature in runs)

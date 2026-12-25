@@ -19,8 +19,8 @@ const DAY_OVERS: i64 = 96;
 /// first-innings overs the bonus points count.
 pub fn rules(comp: &str, year: i64) -> Result<Value, String> {
     Ok(match comp {
-        "cch" => json!({"win": 16, "draw": if year <= 2019 { 5 } else { 8 }, "tie": 8, "overs": 110,
-            "bat": if year <= 2023 { [200, 250, 300, 350, 400] } else { [250, 300, 350, 400, 450] },
+        "cch" => json!({"win": 16, "draw": if year <= 2019 || year == 2023 { 5 } else { 8 }, "tie": 8, "overs": 110,
+            "bat": if year <= 2022 { [200, 250, 300, 350, 400] } else { [250, 300, 350, 400, 450] },
             "bowl": [3, 6, 9], "days": 4, "final": null}),
         "ssh" => json!({"win": 6, "draw": 1, "tie": 3, "overs": 100, "bat": {"per_run": 0.01, "over": 200},
             "bowl": {"per_wkt": 0.1}, "days": 4,

@@ -80,6 +80,8 @@ function drawHero() {
 }
 function setHeroTeam(i, name) {
   const id = 's-t' + (i + 1);
+  const other = 's-t' + (2 - i), old = $(id).value;
+  if (name === $(other).value) { $(other).value = old; showRoster(other, 's-r' + (2 - i)); }     // the other side's team: the two swap
   $(id).value = name; showRoster(id, 's-r' + (i + 1)); drawHero();
 }
 /* T20, ODI or Test: the two teams follow the format (fillTeams: "India T20 2024" -> "India Test 2025") */
@@ -371,7 +373,6 @@ async function init() {
   document.querySelectorAll('.mode').forEach(b => b.onclick = () => setMode(b.dataset.mode));
   document.addEventListener('click', e => {
     const n = e.target.closest('[data-nav]'); if (n) { e.preventDefault(); navTo(n.dataset.nav); }
-    const m = e.target.closest('a[data-mode]'); if (m) { e.preventDefault(); setMode(m.dataset.mode); }
   });
   const sumObs = new MutationObserver(syncSum);
   document.querySelectorAll('#v-setup .total').forEach(t => sumObs.observe(t, {subtree: true, childList: true, characterData: true}));
@@ -385,6 +386,7 @@ async function init() {
   fillSelect($('t-ko'), META.knockouts.map(k => ({v: k.id, t: k.label})));
   ['t-rounds', 't-groups', 't-ko'].forEach(id => $(id).onchange = updateTournamentTotal);
   $('t-search').oninput = filterTeams;
+  document.querySelectorAll('select[data-opp]').forEach(s => fillSelect(s, OPPONENTS));
   fillConditions(); fillTeams(); initClassic(); initDraftForm(); initAuctionForm(); initCareerForm(); initLeague(); initDomestic(); initFirstClass(); initBuilder(); initCreator(); initMatchNav();
   document.querySelectorAll('input[data-chips]').forEach(numChips);
   $('w-n').addEventListener('change', updateWtcTotal); $('w-home').addEventListener('change', updateWtcTotal); $('w-length').addEventListener('change', updateWtcTotal);
@@ -401,7 +403,6 @@ async function init() {
   $('g-captain').onchange = capBoxes; ['c-comp', 'c-year'].forEach(id => $(id).addEventListener('change', capBoxes));
   $('r-save').onclick = saveRun;
   $('r-career').onclick = () => openCareer(R.career.id);
-  if (META.has_results) $('last-btn').style.display = '';
   initPickers();
   picker($('g-captain'), o => o.value === '' ? 'Just watch' : esc(pickName(o.text.replace(/ \(your drafted team\)$/, ''), capSides())), 'chips wrap');
   document.querySelector('.view.on').classList.remove('on'); showView('v-home');

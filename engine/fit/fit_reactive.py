@@ -20,6 +20,7 @@ import zipfile
 from collections import defaultdict
 
 from ..data import DATA, FORMATS, baseline, phase_of, player
+from .fit_selection import _solve
 from .fit_venues import FULL, RAW
 
 SOURCES = {"t20": [("t20i_full", "t20s_male_json.zip"), ("ipl", "leagues/ipl_json.zip")],
@@ -90,14 +91,13 @@ def rows_for(fmt: str) -> list[tuple]:
                         if o >= overs_max - 1 or len(overs) < overs_max:   # innings cut short: skip (noisy)
                             continue
                         done = {b: who.count(b) for b in set(who)}
-                        snap = {b: list(fig[b]) for b in done}
                         for b, k in done.items():
                             if k >= quota:
                                 continue
                             p = get(reg.get(b))
                             opm = p.bowl_overs_per_match if p else 0.0
                             rest = sum(1 for x in [ov2["deliveries"][0]["bowler"] for ov2 in overs[o:]] if x == b)
-                            r, er, w, ew = snap[b]
+                            r, er, w, ew = fig[b]
                             out.append((k, o, opm, rest, r - er, w - ew))
     return out
 
@@ -119,29 +119,11 @@ def fit(rows: list[tuple]) -> dict:
     A = [[sum(x[i] * x[j] for x in X) for j in range(3)] for i in range(3)]
     b = [sum(x[i] * y for x, y in zip(X, Y)) for i in range(3)]
     n = len(A)
-    M = [A[i] + [b[i]] for i in range(n)]
-    for i in range(n):
-        piv = max(range(i, n), key=lambda r: abs(M[r][i]))
-        M[i], M[piv] = M[piv], M[i]
-        for r in range(n):
-            if r != i:
-                f = M[r][i] / M[i][i]
-                M[r] = [a - f * c for a, c in zip(M[r], M[i])]
-    coef = [M[i][n] / M[i][i] for i in range(n)]
+    coef = _solve(A, b)
     resid = [y - sum(c * xi for c, xi in zip(coef, x)) for x, y in zip(X, Y)]
     s2 = sum(e * e for e in resid) / max(len(resid) - 3, 1)
     # standard errors from the diagonal of A^-1 (A is small; invert by solving)
-    inv = []
-    for j in range(n):
-        M = [A[i] + [1.0 if i == j else 0.0] for i in range(n)]
-        for i in range(n):
-            piv = max(range(i, n), key=lambda r: abs(M[r][i]))
-            M[i], M[piv] = M[piv], M[i]
-            for r in range(n):
-                if r != i:
-                    f = M[r][i] / M[i][i]
-                    M[r] = [a - f * c for a, c in zip(M[r], M[i])]
-        inv.append(M[j][n] / M[j][j])
+    inv = [_solve(A, [float(i == j) for i in range(n)])[j] for j in range(n)]
     se = [(s2 * v) ** 0.5 for v in inv]
     return {"per_usual_over": round(coef[0], 4), "per_run": round(coef[1], 5), "per_wicket": round(coef[2], 4),
             "se": [round(x, 5) for x in se], "samples": len(Y)}

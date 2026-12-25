@@ -546,7 +546,7 @@ fn per_group(advance: Option<&Value>, need: usize, n_groups: usize) -> Result<Ve
         }
         v => {
             let k = v.and_then(Value::as_u64).filter(|k| *k != 0).map(|k| k as usize);
-            Ok(vec![k.unwrap_or_else(|| 1.max(need / n_groups)); n_groups])
+            Ok(vec![k.unwrap_or_else(|| 1.max(need.div_ceil(n_groups))); n_groups])
         }
     }
 }
@@ -809,13 +809,13 @@ async fn knockouts(
     }
     let per = per_group(advance, need, labels.len())?;
     let mut seeds = seeded(tables, labels, &per);
-    let nrr = |r: &Value| r["nrr"].as_f64().unwrap_or(0.0);
     if ["final", "semis", "ipl"].contains(&knockout) {
         // qualifiers per group; Python fails with an IndexError when there are too few for the bracket
         let got: Vec<usize> = labels.iter().zip(&per).map(|(l, k)| tables[l].len().min(*k)).collect();
         let short = match (knockout, labels.len()) {
             ("semis", n) if n > 2 => got.iter().sum::<usize>() < 4,
-            ("final", n) if n > 1 => got[0] < 1 || got[1] < 1,
+            ("final", n) if n > 2 => got.iter().sum::<usize>() < 2,
+            ("final", 2) => got[0] < 1 || got[1] < 1,
             ("semis", 2) => got[0] < 2 || got[1] < 2,
             _ => got[0] < need,
         };
@@ -838,35 +838,22 @@ async fn knockouts(
         let first = &q[&labels[0]];
         let (c, r) = match knockout {
             "final" => {
-                let (f1, f2) = if labels.len() == 1 {
-                    (first[0].clone(), first[1].clone())
-                } else {
+                // one group: its top two; two: their winners; more: the two best group winners
+                let (f1, f2) = if labels.len() == 2 {
                     (first[0].clone(), q[&labels[1]][0].clone())
+                } else {
+                    (seeds[0].0.clone(), seeds[1].0.clone())
                 };
                 km!(&f1, &f2, "Final")
             }
             "semis" => {
-                let ps: Vec<(String, String)> = if labels.len() == 1 {
-                    vec![
-                        (first[0].clone(), first[3].clone()),
-                        (first[1].clone(), first[2].clone()),
-                    ]
-                } else if labels.len() == 2 {
+                let ps: Vec<(String, String)> = if labels.len() == 2 {
                     let (a, b) = (first, &q[&labels[1]]);
                     vec![(a[0].clone(), b[1].clone()), (b[0].clone(), a[1].clone())]
                 } else {
-                    let mut allq: Vec<&Value> = Vec::new();
-                    for (l, k) in labels.iter().zip(&per) {
-                        allq.extend(tables[l].iter().take(*k));
-                    }
-                    allq.sort_by(|a, b| {
-                        int(&a["pos"])
-                            .cmp(&int(&b["pos"]))
-                            .then((-int(&a["points"])).cmp(&-int(&b["points"])))
-                            .then((-nrr(a)).partial_cmp(&-nrr(b)).expect("a number"))
-                    });
-                    let s: Vec<String> = allq.iter().take(4).map(|r| name_of(&r["team"])).collect();
-                    vec![(s[0].clone(), s[3].clone()), (s[1].clone(), s[2].clone())]
+                    // one league: the table; more groups: their standing in the group, then points and NRR
+                    let s = |i: usize| seeds[i].0.clone();
+                    vec![(s(0), s(3)), (s(1), s(2))]
                 };
                 let (w1, _) = km!(&ps[0].0, &ps[0].1, "Semi-final 1");
                 let (w2, _) = km!(&ps[1].0, &ps[1].1, "Semi-final 2");
@@ -972,11 +959,9 @@ async fn knockouts(
     let (a, b) = (&sl_tables[&sl_labels[0]], &sl_tables[&sl_labels[1]]);
     let team = |r: &Value| name_of(&r["team"]);
     let (c, r) = if knockout == "super_league" {
-        let (x, y) = (&a[0], &b[0]);
-        let xk = (-int(&x["points"]), -nrr(x));
-        let yk = (-int(&y["points"]), -nrr(y));
-        let (f1, f2) = if xk <= yk { (x, y) } else { (y, x) };
-        ko_match(run, by_name, &rank, ko, prefix, &team(f1), &team(f2), "Final").await?
+        let (x, y) = (team(&a[0]), team(&b[0]));
+        let (f1, f2) = if rank[&x] <= rank[&y] { (x, y) } else { (y, x) };
+        ko_match(run, by_name, &rank, ko, prefix, &f1, &f2, "Final").await?
     } else {
         let (w1, _) = ko_match(
             run,
@@ -1261,9 +1246,15 @@ pub fn match_players(c: &Value) -> IndexMap<String, Vec<(String, Value)>> {
                 .collect(),
         );
     }
-    for (t, ip) in c.get("impact_player").and_then(Value::as_object).into_iter().flatten() {
+    // the player an Impact Player, or in a Test the replacement for a hurt player, came in for
+    let impact = c.get("impact_player").and_then(Value::as_object).into_iter().flatten();
+    let hurt = c.get("replacements").and_then(Value::as_array).into_iter().flatten();
+    let subs = impact
+        .map(|(t, ip)| (t.clone(), ip))
+        .chain(hurt.map(|r| (s(&r["team"]), r)));
+    for (t, ip) in subs {
         let mut ids: Vec<String> = out
-            .get(t)
+            .get(&t)
             .map(|v| v.iter().map(|p| p.0.clone()).collect())
             .unwrap_or_default();
         for (pid, name) in [(&ip["out_id"], &ip["out"]), (&ip["in_id"], &ip["in"])] {

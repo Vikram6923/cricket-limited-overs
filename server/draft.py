@@ -5,11 +5,6 @@ from .runs import *  # noqa: F401,F403
 
 # ------------------------------------------------------------------------------------------------ draft
 
-def _draft_state() -> dict:
-    dr = V().draft
-    return dr.state() if dr else {"current": None, "done": False, "teams": []}
-
-
 @app.post("/api/draft/start")
 def api_draft_start():
     v = V()
@@ -35,7 +30,7 @@ def api_draft_start():
     if source == "leagues" and fmt != "t20":
         source = "full"
     try:
-        seed = int(d["seed"]) if str(d.get("seed") or "").strip() else None
+        seed = replay_code(d)
         ym = d.get("years_mode") if d.get("years_mode") in ("blend", "only") else "blend"
         dr = Draft(fmt, y1, y2, names, user=d.get("user") or None, source=source, seed=seed, years_mode=ym)
     except ValueError as e:
@@ -43,7 +38,7 @@ def api_draft_start():
     dr.run_cpu()
     v.draft = dr
     pool = [p.row() for p in dr.pool]
-    return jsonify(state=_draft_state(), pool=pool)
+    return jsonify(state=dr.state(), pool=pool)
 
 
 @app.get("/api/draft")
@@ -51,7 +46,7 @@ def api_draft():
     dr = V().draft
     if not dr:
         return jsonify(error="No draft."), 404
-    return jsonify(state=_draft_state(), pool=[p.row() for p in dr.pool])
+    return jsonify(state=dr.state(), pool=[p.row() for p in dr.pool])
 
 
 @app.post("/api/draft/pick")
@@ -75,7 +70,7 @@ def api_draft_pick():
     except ValueError as e:
         return jsonify(error=str(e)), 400
     dr.run_cpu()
-    return jsonify(state=_draft_state())
+    return jsonify(state=dr.state())
 
 
 __all__ = [n for n in dir() if not n.startswith("__")]      # everything, underscore names too: one program in several files

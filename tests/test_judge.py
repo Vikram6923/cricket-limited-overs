@@ -86,8 +86,6 @@ def main() -> None:
     p = subprocess.run([node, "-e", JS, str(ROOT / "webui")], capture_output=True, text=True, timeout=120)
     assert p.returncode == 0, p.stderr
     r = json.loads(p.stdout)
-    if __debug__ and "-v" in __import__("sys").argv:
-        print(json.dumps(r, indent=1))
     assert r["same"], "the same question must draw the same ball"
     t = r["timing"]
     assert abs(t["err"]) < 1e-6 and t["perfect"] > t["oneWindow"] + 0.4 and t["oneWindow"] > t["threeWindows"] + 0.4, t

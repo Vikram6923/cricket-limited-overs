@@ -35,8 +35,10 @@ def newcomer_prior(r: dict, fmt: str, ids: set) -> dict:
     return out
 
 
-def predict(r: dict, test_cells: dict, base_all: dict, flat: bool = False, fmt: str = "") -> dict:
-    """side -> metric -> player -> [actual, predicted, balls] over the test cells."""
+def predict(r: dict, test_cells: dict, base_all: dict, flat: bool = False, fmt: str = "",
+            held_out: int | None = None) -> dict:
+    """side -> metric -> player -> [actual, predicted, balls] over the test cells. held_out: the one year left out of
+    the fit, whose baseline factor is then the mean of its neighbours' (1 if neither was played)."""
     bi = {p: i for i, p in enumerate(r["bat_ids"])} if r else {}
     wi = {p: i for i, p in enumerate(r["bowl_ids"])} if r else {}
     new = newcomer_prior(r, fmt, {k[0] for k in test_cells if k[0] not in bi} |
@@ -47,10 +49,12 @@ def predict(r: dict, test_cells: dict, base_all: dict, flat: bool = False, fmt: 
     fac = {}
     if r:
         for m in CHECK:
-            by = defaultdict(list)
+            by, fac[m] = defaultdict(list), {}
             for (comp, yr, ph), v in r["base_factor"][m].items():
                 by[(comp, ph)].append((yr, v))
-            fac[m] = {k: sum(v for _, v in sorted(xs)[-3:]) / len(sorted(xs)[-3:]) for k, xs in by.items()}
+            for k, xs in by.items():
+                near = [v for _, v in sorted(xs)[-3:]] if held_out is None else [v for y, v in xs if abs(y - held_out) == 1]
+                fac[m][k] = sum(near) / len(near) if near else 1.0
     for (bat, bwl, comp, yr, ph), c in test_cells.items():
         b = base_all[(comp, yr, ph)]
         for m in CHECK:

@@ -194,10 +194,9 @@ def honest(full: bool = False) -> None:
     tracking tables) against the plan bars at 5, the same seeds. Runs, wickets, dots, boundaries and wides a ball
     agree within three standard errors. Without full, a third of it (about 7,000 balls a format), so that
     tests/run_all.py stays a few minutes; the same check at a wider standard error. (Matches in parallel.)"""
-    import os
-    from concurrent.futures import ProcessPoolExecutor
-    with ProcessPoolExecutor(max_workers=max(1, min(4, (os.cpu_count() or 2) - 1))) as pool:
-        for fmt, n in (("t20", 92), ("odi", 38)):
+    from engine.pool import default_jobs, workers
+    with workers(default_jobs(4)) as pool:
+        for fmt, n in (("t20", 92), ("odi", 46)):
             n, least = (n, 20000) if full else (n // 3, 6000)
             eng, me = season(fmt, False, range(n), pool), season(fmt, True, range(n), pool)
             assert me["balls"] >= least and eng["balls"] >= least, (fmt, me["balls"], eng["balls"])
@@ -412,7 +411,6 @@ def same_draws() -> None:
 def wides_and_no_balls() -> None:
     """Where the ball passed calls the wide, as umpires called the tracked balls: at the stumps or in the corridor,
     never; more often the wider it is, down the leg side sooner than outside off. A no-ball only when he overstepped, and then the next ball is a free hit."""
-    T = delivery_table("t20")
     for kind in ("pace", "spin"):
         bb = BallModel.bowled_ball({"y": 6, "line": 0.0, "speed": 120}, "t20", kind, "middle")
         p = lambda line: BallModel.wide_given({**bb, "line": line}, 0.03)  # noqa: E731
@@ -427,7 +425,6 @@ def wides_and_no_balls() -> None:
     assert nbs and all(mine[i]["bowled"]["nb"] for i in nbs)
     assert all(mine[i + 1]["free_hit"] for i in nbs if i + 1 < len(mine) and mine[i + 1]["innings"] == mine[i]["innings"])
     assert sum(x["extra"] == "w" for x in mine) <= 2        # on the corridor: only the odd one (over his head)
-    assert T
 
 
 def main() -> None:

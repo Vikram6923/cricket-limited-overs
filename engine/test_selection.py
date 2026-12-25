@@ -25,12 +25,11 @@ import random
 from functools import lru_cache
 
 from . import test_value
-from .data import DATA, Player, ratings
+from .data import DATA, Player
+from .selection import EXPERIENCE_WEIGHT, XI, posterior_sd, utilities
 from .test_captain import batting_value, group
 
 FEATURES = ("value", "top_keeper", "other_keeper", "spinner", "spin_x_host", "experience")
-XI = 11
-EXPERIENCE_WEIGHT = 0.5
 PHASE = "all"
 
 
@@ -47,35 +46,6 @@ def bowler_mask(squad: list[Player]) -> list[bool]:
     return [group(p) != "part" and not p.keeper for p in squad]
 
 
-def posterior_sd(p: Player) -> dict:
-    """Spread of his true log indexes given his data: sqrt((1 - confidence) x tau^2) / index."""
-    t2 = ratings("test")["meta"]["tau2"]
-    out = {}
-    for side, conf, idx in (("bat", p.bat_conf, p.bat[PHASE]), ("bowl", p.bowl_conf, p.bowl[PHASE])):
-        for m in ("runs", "wkt"):
-            out[(side, m)] = math.sqrt(max(1.0 - conf, 0.0) * t2[m][side]) / max(idx[m], 0.3)
-    return out
-
-
-def value(p: Player, base: dict, z: dict | None = None) -> tuple[float, float]:
-    """(batting, bowling) in runs a match above an average player; z shifts his log indexes (the draw from
-    rating uncertainty)."""
-    if not z:
-        return test_value.value_parts(p, base)
-    b0 = base[PHASE]
-    par = b0["runs"] / max(b0["wkt"], 1e-6)
-    bat = bowl = 0.0
-    if p.rated_bat:
-        ix = p.bat[PHASE]
-        r, w = ix["runs"] * math.exp(z[("bat", "runs")]), ix["wkt"] * math.exp(z[("bat", "wkt")])
-        bat = test_value.INNINGS * par * (r / max(w, 0.2) - 1.0)
-    if p.rated_bowl:
-        ix = p.bowl[PHASE]
-        r, w = ix["runs"] * math.exp(z[("bowl", "runs")]), ix["wkt"] * math.exp(z[("bowl", "wkt")])
-        bowl = 6 * p.bowl_overs_per_match * b0["runs"] * (w - r)
-    return bat, bowl
-
-
 def features(squad: list[Player], base: dict, host_spin: float = 0.0, caps: dict | None = None,
              noise: list[dict] | None = None) -> list[list[float]]:
     """One row per squad player, in the order of FEATURES."""
@@ -88,13 +58,9 @@ def features(squad: list[Player], base: dict, host_spin: float = 0.0, caps: dict
     rows = []
     for i, p in enumerate(squad):
         spin = 1.0 if B[i] and p.bowl_type == "spin" else 0.0
-        rows.append([sum(value(p, base, z[i])), 1.0 if keepers and i == keepers[0] else 0.0,
+        rows.append([sum(test_value.value_parts(p, base, z[i])), 1.0 if keepers and i == keepers[0] else 0.0,
                      1.0 if p.keeper and keepers and i != keepers[0] else 0.0, spin, spin * host_spin, ex[i] - mu])
     return rows
-
-
-def utilities(rows: list[list[float]], beta: list[float]) -> list[float]:
-    return [sum(b * x for b, x in zip(beta, r)) for r in rows]
 
 
 def best_xi(u: list[float], bowler: list[bool], keeper: list[bool], comp: dict, spin: list[bool] | None = None,
@@ -147,7 +113,7 @@ def choose(squad: list[Player], base: dict, rng: random.Random | None = None,
         return None
     if len(squad) <= XI:
         return list(squad)
-    noise = [{k: rng.gauss(0.0, sd) for k, sd in posterior_sd(p).items()} for p in squad] if rng else None
+    noise = [{k: rng.gauss(0.0, sd) for k, sd in posterior_sd(p, "test", PHASE).items()} for p in squad] if rng else None
     rows = features(squad, base, host_spin(host), None, noise)
     u, B = utilities(rows, weights(m)), bowler_mask(squad)
     K = [p.keeper for p in squad]

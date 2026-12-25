@@ -7,7 +7,7 @@ use crate::ballmodel::{CONTACTS, FEET, HandBall, q_step, step_q};
 use crate::data::{Data, Fmt, Player};
 use crate::py;
 use crate::pymath;
-use crate::tables::{Aggression, Depth, Situation as Tables};
+use crate::tables::{Aggression, Depth, Situation as Tables, SuperOver};
 use serde_json::{Map, Value, json};
 
 /// The keys a multiplier dict can have.
@@ -260,6 +260,7 @@ pub struct Situation<'d> {
     t: &'d Tables,
     depth: Option<&'d Depth>,
     aggression: Option<&'d Aggression>,
+    in_super_over: &'d SuperOver,
     metrics: Vec<MultKey>,
     n: i64,
     overs: i64,
@@ -276,6 +277,7 @@ impl<'d> Situation<'d> {
             t,
             depth: data.depth(fmt),
             aggression: data.aggression(fmt),
+            in_super_over: data.super_over(),
             metrics: t
                 .metrics
                 .iter()
@@ -361,6 +363,29 @@ impl<'d> Situation<'d> {
         let mut m = Mult::default();
         for (j, key) in self.metrics.iter().enumerate() {
             m.set(*key, se[j] * st[j]);
+        }
+        m
+    }
+
+    /// `super_over`: for a ball of a super over. The tables of `multipliers` know full innings, where six balls from the
+    /// start is no hurry at all.
+    pub fn super_over(&self, legal: i64, runs: i64, target: Option<i64>) -> Mult {
+        let t = self.in_super_over;
+        let row = match target {
+            None => &t.first,
+            Some(target) => {
+                let need = (target - runs) as f64 / (6 - legal).max(1) as f64;
+                &t.chase[py::bisect_left(&t.need_edges, need, 0, t.need_edges.len())]
+            }
+        };
+        let mut m = Mult::default();
+        for (k, v) in row {
+            let scale = if self.fmt == Fmt::Odi {
+                t.odi_scale.get(k).copied()
+            } else {
+                None
+            };
+            m.set(MultKey::parse(k).expect("a known metric"), v * scale.unwrap_or(1.0));
         }
         m
     }

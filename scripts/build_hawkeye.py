@@ -23,8 +23,6 @@ bounce; those stay as set in ballphys.js.
 from __future__ import annotations
 
 import json
-import math
-import sys
 import urllib.request
 from pathlib import Path
 

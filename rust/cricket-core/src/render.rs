@@ -495,7 +495,10 @@ pub fn match_report(card: &Value) -> Result<String, String> {
             s.push(format!("For {}, {}.", show(&inn["bowling_team"]), lines.join(" and ")));
         }
         if k == 0 {
-            s.push(format!("That set a target of {}.", int(&i1["runs"]) + 1));
+            let level = int(&i1["runs"]) + 1;
+            let target = i2["target"].as_i64().filter(|t| *t != 0).unwrap_or(level);
+            let dls = if target == level { "" } else { " (DLS method)" };
+            s.push(format!("That set a target of {target}{dls}."));
             for (team, ip) in entries(card.get("impact_player")) {
                 let what = if ip["for"] == "bowl" {
                     "bowling"

@@ -39,9 +39,8 @@ import bisect
 
 from . import test_captain
 from .data import Player
-from .scorebook import over_balls, take_seen
-from .stand_in import estimate_info
-from .situation import SHOT_BARS
+from .match import Match
+from .scorebook import over_balls, take_seen, unseen_balls
 from .test_balls import BallDesk
 from .test_situation import NORMAL_BARS, tail_role, tail_table
 
@@ -192,22 +191,8 @@ class Desk(BallDesk):
                 base["wkt"] * b["wkt"] * mult.get("wkt", 1.0))
 
     def pinfo(self, p: Player, inn=None) -> dict:
-        r = p.ref or {}
-        b, w = r.get("bat") or {}, r.get("bowl") or {}
-        if p.keeper:
-            role = "WK"
-        elif (p.bowl_role or "").startswith("spec"):
-            role = ("All-rounder" if p.bat_role in ("top", "middle") else
-                    "Spin" if p.bowl_type == "spin" else "Pace")
-        else:
-            role = "Batter"
-        d = {"id": p.id, "name": p.name, "role": role, "hand": p.bat_hand, "overseas": p.overseas,
-             "kind": (p.bowl_kind or p.bowl_type or "").replace("_", " "), "slot": p.usual_slot,
-             "bat_avg": b.get("avg"), "bat_sr": b.get("sr"),
-             "bowl_econ": w.get("econ") if p.rated_bowl else None, "bowl_avg": w.get("avg") if p.rated_bowl else None,
-             "bowl_sr": w.get("sr") if p.rated_bowl else None,
-             "overs_per_match": round(p.bowl_overs_per_match, 1),
-             **estimate_info("test", p)}
+        d = Match.pinfo(self.m, p)
+        d["kind"] = (p.bowl_kind or p.bowl_type or "").replace("_", " ")
         if inn is not None and inn.bowl is not None and p in inn.bowl.players:
             rr, ww = self.rates(p, inn)
             d["phase_econ"] = round(6 * rr, 2)
@@ -230,36 +215,13 @@ class Desk(BallDesk):
         self._ball = None
         out = (st if st.out else ns if ns.out else None) if o.wicket else None
         how = (out.how or {}) if out else {}
-        role = None
-        if how.get("fielder_id"):
-            role = ("keeper" if how["fielder_id"] == (inn.bowl.keeper.id if inn.bowl.keeper else None)
-                    else "bowler" if how["fielder_id"] == bowler.id else "fielder")
-        inn.ball_log.append({
-            "n": len(inn.ball_log), "innings": inn.number, "over": legal_before // 6 + 1,
-            "ball": legal_before % 6 + 1, "sym": sym, "phase": "middle",
-            "batter": st.p.name, "batter_id": st.p.id, "hand": st.p.bat_hand or "right",
-            "non_striker": ns.p.name, "bowler": bowler.name, "bowl_type": bowler.bowl_type or "pace",
-            "bowl_kind": (bowler.bowl_kind or "").replace("_", " "),
-            "plan": self.bars_of(inn.bowl, bowler),
-            "bars": SHOT_BARS[shot["intent"]] if shot else self.bars_of(inn.bat, st.p), "shot": shot, "bowled": bowled,
-            "runs": o.bat_runs, "extra": o.extra, "extra_runs": o.extra_runs, "ran": o.ran,
-            "byes": o.byes, "bye_kind": o.bye_kind,
-            "wicket": o.wicket or None, "out": out.p.name if out else None,
-            "out_end": ("striker" if out is st else "non_striker") if out else None,
-            "fielder": how.get("fielder"), "fielder_role": role, "how": how.get("text"),
-            "free_hit": False, "score": f"{inn.runs}/{inn.wkts}", "batting": inn.bat.name})
+        inn.ball_log.append(inn.ball_record(o, bowler, "middle", sym, st, ns, False, legal_before, shot, bowled, out, how,
+                                            f"{inn.runs}/{inn.wkts}"))
 
     def since(self, team, inn) -> list:
         """The balls the person has not been shown (at most SINCE_MAX): this innings', led by the end of the one
         before when it finished after the last question."""
-        seen = self.seen.get(team.name)
-        if seen and seen[0] == inn.number:
-            out = inn.ball_log[seen[1]:]
-        else:
-            prev = next((i for i in self.m.innings if seen and i.number == seen[0]), None)
-            out = (prev.ball_log[seen[1]:] if prev else []) + inn.ball_log
-        self.seen[team.name] = (inn.number, len(inn.ball_log))
-        return out[-SINCE_MAX:]
+        return unseen_balls(self.seen, team.name, inn, self.m.innings, SINCE_MAX)
 
     # ------------------------------------------------------------------ bars and pace
     def bars_of(self, team, p: Player) -> int:

@@ -3,6 +3,7 @@
 //! player creator, and keeping what it sets is the caller's (`Data::set_looks`).
 
 use crate::data::{Data, Fmt, Player};
+use crate::leagues::competition;
 use crate::py;
 use crate::pyrand::PyRandom;
 use serde_json::{Map, Value, json};
@@ -129,18 +130,14 @@ fn region_of(nation: &str) -> &'static str {
     }
 }
 
-/// `LEAGUE_NATION`: a franchise league's country, a weaker guess.
-const LEAGUE_NATION: [(&str, &str); 9] = [
-    ("league:ipl", "India"),
-    ("league:psl", "Pakistan"),
-    ("league:bpl", "Bangladesh"),
-    ("league:lpl", "Sri Lanka"),
-    ("league:cpl", "West Indies"),
-    ("league:bbl", "Australia"),
-    ("league:ntb", "England"),
-    ("league:ssm", "New Zealand"),
-    ("league:sa20", "South Africa"),
-];
+/// `LEAGUE_NATION`: a league's home country, a weaker guess ("league:ipl", "league:sma:Kerala"); none for the ILT20 and
+/// Major League Cricket, whose players come from everywhere.
+fn league_nation(league: &str) -> Option<&'static str> {
+    let code = league.split(':').nth(1)?;
+    competition(code)
+        .filter(|l| !["ilt", "mlc"].contains(&l.code))
+        .map(|l| l.home)
+}
 
 const FACE: [&str; 17] = [
     "head-fat",
@@ -185,8 +182,8 @@ fn nation(data: &Data, pid: &str) -> (String, bool) {
         return (t.to_string(), true);
     }
     let league = sides.iter().find(|t| t.starts_with("league:"));
-    let country = league.and_then(|l| LEAGUE_NATION.iter().find(|x| x.0 == *l));
-    (country.map_or("", |c| c.1).to_string(), false)
+    let country = league.and_then(|l| league_nation(l));
+    (country.unwrap_or("").to_string(), false)
 }
 
 /// `bowl_action`: the captured bowling action for his kind, or null.

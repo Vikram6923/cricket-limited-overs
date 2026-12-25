@@ -17,7 +17,8 @@ phase, "all": what stands in for phases there (ball age, pitch wear) is fitted b
 groups. Test cricketers from before Cricsheet's coverage are rated from career totals (scripts/build_pre_tests.py).
 
 Reads   data/raw/*.zip (via a cache in data/cache/), data/raw_stats/players_*.json, styles.json (optional)
-Writes  data/ratings_odi.json, data/ratings_t20.json, data/ratings_test.json (+ .csv, _years.json, _comps.json)
+Writes  data/ratings_odi.json, data/ratings_t20.json, data/ratings_test.json (+ _years.json, _comps.json),
+        data/engine/positions_{odi,t20,test}.json (batting positions, for the engine)
 
     python scripts/build_ratings.py
     python scripts/build_ratings.py --format t20 --until 2023   # only data up to 2023 (used by validation)
@@ -25,7 +26,6 @@ Writes  data/ratings_odi.json, data/ratings_t20.json, data/ratings_test.json (+ 
 from __future__ import annotations
 
 import argparse
-import csv
 import json
 import math
 import pickle
@@ -36,6 +36,7 @@ from collections import defaultdict
 from pathlib import Path
 
 from build_raw_stats import BOWLER_WICKETS, FORMATS as RAW_FORMATS, NOT_OUT_KINDS, phase_of
+from engine.data import raw_positions
 from engine.leagues import competition
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -1414,27 +1415,10 @@ def blend_totals(fmt: str, r: dict, rec: dict, tot: dict, lst: dict, ref: dict) 
     return changed
 
 
-def write_csv(out: dict, path: Path) -> None:
-    cols = ["id", "name", "team", "source", "position", "bat_role", "bowl_role", "bat_hand", "bowl_kind",
-            "bat_balls", "bat_conf", "ref_avg", "ref_sr", "ref_boundary_pct", "bat_runs_idx", "bat_wkt_idx",
-            "bat_six_idx", "bowl_balls", "bowl_conf", "ref_econ", "ref_bowl_avg", "ref_bowl_sr", "bowl_runs_idx",
-            "bowl_wkt_idx", "career"]
-    with open(path, "w", encoding="utf-8", newline="") as f:
-        w = csv.writer(f)
-        w.writerow(cols)
-        rows = sorted(out["players"].values(),
-                      key=lambda p: -(((p["bat"] or {}).get("balls") or 0) + ((p["bowl"] or {}).get("balls") or 0)))
-        for p in rows:
-            b, o = p["bat"] or {}, p["bowl"] or {}
-            br, orf = b.get("ref") or {}, o.get("ref") or {}
-            bi, oi = b.get("idx") or {}, o.get("idx") or {}
-            car = "; ".join(f"{k}: {v.get('m', v.get('matches'))}m {v.get('runs')}r {v.get('wkts')}w"
-                            for k, v in (p.get("career") or {}).items())
-            w.writerow([p["id"], p["name"], p.get("team"), p["source"], p.get("position"), p.get("bat_role"),
-                        p.get("bowl_role"), p.get("bat_hand"), p.get("bowl_kind"), b.get("balls"),
-                        b.get("confidence"), br.get("avg"), br.get("sr"), br.get("boundary_pct"), bi.get("runs"),
-                        bi.get("wkt"), bi.get("six"), o.get("balls"), o.get("confidence"), orf.get("econ"),
-                        orf.get("avg"), orf.get("sr"), oi.get("runs"), oi.get("wkt"), car])
+def write_positions(fmt: str) -> None:
+    """Every player's batting positions from the raw stats, in one small file (engine.data._positions reads it)."""
+    (OUT / "engine" / f"positions_{fmt}.json").write_text(
+        json.dumps(raw_positions(fmt), separators=(",", ":")), encoding="utf-8")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -1449,7 +1433,6 @@ def main(argv: list[str] | None = None) -> int:
         suffix = f"_until{args.until}" if args.until else ""
         path = OUT / f"ratings_{fmt}{suffix}.json"
         path.write_text(json.dumps(out, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
-        write_csv(out, OUT / f"ratings_{fmt}{suffix}.csv")
         yrs = {"cols": list(YEAR_COLS), "bat": {}, "bowl": {}}
         for side, ids in (("bat", r["bat_ids"]), ("bowl", r["bowl_ids"])):
             for (i, yr), row in sorted(r["years"][side].items()):
@@ -1462,6 +1445,8 @@ def main(argv: list[str] | None = None) -> int:
                 comps[side].setdefault(ids[i], {})[comp] = [int(row[0])] + [round(x, 3) for x in row[1:]]
         (OUT / f"ratings_{fmt}_comps{suffix}.json").write_text(
             json.dumps(comps, separators=(",", ":")), encoding="utf-8")
+        if not args.until:
+            write_positions(fmt)
         m = out["meta"]
         print(f"  wrote {path.name}: {m['players']} players ({m['afghanistan_from_totals']} Afghanistan from Wikipedia totals only, "
               f"{m['afghanistan_blended_with_totals']} league ratings blended with Wikipedia totals; "

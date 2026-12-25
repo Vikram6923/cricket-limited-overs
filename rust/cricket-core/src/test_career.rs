@@ -13,7 +13,7 @@ use crate::pymath::{exp, log};
 use crate::pyrand::PyRandom;
 use crate::test_captain::{Group, batting_value, group};
 use crate::test_selection;
-use crate::tournament::{int, list, match_count, s, strings};
+use crate::tournament::{int, list, match_count, match_players, s, strings};
 use indexmap::{IndexMap, IndexSet};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
@@ -451,12 +451,11 @@ impl TestCareer {
         for pid in self.active() {
             self.players[&pid].played = Some(0);
         }
-        let sides = list(&res["matches"])
+        for (id, _) in list(&res["matches"])
             .iter()
-            .filter_map(|c| c["xi"].as_object())
-            .flat_map(|x| x.values());
-        for q in sides.flat_map(list) {
-            if let Some(r) = self.players.get_mut(&s(&q["id"])) {
+            .flat_map(|c| match_players(c).into_values().flatten())
+        {
+            if let Some(r) = self.players.get_mut(&id) {
                 r.caps += 1;
                 r.played = Some(r.played.unwrap_or(0) + 1);
             }

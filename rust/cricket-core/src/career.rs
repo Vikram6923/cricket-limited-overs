@@ -44,6 +44,7 @@ pub struct Rec {
     pub born: i64,
     pub refs: Ref,
     pub overseas: bool,
+    /// (0: capped, the year unknown: Afghanistan)
     pub cap_year: Option<i64>,
     pub joined: i64,
     pub made_up: bool,
@@ -97,7 +98,7 @@ impl Rec {
             born,
             refs,
             overseas,
-            cap_year: cap.filter(|c| *c != 0 && *c < 9999),
+            cap_year: cap,
             joined: year,
             made_up: false,
             form: None,
@@ -729,7 +730,7 @@ impl Club {
             let pool: Vec<&str> = pool.iter().map(String::as_str).collect();
             r.name = new_name(&mut rng, &pool, &taken);
             r.born = self.year - (y - r.born);
-            r.cap_year = r.cap_year.map(|c| self.year + (c - y));
+            r.cap_year = r.cap_year.map(|c| if c == 0 { 0 } else { self.year + (c - y) });
             (r.joined, r.made_up) = (self.year, true);
             taken.insert(r.name.clone());
             players.insert(pid.clone(), r);

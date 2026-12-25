@@ -15,7 +15,9 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import web_ui  # noqa: E402
+from test_public import wait_done  # noqa: E402
 from engine import test_career  # noqa: E402
+from engine.data import ratings  # noqa: E402
 from engine.test_career import SQUAD, TestCareer  # noqa: E402
 from engine.test_captain import group  # noqa: E402
 from engine.tournament import play_tournament  # noqa: E402
@@ -74,7 +76,7 @@ def test_seasons_ageing_and_newcomers():
             assert len(c.squads[n]) == SQUAD and all(c.players[p]["retired"] is None for p in c.pools[n])
     assert c.year > test_career.last_real_year()
     made = [r for r in c.players.values() if r["made_up"]]
-    assert made and all(r["caps"] <= 4 * 7 and r["src"] in start or r["src"] for r in made)
+    assert made and all(r["caps"] <= 4 * 7 and r["src"] in ratings("test")["players"] for r in made)
     assert len({r["name"] for r in c.players.values()}) >= len(c.players) - 3, "made-up names are new"
     gone = [r for r in c.players.values() if r["retired"]]
     assert gone and all(r["id"] not in c.active() for r in gone)
@@ -106,12 +108,7 @@ def test_server_test_career():
     assert cl.get("/api/careers").get_json()[0]["kind"] == "test"
     r = cl.post("/api/run", json={"mode": "career", "career": cid, "fmt": "t20"})     # the format is the career's
     assert r.status_code == 200, r.get_json()
-    deadline = time.time() + 240
-    while time.time() < deadline:
-        s = cl.get("/api/status").get_json()
-        if s["status"] != "running":
-            break
-        time.sleep(0.1)
+    s = wait_done(cl, 300)
     assert s["status"] == "done", s
     res = cl.get("/api/results").get_json()
     assert res["format"] == "test" and res["mode"] == "career" and len(res["fixtures"]) == 7

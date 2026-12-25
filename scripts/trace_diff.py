@@ -26,6 +26,7 @@ from tests.test_golden import _ipl, _presets, facts  # noqa: E402
 
 PORTED = ["t20i_xi", "flags_off", "t20i_squads_venue", "t20i_rain", "ipl_impact", "ipl_2019_no_impact",
           "classic_t20", "weaker_captains", "odi_xi", "odi_squads_venue", "odi_rain", "classic_odi", "classic_pre2002"]
+TIES = "super_over"                 # not a golden case: matches that end in super overs
 
 
 def competitions() -> dict:
@@ -49,6 +50,9 @@ def specs(case: str) -> list[dict]:
     io, ao = "India ODI 2023", "Australia ODI 2023"
     if case == "t20i_xi":
         return [dict(team_a=xi(ia), team_b=xi(au), fmt="t20", comp="t20i_full", year=2024, seed=s) for s in range(1, 9)]
+    if case == TIES:
+        return ([dict(specs("t20i_xi")[0], seed=s) for s in (1010, 1025, 1131, 1198, 1231, 1370, 1531, 1627, 1671)]
+                + [dict(specs("odi_xi")[0], seed=s) for s in (1106, 1163, 1752, 1995)])
     sq = lambda n: {"name": n, "squad": P[n]}                 # noqa: E731
     if case == "t20i_squads_venue":
         pairs = [(ia, au), ("England T20 2024", "Pakistan T20 2024"), ("South Africa T20 2024", "New Zealand T20 2024"),
@@ -128,7 +132,7 @@ def main() -> None:
     ap.add_argument("--keep", type=Path)
     args = ap.parse_args()
     todo = []
-    for arg in args.cases or PORTED:
+    for arg in args.cases or [*PORTED, TIES]:
         case, nums = parse(arg)
         ss = specs(case)
         for n in nums or range(1, len(ss) + 1):

@@ -20,7 +20,7 @@ from functools import lru_cache
 from .data import DATA, ratings
 from .match import simulate_match
 from .test_records import test_records
-from .tournament import _seed, team_spec, tournament_stats
+from .tournament import _seed, match_players, team_spec, tournament_stats
 
 FMT = "test"
 SIZES = (1, 2, 3, 4, 5, 6)             # a Test series has 1 to 6 matches (the page offers 1, 2, 3 and 5)
@@ -102,15 +102,16 @@ def match_figures(cards: list[dict]) -> dict:
     return out
 
 
-def points(cards: list[dict], wins: dict) -> list[dict]:
+def points(cards: list[dict]) -> list[dict]:
     """The Test ranking by points: each match's balanced points summed (engine/test_match.py: runs weighted by
     how low-scoring the match was, a wicket worth the era's runs per wicket, 5 a catch or stumping, 25 for a
     win), with each player's impact over the series beside it (card["impact"]; 0 without the win / draw / loss
     table)."""
     people: dict = {}
     for c in cards:
-        team_of = {p["id"]: t for t, xi in c["xi"].items() for p in xi}
-        name_of = {p["id"]: p["name"] for xi in c["xi"].values() for p in xi}
+        sides = match_players(c)               # with anyone hurt and replaced
+        team_of = {p["id"]: t for t, xi in sides.items() for p in xi}
+        name_of = {p["id"]: p["name"] for xi in sides.values() for p in xi}
         for pid, (bat, bowl, field, win) in (c.get("points") or {}).items():
             t = team_of.get(pid)
             if not t:
@@ -162,7 +163,7 @@ def test_stats(cards: list[dict], wins: dict) -> dict:
         r["ten_w"] = f.get("ten_w", 0)
         r["best_match_figures"] = f"{bm[0]}/{bm[1]}" if bm else None
         r["best_match_no"] = bm[2] if bm else None
-    rank = points(cards, wins)
+    rank = points(cards)
     if all("impact" in c for c in cards):
         by_score = sorted(rank, key=lambda p: (-p["score"], p["rank"]))
         st["mvp"] = {"official": [dict(p, rank=i) for i, p in enumerate(by_score, 1)], "balanced": rank,

@@ -24,6 +24,7 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from build_league_presets import season_of  # noqa: E402
 from engine.leagues import LEAGUES, zip_name  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -64,12 +65,6 @@ LATEST = {
     "plate": ["Manipur", "Mizoram", "Meghalaya", "Nagaland", "Sikkim", "Arunachal Pradesh"],
     "format": {"knockout": "super_league", "advance": 2, "plate": {"knockout": "final", "advance": 0}},
 }
-
-
-def season_of(date: str, start_month: int) -> str:
-    y, m = int(date[:4]), int(date[5:7])
-    y0 = y if m >= start_month else y - 1
-    return f"{y0}-{str(y0 + 1)[-2:]}"
 
 
 def load_matches() -> list[dict]:

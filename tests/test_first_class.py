@@ -38,8 +38,8 @@ def test_bonus_points_count_the_first_innings_up_to_the_over_limit():
     assert bonus_points(card, r) == {"A": [4.0, 3.0], "B": [0.0, 1.0]}
     t = fc_table([card], ["A", "B"], r)
     assert [(x["team"], x["points"]) for x in t] == [("A", 23.0), ("B", 1.0)]
-    # before 2024 the batting points began at 200
-    assert bonus_points(card, rules("cch", 2023))["A"][0] == 5.0
+    # before 2023 the batting points began at 200
+    assert bonus_points(card, rules("cch", 2022))["A"][0] == 5.0
     # the Sheffield Shield: 0.01 a run over 200 and 0.1 a wicket in the first 100 overs
     s = rules("ssh", 2024)
     assert bonus_points(card, s) == {"A": [1.8, 1.0], "B": [0.0, 0.4]}
@@ -126,8 +126,8 @@ def test_divisions_promotion_and_relegation():
 
 def test_web_mode():
     import tempfile
-    import time
     import web_ui
+    from test_public import wait_done  # noqa: E402
     web_ui.LAST = Path(tempfile.mkdtemp()) / "last"      # don't touch the user's last results
     c = web_ui.app.test_client()
     meta = c.get("/api/meta").get_json()
@@ -141,11 +141,7 @@ def test_web_mode():
     assert c.post("/api/run", json={"mode": "firstclass", "cup": "pks", "season": "1999"}).status_code == 400
     assert c.post("/api/run", json={"mode": "firstclass", "cup": "pks", "season": "2024-25",
                                     "seed": "4"}).status_code == 200
-    for _ in range(240):
-        st = c.get("/api/status").get_json()
-        if st["status"] != "running":
-            break
-        time.sleep(0.5)
+    st = wait_done(c, 300)
     assert st["status"] == "done" and st["done"] == 24
     r = c.get("/api/results").get_json()
     assert r["mode"] == "firstclass" and r["competition"] == "pks" and r["format"] == "test"

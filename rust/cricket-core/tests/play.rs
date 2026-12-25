@@ -40,7 +40,7 @@ fn line(card: &Value) -> String {
 fn t20i_xi_seeds_1_and_2_match_golden() {
     let data = Data::new(Dir(PathBuf::from(DATA)));
     let want = [
-        "Match tied; India T20 2024 won the super over (Australia T20 2024 6/0, India T20 2024 7/0) | 197/7, 197/9",
+        "Match tied; Australia T20 2024 won the super over (Australia T20 2024 22/1, India T20 2024 11/0) | 197/7, 197/9",
         "India T20 2024 won by 7 wickets (24 balls left) | 186/7, 187/3",
     ];
     for (seed, want) in [1, 2].into_iter().zip(want) {

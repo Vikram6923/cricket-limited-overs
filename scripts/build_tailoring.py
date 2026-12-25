@@ -218,7 +218,10 @@ for offset,count,reg in h['groups']:
 
 info=json.dumps(dict(count=n,parts=parts),separators=(',',':')).encode()
 info+=b' '*(-len(info)%4)
-(UI/'b3tailor.bin').write_bytes(b'FIT1'+struct.pack('<I',len(info))+info+payload)
+# Not the shipped file yet: scripts/fit_anatomy.py fits this to the anatomy scans and writes webui/b3tailor.bin.
+raw=ROOT/'data/raw/anatomy'
+raw.mkdir(parents=True,exist_ok=True)
+(raw/'b3tailor.bin').write_bytes(b'FIT1'+struct.pack('<I',len(info))+info+payload)
 # Pack the section of each CC0 MakeHuman UV map containing the face at
 # source density. The existing body atlases still cover arms and neck.
 skin_folder=ROOT/'data/raw/makehuman/system_assets/x/skins'

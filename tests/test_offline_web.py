@@ -78,9 +78,10 @@ def test_the_page_loads_the_worker_first():
 def test_the_data_is_all_there():
     files = build_web.data_files()
     assert len(set(files)) == len(files) and all((ROOT / "data" / f).exists() for f in files)
+    assert {"engine/positions_t20.json", "engine/positions_odi.json", "engine/positions_test.json"} <= set(files)
     r = {"positions": {"3": 2}, "by_year": {"2020": {"m": 2, "bowl": {"balls": 6, "runs": 9}, "teams": {"X": 2}, "z": 1}}}
     assert json.loads(json.dumps(build_web.career(r))) == {
-        "positions": {"3": 2}, "by_year": {"2020": {"m": 2, "teams": {"X": 2}, "bowl": {"balls": 6}}}}
+        "by_year": {"2020": {"m": 2, "teams": {"X": 2}, "bowl": {"balls": 6}}}}
 
 
 if __name__ == "__main__":

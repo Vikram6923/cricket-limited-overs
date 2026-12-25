@@ -609,7 +609,7 @@ User's choice from a list of 12 suggestions (1, 3, 8, 12).
   Open: the strength differences between auction squads are small next to T20 match noise; predictions are
   close to even by design, not a bug.
 - Bug fixed: to_you() during retentions read the market rate before it was set.
-- New auction room (2026-10-17, user approved a mockup: docs/mockups/auction_room.html). `webui/auction_room.js`
+- New auction room (2026-10-17, user approved a mockup, removed since). `webui/auction_room.js`
   (room) beside `webui/auction.js` (form, server calls, wishlist, retention / release / set / nomination
   questions). The setup sidebar folds away while the room is open (☰ brings it back). Top: one switch for how you
   bid (every player / wishlist / computer this set / computer rest; `auto("ask")` goes back to being asked), the

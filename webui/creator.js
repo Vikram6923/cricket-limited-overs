@@ -123,7 +123,7 @@ function lkSet(el) {
   if (el.tagName === 'BUTTON') v = el.dataset.v;
   else if (el.type === 'checkbox') v = el.checked;
   else if (el.type === 'range') { v = +el.value; el.nextElementSibling.textContent = v.toFixed(+el.step < 0.01 ? 3 : 2); }
-  else if (el.type === 'number') { if (el.value === '') return; v = Math.max(0, Math.min(999, Math.round(+el.value))); }
+  else if (el.type === 'number') { v = el.value === '' ? undefined : Math.max(0, Math.min(999, Math.round(+el.value))); }
   else v = el.value;
   if (path[0] === 'bowl_action' && v === '') v = null;
   if (path.length === 2) (r[path[0]] = r[path[0]] || {})[path[1]] = v; else r[path[0]] = v;

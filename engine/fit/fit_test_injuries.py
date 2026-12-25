@@ -21,6 +21,7 @@ import sys
 
 from . import fit_test_situation as fts
 
+HURT = ("concussion_substitute", "injury_substitute")      # not a Covid replacement: that player was not hurt
 SUBS_FROM = 2019             # like-for-like replacements came into the playing conditions in August 2019
 
 
@@ -39,7 +40,7 @@ def fit() -> dict:
                 ex = d.get("extras") or {}
                 if "wides" not in ex and "noballs" not in ex:
                     balls += 1
-                repl += len((d.get("replacements") or {}).get("match", []))
+                repl += sum(r.get("reason") in HURT for r in (d.get("replacements") or {}).get("match", []))
                 for w in d.get("wickets", []):
                     if w["kind"] != "retired hurt":
                         continue

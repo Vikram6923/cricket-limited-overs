@@ -32,12 +32,12 @@ STYLE = ("matches", "runs", "bat_avg", "balls", "wkts", "bowl_avg")
 
 
 def career(r: dict) -> dict:
-    """What the engine reads of a player's raw figures: his places in the order, and a year's matches, balls bowled,
-    places and teams."""
+    """What the engine reads of a player's raw figures: a year's matches, balls bowled, places in the order and teams
+    (his places in all are in engine/positions_*.json)."""
     years = {y: {k: v for k, v in (("m", x.get("m")), ("pos", x.get("pos")), ("teams", x.get("teams")),
                                    ("bowl", {"balls": x["bowl"]["balls"]} if (x.get("bowl") or {}).get("balls") else None))
                  if v is not None} for y, x in (r.get("by_year") or {}).items()}
-    return {k: v for k, v in (("positions", r.get("positions")), ("by_year", years)) if v}
+    return {"by_year": years} if years else {}
 
 
 def styles(r: dict) -> dict:
@@ -51,7 +51,7 @@ def slim(name: str, d):
     if name == "raw_stats/styles.json":
         return {p: s for p, r in d.items() if (s := styles(r))}
     if name == "raw_stats/pre2002_players.json":
-        return {p: {k: r.get(k) for k in ("nation", "first", "last", "matches")} for p, r in d.items()}
+        return {p: {k: r.get(k) for k in ("nation", "first", "last", "matches", "nations") if k in r} for p, r in d.items()}
     if name == "raw_stats/afghanistan_players.json":
         return [{"cricsheet_id": r["cricsheet_id"]} for r in d if r.get("cricsheet_id")]
     return d
@@ -60,7 +60,8 @@ def slim(name: str, d):
 def data_files() -> list[str]:
     """The data files the three formats read."""
     out = [*WHOLE, "raw_stats/styles.json", "raw_stats/pre2002_players.json", "raw_stats/players_t20_league.json",
-           "raw_stats/test_careers.json", "raw_stats/afghanistan_players.json"]
+           "raw_stats/test_careers.json", "raw_stats/afghanistan_players.json",
+           "engine/super_over.json"]
     out += [f"engine/{p.name}" for p in sorted((ROOT / "data" / "engine").glob("test_*.json"))]
     for f in FMTS:
         out += [f"ratings_{f}.json", f"ratings_{f}_years.json", f"raw_stats/players_{f}.json"]

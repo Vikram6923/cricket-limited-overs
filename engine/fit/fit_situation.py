@@ -23,6 +23,7 @@ import zipfile
 from collections import defaultdict
 from pathlib import Path
 
+from ..data import phase_of
 from ..leagues import CODES, zip_name
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -36,10 +37,8 @@ FIRST_YEAR = 2012
 CFG = {
     "t20": {"overs": 20, "sources": [("t20i", "t20s_male_json.zip")] +
             [(c, zip_name(c)) for c in CODES],
-            "phases": ((0, 5, "powerplay"), (6, 14, "middle"), (15, 19, "death")),
             "balls_left_edges": [6, 12, 24, 36, 60, 84]},          # bucket upper bounds (inclusive)
     "odi": {"overs": 50, "sources": [("odi", "odis_male_json.zip")],
-            "phases": ((0, 9, "powerplay"), (10, 39, "middle"), (40, 49, "death")),
             "balls_left_edges": [12, 30, 60, 90, 150, 210]},
 }
 SETTLE_EDGES = [0, 1, 2, 3, 5, 8, 12, 17, 24, 34, 49]   # balls already faced (inclusive upper bounds)
@@ -49,14 +48,7 @@ SHRINK_BALLS = 400                                      # pseudo-balls toward th
 
 
 def bucket(x: float, edges: list) -> int:
-    return bisect.bisect_left(edges, x) if isinstance(edges[0], float) else bisect.bisect_left(edges, x)
-
-
-def phase_of(over: int, cfg: dict) -> str:
-    for lo, hi, name in cfg["phases"]:
-        if lo <= over <= hi:
-            return name
-    return "death"
+    return bisect.bisect_left(edges, x)
 
 
 def load_ratings(fmt: str):
@@ -116,14 +108,14 @@ def load_styles() -> tuple[dict, dict]:
     return hand, kind
 
 
-def matchup_table(MA: dict, ME: dict, MN: dict) -> dict:
+def matchup_table(MA: dict, ME: dict, MN: dict, metrics=METRICS) -> dict:
     """Design T2-1. Ratio actual / ratings-predicted per (batting hand, bowling kind), shrunk toward 1, then
     double-centred by IPF so that, weighted by real exposure, every bowling kind and every batting hand still
     averages 1 (players' own indexes already hold their overall level; this only redistributes by matchup)."""
     hands = sorted({h for h, k in MA})
     kinds = sorted({k for h, k in MA})
     out: dict = {}
-    for j, mname in enumerate(METRICS):
+    for j, mname in enumerate(metrics):
         if mname == "run_out":
             continue
         r, w = {}, {}
@@ -263,7 +255,7 @@ def fit(fmt: str) -> dict:
             runs = wk = legal = 0
             prev_nb = False
             for ov in inn["overs"]:
-                ph = phase_of(ov["over"], cfg)
+                ph = phase_of(ov["over"], fmt)
                 bp = brow.get(ph)
                 for d in ov["deliveries"]:
                     ex = d.get("extras", {})
@@ -318,7 +310,7 @@ def fit(fmt: str) -> dict:
                         NB[key] += 1
                     if not wide:
                         faced[bid] += 1
-                    prev_nb = nb
+                    prev_nb = nb or (prev_nb and wide)       # a wide does not use up the free hit
                     if not wide and not nb:
                         legal += 1
                     runs += d["runs"]["total"]
@@ -361,17 +353,6 @@ def fit(fmt: str) -> dict:
                 ta[st][j] += A[key][j]
                 te[st][j] += E[key][j] * settle[s][j]
             tn[st] += NB[key]
-        marg_a = defaultdict(lambda: [0.0] * len(METRICS))
-        marg_e = defaultdict(lambda: [0.0] * len(METRICS))
-        marg_n = defaultdict(int)
-        for st in ta:
-            if st[0] == "2":
-                mk = st[:3]
-                for j in range(len(METRICS)):
-                    marg_a[mk][j] += ta[st][j]
-                    marg_e[mk][j] += te[st][j]
-                marg_n[mk] += tn[st]
-        marg = {mk: shrunk(marg_a[mk], marg_e[mk], marg_n[mk], [1.0] * len(METRICS)) for mk in marg_a}
         # A chase cell with few balls (0 down needing a big rate halfway through: rare in full chases, but the
         # start of every short rain-reduced chase) is shrunk toward the first innings in the same state (balls
         # left, wickets lost: well populated) x the pressure response at that stage, pooled over wickets. Shrunk
@@ -409,8 +390,6 @@ def fit(fmt: str) -> dict:
         g = a / e1 if e1 else 1.0
         for st in state:
             state[st][j] *= g
-        for mk in marg:
-            marg[mk][j] *= g
     # overall check: total predicted with tables v actual
     check = {}
     for j, mname in enumerate(METRICS):

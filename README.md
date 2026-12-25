@@ -128,10 +128,12 @@ on a phone too. Modes:
   offered), rated on those years, and batting where they batted then. Ratings for those years are either blended
   with the player's career (default; the most accurate) or based on those years only (closer to what he did then,
   noisier).
-- **League Season:** any season of eleven franchise leagues (IPL 2008-26, BBL, PSL, CPL, SA20, ILT20, BPL, LPL,
+- **League Season:** any season of eleven franchise leagues (IPL 2008-27, BBL, PSL, CPL, SA20, ILT20, BPL, LPL,
   MLC, T20 Blast, Super Smash) with the real squads (everyone who played for each franchise that season), that
   season's overseas limit (taken from the real XIs: IPL 4, BBL 3, ...), a double round robin and IPL-style
-  playoffs. IPL games from 2023 use the Impact Player rule.
+  playoffs. IPL games from 2023 use the Impact Player rule. IPL 2027 has the squads as they stood after the
+  auction of December 2026 (`data/announced_squads.json`), less the newcomers who have no T20 record in the data;
+  its conditions are those of 2026.
 - **Mushtaq Ali Trophy** (Seasons & careers): India's domestic T20 with its 38 state sides. A real season's groups
   and format, 4 points a win, then that season's knockouts (Super League, quarter-finals or preliminary
   quarter-finals) and, from 2020-21, the Plate with promotion and relegation. Real squads for 2015-16 and 2017-18
@@ -816,7 +818,8 @@ python scripts/build_pre2002.py        # pre-2002 ODI players' career totals fro
 python scripts/fetch_wiki_matches.py   # ODI match summaries (top scorers' runs and balls), cached
 python scripts/build_pre_tests.py      # Test career totals since 1877 and the era table; needs the old Test
                                        #   simulator's folder beside this one (--source), see Credits
-python scripts/build_ratings.py        # player ratings -> data/ratings_{odi,t20,test}.json (+ _years, _comps)
+python scripts/build_ratings.py        # player ratings -> data/ratings_{odi,t20,test}.json (+ _years, _comps),
+                                       #   batting positions -> data/engine/positions_{odi,t20,test}.json
 python scripts/build_league_presets.py # every season of 11 leagues (+ home grounds) -> data/league_seasons.json
 python scripts/build_home_grounds.py   # national sides' home grounds -> data/home_grounds.json
 python scripts/build_domestic_presets.py # Mushtaq Ali Trophy seasons -> data/domestic_seasons.json
@@ -853,7 +856,8 @@ python -m engine.fit.fit_depth         # T20 batting depth still to come, a tren
 python -m engine.calibrate             # compare simulated v real
 python -m engine.calibrate --suite test # the same for Test matches (targets and gates of the plan)
 python -m engine.calibrate --suite fc  # the same for first-class matches (County, Sheffield and Plunket Shield)
-python tests/run_all.py                # every test script, several at a time (about a minute); -j 1: one by one
+python tests/run_all.py                # every test script, as many at a time as memory allows; -j 1: one by one
+python tests/run_all.py --changed      # only the scripts that changes since origin/main can affect
 python tests/test_golden.py            # 63 fixed matches still play exactly as recorded (--write: record them again)
 python tests/test_golden_tests.py      # the same for 26 fixed Tests
 python tests/test_test_data.py         # Test ratings: players of every era load and rate sensibly
@@ -906,7 +910,7 @@ statistics and records, historical teams, the text scorecard and match report (p
 question a person is asked and every answer, ball by ball, one side or both (phase 6); and Test matches: series,
 tournaments, the World Test Championship and captaining them (phase 7); and first-class seasons, drafts, auctions and
 careers in leagues, state cricket and Tests (phase 8). It matches the engine of the `main` commit named in
-`rust/SYNCED_WITH`: also Tests ball by ball, a declaration after any ball,
+`rust/SYNCED_WITH`: also Tests ball by ball, a declaration after any ball, super overs fitted to real ones,
 and every shot's result worked out while the bowler runs in. To build it you need Rust
 (https://rustup.rs) and, on Windows, the Visual Studio Build Tools' C++ workload:
 
@@ -1158,7 +1162,7 @@ Featured player faces incorporate [Infinite, 3D Head Scan](https://sketchfab.com
   lashes, hair, kit and shoes from MakeHuman's CC0 system assets, packed into `webui/b3model.bin` and
   `webui/b3tex/` by `scripts/build_body.py`. The striker and bowler use a finer version of the same mesh with a
   fitted match kit (`webui/athletes.bin`, `webui/b3tailor.bin`, made in Blender by `scripts/build_athletes.py` and
-  `scripts/build_tailoring.py`), and their faces (`webui/b3tex/face_*.jpg`) are crops of the same CC0 skins.
+  `scripts/build_tailoring.py`, then fitted by `scripts/fit_anatomy.py`), and their faces (`webui/b3tex/face_*.jpg`) are crops of the same CC0 skins.
   Thanks to the MakeHuman community for releasing them free.
 - **Motion capture: [CMU Graphics Lab Motion Capture Database](http://mocap.cs.cmu.edu)**, in Bruce Hahne's BVH
   conversion ([mirror](https://github.com/meshula/cmu-mocap)), for fielding, running and celebrations: runs, stops, turns,

@@ -12,7 +12,8 @@ ROOT = Path(__file__).resolve().parents[1]
 class RunOuts(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.rows = json.loads(subprocess.check_output(["node", "tests/run_outs.js"], cwd=ROOT, text=True, encoding="utf-8"))
+        out = json.loads(subprocess.check_output(["node", "tests/run_outs.js"], cwd=ROOT, text=True, encoding="utf-8"))
+        cls.rows, cls.byes = out["rows"], out["byes"]
 
     def test_a_run_out_is_a_chase_and_a_throw(self):
         outs = [r for r in self.rows if r["out"]]
@@ -33,6 +34,14 @@ class RunOuts(unittest.TestCase):
             rows = [r for r in self.rows if not r["out"] and r["ran"] == ran]
             self.assertGreater(len(rows), 30)
             self.assertEqual([r for r in rows if r["fallback"]], [])
+
+    def test_byes_are_not_dot_balls(self):
+        said = {("b", 4): "4 BYES", ("lb", 4): "4 LEG BYES", ("b", 1): "1 BYE", ("nb", 5): "NO BALL · 4 BYES",
+                ("nb", 3): "NO BALL · 2 LEG BYES"}
+        for r in self.byes:
+            self.assertEqual(r["label"], said[r["extra"], r["extra_runs"]])
+            if not r["ran"]:
+                self.assertGreater(r["away"], 40, r)           # four of them: over the rope
 
 
 if __name__ == "__main__":

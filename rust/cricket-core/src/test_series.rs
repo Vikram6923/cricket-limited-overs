@@ -6,7 +6,9 @@ use crate::data::{Data, Fmt};
 use crate::py;
 use crate::test_match::{TestMatch, TestSpec};
 use crate::test_records::test_records;
-use crate::tournament::{int, list, match_seed, name, obj, s, strings, team_spec, tournament_stats, truthy, wins};
+use crate::tournament::{
+    int, list, match_players, match_seed, name, obj, s, strings, team_spec, tournament_stats, truthy, wins,
+};
 use indexmap::IndexMap;
 use serde_json::{Map, Value, json};
 use std::collections::HashSet;
@@ -124,9 +126,10 @@ fn points(cards: &[Value]) -> Vec<Value> {
     let mut people: IndexMap<(String, String), P> = IndexMap::new();
     for c in cards {
         let mut who: IndexMap<String, (String, Value)> = IndexMap::new();
-        for (t, xi) in c["xi"].as_object().into_iter().flatten() {
-            for p in list(xi) {
-                who.insert(s(&p["id"]), (t.clone(), p["name"].clone()));
+        // with anyone hurt and replaced
+        for (t, xi) in match_players(c) {
+            for (id, name) in xi {
+                who.insert(id, (t.clone(), name));
             }
         }
         for (pid, v) in c["points"].as_object().into_iter().flatten() {

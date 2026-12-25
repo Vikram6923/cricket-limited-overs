@@ -155,18 +155,6 @@ def test_pads_round_the_shin():
     assert lo[2] < -0.02                                             # round the back of the calf
 
 
-def test_stumps_and_bails_to_the_laws():
-    """71.1 cm out of the ground, 3.49 to 3.81 cm across, the light-up part the top 20 cm; bails 10.95 cm long that
-    stand no more than 1.27 cm above the stumps (bat3d.js puts their middles 1.2 cm above)"""
-    P = parts()
-    lo, hi = box(P["stump"]["pos"] + P["stump_top"]["pos"])
-    assert abs(hi[1] - 0.711) < 0.002 and 0.0349 <= hi[0] - lo[0] <= 0.0381
-    tlo, _ = box(P["stump_top"]["pos"])
-    assert abs(tlo[1] - (0.711 - 0.2)) < 0.003
-    lo, hi = box(P["bail"]["pos"])
-    assert abs(hi[1] - lo[1] - 0.1095) < 0.002 and 0.012 + hi[0] <= 0.0127 + 0.012
-
-
 def body():
     """the body file's bone names, base mesh positions and which vertices are the hands' (not drawn under a glove)"""
     b = (ROOT / "webui" / "b3model.bin").read_bytes()

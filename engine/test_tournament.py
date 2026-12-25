@@ -22,7 +22,6 @@ from __future__ import annotations
 import random
 from collections import Counter
 
-from .data import FORMATS
 from .match import simulate_match
 from .test_series import ORDINALS, home_grounds, nation_of, summary_card, test_stats
 from .tournament import _Runner, _seed, _wins, team_spec
@@ -34,14 +33,15 @@ WTC_TESTS = (1, 2, 3, 4, 5, 6)  # Tests in each series
 WTC_FINAL = "Lord's"           # where the final is played, when the ground is known
 
 
-def test_table(cards: list[dict], teams: list[str], win_points: int = POINTS["win"]) -> list[dict]:
-    """The table of a Test league. "nrr" holds the runs-per-wicket ratio (the tie-break), so the code that
-    ranks qualifiers (engine/tournament.py) reads it as it reads a net run rate."""
-    rows = {t: {"team": t, "played": 0, "won": 0, "lost": 0, "drawn": 0, "tied": 0, "no_result": 0, "points": 0,
+def fill_table(cards: list[dict], teams: list[str], points: dict, extra: dict, bonus=None) -> list[dict]:
+    """The rows of a table of Tests or first-class matches, not yet ordered. points: what a "win", a "tie" and a
+    "draw" are worth; extra: further columns, at their starting values; bonus(card, rows) books bonus points.
+    "nrr" holds the runs-per-wicket ratio (the tie-break), so the code that ranks qualifiers
+    (engine/tournament.py) reads it as it reads a net run rate."""
+    rows = {t: {"team": t, "played": 0, "won": 0, "lost": 0, "drawn": 0, "tied": 0, "no_result": 0, **extra,
                 "runs_for": 0, "wkts_for": 0, "runs_against": 0, "wkts_against": 0} for t in teams}
     for c in cards:
-        names = list(c["teams"])
-        if not all(n in rows for n in names):
+        if not all(n in rows for n in c["teams"]):
             continue
         for inn in c["innings"]:
             bat, bowl = rows[inn["team"]], rows[inn["bowling_team"]]
@@ -49,31 +49,43 @@ def test_table(cards: list[dict], teams: list[str], win_points: int = POINTS["wi
             bat["wkts_for"] += inn["wickets"]
             bowl["runs_against"] += inn["runs"]
             bowl["wkts_against"] += inn["wickets"]
+        if bonus:
+            bonus(c, rows)
         res = c["result"]
-        for n in names:
+        for n in c["teams"]:
             rows[n]["played"] += 1
         if res.get("type") == "win":
             rows[res["winner"]]["won"] += 1
-            rows[res["winner"]]["points"] += POINTS["win"]
+            rows[res["winner"]]["points"] += points["win"]
             rows[res["loser"]]["lost"] += 1
         else:
             k = "tied" if res.get("type") == "tie" else "drawn"
-            for n in names:
+            for n in c["teams"]:
                 rows[n][k] += 1
-                rows[n]["points"] += POINTS["tie" if k == "tied" else "draw"]
-    out = []
+                rows[n]["points"] += points["tie" if k == "tied" else "draw"]
     for r in rows.values():
         f = r["runs_for"] / max(r["wkts_for"], 1)
         a = r["runs_against"] / max(r["wkts_against"], 1)
         r["nrr"] = round(f / a, 3) if a else 0.0
-        r["pct"] = round(100 * r["points"] / (POINTS["win"] * r["played"]), 1) if r["played"] else 0.0
         r["for"] = f"{r['runs_for']}/{r['wkts_for']}"
         r["against"] = f"{r['runs_against']}/{r['wkts_against']}"
-        out.append(r)
-    out.sort(key=lambda r: (-r["pct"], -r["won"], -r["nrr"], r["team"]))
-    for i, r in enumerate(out, 1):
+    return list(rows.values())
+
+
+def ordered(rows: list[dict], first: str) -> list[dict]:
+    """Table rows in order: by the column `first`, then wins, then the runs-per-wicket ratio."""
+    rows.sort(key=lambda r: (-r[first], -r["won"], -r["nrr"], r["team"]))
+    for i, r in enumerate(rows, 1):
         r["pos"] = i
-    return out
+    return rows
+
+
+def test_table(cards: list[dict], teams: list[str], win_points: int = POINTS["win"]) -> list[dict]:
+    """The table of a Test league, ordered by the share of the points played for."""
+    rows = fill_table(cards, teams, POINTS, {"points": 0})
+    for r in rows:
+        r["pct"] = round(100 * r["points"] / (POINTS["win"] * r["played"]), 1) if r["played"] else 0.0
+    return ordered(rows, "pct")
 
 
 test_table.__test__ = False            # not a test (the name starts with test_)
@@ -230,6 +242,3 @@ def play_wtc(teams: list[dict], comp: str | None = None, year: int = 2025, tests
             "winner": c["result"]["winner"], "runner_up": c["result"]["loser"],
             "player_of_series": stats["mvp"]["official"][0] if stats["mvp"]["official"] else None,
             "fixtures": [run.summary(x) for x in run.cards], "matches": run.cards, **stats}
-
-
-assert FORMATS[FMT]["overs"] is None

@@ -1,7 +1,6 @@
 'use strict';
 /* Fantasy Draft (one person): the form, the draft room and its league. */
 
-/* ───────────────────────── fantasy draft ───────────────────────── */
 function initDraftForm() {
   const chk = () => {
     const [lo, hi] = META.years[$('c-fmt').value], a = +$('d-ya').value, b = +$('d-yb').value;
@@ -14,16 +13,8 @@ function initDraftForm() {
   buildDraftNames();
 }
 function buildDraftNames() {
-  const k = Math.max(2, Math.min(16, +$('d-k').value || 2));
-  const box = $('d-names'), old = [...box.querySelectorAll('input')].map(i => i.value);
-  box.innerHTML = '';
-  for (let i = 0; i < k; i++) {
-    const inp = document.createElement('input');
-    inp.type = 'text'; inp.maxLength = 40; inp.style.marginBottom = '4px';
-    inp.value = old[i] !== undefined ? old[i] : (META.draft_teams[i] || `Team ${i + 1}`);
-    inp.oninput = refreshDraftUser; box.appendChild(inp);
-  }
-  refreshDraftUser(); updateDraftTotal();
+  nameBoxes($('d-k').value, $('d-names'), refreshDraftUser);
+  updateDraftTotal();
 }
 function draftNames() { return [...$('d-names').querySelectorAll('input')].map(i => i.value.trim()); }
 function refreshDraftUser() {
@@ -40,16 +31,34 @@ async function startDraft() {
   const d = await api('/api/draft/start', {fmt: $('c-fmt').value, y1: +$('d-ya').value, y2: +$('d-yb').value,
     teams: draftNames(), user: $('d-user').value, source: $('d-src').value, seed: $('c-seed').value.trim(),
     years_mode: document.querySelector('.c-ymode').value});
-  DPOOL = {list: d.pool, byId: new Map(d.pool.map(p => [p.id, p]))};
-  const roles = ['WK', 'Batter', 'All-rounder', 'Pace', 'Spin'];
-  fillSelect($('dp-role'), [{v: '', t: 'All roles'}, ...roles.map(r => ({v: r, t: r}))]);
-  fillSelect($('dp-team'), [{v: '', t: 'All teams'}, ...[...new Set(d.pool.map(p => p.team))].sort().map(t => ({v: t, t}))]);
-  ['dp-search', 'dp-role', 'dp-team'].forEach(id => $(id).oninput = drawDraftPool);
+  setDraftPool(d.pool);
   $('dr-auto').onclick = () => draftPick({auto: true});
   $('dr-rest').onclick = () => draftPick({auto: 'rest'});
   $('dr-play').onclick = playDraftLeague;
   renderDraft(d.state);
   if (d.state.done && !d.state.user) playDraftLeague();
+}
+/* the players to draft from, and the pool table's filters */
+function setDraftPool(pool) {
+  DPOOL = {list: pool, byId: new Map(pool.map(p => [p.id, p]))};
+  fillSelect($('dp-role'), [{v: '', t: 'All roles'}, ...['WK', 'Batter', 'All-rounder', 'Pace', 'Spin'].map(r => ({v: r, t: r}))]);
+  fillSelect($('dp-team'), [{v: '', t: 'All teams'}, ...[...new Set(pool.map(p => p.team))].sort().map(t => ({v: t, t}))]);
+  ['dp-search', 'dp-role', 'dp-team'].forEach(id => $(id).oninput = drawDraftPool);
+}
+/* the suggestions (or `none` in words), your squad, the board and the pool: of one person's draft and of two players' */
+function drawDraftRoom(st, me, pick, none) {
+  $('dr-sugs').innerHTML = st.suggestions.length ? st.suggestions.map(id => { const p = DPOOL.byId.get(id);
+    return `<button class="sug" data-id="${esc(id)}">${esc(p.name)}<small>${esc(p.role)}</small></button>`; }).join('')
+    : `<span class="muted small">${none}</span>`;
+  $('dr-sugs').querySelectorAll('.sug').forEach(b => b.onclick = () => pick({id: b.dataset.id}));
+  if (me) {
+    const c = st.needs[me], mine = st.board[me];
+    $('dr-squad-title').textContent = `Your squad (${mine.length}/${st.squad})`;
+    $('dr-roles').innerHTML = Object.entries(st.targets).map(([r, t]) => `<span class="role ${c[r] >= t ? 'ok' : ''}">${NEED_LABEL[r]} ${c[r]}/${t}+</span>`).join('');
+    $('dr-squad').innerHTML = mine.map(p => `<li>${esc(p.name)} <span>${esc((DPOOL.byId.get(p.id) || {}).team || '')} · ${esc(p.role)}</span></li>`).join('') || '<li class="muted">No players yet</li>';
+  } else { $('dr-squad-title').textContent = ''; $('dr-roles').innerHTML = ''; $('dr-squad').innerHTML = ''; }
+  drawBoard($('dr-board'), st.teams, st.board, me);
+  drawDraftPool();
 }
 async function draftPick(body) {
   if (mpOn()) return mpDraftSend(body);            // the two-player draft (multiplayer.js)
@@ -72,25 +81,14 @@ function renderDraft(st) {
   showView('v-draft'); $('go-btn').disabled = false;
   if (st.done && st.user) { $('dr-cap').append($('g-cap-box'), $('g-manual-box')); $('dr-cap').classList.add('cap-panel'); }
   else { capHome(); $('dr-cap').classList.remove('cap-panel'); }
-  const me = st.user, mine = me ? st.board[me] : [], yours = st.current && st.current === me;
+  const me = st.user, yours = st.current && st.current === me;
   $('dr-title').textContent = me ? `Drafting for ${me}` : 'Draft';
   $('dr-turn').textContent = st.done ? 'Draft complete' : yours ? 'Your pick!' : `${st.current} to pick`;
   $('dr-turn').className = 'turn' + (yours ? ' you' : '');
   $('dr-progress').textContent = st.done ? `${st.total} picks · players rated on ${st.y1}–${st.y2}` : `Pick ${st.pick_no} of ${st.total} · round ${Math.ceil(st.pick_no / st.teams.length)} of ${st.squad}`;
   $('dr-auto').style.display = st.done || !me ? 'none' : ''; $('dr-rest').style.display = st.done ? 'none' : '';
   $('dr-play').style.display = st.done ? '' : 'none';
-  $('dr-sugs').innerHTML = st.suggestions.length ? st.suggestions.map(id => { const p = DPOOL.byId.get(id);
-    return `<button class="sug" data-id="${esc(id)}">${esc(p.name)}<small>${esc(p.role)}</small></button>`; }).join('')
-    : `<span class="muted small">${st.done ? 'All squads are complete. Press “Play the league”.' : 'Suggestions appear when it is your turn.'}</span>`;
-  $('dr-sugs').querySelectorAll('.sug').forEach(b => b.onclick = () => draftPick({id: b.dataset.id}));
-  if (me) {
-    const c = st.needs[me];
-    $('dr-squad-title').textContent = `Your squad (${mine.length}/${st.squad})`;
-    $('dr-roles').innerHTML = Object.entries(st.targets).map(([r, t]) => `<span class="role ${c[r] >= t ? 'ok' : ''}">${NEED_LABEL[r]} ${c[r]}/${t}+</span>`).join('');
-    $('dr-squad').innerHTML = mine.map(p => `<li>${esc(p.name)} <span>${esc((DPOOL.byId.get(p.id) || {}).team || '')} · ${esc(p.role)}</span></li>`).join('') || '<li class="muted">No players yet</li>';
-  } else { $('dr-squad-title').textContent = ''; $('dr-roles').innerHTML = ''; $('dr-squad').innerHTML = ''; }
-  drawBoard($('dr-board'), st.teams, st.board, me);
-  drawDraftPool();
+  drawDraftRoom(st, me, draftPick, st.done ? 'All squads are complete. Press “Play the league”.' : 'Suggestions appear when it is your turn.');
 }
 function drawDraftPool() {
   const st = DRAFT, taken = new Set(st.taken), yours = !st.done && st.user && st.current === st.user;

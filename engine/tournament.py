@@ -30,6 +30,7 @@ from pathlib import Path
 
 from .data import FORMATS, Player, resolve
 from .match import simulate_match
+from .pool import workers
 from .render import full_text
 
 KNOCKOUTS = ("semis", "ipl", "final", "qf", "pre_qf", "super_league", "super_league_semis", "none")
@@ -39,6 +40,9 @@ JOBS = 1                 # processes for league stages nobody captains (1: every
 MIN_PARALLEL = 12        # fewer league matches than this are not worth handing out
 _pool: ProcessPoolExecutor | None = None
 _pool_lock = threading.Lock()
+IDLE = 300               # seconds without a league stage before the processes are let go (about 130 MB each)
+_leagues = 0             # league stages being played on them now
+_rest: threading.Timer | None = None
 
 
 def set_jobs(n: int | None) -> int:
@@ -60,8 +64,36 @@ def _workers() -> ProcessPoolExecutor:
     global _pool
     with _pool_lock:
         if _pool is None:
-            _pool = ProcessPoolExecutor(max_workers=JOBS)
+            _pool = workers(JOBS)
         return _pool
+
+
+def _league_starts() -> None:
+    global _leagues, _rest
+    with _pool_lock:
+        _leagues += 1
+        if _rest is not None:
+            _rest.cancel()
+            _rest = None
+
+
+def _league_over() -> None:
+    """Counts a league stage out; after the last one the processes stay IDLE seconds for the next."""
+    global _leagues, _rest
+    with _pool_lock:
+        _leagues -= 1
+        if _leagues == 0 and _pool is not None:
+            _rest = threading.Timer(IDLE, _rest_pool)
+            _rest.daemon = True
+            _rest.start()
+
+
+def _rest_pool() -> None:
+    global _pool
+    with _pool_lock:
+        if _leagues == 0 and _pool is not None:      # a league may have started as the timer went off
+            _pool.shutdown(wait=False)
+            _pool = None
 
 
 @atexit.register
@@ -150,8 +182,10 @@ class _Runner:
             venue = self.home[a["name"]] if a["name"] in self.home else                 self.venues[(n0 + i) % len(self.venues)] if self.venues else None
             tasks.append((a, b, {"fmt": self.fmt, "comp": self.comp, "year": self.year, "venue": venue,
                                  "seed": _seed(self.seed, n0 + i + 1), "rain_on": self.rain, "skill": self.skill}))
-        futures = [_workers().submit(_play_task, t) for t in tasks]
+        futures = []
+        _league_starts()
         try:
+            futures += [_workers().submit(_play_task, t) for t in tasks]
             for (a, b, stage), f in zip(fixtures, futures):
                 card = f.result()
                 card["match_no"], card["stage"], card["knockout"] = len(self.cards) + 1, stage, False
@@ -161,6 +195,7 @@ class _Runner:
         finally:
             for f in futures:               # a cancelled run (on_match raised): drop the matches not started
                 f.cancel()
+            _league_over()
 
     def play(self, a: dict, b: dict, stage: str, knockout: bool = False, higher: str | None = None) -> dict:
         no = len(self.cards) + 1
@@ -255,10 +290,11 @@ def points_table(cards: list[dict], teams: list[str], win_points: int = 2) -> li
 # ------------------------------------------------------------------------------------------------ stats
 
 def match_players(c: dict) -> dict[str, list[dict]]:
-    """Everyone who played in the match, per team: the XI plus the player an Impact Player replaced (the card's
-    XI lists the final side, with the substitute in place of the player he replaced)."""
+    """Everyone who played in the match, per team: the XI plus the player an Impact Player, or in a Test the
+    replacement for a hurt player, came in for (the card's XI lists the final side)."""
     out = {t: list(xi) for t, xi in c["xi"].items()}
-    for t, ip in (c.get("impact_player") or {}).items():
+    subs = list((c.get("impact_player") or {}).items()) + [(r["team"], r) for r in c.get("replacements") or []]
+    for t, ip in subs:
         ids = {p["id"] for p in out.get(t, [])}
         for pid, name in ((ip.get("out_id"), ip.get("out")), (ip.get("in_id"), ip.get("in"))):
             if pid and pid not in ids:
@@ -271,13 +307,12 @@ def tournament_stats(cards: list[dict], team_wins: dict) -> dict:
     """Batting, bowling and fielding tables, records and MVP rankings over the given matches (super overs
     excluded from all player figures, as in official statistics)."""
     bat, bowl, field = {}, {}, {}
-    team_of, name_of = {}, {}
+    name_of = {}
     apps = {}
     for c in cards:
         for team, xi in match_players(c).items():
             for p in xi:
                 apps[(p["id"], team)] = apps.get((p["id"], team), 0) + 1
-                team_of.setdefault(p["id"], team)
                 name_of[p["id"]] = p["name"]
         for inn in c["innings"]:
             for b in inn["batting"]:
@@ -392,7 +427,7 @@ def records(cards: list[dict], n: int = 10) -> dict:
 def mvp(cards: list[dict], batting: list, bowling: list, fielding: list, team_wins: dict) -> dict:
     """Two rankings.
     official: the engine's own measure, win probability added summed over matches (1.0 = one whole win's worth);
-              it also picks the player of the match and of the series.
+              it also picks the player of the series.
     balanced: 1 point per run + 25 per wicket + 5 per catch/stumping + 25 per team win, plus a strike-rate bonus
               (half the runs scored above the tournament's average rate) and an economy bonus (half the runs
               saved below it)."""
@@ -419,12 +454,11 @@ def mvp(cards: list[dict], batting: list, bowling: list, fielding: list, team_wi
         p = get(f["id"], f["team"], f["name"])
         p["catches"] = f["catches"] + f["stumpings"]
         p["field_pts"] = 5 * p["catches"]
-    team_of_id = {(pid, t) for (pid, t) in people}
     for c in cards:
         teams = {p["id"]: t for t, xi in match_players(c).items() for p in xi}
         for pid, v in (c.get("impact") or {}).items():
             t = teams.get(pid)
-            if t and (pid, t) in team_of_id:
+            if t and (pid, t) in people:
                 people[(pid, t)]["impact"] += v
     out_bal, out_off = [], []
     for p in people.values():
@@ -519,7 +553,7 @@ def _per_group(advance, need: int, n_groups: int) -> list[int]:
         if len(advance) != n_groups:
             raise ValueError(f"advance has {len(advance)} entries for {n_groups} groups")
         return [int(k) for k in advance]
-    return [advance or max(1, need // n_groups)] * n_groups
+    return [advance or max(1, -(-need // n_groups))] * n_groups     # rounded up: the best of them go through
 
 
 def _seeded(tables: dict, labels: list[str], per: list[int]) -> list[tuple[str, str]]:
@@ -619,20 +653,16 @@ def _knockouts(run: "_Runner", by_name: dict, tables: dict, labels: list[str], k
         rank = {t: i for i, (t, _) in enumerate(seeds)}
         q = {label: [r["team"] for r in tables[label][:k]] for label, k in zip(labels, per)}
         if knockout == "final":
-            f1, f2 = (q[labels[0]][0], q[labels[0]][1]) if len(labels) == 1 else (q[labels[0]][0], q[labels[1]][0])
+            # one group: its top two; two: their winners; more: the two best group winners
+            f1, f2 = (seeds[0][0], seeds[1][0]) if len(labels) != 2 else (q[labels[0]][0], q[labels[1]][0])
             out["champion"], out["runner_up"] = ko_match(f1, f2, "Final")
         elif knockout == "semis":
-            if len(labels) == 1:
-                s = q[labels[0]]
-                pairs = [(s[0], s[3]), (s[1], s[2])]
-            elif len(labels) == 2:
+            if len(labels) == 2:
                 A, B = q[labels[0]], q[labels[1]]
                 pairs = [(A[0], B[1]), (B[0], A[1])]
             else:
-                # more groups: rank the qualifiers by their group standing, then points and NRR
-                allq = sorted((r for label, k in zip(labels, per) for r in tables[label][:k]),
-                              key=lambda r: (r["pos"], -r["points"], -r["nrr"]))
-                s = [r["team"] for r in allq[:4]]
+                # one league: the table; more groups: their standing in the group, then points and NRR
+                s = [t for t, _ in seeds[:4]]
                 pairs = [(s[0], s[3]), (s[1], s[2])]
             w1, _ = ko_match(*pairs[0], "Semi-final 1")
             w2, _ = ko_match(*pairs[1], "Semi-final 2")
@@ -694,9 +724,8 @@ def _knockouts(run: "_Runner", by_name: dict, tables: dict, labels: list[str], k
     rank = {t: i for i, (t, _) in enumerate(sl_seeds)}
     A, B = (sl_tables[x] for x in sl_labels)
     if knockout == "super_league":
-        a, b = A[0], B[0]
-        f1, f2 = (a, b) if (-a["points"], -a["nrr"]) <= (-b["points"], -b["nrr"]) else (b, a)
-        out["champion"], out["runner_up"] = ko_match(f1["team"], f2["team"], "Final")
+        f1, f2 = sorted((A[0]["team"], B[0]["team"]), key=rank.get)
+        out["champion"], out["runner_up"] = ko_match(f1, f2, "Final")
     else:
         w1, _ = ko_match(A[0]["team"], B[1]["team"], "Semi-final 1")
         w2, _ = ko_match(B[0]["team"], A[1]["team"], "Semi-final 2")

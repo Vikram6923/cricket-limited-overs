@@ -57,8 +57,10 @@ function tipsReset() {
 }
 const tipSeen = k => new Set((lsGet(TIP_KEY + k) || '').split(',').filter(Boolean).map(Number));
 function tipMark(k, i) { const s = tipSeen(k); s.add(i); lsSet(TIP_KEY + k, [...s].join(',')); }
+/* laid out on the page (offsetParent would also be null for a fixed element: the phone's tab bar) */
+const onScreen = el => el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden';
 /* the first visible match of a selector list (the top nav on a laptop, the tab bar on a phone) */
-const tipTarget = sel => [...document.querySelectorAll(sel)].find(el => el.offsetParent && el.getClientRects().length);
+const tipTarget = sel => [...document.querySelectorAll(sel)].find(onScreen);
 
 /* which screen's tips: the setup screen's depend on the mode */
 function tourFor(view) {

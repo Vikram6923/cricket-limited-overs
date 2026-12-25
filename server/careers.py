@@ -13,10 +13,6 @@ def _career_reply(cid: str, c: Career | None = None):
 SEASON_ON = "A season of this career is being played. Let it finish, or stop it, first."
 
 
-def _busy() -> bool:
-    return V().busy()
-
-
 @app.get("/api/careers")
 def api_careers():
     return jsonify(careers_list())
@@ -25,10 +21,10 @@ def api_careers():
 @app.post("/api/career/new")
 def api_career_new():
     d = request.get_json(force=True)
-    if _busy():
+    if V().busy():
         return jsonify(error="A simulation is running."), 409
     try:
-        seed = int(d["seed"]) if str(d.get("seed") or "").strip() else None
+        seed = replay_code(d)
         name = " ".join(str(d.get("name") or "").split())[:80] or None
         know = d.get("knowledge") or "realistic"  # what the person sees of the players (engine/career.py)
         if d.get("league") == "test":            # a Test career (engine/test_career.py): nations, no auction
@@ -89,9 +85,12 @@ def api_career_auction():
     """Open the career's auction in the auction room (auto=true: the computer decides everything)."""
     v = V()
     d = request.get_json(force=True)
-    if _busy():
+    if v.busy():
         return jsonify(error="A simulation is running."), 409
-    c = load_career(d.get("id"))
+    try:
+        c = load_career(d.get("id"))
+    except FileNotFoundError:
+        return jsonify(error="Unknown career."), 404
     if c.phase != "auction":
         return jsonify(error="No auction is due."), 400
     if d.get("auto") or not c.user:
@@ -109,7 +108,10 @@ def api_career_auction_done():
     a = V().auction
     if not a or getattr(a, "career_id", None) != d.get("id") or not a.done:
         return jsonify(error="Finish the auction first."), 400
-    c = load_career(d["id"])
+    try:
+        c = load_career(d["id"])
+    except FileNotFoundError:
+        return jsonify(error="Unknown career."), 404
     if a.career_season != c.season_label:      # an earlier season's auction, still in the room
         return jsonify(error="Finish the auction first."), 400
     if c.phase != "auction":

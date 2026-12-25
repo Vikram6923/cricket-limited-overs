@@ -13,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from engine import match_report, simulate_match  # noqa: E402
-from engine.test_records import test_records  # noqa: E402
+from engine.test_records import test_records as records_of  # noqa: E402  (pytest would run it as a test)
 from engine.test_series import play_test_series  # noqa: E402
 from engine.test_wdl import table, turning_point  # noqa: E402
 from test_test_engine import AUS, IND, team  # noqa: E402
@@ -107,7 +107,7 @@ def test_records_match_the_scorecards():
     ind, aus = _sides()
     r = play_test_series(ind, aus, n=5, year=2023, seed=11)
     cards, rec = r["matches"], r["records"]
-    assert rec == test_records(cards)
+    assert rec == records_of(cards)
     inns = [(c, i) for c in cards for i in c["innings"]]
     scores = [(c, i, b) for c, i in inns for b in i["batting"] if b["batted"]]
     assert rec["highest_totals"][0]["runs"] == max(i["runs"] for _, i in inns)
@@ -170,7 +170,7 @@ def test_rare_records_are_found():
                         inn(3, "P", "Q", [bat("a", 1, 101), bat("b", 2, 9)] + rest)],
             "events": [{"kind": "hat_trick", "innings": 2, "over": "30.2", "text": "Hat-trick for BOWLER P!"}],
             "result": {"type": "win", "winner": "P", "loser": "Q", "by": "runs", "margin": 200, "text": "P won by 200 runs"}}
-    rec = test_records([card])
+    rec = records_of([card])
     assert [(x["name"], x["runs"], x["total"]) for x in rec["carried_bat"]] == [("A", 130, 179)]
     assert [(x["name"], x["scores"]) for x in rec["hundred_in_each_innings"]] == [("A", ["130*", "101"])]
     assert [(x["name"], x["team"], x["vs"]) for x in rec["hat_tricks"]] == [("BOWLER P", "P", "Q")]

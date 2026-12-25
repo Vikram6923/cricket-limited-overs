@@ -34,6 +34,7 @@ from pathlib import Path
 from ..captain import select_xi as rule_select_xi
 from ..conditions import venue_factor, venue_key
 from ..data import FORMATS, baseline, player
+from ..history import FULL_MEMBERS as FULL
 from ..leagues import ZIPS
 from ..periods import fit_tau2
 from ..selection import (EXPERIENCE_WEIGHT, FEATURES, XI, Rules, bowler_mask, esp, esp_without, features,
@@ -43,10 +44,7 @@ ROOT = Path(__file__).resolve().parents[2]
 RAW = ROOT / "data" / "raw"
 OUT = ROOT / "data" / "engine"
 STYLES = ROOT / "data" / "raw_stats" / "styles.json"
-FULL = {"Afghanistan", "Australia", "Bangladesh", "England", "India", "Ireland", "New Zealand", "Pakistan",
-        "South Africa", "Sri Lanka", "West Indies", "Zimbabwe"}
 INTL = {"t20": "t20s_male_json.zip", "odi": "odis_male_json.zip"}
-LEAGUES = ZIPS
 FIRST_YEAR = {"t20": 2006, "odi": 2003}
 WINDOW_DAYS = 21
 MIN_POOL = 13
@@ -58,7 +56,7 @@ def _matches(fmt: str) -> tuple[list[dict], dict]:
     """Light match records (all sources, for caps) and venue spin/pace run stats."""
     styles = json.loads(STYLES.read_text(encoding="utf-8")) if STYLES.exists() else {}
     kind = {pid: (s.get("bowl") or {}).get("type") for pid, s in styles.items()}
-    zips = [(INTL[fmt], True)] + ([(z, False) for z in LEAGUES] if fmt == "t20" else [])
+    zips = [(INTL[fmt], True)] + ([(z, False) for z in ZIPS] if fmt == "t20" else [])
     out = []
     vs = defaultdict(lambda: {"spin": [0, 0.0, 0.0], "pace": [0, 0.0, 0.0]})   # balls, runs, runs^2
     slot = [[0, 0] for _ in range(XI)]    # balls faced by batting position, team innings counted

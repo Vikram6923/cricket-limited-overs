@@ -19,11 +19,10 @@ import random
 import zlib
 
 from . import conditions, test_captain, test_conditions, test_control, test_selection, test_wdl
-from .ballmodel import NO_SITUATION, BallModel
+from .ballmodel import NO_SITUATION, BallModel, winning_delivery
 from .captain import choose_keeper
 from .data import FORMATS, Player, baseline, basics, player
 from .match import Team
-from .ballmodel import winning_delivery
 from .scorebook import BatInns, Scorebook
 from .test_balls import HandBalls
 from .test_situation import TestSituation, tail_role, tail_table
@@ -183,18 +182,16 @@ class TestInnings(HandBalls, Scorebook):
                 self.ended = "time"
                 break
             if m.desk and m.desk.over_start(self, CHANGE_OVERS):      # a person declares before the over
-                self.declare_event()
-                self.declared, self.ended, self.done = True, "declared", True
+                self.close_declared()
                 break
             if self.play_over():               # a person, ball by ball, declared before its first ball
-                self.declare_event()
-                self.declared, self.ended, self.done = True, "declared", True
+                self.close_declared()
                 break
             if not self.done:
                 if self.legal % 6 == 0:
                     self.striker, self.non_striker = self.non_striker, self.striker
-                if self.number < 4 and m.declare_on and self.declaration():
-                    self.declared, self.ended, self.done = True, "declared", True
+                if self.number < 4 and m.declare_on:
+                    self.declaration()
             m.over_done(self, clock.spend(1))
         self.done = True
         for i, c in reversed(self.retired):            # the retired hurt go back to their places on the card
@@ -272,8 +269,7 @@ class TestInnings(HandBalls, Scorebook):
                 if desk.ball_turn(self, bowler, seq, base):
                     if not seq:
                         return True
-                    self.declare_event()              # declared part-way: the over closes as it does when all out
-                    self.declared, self.ended, self.done = True, "declared", True
+                    self.close_declared()             # declared part-way: the over closes as it does when all out
                     break
                 shot, bowled = desk.shots.pop(self.bat.name, None), desk.balls.pop(self.bowl.name, None)
             striker = self.striker
@@ -343,7 +339,8 @@ class TestInnings(HandBalls, Scorebook):
         new = self.bring_in(self.next_in, c)
         self.event(f"{new.p.name} comes in", "new_batter", player_id=new.p.id)
 
-    def declaration(self) -> bool:
+    def declaration(self) -> None:
+        """Between overs: declare, if the captain wants to."""
         nineties = any(c.runs % 100 >= 90 for c in (self.striker, self.non_striker))
         m = self.m
         p = test_captain.declare_prob(self.number, self.runs, self.lead(), self.wkts, m.clock.left - 1, nineties)
@@ -354,12 +351,12 @@ class TestInnings(HandBalls, Scorebook):
         if m.desk and m.desk.has(self.bat):           # a person's side: their call
             call = m.desk.declare(self, call, m.clock.left - 1, CHANGE_OVERS)
         if call:
-            self.declare_event()
-        return call
+            self.close_declared()
 
-    def declare_event(self) -> None:
+    def close_declared(self) -> None:
         self.event(f"{self.bat.captain.name} declares at {self.score_str()}"
                    + (f", {self.margin_text()}" if self.margin_text() else ""), "declaration")
+        self.declared, self.ended, self.done = True, "declared", True
 
     def next_batter(self, out: BatInns) -> BatInns | None:
         if self.wkts >= 10 or self.next_in >= len(self.cards):
@@ -432,8 +429,7 @@ class TestMatch:
         self.base = baseline(FMT, self.comp, year)
         if ef and (ef["runs"] != 1.0 or ef["wkt"] != 1.0):
             self.base = conditions.apply(self.base, ef["runs"], ef["wkt"])
-        # conditions, as in limited overs: venue factor x the day's pitch, then spin's edge over pace. The Test
-        # tables for these are fitted in Phase 3; until then every factor is 1.
+        # conditions, as in limited overs: venue factor x the day's pitch, then spin's edge over pace
         self.venue_info = conditions.venue_factor(FMT, venue) if use_venue else {"runs": 1.0, "wkt": 1.0,
                                                                                   "known": False, "name": venue}
         self.pitch = pitch or (draw_pitch(self.rng, self.comp) if use_pitch else {"runs": 1.0, "wkt": 1.0})
@@ -450,7 +446,6 @@ class TestMatch:
         self.host = host or test_conditions.host_of(venue)
         self.weather = (test_conditions.draw_weather(self.host, self.seed, self.days, self.clock.day_overs)
                         if use_weather else {})
-        self.use_home = use_home
         self.conditions = {"venue": venue, "venue_known": self.venue_info["known"],
                            "venue_runs": round(self.venue_info["runs"], 3), "venue_wkt": round(self.venue_info["wkt"], 3),
                            "pitch_runs": round(self.pitch["runs"], 3), "pitch_wkt": round(self.pitch["wkt"], 3),
@@ -638,8 +633,6 @@ class TestMatch:
                 inn.bowling.new_day()
 
     def close_day(self, inn: TestInnings, day: int) -> None:
-        if any(d["day"] == day for d in self.day_log):
-            return
         extra = "" if inn.ended == "target" else inn.margin_text()
         self.day_log.append({"day": day, **self._today, "innings": inn.number,
                              "close": f"{inn.bat.name} {inn.score_str()}" + (f", {extra}" if extra else ""),

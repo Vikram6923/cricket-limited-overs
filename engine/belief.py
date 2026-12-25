@@ -107,11 +107,6 @@ def debut_prior(league: str) -> dict:
     return out
 
 
-def _log_f(side: str, m: str, age: int) -> float:
-    from .career import log_f
-    return log_f(side, m, age)
-
-
 def ratios(pid: str, cutoff: int, born: int, ref: dict, league: str, shift: int = 0,
            real_until: int | None = None, obs: dict | None = None) -> dict:
     """side -> {metric: belief / career index, "balls": balls of record seen}, for real player `pid`'s rating as
@@ -122,6 +117,7 @@ def ratios(pid: str, cutoff: int, born: int, ref: dict, league: str, shift: int 
     cutoff = min(cutoff, real_until) if real_until is not None else cutoff
     rec = ratings(FMT)["players"].get(pid) or {}
     tau2 = ratings(FMT)["meta"]["tau2"]
+    from .career import log_f            # career imports this module
     rows = load_years(FMT)
     out = {}
     for side in ("bat", "bowl"):
@@ -135,7 +131,7 @@ def ratios(pid: str, cutoff: int, born: int, ref: dict, league: str, shift: int 
             yr = int(y) + shift
             if yr >= cutoff:
                 continue
-            k = [math.exp(ref[side][m] - _log_f(side, m, yr - born)) for m in METRICS]
+            k = [math.exp(ref[side][m] - log_f(side, m, yr - born)) for m in METRICS]
             scaled = [row[0]] + [x for j in range(len(METRICS)) for x in (row[1 + 2 * j] * k[j], row[2 + 2 * j])] \
                 + [row[-1] * k[0] * k[0]]
             acc = scaled if acc is None else [a + b for a, b in zip(acc, scaled)]
@@ -164,12 +160,6 @@ def apply(p: Player, rat: dict) -> Player:
         if p.ref.get(side) is not None:
             p.ref[side] = {**p.ref[side], "seen_balls": r["balls"]}
     return p
-
-
-def seen_balls(p: Player) -> dict | None:
-    """side -> balls of record behind the belief (apply()), for the sides he is rated on."""
-    from .auction import seen_balls as sb
-    return sb(p)
 
 
 def show(p: Player, seen: Player) -> Player:

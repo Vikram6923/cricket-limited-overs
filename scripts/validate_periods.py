@@ -32,18 +32,14 @@ WINDOWS = (1, 2, 3, 5)
 SCALES = (0.05, 0.1, 0.2)   # held-out mode: multiples of the fitted tau^2 to compare
 
 
-def with_period(r: dict, y1: int, y2: int, tau_scale: float = 1.0) -> tuple[dict, dict]:
-    """Copy of the fit whose phase indexes are scaled by period / career index."""
+def with_indexes(r: dict, index_of) -> dict:
+    """Copy of the fit whose phase indexes are scaled by a player's index over some of his cricket / his career's.
+    index_of(side, career) -> {player number: {metric: index}}."""
     out = copy.copy(r)
     out["phase"] = {"bat": {}, "bowl": {}}
-    taus = {}
-    for side, ids in (("bat", r["bat_ids"]), ("bowl", r["bowl_ids"])):
-        rows = defaultdict(dict)
-        for (i, yr), row in r["years"][side].items():
-            rows[i][yr] = row
-        career = {i: {m: r[side][m][i] for m in METRICS} for i in range(len(ids))}
-        idx, tau, _ = period_indexes(rows, career, y1, y2, tau_scale)
-        taus[side] = tau
+    for side in ("bat", "bowl"):
+        career = {i: {m: r[side][m][i] for m in METRICS} for i in range(len(r[side + "_ids"]))}
+        idx = index_of(side, career)
         for m in METRICS:
             out["phase"][side][m] = {}
             for ph in build_ratings.PHASES:     # the phases of the format just fitted
@@ -53,32 +49,25 @@ def with_period(r: dict, y1: int, y2: int, tau_scale: float = 1.0) -> tuple[dict
                     if career[i][m]:
                         new[i] *= d[m] / career[i][m]
                 out["phase"][side][m][ph] = {**base, "idx": new}
-    return out, taus
-
-
-def predict_holdout(r: dict, test: dict, base_all: dict, year: int, fmt: str) -> dict:
-    """validate_ratings.predict, but the held-out year's baseline factor = mean of the neighbouring years."""
-    from validate_ratings import newcomer_prior
-    bi = {p: i for i, p in enumerate(r["bat_ids"])}
-    wi = {p: i for i, p in enumerate(r["bowl_ids"])}
-    new = newcomer_prior(r, fmt, {k[0] for k in test if k[0] not in bi} | {k[1] for k in test if k[1] not in wi})
-    col = {"runs": 1, "wkt": 3, "dot": 4, "four": 5, "six": 6}
-    out = {s: {m: defaultdict(lambda: [0.0, 0.0, 0]) for m in CHECK} for s in ("bat", "bowl")}
-    for (bat, bwl, comp, yr, ph), c in test.items():
-        b = base_all[(comp, yr, ph)]
-        for m in CHECK:
-            bf = r["base_factor"][m]
-            near = [bf[(comp, y, ph)] for y in (year - 1, year + 1) if (comp, y, ph) in bf]
-            fb = sum(near) / len(near) if near else 1.0
-            fb *= r["phase"]["bat"][m][ph]["idx"][bi[bat]] if bat in bi else new["bat"][m].get(bat, 1.0)
-            fw = r["phase"]["bowl"][m][ph]["idx"][wi[bwl]] if bwl in wi else new["bowl"][m].get(bwl, 1.0)
-            p = c[0] * b[m] * fb * fw
-            for side, pid in (("bat", bat), ("bowl", bwl)):
-                x = out[side][m][pid]
-                x[0] += c[col[m]]
-                x[1] += p
-                x[2] += c[0]
     return out
+
+
+def by_player(rows: dict) -> dict:
+    """{(player, key): row} as {player: {key: row}}"""
+    out = defaultdict(dict)
+    for (i, k), row in rows.items():
+        out[i][k] = row
+    return out
+
+
+def with_period(r: dict, y1: int, y2: int, tau_scale: float = 1.0) -> tuple[dict, dict]:
+    """The fit with each player's rating of the years y1-y2, and the spreads (tau) used."""
+    taus = {}
+
+    def index_of(side, career):
+        idx, taus[side], _ = period_indexes(by_player(r["years"][side]), career, y1, y2, tau_scale)
+        return idx
+    return with_indexes(r, index_of), taus
 
 
 def holdout(fmt: str, years: list[int], min_balls: int) -> None:
@@ -100,7 +89,7 @@ def holdout(fmt: str, years: list[int], min_balls: int) -> None:
             taus.append(t)
         rows = {"flat": score(predict(None, test, base_all, flat=True), min_balls, known)}
         for name, rv in variants:
-            rows[name] = score(predict_holdout(rv, test, base_all, year, fmt), min_balls, known)
+            rows[name] = score(predict(rv, test, base_all, fmt=fmt, held_out=year), min_balls, known)
         print(f"  {year} done", flush=True)
         for n, sc in rows.items():
             for key, v in sc.items():
