@@ -30,6 +30,7 @@ from pathlib import Path
 
 from .data import FORMATS, Player, resolve
 from .match import simulate_match
+from .pool import workers
 from .render import full_text
 
 KNOCKOUTS = ("semis", "ipl", "final", "qf", "pre_qf", "super_league", "super_league_semis", "none")
@@ -60,7 +61,7 @@ def _workers() -> ProcessPoolExecutor:
     global _pool
     with _pool_lock:
         if _pool is None:
-            _pool = ProcessPoolExecutor(max_workers=JOBS)
+            _pool = workers(JOBS)
         return _pool
 
 

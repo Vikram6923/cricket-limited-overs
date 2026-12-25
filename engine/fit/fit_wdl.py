@@ -19,9 +19,9 @@ import math
 import os
 import time
 import zlib
-from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
+from ..pool import workers
 from ..test_calibrate import COMP, fixtures
 from ..test_match import simulate_test
 from ..test_wdl import PATH, WDL
@@ -106,7 +106,7 @@ def simulate(n_tests: int, jobs: int) -> tuple:
         for ch in chunks:
             take(_chunk(ch))
     else:
-        with ProcessPoolExecutor(max_workers=jobs) as ex:
+        with workers(jobs) as ex:
             for res in ex.map(_chunk, chunks):
                 take(res)
     return counts, held, len(tasks)

@@ -26,10 +26,10 @@ import argparse
 import json
 import math
 import zlib
-from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 from .. import test_era
+from ..pool import workers
 from ..test_match import simulate_test
 
 OUT = Path(__file__).resolve().parent.parent.parent / "data" / "engine" / "test_era.json"
@@ -78,7 +78,7 @@ def fit_decade(decade: int, ex, tests: int = TESTS) -> dict:
 def main(jobs: int = 4) -> None:
     decades = [d for d in range(1880, UNTIL - 1, 10) if len(test_era.nations(d)) >= 2]
     out = {"until": UNTIL, "tests": TESTS, "decades": {}}
-    with ProcessPoolExecutor(max_workers=jobs) as ex:
+    with workers(jobs) as ex:
         for d in decades:
             out["decades"][str(d)] = fit_decade(d, ex)
     OUT.write_text(json.dumps(out, indent=1), encoding="utf-8")

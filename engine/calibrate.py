@@ -216,8 +216,8 @@ def simulate_all(fx: list[dict], reps: int, fmt: str, comp: str, flags: dict, jo
              for f in fx for r in range(reps)]
     if jobs <= 1 or len(tasks) < 2 * jobs:
         return [_replay(t) for t in tasks]
-    from concurrent.futures import ProcessPoolExecutor
-    with ProcessPoolExecutor(max_workers=jobs) as ex:
+    from .pool import workers
+    with workers(jobs) as ex:
         return list(ex.map(_replay, tasks, chunksize=max(1, min(32, len(tasks) // (jobs * 4)))))
 
 

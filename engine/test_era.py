@@ -132,8 +132,8 @@ def run_decade(decade: int, tests: int, jobs: int = 1, classic: bool = False) ->
         return None
     tasks = plan(decade, tests, classic)
     if jobs > 1:
-        from concurrent.futures import ProcessPoolExecutor
-        with ProcessPoolExecutor(max_workers=jobs) as ex:
+        from .pool import workers
+        with workers(jobs) as ex:
             ms = list(ex.map(_play, tasks, chunksize=8))
     else:
         ms = [_play(t) for t in tasks]
