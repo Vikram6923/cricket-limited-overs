@@ -430,7 +430,7 @@ function qPick(q, kind) {
     if (kind === 'bowler') {
       const f = fig(p);
       return `<button class="bopt ${sug ? 'sug' : ''}" data-id="${esc(p.id)}">${kindIcon(p.kind)}<div class="bo-m"><b>${esc(p.name)}${osTag(p)}${tag}</b>
-        <span class="fig">${f.overs}-${f.maidens}-${f.runs}-${f.wkts}</span>
+        <span class="fig">${+f.overs || f.runs ? `${f.overs}-${f.maidens}-${f.runs}-${f.wkts}` : 'Yet to bowl'}</span>
         <span class="full-only small">${esc(p.kind || p.role)} · expected econ${ph ? ' (' + ph + ')' : ''} ${n1(p.phase_econ)} · ${p.est ? 'est.' : 'career'} ${bowlFig(p).replace('bowl avg', 'avg')}</span></div>
         <span class="left"><b>${esc(p.quota_left)}</b> left</span></button>`;
     }

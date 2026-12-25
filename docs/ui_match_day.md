@@ -33,6 +33,11 @@ All in `webui/matchday.css` and `webui/matchday.js` (`MD`), with short calls fro
 | Pre-match | Both badges come in over the ground; the coin has a milled edge and is thrown up and caught. |
 | Live, 2D field | A mown outfield with a rope. Fifties, hundreds, five wickets and ducks are called out. With room to spare, the partnership and the last overs stand under the bars. |
 | Results | The winner's colours in confetti, once, over a result just played (not for a captain who lost). |
+| Best players | The top three of a series on a podium in their teams' colours, above the full table. |
+| Tables | The column that sets the order is lit. On a phone a team is its badge, so that runs, wickets, net run rate and points fit; the player's name stays put while the numbers scroll. |
+| Results on a phone | A one-line header above every tab but Summary; tabs that run off the edge fade there, and the chosen one is brought into sight. |
+| Careers | A header on the ground in your team's colours. What to do next comes first; news, honours, titles and records appear once there are any. Starting one shows what is being gathered and counts the seconds. |
+| Auction, team builder, bowlers | Retention and release lists fit a phone; *Look* is quieter than *Add*; a bowler who has not bowled says so. |
 | Nothing here yet | An unused scoreboard, what will be here and how to get it (Saved, Careers). |
 | An error | A rain cloud over the plain-words message. |
 | The browser tab | The live score, for a match left in the background. |

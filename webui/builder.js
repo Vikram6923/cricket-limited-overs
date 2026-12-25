@@ -31,7 +31,7 @@ function drawBuilderPool() {
   const full = BSEL.length >= 15;
   table($('bp-table'), [
     {k: 'add', label: '', nosort: true, html: () => `<button class="pick" data-act="add" ${full ? 'disabled' : ''}>Add</button>`},
-    {k: 'look', label: '', nosort: true, html: () => `<button class="pick" data-act="look" title="How he looks in the 3D view (the player creator)">Look</button>`},
+    {k: 'look', label: '', nosort: true, html: () => `<button class="pick alt" data-act="look" title="How he looks in the 3D view (the player creator)">Look</button>`},
     {k: 'name', label: 'Player'}, {k: 'team', label: 'Team'}, {k: 'role', label: 'Role'}, {k: 'kind', label: 'Bowling'},
     {k: 'bat_avg', label: 'Bat avg*', num: true, f: r => fmtNum(r.bat_avg, 1)}, {k: 'bat_sr', label: 'SR*', num: true, f: r => fmtNum(r.bat_sr, 1)},
     {k: 'econ', label: 'Econ*', num: true, f: r => r.bowl_balls >= 120 ? fmtNum(r.econ, 2) : '–', sv: r => r.bowl_balls >= 120 ? r.econ : null},

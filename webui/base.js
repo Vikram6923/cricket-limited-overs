@@ -128,12 +128,12 @@ function renderTable(el) {
   let h = '<table><thead><tr>';
   cols.forEach(c => {
     const arrow = s && s.k === c.k ? (s.dir > 0 ? ' ▲' : ' ▼') : '';
-    h += `<th class="${c.nosort ? '' : 'sortable'} ${c.num ? 'num' : ''}" data-k="${c.k}" ${arrow ? 'aria-sort="' + (s.dir > 0 ? 'ascending' : 'descending') + '"' : ''}>${c.nosort ? esc(c.label) : '<button class="sort-col">' + esc(c.label) + arrow + '</button>'}</th>`;
+    h += `<th class="${c.nosort ? '' : 'sortable'} ${c.num ? 'num' : ''} ${arrow ? 'by' : ''}" data-k="${c.k}" ${arrow ? 'aria-sort="' + (s.dir > 0 ? 'ascending' : 'descending') + '"' : ''}>${c.nosort ? esc(c.label) : '<button class="sort-col">' + esc(c.label) + arrow + '</button>'}</th>`;
   });
   h += '</tr></thead><tbody>';
   rows.forEach((r, i) => {
     const cls = (opt.rowClass ? opt.rowClass(r) : '') + (opt.onRow ? ' click' : '');
-    h += `<tr class="${cls}" data-i="${i}">` + cols.map(c => `<td class="${c.num ? 'num' : ''}">${c.html ? c.html(r) : esc(c.f ? c.f(r) : fmtNum(r[c.k]))}</td>`).join('') + '</tr>';
+    h += `<tr class="${cls}" data-i="${i}">` + cols.map(c => `<td class="${c.num ? 'num' : ''} ${s && s.k === c.k ? 'by' : ''} ${c.k === 'name' ? 'who' : ''}">${c.html ? c.html(r) : esc(c.f ? c.f(r) : fmtNum(r[c.k]))}</td>`).join('') + '</tr>';
   });
   if (!rows.length) h += `<tr><td colspan="${cols.length}" class="muted">${esc(opt.empty || 'Nothing to show')}</td></tr>`;
   h += '</tbody></table>';

@@ -118,6 +118,52 @@ body[data-ground=test]{--groundpic:url(/ui/ground/test.webp)}
 .draft-top::before{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(90deg,rgba(6,10,18,.94),rgba(6,10,18,.72)),var(--groundpic) center 42%/cover}
 .board .bcol{border-top:3px solid var(--hi)}
 
+/* ── the inner pages ── */
+/* tables: the column in charge of the order is lit */
+td.by{color:var(--text);background:rgba(46,232,138,.055)}th.by,th.by button{color:var(--brand)}
+.pick.alt{background:transparent;color:var(--muted);box-shadow:inset 0 0 0 1px var(--border2)}.pick.alt:hover{color:var(--text)}
+.mini.pick2 th:nth-child(2),.mini.pick2 td:nth-child(2){text-align:left}
+/* the best three of a series */
+.podium{list-style:none;margin:16px 0 20px;padding:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;align-items:end;max-width:760px}
+.podium li{display:grid;justify-items:center;gap:3px;text-align:center;min-width:0}
+.podium .p1{order:2}.podium .p2{order:1}.podium .p3{order:3}
+.podium b{max-width:100%;overflow-wrap:anywhere;margin-top:6px}.podium .muted{font-size:.8rem}
+.podium .step{width:100%;margin-top:8px;padding:12px 6px 10px;display:grid;justify-items:center;border-radius:12px 12px 0 0;border-top:3px solid var(--hi);
+  background:linear-gradient(180deg,color-mix(in srgb,var(--c) 42%,var(--panel)),var(--panel))}
+.podium .p1 .step{padding-bottom:42px}.podium .p1 .step i{color:#ffd84a}.podium .p2 .step{padding-bottom:24px}
+.podium .step i{font:italic 700 1rem var(--disp);color:rgba(255,255,255,.72)}.podium .step strong{font:700 1.6rem/1.15 var(--disp)}.podium .step small{color:#c6d2e8;font-size:.72rem}
+#p-mvp.on .podium .step{animation:mdrise .38s ease-out both}#p-mvp.on .podium .p2 .step{animation-delay:.06s}#p-mvp.on .podium .p1 .step{animation-delay:.12s}
+/* a career's front page */
+.kc-head{--c:#2ee88a;position:relative;isolation:isolate;overflow:hidden;align-items:center;padding:20px 22px;border:1px solid var(--border);border-radius:18px}
+.kc-head::before{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(90deg,color-mix(in srgb,var(--c) 34%,rgba(6,10,18,.88)),rgba(6,10,18,.76) 60%),var(--groundpic) center 42%/cover}
+.kc-head h2{display:flex;align-items:center;gap:14px;font-family:var(--disp);font-size:1.6rem;line-height:1.15}.kc-head .muted{color:#c6d2e8}
+.kc-wait{position:fixed;left:50%;bottom:104px;transform:translateX(-50%);z-index:60;width:min(440px,calc(100vw - 32px));display:flex;align-items:center;gap:14px;
+  padding:14px 18px;border:1px solid var(--border2);border-radius:16px;background:var(--panel);box-shadow:var(--shadow);pointer-events:none}
+.kc-wait .md-load{width:96px;flex:none}.kc-wait b{display:block}.kc-wait i{font-style:normal;font-variant-numeric:tabular-nums}
+#kc-hist{margin-top:0}#kc-hist :is(th,td){text-align:left;white-space:normal;padding:9px 8px}#kc-hist .btn{white-space:nowrap}
+#kc-hist .tcell>span:last-child:not(.badge){position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+#v-career .cap-grid.solo{grid-template-columns:minmax(0,1fr)}#v-career .cap-grid.solo>div:last-child{display:none}
+@media (max-width:760px){
+  /* what to do next comes before what happened */
+  #v-career .cap-grid>div:last-child{order:0}
+  .kc-head{padding:16px}.kc-head h2{font-size:1.25rem}
+  /* a series' header: one line above every tab but the first */
+  .rh-main h2{flex-wrap:nowrap}.rh-main h2 .badge{flex:none}
+  .res-hero .mos{flex-wrap:nowrap;max-width:100%;border-radius:99px;white-space:nowrap;overflow:hidden}.res-hero .mos .muted{overflow:hidden;text-overflow:ellipsis}
+  .res-hero.slim{padding:10px 14px}.res-hero.slim .rh-main h2{font-size:1.05rem;margin:0}
+  .res-hero.slim :is(.r-line,.r-sub,.mos,#r-save,#r-saved),.res-hero.slim .rh-side:not(:has(.btn.go:not([style*=none]))){display:none!important}
+  .tabs.more{-webkit-mask-image:linear-gradient(90deg,#000 82%,transparent);mask-image:linear-gradient(90deg,#000 82%,transparent)}
+  .podium{gap:6px}.podium .ini.xl{width:52px;height:52px;font-size:1.1rem}.podium b{font-size:.86rem}.podium .muted{font-size:.72rem}.podium .step strong{font-size:1.25rem}
+  .au-stage .mini.pick2 td,.au-stage .mini.pick2 th{padding-inline:4px;white-space:normal}
+}
+@media (max-width:560px){
+  /* a team is its badge (its name is still there to be read out), so that the numbers fit */
+  .tbl:not(#res-table) td>.tcell>span:last-child:not(.badge){position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  .tbl td{padding:9px 7px}.tbl th{padding:10px 7px;font-size:.66rem;letter-spacing:.03em}
+  .tbl td.who{position:sticky;left:0;z-index:1;background:#0b1322;white-space:normal;min-width:92px;max-width:128px}
+  #mvp-table th{white-space:normal}#mvp-table :is(td,th){padding-inline:5px}#mvp-table td.who{min-width:80px}
+}
+
 /* ── stopped by an error ── */
 .err-wrap{text-align:center}.err-wrap .md-rain{width:120px;margin:10px auto 14px}
 .md-rain .d{stroke:#6fb1ff;stroke-width:2.4;stroke-linecap:round;animation:mddrop 1s linear infinite}

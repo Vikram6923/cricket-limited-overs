@@ -68,10 +68,18 @@ function drawCareers() {
   });
 }
 async function startCareer() {
-  if ($('k-league').value === 'test') toast('Gathering the Test nations and their players: about 20 seconds.');
-  const d = await api('/api/career/new', {league: $('k-league').value, season: $('k-season').value, user: $('k-user').value,
+  // a wait longer than a moment says what it is for and counts (a Test career's nations take about a minute)
+  const test = $('k-league').value === 'test', t0 = Date.now(), box = document.createElement('div');
+  box.className = 'kc-wait'; box.setAttribute('role', 'status');
+  box.innerHTML = `${MD.loader()}<div><b>${test ? 'Gathering the Test nations and their players' : 'Setting up the league'}</b>
+    <span class="muted small">${test ? 'This takes about a minute.' : 'This takes a few seconds.'} <i aria-hidden="true"></i></span></div>`;
+  const show = setTimeout(() => document.body.append(box), 500);
+  const tick = setInterval(() => { box.querySelector('i').textContent = Math.round((Date.now() - t0) / 1000) + ' s'; }, 1000);
+  let d;
+  try { d = await api('/api/career/new', {league: $('k-league').value, season: $('k-season').value, user: $('k-user').value,
     mega_every: +$('k-mega').value, rounds: +$('k-rounds').value, ipl: $('k-ipl').checked, name: $('k-name').value.trim(), seed: $('k-seed').value.trim(),
-    knowledge: $('k-know').value});
+    knowledge: $('k-know').value}); }
+  finally { clearTimeout(show); clearInterval(tick); box.remove(); }
   careerLoaded(d);
 }
 async function openCareer(id) {
@@ -89,7 +97,7 @@ function careerLoaded(d) {
 function renderCareer() {
   const c = CAR, me = c.user;
   showView('v-career'); $('go-btn').disabled = false;
-  $('kc-title').textContent = c.name;
+  $('kc-title').innerHTML = `${me ? badge(me, 'md') : ''}<span>${esc(c.name)}</span>`; $('kc-head').setAttribute('style', me ? tStyle(me) : '');
   $('kc-div').style.display = c.kind === 'state' ? '' : 'none';
   $('kc-ipl').style.display = c.ipl ? '' : 'none';
   if (c.kind === 'state') { renderStateCareer(); return; }
@@ -120,7 +128,7 @@ function renderCareer() {
   // honours
   $('kc-hist').innerHTML = c.history.length ? `<tr><th>Season</th><th>Champions</th><th>Runners-up</th>${me ? '<th>' + esc(me) + '</th>' : ''}
       <th>Most runs</th><th>Most wickets</th><th>MVP</th><th></th></tr>` + c.history.slice().reverse().map(h => `<tr>
-      <td>${esc(h.season)}</td><td class="${h.champion === me ? 'w' : ''}"><b>${esc(h.champion)}</b></td><td>${esc(h.runner_up || '')}</td>
+      <td>${esc(h.season)}</td><td title="${esc(h.champion)}">${teamCell(h.champion)}</td><td title="${esc(h.runner_up || '')}">${h.runner_up ? teamCell(h.runner_up) : ''}</td>
       ${me ? `<td>${esc(h.user_pos || '')}${h.captaincy !== null && h.captaincy !== undefined ? ` <span class="muted small">(calls ${sgn(h.captaincy)})</span>` : ''}</td>` : ''}
       <td>${h.orange ? `${esc(h.orange.name)} <span class="muted small">${h.orange.runs}</span>` : ''}</td>
       <td>${h.purple ? `${esc(h.purple.name)} <span class="muted small">${h.purple.wkts}</span>` : ''}</td>
@@ -247,6 +255,12 @@ function careerLeaders() {
     {k: 'bowl_avg', label: 'Avg', num: true, f: r => fmtNum(r.bowl_avg, 1)}, {k: 'econ', label: 'Econ', num: true, f: r => fmtNum(r.econ, 2)},
     {k: 'best', label: 'Best', f: r => r.best[0] + '/' + r.best[1]}, {k: 'titles', label: 'Titles', num: true}],
     c.leaders.wkts, {sort: {k: 'wkts', dir: -1}, empty: 'No matches yet'});
+  // a new career shows the season to play and the squad; news, titles and records come once there are any
+  const show = (el, on) => { el.style.display = on ? '' : 'none'; return on; };
+  show($('kc-honours'), c.history.length);
+  const side = [show($('kc-news').parentElement, c.news.length), show($('kc-titles').parentElement, Object.keys(c.titles).length),
+    show($('kc-lead'), c.leaders.runs.length || c.leaders.wkts.length), c.kind === 'state', !!c.ipl];
+  $('kc-honours').closest('.cap-grid').classList.toggle('solo', !side.some(Boolean));
 }
 function drawCareerSquad() {
   const rows = CAR.squads[CAR_TEAM] || [];

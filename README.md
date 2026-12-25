@@ -1005,6 +1005,8 @@ tests/             engine, tournament, mode and server tests; run_all.py runs th
       three coach marks in the first captained match, plus one on the bowler sheet
 - [x] Match-day look: the stadium behind home, set-up and results, cricket loaders, a mown 2D field, milestones,
       partnership and last overs on the live screen (docs/ui_match_day.md)
+- [x] Inner pages: a podium for the best players, tables, results, careers and auction lists that fit a phone
+      (docs/ui_match_day.md)
 - [x] First-visit tips on every screen (home, pre-match, setup, Two players and the room, draft and auction rooms,
       results, career, team builder) and a fourth match tip on *More*; Skip tips turns all off, Show tips again
       (home or More) resets them, per browser

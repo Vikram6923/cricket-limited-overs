@@ -66,8 +66,16 @@ async function showResults(run) {
 function openTab(id) {
   document.querySelectorAll('.tab').forEach(t => t.classList.toggle('on', t.dataset.pane === id));
   document.querySelectorAll('.pane').forEach(p => p.classList.toggle('on', p.id === id));
+  // a phone: the chosen tab in sight, and under the other tabs of a series a header of one line
+  const tabs = $('r-tabs'), on = tabs.querySelector('.tab.on');
+  if (on) tabs.scrollTo({left: on.offsetLeft - tabs.offsetLeft - (tabs.clientWidth - on.offsetWidth) / 2});
+  tabsEdge();
+  $('r-hero').classList.toggle('slim', id !== 'p-summary' && !!R && R.fixtures.length > 1);
   if (id === 'p-matches') showMatch(CUR_MATCH);
 }
+/* tabs that run off the right edge fade out there, until they are scrolled to */
+function tabsEdge() { const t = $('r-tabs'); t.classList.toggle('more', t.scrollLeft + t.clientWidth < t.scrollWidth - 4); }
+$('r-tabs').onscroll = tabsEdge;
 let RTEAMS = [];
 const teamCell = t => `<span class="tcell">${badge(t, 'sm')}<span>${esc(dn(t))}</span></span>`;
 const dnt = s => dnText(s, RTEAMS);
