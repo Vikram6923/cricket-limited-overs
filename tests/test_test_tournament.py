@@ -298,6 +298,7 @@ def test_league_season_as_tests_and_odis():
     res = cl.get("/api/results").get_json()
     assert res["format"] == "odi" and res["competition"] == "odi_full" and len(res["fixtures"]) == 24
     assert "in ODIs" in res["title"]
+    assert web_ui.league_seasons() == json.loads(web_ui.SEASONS.read_text(encoding="utf-8")), "a run changed the shared seasons"
     card = cl.get("/api/match/1").get_json()["card"]
     assert card["venue"] == homes[card["teams"][0]], "ODIs keep the franchise grounds"
 

@@ -373,7 +373,11 @@ def api_players():
     fmt = request.args.get("fmt", "t20")
     if fmt not in FMTS:
         abort(400)
-    return jsonify(players(fmt))
+    body, etag = players_json(fmt)
+    resp = Response(body, mimetype="application/json")
+    resp.set_etag(etag)
+    resp.headers["Cache-Control"] = "no-cache"       # keep it, but ask first: "not modified" costs nothing
+    return resp.make_conditional(request)
 
 
 # ------------------------------------------------------------------ the player creator (engine/look.py)

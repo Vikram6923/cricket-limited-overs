@@ -236,7 +236,12 @@ def test_server_plays_a_test_series():
     assert len(meta["formats"]["test"]["venues"]) > 30 and "India" in meta["test_hosts"]
     presets = [t["name"] for t in meta["teams"] if t["name"].endswith(" Test 2025")]
     assert {"India Test 2025", "Australia Test 2025", "England Test 2025"} <= set(presets)
-    assert len(cl.get("/api/players?fmt=test").get_json()) > 2500
+    r = cl.get("/api/players?fmt=test")
+    assert len(r.get_json()) > 2500
+    assert cl.get("/api/players?fmt=test", headers={"If-None-Match": r.headers["ETag"]}).status_code == 304
+    gz = cl.get("/api/players?fmt=test", headers={"Accept-Encoding": "gzip"}).headers["ETag"]       # a browser's
+    again = cl.get("/api/players?fmt=test", headers={"Accept-Encoding": "gzip", "If-None-Match": gz})
+    assert again.status_code == 304 and not again.data
     assert cl.get("/api/players?fmt=xyz").status_code == 400
     nat = cl.get("/api/nations?fmt=test&y1=1980&y2=1985").get_json()
     assert nat["first"] == 1877 and "West Indies" in [n["name"] for n in nat["nations"]]
