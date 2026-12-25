@@ -547,9 +547,8 @@ PADDING = {"glove": dict(base=0.0025, roll=0.0035, rise=0.005, back=0.0045, palm
            "kglove": dict(base=0.005, roll=0.005, rise=0.003, back=0.008, palm=0.003)}
 
 
-def body_file():
-    """the body's base mesh, bone weights, hand triangles and bones at rest (b3model.bin, as b3body.js reads it)"""
-    import numpy as np
+def body_blocks():
+    """the header of b3model.bin and its first six blocks (positions ... triangles), as bytes"""
     b = BODY.read_bytes()
     n = struct.unpack("<I", b[4:8])[0]
     H = json.loads(b[8:8 + n])
@@ -557,6 +556,13 @@ def body_file():
     for sz in H["sizes"][:6]:
         arr.append(b[off:off + sz])
         off += sz + (-sz % 4)
+    return H, arr
+
+
+def body_file():
+    """the body's base mesh, bone weights, hand triangles and bones at rest (b3model.bin, as b3body.js reads it)"""
+    import numpy as np
+    H, arr = body_blocks()
     lo, sc = np.array(H["box"][0]), np.array(H["box"][1])
     P = lo + (np.frombuffer(arr[0], np.int16).reshape(-1, 3).astype(float) + 32767) * sc
     J = np.frombuffer(arr[3], np.uint8).reshape(-1, 4)
@@ -739,13 +745,7 @@ def glove_cuff(side, P, J, W, names, bind, out=0.008, tag="glove"):
 def body_file_tris():
     """all the body file's triangles (vertex indices)"""
     import numpy as np
-    b = BODY.read_bytes()
-    n = struct.unpack("<I", b[4:8])[0]
-    H = json.loads(b[8:8 + n])
-    off = 8 + n
-    for sz in H["sizes"][:5]:
-        off += sz + (-sz % 4)
-    return np.frombuffer(b[off:off + H["sizes"][5]], np.uint16).reshape(-1, 3).astype(int)
+    return np.frombuffer(body_blocks()[1][5], np.uint16).reshape(-1, 3).astype(int)
 
 
 def arm_guard(side, P, J, W, names, bind):

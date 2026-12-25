@@ -246,7 +246,9 @@ def test_nightwatchman_and_next_batter():
             assert q["nightwatchman"] in (None, q["default"])
         first = next(i for i in card["innings"] if i["team"] == "India")
         if first["wickets"] >= 1:
-            promoted += first["batting"][2]["id"] == team("India", IND)["players"][-1] or True
+            asked = next(q for q in cap.questions if q["kind"] == "batter")
+            assert first["batting"][2]["id"] == asked["options"][-1]["id"], "the man chosen goes in next"
+            promoted += 1
     assert promoted
 
 

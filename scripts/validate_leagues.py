@@ -10,16 +10,16 @@ balls. Skill vs "everyone average", players with >= --min-balls test balls, summ
 from __future__ import annotations
 
 import argparse
-import copy
 import sys
 from collections import defaultdict
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from build_ratings import METRICS, PHASES, base_comp, baselines, fit, load_cells, merge_tiers  # noqa: E402
+from build_ratings import base_comp, baselines, fit, load_cells, merge_tiers  # noqa: E402
 from engine.leagues import CODES  # noqa: E402
 from engine.periods import split_indexes  # noqa: E402
+from validate_periods import by_player, with_indexes  # noqa: E402
 from validate_ratings import CHECK, predict, score  # noqa: E402
 
 LEAGUES = CODES
@@ -27,24 +27,8 @@ SCALES = (0.1, 0.25, 0.5, 1.0, 2.0)
 
 
 def with_league(r: dict, comp: str, scale: float) -> dict:
-    out = copy.copy(r)
-    out["phase"] = {"bat": {}, "bowl": {}}
-    for side, ids in (("bat", r["bat_ids"]), ("bowl", r["bowl_ids"])):
-        rows = defaultdict(dict)
-        for (i, c), row in r["years"]["by_comp"][side].items():
-            rows[i][c] = row
-        career = {i: {m: r[side][m][i] for m in METRICS} for i in range(len(ids))}
-        idx, _, _ = split_indexes(rows, career, lambda k: k == comp, scale)
-        for m in METRICS:
-            out["phase"][side][m] = {}
-            for ph in PHASES:
-                base = r["phase"][side][m][ph]
-                new = list(base["idx"])
-                for i, d in idx.items():
-                    if career[i][m]:
-                        new[i] *= d[m] / career[i][m]
-                out["phase"][side][m][ph] = {**base, "idx": new}
-    return out
+    return with_indexes(r, lambda side, career: split_indexes(by_player(r["years"]["by_comp"][side]), career,
+                                                              lambda k: k == comp, scale)[0])
 
 
 def main(argv=None) -> int:

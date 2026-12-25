@@ -5,13 +5,13 @@ from __future__ import annotations
 import shutil
 import sys
 import tempfile
-import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 import web_ui  # noqa: E402
+from test_public import wait_done  # noqa: E402
 from server import core, runs  # noqa: E402
 
 FOLDERS = {"LAST": "last", "SAVED": "saved", "CAREERS": "careers", "TEAMS": "teams.json", "AUCTION_LAST": "auction.json"}
@@ -33,16 +33,6 @@ class Temp:
             setattr(web_ui, k, p)
         web_ui.LOCAL.job = None
         shutil.rmtree(self.tmp, ignore_errors=True)
-
-
-def wait_done(cl, timeout=180) -> dict:
-    deadline = time.time() + timeout
-    while time.time() < deadline:
-        st = cl.get("/api/status").get_json()
-        if st["status"] != "running":
-            return st
-        time.sleep(0.05)
-    raise AssertionError("the run did not finish")
 
 
 def fake_run(d: Path, title="Old") -> None:

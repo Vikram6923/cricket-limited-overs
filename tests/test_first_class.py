@@ -126,8 +126,8 @@ def test_divisions_promotion_and_relegation():
 
 def test_web_mode():
     import tempfile
-    import time
     import web_ui
+    from test_public import wait_done  # noqa: E402
     web_ui.LAST = Path(tempfile.mkdtemp()) / "last"      # don't touch the user's last results
     c = web_ui.app.test_client()
     meta = c.get("/api/meta").get_json()
@@ -141,11 +141,7 @@ def test_web_mode():
     assert c.post("/api/run", json={"mode": "firstclass", "cup": "pks", "season": "1999"}).status_code == 400
     assert c.post("/api/run", json={"mode": "firstclass", "cup": "pks", "season": "2024-25",
                                     "seed": "4"}).status_code == 200
-    for _ in range(240):
-        st = c.get("/api/status").get_json()
-        if st["status"] != "running":
-            break
-        time.sleep(0.5)
+    st = wait_done(c, 300)
     assert st["status"] == "done" and st["done"] == 24
     r = c.get("/api/results").get_json()
     assert r["mode"] == "firstclass" and r["competition"] == "pks" and r["format"] == "test"

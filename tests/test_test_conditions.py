@@ -18,7 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import web_ui  # noqa: E402
 from engine import history, simulate_match, test_captain, test_conditions  # noqa: E402
 from test_test_engine import AUS, IND, check_card, team  # noqa: E402
-from test_test_series import _wait  # noqa: E402
+from test_public import wait_done  # noqa: E402
 
 GROUND = "Eden Gardens, Kolkata"
 
@@ -152,15 +152,15 @@ def test_server_length_and_day_night():
     r = cl.post("/api/run", json={**base, "length": "9"})
     assert r.status_code == 400 and "timeless" in r.get_json()["error"]
     assert cl.post("/api/run", json={**base, "length": "4", "day_night": True}).status_code == 200
-    assert _wait(cl)["status"] == "done"
+    assert wait_done(cl)["status"] == "done"
     card = cl.get("/api/match/1").get_json()["card"]
     assert card["scheduled_days"] == 4 and card["day_night"] and "timeless" not in card
     assert cl.post("/api/run", json={**base, "length": "timeless"}).status_code == 200
-    assert _wait(cl)["status"] == "done"
+    assert wait_done(cl)["status"] == "done"
     card = cl.get("/api/match/2").get_json()["card"]
     assert card["timeless"] and "day_night" not in card
     assert cl.post("/api/run", json=base).status_code == 200          # nothing asked: five days, a day Test
-    assert _wait(cl)["status"] == "done"
+    assert wait_done(cl)["status"] == "done"
     card = cl.get("/api/match/1").get_json()["card"]
     assert card["scheduled_days"] == 5 and "day_night" not in card and "timeless" not in card
     # a two-player Test room keeps the same two settings

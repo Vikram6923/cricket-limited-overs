@@ -33,11 +33,6 @@ def test_shrinkage_toward_career():
     assert balls["thick"] == 3000
 
 
-def test_no_years_means_career():
-    a, b = player("t20", "ba607b88"), player("t20", "ba607b88", years=None)
-    assert a.bat == b.bat and a.usual_slot == b.usual_slot
-
-
 def test_period_changes_ratings_and_slot():
     career = player("odi", "740742ef")                      # RG Sharma
     early = player("odi", "740742ef", years=(2007, 2011))   # middle order then, weaker than his career

@@ -8,7 +8,6 @@ from __future__ import annotations
 import json
 import sys
 import tempfile
-import time
 from collections import Counter
 from pathlib import Path
 
@@ -17,6 +16,7 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import web_ui  # noqa: E402
+from test_public import wait_done  # noqa: E402
 from engine import simulate_match  # noqa: E402
 from engine.auction import years_pool  # noqa: E402
 from engine.draft import Draft, build_pool  # noqa: E402
@@ -188,16 +188,6 @@ def test_draft_and_auction_of_test_players():
     assert sum(x.bowler for x in lots) >= 40, "enough bowlers for four squads"
 
 
-def _wait(cl, timeout=180) -> dict:
-    t = time.time()
-    while time.time() - t < timeout:
-        s = cl.get("/api/status").get_json()
-        if s["status"] in ("done", "error", "cancelled"):
-            return s
-        time.sleep(0.1)
-    raise AssertionError("the run did not finish")
-
-
 def test_server_runs():
     tmp = Path(tempfile.mkdtemp())
     web_ui.LAST = tmp / "last"                    # don't touch the user's last results
@@ -216,7 +206,7 @@ def test_server_runs():
     r = cl.post("/api/run", json={**base, "mode": "wtc", "fmt": "t20", "teams": NATIONS[:4], "tests": 1,
                                   "opponents": "easy"})
     assert r.status_code == 200, r.get_json()
-    assert _wait(cl)["status"] == "done"
+    assert wait_done(cl)["status"] == "done"
     res = cl.get("/api/results").get_json()
     assert res["format"] == "test" and len(res["fixtures"]) == 5 and len(res["wtc"]["series"]) == 4
     assert res["title"].startswith("World Test Championship - 4 teams") and res["winner"] in NATIONS[:4]
@@ -225,7 +215,7 @@ def test_server_runs():
     r = cl.post("/api/run", json={**base, "mode": "wtc", "teams": NATIONS[:3], "tests": 1, "home_series": "all",
                                   "length": "timeless", "day_night": True})
     assert r.status_code == 200, r.get_json()
-    assert _wait(cl)["status"] == "done"
+    assert wait_done(cl)["status"] == "done"
     res = cl.get("/api/results").get_json()
     assert len(res["wtc"]["series"]) == 6 and len(res["fixtures"]) == 7 and res["wtc"]["home_series"] == 2
     assert "timeless Tests, day-night" in res["title"]
@@ -235,7 +225,7 @@ def test_server_runs():
     r = cl.post("/api/run", json={**base, "mode": "tournament", "fmt": "test", "teams": NATIONS[:4], "rounds": 1,
                                   "groups": 1, "knockout": "final"})
     assert r.status_code == 200, r.get_json()
-    assert _wait(cl)["status"] == "done"
+    assert wait_done(cl)["status"] == "done"
     res = cl.get("/api/results").get_json()
     assert res["format"] == "test" and len(res["fixtures"]) == 7 and res["tables"]["League"][0]["pos"] == 1
     assert cl.get("/api/match/7").get_json()["card"]["stage"] == "Final"
@@ -243,7 +233,7 @@ def test_server_runs():
     r = cl.post("/api/run", json={**base, "mode": "tournament", "fmt": "test", "teams": NATIONS[:3], "rounds": 1,
                                   "groups": 1, "knockout": "final", "length": "6"})
     assert r.status_code == 200, r.get_json()
-    assert _wait(cl)["status"] == "done"
+    assert wait_done(cl)["status"] == "done"
     res = cl.get("/api/results").get_json()
     assert "six-day Tests" in res["title"]
     assert all(cl.get(f"/api/match/{i}").get_json()["card"]["scheduled_days"] == 6 for i in (1, 4))
@@ -252,7 +242,7 @@ def test_server_runs():
     r = cl.post("/api/run", json={**base, "mode": "tournament", "fmt": "test", "year": 1955, "teams": classic,
                                   "rounds": 1, "groups": 1, "knockout": "final"})
     assert r.status_code == 200, r.get_json()
-    assert _wait(cl)["status"] == "done"
+    assert wait_done(cl)["status"] == "done"
     res = cl.get("/api/results").get_json()
     assert res["format"] == "test" and len(res["fixtures"]) == 4
     assert {x["team"] for x in res["tables"]["League"]} == {"Australia 1950-59", "England 1950-59", "West Indies 1950-59"}
@@ -279,7 +269,7 @@ def test_league_season_as_tests_and_odis():
     assert bad.status_code == 400 and "timeless" in bad.get_json()["error"]
     r = cl.post("/api/run", json={**base, "fmt": "test", "length": "4"})
     assert r.status_code == 200, r.get_json()
-    assert _wait(cl)["status"] == "done"
+    assert wait_done(cl)["status"] == "done"
     res = cl.get("/api/results").get_json()
     assert res["format"] == "test" and res["competition"] == "test_full"
     assert len(res["fixtures"]) == 24 and "in Tests" in res["title"] and "four-day Tests" in res["title"]
@@ -294,7 +284,7 @@ def test_league_season_as_tests_and_odis():
             assert len(ids & overseas[inn["team"]]) <= s["max_overseas"], (i, inn["team"])
     r = cl.post("/api/run", json={**base, "fmt": "odi"})
     assert r.status_code == 200, r.get_json()
-    assert _wait(cl)["status"] == "done"
+    assert wait_done(cl)["status"] == "done"
     res = cl.get("/api/results").get_json()
     assert res["format"] == "odi" and res["competition"] == "odi_full" and len(res["fixtures"]) == 24
     assert "in ODIs" in res["title"]
