@@ -386,7 +386,7 @@ EVENTS = [
          text=lambda c: "The board brings in a running test. You are close to the line.",
          options=lambda c: [("Train for it alone", "Fitness, but no cricket", {"skill": {"fitness": 6.0}, "boost": .95}, "You pass with a little to spare."),
                             ("Hope for the best", "You train cricket as usual", [(.55, {"trust": 1}, "You pass, just."), (.45, {"trust": -6}, "You fail it, and have to do it again in front of everybody.")], "")]),
-    dict(id="move", title="Another state", first=2, when=("summer", "trials", "end"), **{"if": lambda c: c.life["stuck"] >= 2 and c.age >= 18 and not c.team() and bool(c.weaker())},
+    dict(id="move", title="Another state", first=2, when=("summer", "trials", "end"), **{"if": lambda c: c.life["stuck"] >= 3 and c.age >= 19 and not c.team() and bool(c.weaker())},
          text=lambda c: f"{c.life['stuck']} seasons, and no place in the {c.state} squad. {c.weaker()} would take you: their side is weaker, and they need {'a batter' if _bats(c) else 'a bowler'}.",
          options=lambda c: [(f"Move to {c.weaker()}", "A better chance of a place, new people", {"move": c.weaker(), "trust": -4}, "A new room, a new dressing room, a new start."),
                             (f"Stay in {c.state}", "They know how much you want it", {"trust": 6, "work": .10}, "You stay, and train harder.")]),

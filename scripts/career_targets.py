@@ -66,7 +66,7 @@ def career(task) -> dict:
     skills = growth.BAT + growth.BOWL if growth.TYPES[kind].get("bowls") else growth.BAT
     pts = {k: 10 for k in rng.sample(skills, 2)}
     rec = growth.create("A B", kind, points=pts, strength=rng.choice(list(growth.STRENGTHS)), seed=seed)
-    squad, obs, out = rows(rng.choice(states)), {}, {"kind": kind, "ceiling": rec["ceiling"]}
+    squad, stuck, obs, out = rows(rng.choice(states)), 0, {}, {"kind": kind, "ceiling": rec["ceiling"]}
     inn, ipl, best = False, False, 0.0
     for age in range(16, 36):
         growth.grow(rec, age, 1 / 3, 1.0, pace=PC.PACE[pace])
@@ -74,6 +74,12 @@ def career(task) -> dict:
         p = growth.seen(rec, age, obs, real)
         me = {"id": "me", "group": PC.group_of(p), "value": sum(value_parts(p, "t20", base))}
         inn = PC.PlayerCareer.good_enough(squad + [me], me, inn)
+        stuck = 0 if inn else stuck + 1
+        if stuck > 3 and age >= 19:            # another state may want him (engine/life.py "move")
+            for s in rng.sample(states, PC.LOOKING):
+                if PC.PlayerCareer.good_enough(rows(s) + [me], me, entry=PC.MOVE_ENTRY):
+                    squad, inn, stuck = rows(s), True, 0
+                    break
         if inn:
             out.setdefault("state", age)
         n = BALLS["district"] + (BALLS["state"] if inn else BALLS["u19"] if age <= 19 else 0) + (BALLS["ipl"] if ipl else 0)

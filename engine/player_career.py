@@ -46,8 +46,10 @@ FRIEND_UP = 41               # the friend goes to the state side at this level
 U19_AGE = 19                 # plays Under-19 cricket up to this age
 IPL_AGE = 19                 # or a state debut
 INDIA_AGE, PACE_BOWLERS = 37, 3  # the oldest man India picks; the fast bowlers a squad has at least
-STATE_ENTRY = 0.4            # to get into a squad he must be thought better than this share of its men of his kind
+STATE_ENTRY = 0.5            # to get into a squad he must be thought better than this share of its men of his kind
 SHORTLIST, NOTICED = 0.35, 60 # see shortlisted()
+LOOKING = 2                  # states a year that would take a man from outside who has no place at home
+MOVE_ENTRY = 0.9             # and he must be better than this share of its men of his kind: it has its own youngsters
 ONE_DAY = (2, 8)            # the one-day trophy: groups, and states in each
 SIDE_OF = {"state": "state", "oneday": "state", "ipl": "ipl", "odis": "india", "odiwc": "india", "series": "india", "worldcup": "india"}
 LEAD = {"state": (21, 18, 68), "ipl": (24, 35, 72), "india": (25, 40, 75)}     # captain: from this age, matches, trust
@@ -303,12 +305,12 @@ class PlayerCareer:
         return sorted(out, key=lambda r: -r["value"])
 
     @staticmethod
-    def good_enough(rows: list[dict], mine: dict, already: bool = False) -> bool:
+    def good_enough(rows: list[dict], mine: dict, already: bool = False, entry: float | None = None) -> bool:
         """Is he worth a place in this squad: better than its weakest men of his kind (to stay: about as good)."""
         v = sorted(r["value"] for r in rows if r["group"] == mine["group"] and r["id"] != ME)
         if not v:
             return mine["value"] > -7
-        return mine["value"] >= v[0] - 0.3 if already else mine["value"] > v[int(len(v) * STATE_ENTRY)]
+        return mine["value"] >= v[0] - 0.3 if already else mine["value"] > v[int(len(v) * (STATE_ENTRY if entry is None else entry))]
 
     def card(self) -> dict | None:
         """The selection card: his place among the men of his kind in the side he plays for or hopes for next."""
@@ -994,13 +996,14 @@ class PlayerCareer:
             for s in self.world.franchises:
                 rows = self.rows([p for p in self.world.squads[s] if p != ME])
                 top = [r["value"] for r in rows][:13]
-                self._st.append((s, sum(top) / max(1, len(top)), self.good_enough([*rows, me], me)))
+                self._st.append((s, sum(top) / max(1, len(top)), self.good_enough([*rows, me], me, entry=MOVE_ENTRY)))
         return self._st
 
     def weaker(self) -> str | None:
-        """The best of the weaker states that would have him."""
+        """The best of the weaker states that would have him, of the few that look for a man from outside this year."""
         mine = next(v for s, v, _ in self._states() if s == self.state)
-        got = [(v, s) for s, v, ok in self._states() if ok and v < mine and s != self.state]
+        look = self._rng("looking", self.year).sample(sorted(self.world.franchises), LOOKING)
+        got = [(v, s) for s, v, ok in self._states() if ok and v < mine and s != self.state and s in look]
         return max(got)[1] if got else None
 
     def stronger(self) -> str | None:
