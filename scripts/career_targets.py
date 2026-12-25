@@ -45,7 +45,7 @@ def make_world() -> None:
     for _ in range(YEARS):
         y = c.year
         while c.year == y:
-            c.play({}, matches=None) if c.todo()["kind"] == "comp" else c.answer()
+            c.play({}, matches=None) if c.todo()["kind"] == "comp" else c.answer({"choice": 0})
     w = c.world
     val = lambda pid: (lambda p: (PC.group_of(p), c.value(p)))(w.seen_player(pid))
     CACHE.parent.mkdir(exist_ok=True)
@@ -84,7 +84,7 @@ def career(task) -> dict:
             obs[s] = belief._add(obs.get(s), r)
         growth.grow(rec, age, 2 / 3, 1.0, pace=PC.PACE[pace])
         kinds = sorted((v for g, v in indians if g == me["group"]), reverse=True)
-        ipl = (age >= 19 or "state" in out) and me["value"] > kinds[int(len(kinds) * (.88 if ipl else .78))]
+        ipl = (age >= 19 or "state" in out) and me["value"] > kinds[int(len(kinds) * (.88 if ipl else 1 - PC.SHORTLIST))]
         if ipl:
             out.setdefault("ipl", age)
             places = {"wk": 2, "bat": 5, "ar": 3, "bowl": 5}[me["group"]]
@@ -105,7 +105,7 @@ def full(task) -> dict:
         if c.todo()["kind"] == "comp":
             c.play({}, matches=None)
         else:
-            c.answer()
+            c.answer({"choice": 0} if c.todo()["kind"] == "event" else {"goal": 0})
     out = {"kind": kind, "ceiling": c.me["ceiling"], "best": round(growth.overall(c.me), 1)}
     for a, b in (("state", "state_squad"), ("ipl", "ipl"), ("india", "india")):
         if b in c.flags:

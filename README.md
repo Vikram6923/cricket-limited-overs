@@ -167,6 +167,11 @@ on a phone too. Modes:
   ahead and what would help most. Doing what the captain asks earns trust, whatever comes of it. How he grows, how good
   the made-up district and Under-19 sides are, and how many careers reach each level are assumptions
   (`engine/growth.py`, `engine/pathway.py`, `engine/player_career.py`; `scripts/career_targets.py` measures the last).
+  Around the cricket there is a small life (`engine/life.py`): a few decisions each season out of 32, each with a
+  cost and an effect, none twice within two seasons; injuries; goals from the coach and one of your own; a friend and
+  a rival who are players of the same world; and money for a coach, a physio or a bat maker. From 26 he can retire
+  (at the latest at 41, or when nobody has a place for him): one page then rates the career and shows its place in the
+  records, and another player can start in the same world the year after. `tests/test_life.py` checks all this.
   The plan is in [`docs/player_career_plan.md`](docs/player_career_plan.md).
 - **Captain a team (every mode except Team Builder):** pick one side and make its calls in its matches while the computer
   plays everything else: the toss, the XI in batting order with the keeper (and the 5 Impact substitutes), the
@@ -940,6 +945,7 @@ engine/            match engine (library)
   belief.py        what teams believe a player is worth before a season (his record up to then), apart from his rating
   state_career.py  state career: a Mushtaq Ali Trophy state over many seasons (Elite, Plate, no auction)
   growth.py        made players: skills, ratings from skills, growth with age, what teams believe of them
+  life.py          the life around it: decisions, injuries, goals, people, money
   player_career.py a career as one player inside a state career: the year, selection, trust, auction, India
   pathway.py       made-up district and Under-19 sides
   ipl_link.py      the IPL played by the computer alongside a state career, sharing its players

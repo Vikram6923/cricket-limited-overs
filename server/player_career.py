@@ -148,9 +148,10 @@ def api_pc_new():
         later = bool(d.get("skip")) and any(h["reached_state"] for h in players_list())
         rec = created_record(d, seed, **({"start": 42} if later else {}))
         c = PC.PlayerCareer(rec, str(d.get("state") or ""), seed=seed, pace=d.get("pace") or "normal", age=19 if later else PC.START_AGE,
-                            at_state=later)
+                            at_state=later,
+                            world=load_player(str(d["world"])).next_world() if d.get("world") else None)
         c.rec["look"] = look_of(d)
-    except (ValueError, TypeError) as e:
+    except (ValueError, TypeError, FileNotFoundError) as e:
         return jsonify(error=str(e) or "Could not start the career."), 400
     c.todo()
     pid = _safe(f"player-{time.strftime('%Y%m%d-%H%M%S')}-{secrets.token_hex(2)}")
@@ -173,6 +174,24 @@ def api_pc_answer():
         _to_first(d["id"], c)
         save_player(d["id"], c)
     return _pc_reply(d["id"], c, did=did)
+
+
+@app.post("/api/pc/staff")
+def api_pc_staff():
+    """Takes somebody on for money (engine/life.py STAFF), or lets him go."""
+    d = request.get_json(force=True) or {}
+    with LOCK:
+        if career_running(d.get("id")):
+            return jsonify(error=SEASON_ON), 409
+        c = _pc_get(d.get("id"))
+        try:
+            if c.over:
+                raise ValueError("His career is over.")
+            PC.life.staff(c, str(d.get("who")))
+        except ValueError as e:
+            return jsonify(error=str(e)), 400
+        save_player(d["id"], c)
+    return _pc_reply(d["id"], c)
 
 
 @app.post("/api/pc/play")

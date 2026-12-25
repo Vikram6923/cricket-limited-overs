@@ -34,7 +34,8 @@ async function pcDrawList(list) {
 }
 
 /* ───────────── a new career ───────────── */
-async function pcNew() {
+async function pcNew(world) {
+  PCR.world = typeof world === 'string' ? world : null;           // a retired player's world, to start again in
   showView('v-pcnew');
   $('pn-msg').textContent = '';
   try { await mkOpts(); PCR.opts = await api('/api/pc'); } catch (e) { $('pn-msg').textContent = e.message; return; }
@@ -43,6 +44,7 @@ async function pcNew() {
   fillSelect($('pn-pace'), PCR.opts.paces.map(p => ({v: p.id, t: p.label})), true);
   if (!pcNew.set) { $('pn-pace').value = 'normal'; $('pn-state').value = 'Kerala'; pcNew.set = true; }
   $('pn-skip-box').hidden = !PCR.opts.skip;
+  $('pn-world').hidden = !PCR.world;
 }
 /* fn() with a word on what is happening when it takes more than a moment */
 async function pcWait(words, fn) {
@@ -55,7 +57,7 @@ async function pcStart() {
   $('pn-msg').textContent = ''; $('pn-go').disabled = true;
   try {
     const d = await pcWait('Setting up the states and the IPL', () => api('/api/pc/new', {...PCR.form.value(), state: $('pn-state').value,
-      pace: $('pn-pace').value, skip: $('pn-skip').checked && PCR.opts.skip}));
+      pace: $('pn-pace').value, skip: $('pn-skip').checked && PCR.opts.skip, world: PCR.world}));
     PCR.form = null; pcShow(d);
   } catch (e) { $('pn-msg').textContent = e.message; }
   $('pn-go').disabled = false;
@@ -81,11 +83,18 @@ const pcStep = k => (PC_WHAT[k] || [])[0] || PCR.s.comps[k] || {trials: 'State t
 function pcTodo(last) {
   const s = PCR.s, t = s.todo, el = $('pc-todo');
   const lastHtml = last ? pcLast(last) : '';
-  if (t.kind === 'train') {
+  const said = PCR.did && PCR.did.said ? `<div class="pc-said">${esc(PCR.did.said)}</div>` : '';
+  if (t.kind === 'event') {
+    el.innerHTML = `${lastHtml}${said}<div class="kicker">${esc(pcStep(t.step))}</div><h3>${esc(t.title)}</h3><p class="pc-say">${esc(t.text)}</p>
+      <div class="pc-opts">${t.options.map((o, i) => `<button class="pc-opt" data-o="${i}"><b>${esc(o.label)}</b><span>${esc(o.hint)}</span></button>`).join('')}</div>`;
+    el.querySelectorAll('[data-o]').forEach(b => b.onclick = () => pcAnswer({choice: +b.dataset.o}));
+  } else if (t.kind === 'train') {
     const [h, p] = PC_WHAT[t.step];
-    el.innerHTML = `${lastHtml}<h3>${h}</h3><p class="muted">${p}</p>
+    el.innerHTML = `${lastHtml}${said}<h3>${h}</h3><p class="muted">${p}</p>
       <div class="mk-types pc-focus" role="radiogroup" aria-label="Work on">${s.training.focus.map(f => `<button type="button" role="radio" data-f="${f.id}">${esc(f.label)}</button>`).join('')}</div>
       <div class="mk-types pc-effort" role="radiogroup" aria-label="How hard">${s.training.effort.map(f => `<button type="button" role="radio" data-e="${f.id}">${esc(f.label)}</button>`).join('')}</div>
+      ${t.goals ? `<div class="fg"><label for="pc-goal">Your goal this season</label><select id="pc-goal"><option value="">None</option>${t.goals.map((g, i) => `<option value="${i}">${esc(g.text)}${g.hard > 1 ? ' (hard)' : ''}</option>`).join('')}</select>
+        <div class="hint" style="margin:4px 0 0">The coach's goal for you: ${esc(t.coach_goal.text[0].toLowerCase() + t.coach_goal.text.slice(1))}. Goals reached bring trust; hard ones twice as much.</div></div>` : ''}
       <button class="btn go" id="pc-go">Train</button>`;
     if (!s.training.focus.some(f => f.id === PCR.focus)) PCR.focus = s.training.focus[0].id;
     const draw = () => el.querySelectorAll('[data-f],[data-e]').forEach(b => {
@@ -95,13 +104,15 @@ function pcTodo(last) {
     el.querySelectorAll('[data-f]').forEach(b => b.onclick = () => { PCR.focus = b.dataset.f; draw(); });
     el.querySelectorAll('[data-e]').forEach(b => b.onclick = () => { PCR.effort = b.dataset.e; draw(); });
     draw();
-    $('pc-go').onclick = () => pcAnswer({focus: PCR.focus, effort: PCR.effort});
+    $('pc-go').onclick = () => pcAnswer({focus: PCR.focus, effort: PCR.effort, goal: $('pc-goal') && $('pc-goal').value !== '' ? +$('pc-goal').value : null});
   } else if (t.kind === 'comp') {
     const n = t.next;
-    el.innerHTML = lastHtml + (t.team
+    const j = s.life.injury;
+    el.innerHTML = lastHtml + said + (t.team
       ? `<div class="kicker">${esc(t.label)}${n && n.stage ? ' · ' + esc(n.stage) : ''}</div>
         <h3 class="pc-vs">${badge(t.team)} ${esc(dn(t.team))} <span class="muted">v</span> ${n ? `${badge(n.opp)} ${esc(dn(n.opp))}` : 'the first opponent'}</h3>
-        <div class="pc-act"><button class="btn go" data-how="play">▶ Play the match</button><button class="btn sec" data-how="sim">Simulate the match</button>
+        ${j ? `<p class="pc-hurt">Injured: ${esc(j.what)}. Out for about ${j.left} more match${j.left === 1 ? '' : 'es'}.</p>` : ''}
+        <div class="pc-act">${j ? '<button class="btn go" data-how="sim">Watch this one from the side</button>' : '<button class="btn go" data-how="play">▶ Play the match</button><button class="btn sec" data-how="sim">Simulate the match</button>'}
           <button class="btn sec quiet" data-how="rest">Simulate the rest</button></div>
         <p class="muted small">You bat and bowl for him; the captain picks the side. If you are left out, the match goes on without you.</p>`
       : `<h3>${esc(t.label)}</h3><p class="muted">You are not in it this year. It is played without you.</p>
@@ -109,17 +120,31 @@ function pcTodo(last) {
     el.querySelectorAll('[data-how]').forEach(b => b.onclick = () => pcPlay(b.dataset.how));
   } else if (t.kind === 'info') {
     const r = t.report;
-    el.innerHTML = `${lastHtml}<h3>${esc(r.title)}</h3>${t.step === 'auction' ? '<div id="pc-lot"></div>' : ''}<p class="pc-say" id="pc-say">${esc(r.text)}</p>
-      ${t.step === 'end' ? pcReview(r) : ''}<button class="btn go" id="pc-go">${t.step === 'end' ? 'Next season' : 'Go on'}</button>`;
+    el.innerHTML = `${lastHtml}${said}<h3>${esc(r.title)}</h3>${t.step === 'auction' ? '<div id="pc-lot"></div>' : ''}<p class="pc-say" id="pc-say">${esc(r.text)}</p>
+      ${t.step === 'end' ? pcReview(r) : ''}<div class="pc-act"><button class="btn go" id="pc-go">${r.must_stop ? 'End his career' : t.step === 'end' ? 'Next season' : 'Go on'}</button>
+      ${r.may_stop && !r.must_stop ? '<button class="btn sec quiet" id="pc-stop">Retire</button>' : ''}</div>`;
+    if ($('pc-stop')) $('pc-stop').onclick = () => { if (confirm(`End ${s.name}'s career now? He cannot come back.`)) pcAnswer({retire: true}); };
     $('pc-go').onclick = () => pcAnswer({});
     if (t.step === 'auction' && r.lot) pcLot(r);
-  } else el.innerHTML = `${lastHtml}<h3>His career is over</h3>`;
+  } else pcOver(el);
+}
+/* the career in one page */
+function pcOver(el) {
+  const o = PCR.s.over, list = (rows, f) => rows.length ? `<ol class="pc-best">${rows.map(r => `<li><b>${esc(f(r))}</b> <span class="muted">v ${esc(dn(r.opp))}, ${esc(PCR.s.comps[r.c])} ${esc(r.s)}</span></li>`).join('')}</ol>` : '<p class="muted">None.</p>';
+  el.innerHTML = `<div class="kicker">Retired at ${o.age}, ${esc(o.season)}</div><h3 class="pc-words">${esc(o.words)}</h3>
+    <p><b>${o.rating}</b> out of 100 <span class="muted">· best level ${Math.round(o.peak || 0)} · ${o.cups} title${o.cups === 1 ? '' : 's'} · earned ${crore(o.earned)}</span></p>
+    ${Object.keys(o.ranks).length ? `<div class="pc-ranks">${Object.entries(o.ranks).map(([k, [n, v]]) => `<div><b>${nth(n)}</b><span>${esc(k)}<br><span class="muted">${v} in all</span></span></div>`).join('')}</div>` : ''}
+    <h4>Best innings</h4>${list(o.best_bat, r => r.bat.map(b => b[0] + (b[2] ? '' : '*') + ' (' + b[1] + ')').join(', '))}
+    ${o.best_bowl.length ? `<h4>Best bowling</h4>${list(o.best_bowl, r => r.bowl.map(b => b[0] + '/' + b[1]).join(', '))}` : ''}
+    <div class="pc-act"><button class="btn go" id="pc-again">A new player in the same world</button><button class="btn sec" id="pc-fresh">A new career</button></div>
+    <p class="muted small">In the same world the seasons go on from here: its players, squads and records stay, and he is in the books.</p>`;
+  $('pc-again').onclick = () => pcNew(PCR.id); $('pc-fresh').onclick = () => pcNew();
 }
 /* the match just played */
 function pcLast(r) {
   return `<div class="pc-last ${pcHow(r)}"><div class="kicker">${esc(PCR.s.comps[r.c])} · v ${esc(dn(r.opp))}</div>
     <b class="pc-fig">${esc(pcLine(r))}</b><span>${esc(dnText(r.text, [r.team, r.opp]))}${r.pom ? ' · <b>Player of the match</b>' : ''}</span>
-    ${r.in ? `<span class="muted small">Captain's trust ${r.trust > 0 ? '+' : ''}${r.trust}</span>` : '<span class="muted small">The captain preferred others. The selection card says who is ahead.</span>'}
+    ${r.in ? `<span class="muted small">Captain's trust ${r.trust > 0 ? '+' : ''}${r.trust}</span>` : r.hurt ? `<span class="muted small">Out with ${esc(r.hurt)}.</span>` : '<span class="muted small">The captain preferred others. The selection card says who is ahead.</span>'}
     <button class="lnk" onclick="pcCard('${esc(r.c)}',${+r.no})">Full scorecard</button></div>`;
 }
 /* auction night: his lot, bid by bid */
@@ -143,7 +168,8 @@ function pcLot(r) {
 }
 function pcReview(r) {
   const rows = Object.entries(r.totals);
-  return (rows.length ? `<div class="tblwrap"><table class="pc-t">${pcTotalsHead}${rows.map(([k, x]) => pcTotalsRow(PCR.s.comps[k], x)).join('')}</table></div>` : '')
+  const goals = (r.goals || []).map(g => `<li class="${g.ok ? 'ok' : ''}">${g.ok ? '✓' : '✗'} ${esc(g.text)} <span class="muted">(${g.value})</span></li>`).join('');
+  return (goals ? `<ul class="pc-goals">${goals}</ul>` : '') + (rows.length ? `<div class="tblwrap"><table class="pc-t">${pcTotalsHead}${rows.map(([k, x]) => pcTotalsRow(PCR.s.comps[k], x)).join('')}</table></div>` : '')
     + `<p class="muted small">Level ${r.level}. The coaches think he can become: ${esc(r.ceiling)}.</p>`;
 }
 const pcTotalsHead = '<tr><th></th><th>M</th><th>Runs</th><th>Avg</th><th>SR</th><th>HS</th><th>50/100</th><th>Wkts</th><th>Econ</th><th>Best</th></tr>';
@@ -166,6 +192,15 @@ function pcSide() {
   $('pc-sel').style.display = c ? '' : 'none';
   $('pc-skills').innerHTML = `<h3>What he can do</h3>${s.skills.map(k => `<div class="pc-bar"><span>${esc(k.label)}</span><i class="mk-bar"><i style="width:${k.v}%"></i></i><b>${Math.round(k.v)}${grew[k.id] >= .5 ? `<em>+${Math.round(grew[k.id])}</em>` : ''}</b></div>`).join('')}
     <p class="muted small">Coaches: ${esc(s.ceiling)}.</p>`;
+  const L = s.life;
+  $('pc-life').style.display = s.over ? 'none' : '';
+  $('pc-life').innerHTML = `${L.goals.length ? `<h3>Goals</h3><ul class="pc-goals">${L.goals.map(g => `<li class="${g.ok ? 'ok' : ''}">${esc(g.text)} <span class="muted">(${g.ok ? "reached" : g.value + " of " + g.n}${g.by === 'coach' ? ", the coach's" : ''})</span></li>`).join('')}</ul>` : ''}
+    <h3>People</h3><ul class="pc-people">${L.people.map(p => `<li><span class="muted">${p.who}</span> ${esc(p.name)}${p.where ? ` <span class="muted small">${esc(dn(p.where))}</span>` : ''}</li>`).join('')}</ul>
+    <h3>Money: ${crore(L.money)}</h3>${L.staff.map(x => `<div class="pc-staff"><span><b>${esc(x.label)}</b><small>${esc(x.what)} ${crore(x.price)} a year.</small></span>
+      <button class="btn sec sm" data-w="${x.id}" ${x.can ? '' : 'disabled'}>${x.on ? 'Let go' : 'Take on'}</button></div>`).join('')}`;
+  $('pc-life').querySelectorAll('[data-w]').forEach(b => b.onclick = async () => {
+    try { pcShow(await api('/api/pc/staff', {id: PCR.id, who: b.dataset.w})); } catch (e) { toast(e.message, true); }
+  });
 }
 /* below: this competition, his figures, his story */
 function pcBook() {
@@ -221,7 +256,7 @@ async function pcDone(st) {
   pcShow(d, mine[mine.length - 1]);
 }
 function initPlayerCareer() {
-  $('pc-new').onclick = pcNew; $('pn-go').onclick = pcStart;
+  $('pc-new').onclick = () => pcNew(); $('pn-go').onclick = pcStart;
   $('pn-back').onclick = $('pc-back').onclick = () => navTo('careers');
   $('pn-look').onclick = () => makerLook(PCR.form, 'v-pcnew', $('pn-state').value);
   pcDrawList();

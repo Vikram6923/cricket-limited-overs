@@ -28,13 +28,18 @@ def again(c):
     return PC.PlayerCareer.from_json(json.loads(json.dumps(c.to_json())))
 
 
+def to_matches(c):
+    """Trains and decides (the first answer) until there is a match to play."""
+    while c.todo()["kind"] != "comp":
+        c.answer({"choice": 0})
+    return c
+
+
 def resume() -> str:
     """Stopped and loaded after every match = played in one go; a card kept without its career is counted once."""
-    a = make()
-    a.answer()
+    a = to_matches(make())
     a.play({}, matches=None)
-    b, cards, n, over = make(), {}, 0, False
-    b.answer()
+    b, cards, n, over = to_matches(make()), {}, 0, False
     while not over:
         b, cards = again(b), {int(k): v for k, v in json.loads(json.dumps(cards)).items()}
         if n == 2:                             # the program stopped after the card was written, before the career was
@@ -61,9 +66,9 @@ def seasons(task) -> tuple:
     benched = 0
     while c.world.year < 2027:
         t = c.todo()
-        assert t["kind"] in ("train", "info", "comp"), t
+        assert t["kind"] in ("train", "info", "comp", "event"), t
         if t["kind"] != "comp":
-            c.answer({"effort": "normal"})
+            c.answer({"effort": "normal", "choice": 0})
             continue
         c.play({}, matches=None)
         benched += sum(h["of"] - h["m"] for h in c.history[-1:])
@@ -110,10 +115,22 @@ def web() -> str:
     code, d = post("/api/pc/new", {"name": "Arjun Test", "type": "opener", "state": "Kerala", "seed": "7", "points": {"power": 5}, "skip": True})
     assert code == 200 and d["state"]["age"] == 16, d           # no skipping before a career has got there
     pid = d["id"]
+    decided = 0
+    def decide(d):                              # answers the decisions that come up
+        nonlocal decided
+        while d["state"]["todo"]["kind"] == "event":
+            assert post("/api/pc/answer", {"id": pid, "choice": 99})[0] == 400
+            code, d = post("/api/pc/answer", {"id": pid, "choice": 0})
+            assert code == 200 and d["did"]["said"], d
+            decided += 1
+        return d
+    decide(d)
+    assert post("/api/pc/staff", {"id": pid, "who": "coach"})[0] == 400       # no money yet
     assert post("/api/pc/play", {"id": pid, "how": "sim"})[0] == 400          # training comes first
     assert post("/api/pc/answer", {"id": pid, "focus": "nonsense"})[0] == 400
     code, d = post("/api/pc/answer", {"id": pid, "focus": "power", "effort": "hard"})
-    assert code == 200 and d["state"]["todo"]["next"]["opp"], d
+    assert code == 200, d
+    assert decide(d)["state"]["todo"]["next"]["opp"], d
     asked, t0 = {}, time.time()
     for how in ("play", "sim", "rest"):
         assert post("/api/pc/play", {"id": pid, "how": how})[0] == 200

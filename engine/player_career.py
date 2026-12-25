@@ -16,10 +16,11 @@ ASSUMED (no data): the standards of the made-up cricket (engine/pathway.py), gro
 numbers in capitals here. tests/test_player_career.py and scripts/career_targets.py check what they lead to."""
 from __future__ import annotations
 
+import json
 import random
 import zlib
 
-from . import growth, pathway
+from . import growth, life, pathway
 from .captain import WICKET_VALUE
 from .career import FMT
 from .data import baseline, player as rated_player
@@ -36,8 +37,13 @@ COMP_LABEL = {"district": "District League", "u19": "State Under-19 T20 Cup", "s
 STANDARD = {"district": 27, "u19": 37, "state": 48, "u19wc": 50, "series": 76, "worldcup": 77, "ipl": 69}
 TRAIN = ("summer", "camp", "spring")
 START_AGE = 16
+STOP_AGE, LAST_AGE = 26, 41  # he may retire from this age; nobody plays on after this one
+FRIEND_UP = 41               # the friend goes to the state side at this level
 U19_AGE = 19                 # plays Under-19 cricket up to this age
 IPL_AGE = 19                 # or a state debut
+INDIA_AGE, PACE_BOWLERS = 37, 3  # the oldest man India picks; the fast bowlers a squad has at least
+STATE_ENTRY = 0.4            # to get into a squad he must be thought better than this share of its men of his kind
+SHORTLIST, NOTICED = 0.35, 60 # see shortlisted()
 CHANCE = 3                   # matches in a row a man given his chance gets
 FORM_N, FORM_MAX = 8, 1.5    # his last matches; the most they are worth, in runs a match
 TRUST_MAX = 0.6              # what full trust is worth, in runs a match
@@ -72,10 +78,10 @@ class Man(OneMan):
 
 class PlayerCareer:
     KEYS = ("version", "seed", "pace", "state", "club", "step", "event", "trust", "form", "owe", "log", "totals", "news",
-            "report", "work", "clubs", "u19", "picked", "history", "flags", "over", "name", "nation")
+            "report", "work", "clubs", "u19", "picked", "history", "flags", "over", "name", "nation", "life", "best")
 
     def __init__(self, me: dict, state: str, season: str | None = None, seed: int | None = None, pace: str = "normal",
-                 age: int = START_AGE, at_state: bool = False, _blank: bool = False):
+                 age: int = START_AGE, at_state: bool = False, world: StateCareer | None = None, _blank: bool = False):
         self._live = []
         if _blank:
             return
@@ -84,7 +90,7 @@ class PlayerCareer:
         if pace not in PACE:
             raise ValueError("Unknown pace.")
         self.pace = pace
-        self.world = StateCareer(season, seed=self.seed, ipl=True, name=me["name"])
+        self.world = world or StateCareer(season, seed=self.seed, ipl=True, name=me["name"])
         if state not in self.world.franchises:
             raise ValueError("Choose a state.")
         self.state, self.name, self.nation = state, me["name"], "India"
@@ -100,7 +106,9 @@ class PlayerCareer:
         self.step, self.event, self.trust, self.form, self.owe = 0, None, 50.0, [], 0
         self.log, self.totals, self.news, self.report, self.work = [], {}, [], None, 0.0
         self.u19, self.picked, self.history, self.flags, self.over = False, {}, [], {}, None
+        self.best = {"bat": [], "bowl": []}
         self.say(f"{self.name}, {age}, joins {self.club} in {self.state}.")
+        life.start(self)
         if at_state:                           # a later career may start with the state side
             self.world.squads[self.state][ME] = 0
             self.owe = CHANCE
@@ -184,7 +192,17 @@ class PlayerCareer:
         return p
 
     def owed(self) -> bool:
+        if self.life["injury"]:
+            return False
         return self.owe > 0 or bool(self.event and self.event["comp"] == "district")
+
+    def for_match(self):
+        """What the captain has for his next match: him as judged, or, while he is injured, nobody worth a place."""
+        p = self.judged()
+        if self.life["injury"]:
+            p.bat = {ph: {**m, "runs": m["runs"] * 0.2, "wkt": m["wkt"] * 6} for ph, m in p.bat.items()}
+            p.bowl = {ph: {**m, "runs": m["runs"] * 4, "wkt": m["wkt"] * 0.2} for ph, m in p.bowl.items()}
+        return p
 
     def rows(self, ids_or_players: list) -> list[dict]:
         """Men of a squad as the selectors see them: [{id, name, group, value}], the best first."""
@@ -202,7 +220,7 @@ class PlayerCareer:
         v = sorted(r["value"] for r in rows if r["group"] == mine["group"] and r["id"] != ME)
         if not v:
             return mine["value"] > -7
-        return mine["value"] >= v[0] - 0.7 if already else mine["value"] > v[1 if len(v) >= 4 else 0]
+        return mine["value"] >= v[0] - 0.3 if already else mine["value"] > v[int(len(v) * STATE_ENTRY)]
 
     def card(self) -> dict | None:
         """The selection card: his place among the men of his kind in the side he plays for or hopes for next."""
@@ -286,12 +304,17 @@ class PlayerCareer:
         while not self.applies(self.key()):
             self._next()
         k = self.key()
+        if self.life.get("at") != [self.year, k]:       # a new part of the year: he heals, and something may come up
+            self.life["at"] = [self.year, k]
+            life.new_step(self, k)
+        if self.life["event"]:
+            return {"step": k, "kind": "event", **life.view(self)}
         if k in COMPS:
             if self.event is None:
                 self._open(k)
             return {"step": k, "kind": "comp", **{x: self.event[x] for x in ("comp", "label", "team", "played", "total")}}
         if k in TRAIN:
-            return {"step": k, "kind": "train"}
+            return {"step": k, "kind": "train", **({"goals": life.own_goals(self), "coach_goal": life.coach_goal(self)} if k == "summer" else {})}
         if self.report is None:
             self.report = {"trials": self._trials, "auction": self._auction, "end": self._end}[k]()
         return {"step": k, "kind": "info", "report": self.report}
@@ -306,10 +329,17 @@ class PlayerCareer:
     def answer(self, a: dict | None = None) -> dict:
         """The person's answer to a step that is not a competition; returns what it did."""
         a, t = a or {}, self.todo()
+        if t["kind"] == "event":
+            return {"said": life.answer(self, a.get("choice"))}
         if t["kind"] == "train":
+            if t["step"] == "summer":
+                life.set_goals(self, a.get("goal"))
             out = self._train(a.get("focus") or "all", a.get("effort") or "normal")
         elif t["kind"] == "info":
             out = {}
+            if t["step"] == "end" and (self.must_stop() or (a.get("retire") and self.may_stop())):
+                self.retire()
+                return out
         else:
             raise ValueError("There are matches to play first.")
         self._next()
@@ -320,7 +350,9 @@ class PlayerCareer:
         if focus not in growth.FOCUS or effort not in growth.EFFORT:
             raise ValueError("Unknown training.")
         before = growth.overall(self.me)
-        d = growth.grow(self.me, self.age, 1 / len(TRAIN), 0.75 + min(0.5, self.work), focus, effort, PACE[self.pace])
+        self.flags["peak"] = round(max(before, self.flags.get("peak", 0)), 1)
+        d = growth.grow(self.me, self.age, 1 / len(TRAIN), 0.75 + min(0.5, self.work), focus, effort, PACE[self.pace] * life.growth_factor(self))
+        self.life["risk"] = round(self.life["risk"] * {"easy": 0.85, "normal": 1.0, "hard": 1.2}[effort], 3)
         self.work = 0.0
         return {"grew": d, "level": [round(before, 1), round(growth.overall(self.me), 1)]}
 
@@ -358,17 +390,31 @@ class PlayerCareer:
     def eligible(self) -> bool:
         return self.age >= IPL_AGE or bool(self.totals.get("state", {}).get("m"))
 
+    def shortlisted(self) -> bool:
+        """Is his name read out: he is in the IPL already, did well at the Trophy (the state career's own rule), or is
+        thought to be better than SHORTLIST of the Indians of his kind who are in the IPL."""
+        if not self.eligible():
+            return False
+        if self.team() or ME in self.world._noticed()[:NOTICED]:
+            return True
+        w, me = self.world, self.rows([ME])[0]
+        ids = [p for t in self.ipl.franchises for p in self.ipl.squads[t] if not w.players[p]["overseas"]]
+        vals = sorted(r["value"] for r in self.rows(ids) if r["group"] == me["group"])
+        return bool(vals) and me["value"] > vals[int(len(vals) * SHORTLIST)]
+
     def _auction(self) -> dict:
         """December: the IPL's auction, with his name in it once he is old enough."""
         c, before = self.ipl, self.team()
         if c.phase != "advance":
             self.flags.setdefault("ipl_news", [])
             return {"title": f"IPL {c.season_label}", "text": "The squads for this IPL are already full. The next auction is in a year.", "lot": None}
-        put = (ME,) if self.eligible() else ()
+        put = (ME,) if self.shortlisted() else ()
         price = c.squads[before].get(ME) if before else None
         self.flags["ipl_news"] = self.world.ipl_auction(put, ME)
         now, lot = self.team(), c.watched
         paid = c.squads[now].get(ME) if now else None
+        if now:
+            life.pay(self, paid, "contract")
         out = {"title": f"IPL {c.season_label} auction", "lot": lot, "team": now, "price": paid, "before": before, "was_price": price,
                "kind": c.auction_kind, "news": self.flags["ipl_news"]}
         if now and lot and lot.get("leader"):
@@ -378,6 +424,8 @@ class PlayerCareer:
                 self.say(f"{before} let you go; {now} paid {money(paid)}.", True)
         elif now:
             out["text"] = f"{now} keep you at {money(paid)}."
+        elif not put and self.eligible():
+            out["text"] = "You put your name in, but no team asked for it to be read out. They want to see more of you first."
         elif not put:
             out["text"] = f"You can put your name in from the age of {IPL_AGE}, or once you have played for {self.state}."
         elif before:
@@ -390,21 +438,30 @@ class PlayerCareer:
         return out
 
     # ---------------------------------------------------------------- India
-    def indians(self, n: int = 45) -> list[dict]:
-        """The Indians the national selectors look at, the best first: everybody in the IPL, or capped."""
+    def indians(self) -> list[dict]:
+        """The Indians the national selectors look at, the best first: of everybody in the IPL, or capped, the best of
+        each kind (never only the best forty: they could all be batters)."""
         w = self.world
         ids = {p for t in self.ipl.franchises for p in self.ipl.squads[t]} | {p for p, r in w.players.items() if r["cap_year"] is not None}
-        ids = [p for p in ids if w.players[p]["retired"] is None and w.players[p]["nation"] == "India" and not w.players[p]["overseas"]]
+        ids = [p for p in ids if w.players[p]["retired"] is None and w.players[p]["nation"] == "India" and not w.players[p]["overseas"]
+               and w.age(p) <= INDIA_AGE]
         rows = [r for r in self.rows(sorted(set(ids) | ({ME} if self.team() or self.in_state() else set())))]
-        return rows[:n]
+        most, out = {"wk": 6, "bat": 14, "ar": 10, "bowl": 16}, []
+        for r in rows:
+            if most[r["group"]] or r["id"] == ME:
+                most[r["group"]] = max(0, most[r["group"]] - 1)
+                out.append(r)
+        return out
 
     def india(self) -> list[dict]:
         """India's squad of 15 for the winter: the best XI, then cover for each kind."""
         rows = self.indians()
         xi = {p.id for p in choose([r["p"] for r in rows], FMT, self._base()) or [r["p"] for r in rows[:11]]}
         squad = [r for r in rows if r["id"] in xi]
-        for g in ("wk", "bat", "bowl", "bowl"):
-            r = next((r for r in rows if r["group"] == g and r not in squad), None) or next(r for r in rows if r not in squad)
+        fast = lambda r: r["group"] == "bowl" and r["p"].bowl_type != "spin"
+        short = sum(map(fast, squad)) < PACE_BOWLERS          # the squad always has its fast bowlers
+        for ok in (lambda r: r["group"] == "wk", lambda r: r["group"] == "bat", fast, fast if short else lambda r: r["group"] == "bowl"):
+            r = next((r for r in rows if ok(r) and r not in squad), None) or next(r for r in rows if r not in squad)
             squad.append(r)
         return squad
 
@@ -446,7 +503,7 @@ class PlayerCareer:
         return p
 
     def _mark(self, p) -> None:
-        p.seen_as = self.judged()
+        p.seen_as = self.for_match()
         self._live.append(p)
 
     def _open(self, k: str) -> None:
@@ -607,6 +664,10 @@ class PlayerCareer:
                "won": won, "text": card["result"]["text"], "in": played}
         ev["mine"].append(row)
         if not played:
+            if self.life["injury"]:
+                row["hurt"] = self.life["injury"]["what"]
+                life.heal(self, 1)
+                self._refresh()
             return False
         m = his_match(card, ME)
         row.update(bat=[[x["runs"], x["balls"], int(bool(x["out"])), x["fours"], x["sixes"]] for x in m["bat"]],
@@ -621,11 +682,20 @@ class PlayerCareer:
         row["trust"] = round(growth.clamp(ways * 1.5 + (0.5 if won else 0) + (1 if row["mark"] > 8 else -0.5 if row["mark"] < -8 else 0), -4, 5), 1)
         self.trust = round(growth.clamp(self.trust + row["trust"] - (self.trust - 50) * 0.02, 0, 100), 1)
         self.work += 0.045 * growth.clamp(1 + (STANDARD[k] - growth.overall(self.me)) / 30, 0.4, 1.6)
-        for p in self._live:                   # the selectors saw it too
-            p.seen_as = self.judged()
+        life.after_match(self, row)
+        self._refresh()                        # the selectors saw it too
         self.log.append(row)
         del self.log[:-600]
+        if k != "district":
+            for side, worth in (("bat", lambda x: (max((b[0] for b in x["bat"]), default=0),)),
+                                ("bowl", lambda x: max(((b[0], -b[1]) for b in x["bowl"]), default=(0, 0)))):
+                if row[side]:
+                    self.best[side] = sorted([*self.best[side], row], key=worth, reverse=True)[:5]
         return True
+
+    def _refresh(self) -> None:
+        for p in self._live:
+            p.seen_as = self.for_match()
 
     @staticmethod
     def _followed(told: list[dict], m: dict) -> int:
@@ -712,6 +782,20 @@ class PlayerCareer:
         self._next()
         self.todo()
 
+    def _life(self) -> dict:
+        L, w = self.life, self.world
+        people = [{"who": "Coach", "name": L["coach"]}, {"who": "Captain", "name": L["captain"]}]
+        for k, who in (("friend", "Friend"), ("rival", "Rival")):
+            x = L[k]
+            if x:
+                p = w.players.get(x["id"])
+                lvl = "retired" if p and p["retired"] is not None else (self.ipl._team_of(x["id"]) or w._team_of(x["id"]) or "") if p else self.club
+                people.append({"who": who, "name": x["name"], "where": lvl})
+        goals = [{**g, "value": life.progress(self, g)[0], "ok": life.progress(self, g)[1]} for g in L["goals"]]
+        return {"money": L["money"], "earned": L["earned"], "injury": L["injury"], "goals": goals, "people": people, "said": L["said"],
+                "staff": [{"id": k, "label": a, "price": n, "what": t, "on": k in L["staff"], "can": k in L["staff"] or L["money"] >= n}
+                          for k, (a, n, t) in life.STAFF.items()]}
+
     def _mark_scale(self, k: str) -> tuple:
         """What a man of his level makes of a match at this level: runs, against an ordinary man of it."""
         p = self.world.engine_player(ME)
@@ -737,11 +821,12 @@ class PlayerCareer:
     # ---------------------------------------------------------------- a year ends
     def _end(self) -> dict:
         """The season in review."""
-        s = self.world.season_label
+        s, goals = self.world.season_label, life.settle(self)
         rows = {k.split("|")[0]: v for k, v in self.totals.items() if k.endswith("|" + s)}
         return {"title": f"The {s} season", "age": self.age, "totals": rows, "level": round(growth.overall(self.me), 1),
                 "ceiling": growth.ceiling_words(self.me, self.age), "comps": [h for h in self.history if h["season"] == s],
-                "text": "The season is over."}
+                "goals": goals, "money": self.life["money"], "may_stop": self.may_stop(), "must_stop": self.must_stop(),
+                "text": "Nobody has a place for you any more. It is time to stop." if self.must_stop() else "The season is over."}
 
     def _new_year(self) -> None:
         w = self.world
@@ -753,8 +838,121 @@ class PlayerCareer:
         w.advance()
         left = pathway.district_year(self.clubs, self._rng("clubs", self.year), self._names(self.state), self.year,
                                      tuple(x for x in (self.flags.get("friend", {}).get("id"),) if x))
+        friend = next((m for m in self.clubs[self.club] if m["id"] == self.life["friend"]["id"]), None)
+        if friend and growth.overall(friend) >= FRIEND_UP:     # he goes up too, when he is good enough
+            left = [friend] + left
+            self.clubs[self.club].remove(friend)
+            self.clubs[self.club].append(pathway.man(self._rng("friend", self.year), friend["type"], self._names(self.state), set(),
+                                                     28, 17, self.year, f"df-{self.year}"))
         self._joined(left)
         self.picked, self.u19, self.work = {}, False, min(self.work, 0.2)
+        life.new_year(self)
+
+    def friend_state(self) -> str:
+        return self.world._team_of(self.life["friend"]["id"]) or self.state
+
+    # ---------------------------------------------------------------- another state
+    def _states(self) -> list[tuple[str, float, bool]]:
+        """The other states: (name, how good its squad is thought to be, would he get a place in it)."""
+        if getattr(self, "_st_key", None) != (self.year, self.step, self.state):
+            self._st_key, self._st = (self.year, self.step, self.state), []
+            me = self.rows([ME])[0]
+            for s in self.world.franchises:
+                rows = self.rows([p for p in self.world.squads[s] if p != ME])
+                top = [r["value"] for r in rows][:13]
+                self._st.append((s, sum(top) / max(1, len(top)), self.good_enough([*rows, me], me)))
+        return self._st
+
+    def weaker(self) -> str | None:
+        """The best of the weaker states that would have him."""
+        mine = next(v for s, v, _ in self._states() if s == self.state)
+        got = [(v, s) for s, v, ok in self._states() if ok and v < mine and s != self.state]
+        return max(got)[1] if got else None
+
+    def stronger(self) -> str | None:
+        mine = next(v for s, v, _ in self._states() if s == self.state)
+        got = [(v, s) for s, v, ok in self._states() if ok and v > mine + 0.8 and s != self.state]
+        return min(got)[1] if got else None
+
+    def move(self, to: str) -> None:
+        was, w = self.state, self.world
+        inn = w.squads[was].pop(ME, None) is not None
+        self.state = to
+        if inn or next(ok for s, _, ok in self._states() if s == to):
+            w.squads[to][ME] = 0
+            self.owe = CHANCE
+            self.mark("state_squad", f"Picked in the {to} squad for the first time.")
+        self.clubs = pathway.district(self._rng("district", to, self.year), self._names(to), self.year)
+        for i, m in enumerate(m for men in self.clubs.values() for m in men):
+            m["id"] = f"dm{self.year}-{i:03d}"
+        self.club = self._rng("club", to, self.year).choice(list(self.clubs))
+        self.life["rival"], self.life["stuck"], self.life["captain"] = None, 0, self._rng("captain", to).choice(life.CAPTAINS)
+        life.pick_people(self)
+        self.trust = min(self.trust, 55.0)
+        self.say(f"Moves from {was} to {to}.", True)
+
+    def scouted(self, balls: int) -> None:
+        """Selectors watch him: a record of this many balls at what he really is."""
+        from . import belief
+        main = growth.TYPES[self.me["type"]]["main"]
+        got = belief.outside_obs(self.world.engine_player(ME), {s: balls for s in main}, self._base(), self._rng("scout", self.year, self.step))
+        for side, row in got.items():
+            self.rec["obs"][side] = belief._add(self.rec["obs"].get(side), row)
+
+    # ---------------------------------------------------------------- the end
+    def may_stop(self) -> bool:
+        return self.age >= STOP_AGE
+
+    def must_stop(self) -> bool:
+        """Nobody picks him any more, or he is simply too old."""
+        return self.age >= LAST_AGE or (self.age >= 33 and self.life["stuck"] >= 2 and not self.in_state() and not self.team())
+
+    def retire(self) -> None:
+        w = self.world
+        self.say(f"{self.name} retires at {self.age}.", True)
+        rec = self.record()
+        for squads in (w.squads, self.ipl.squads):
+            for sq in squads.values():
+                sq.pop(ME, None)
+        self.ipl.free.pop(ME, None)
+        self.rec["retired"], self.rec["left"] = self.year, "retired"
+        self.over = {"age": self.age, "season": w.season_label, **rec}
+
+    def next_world(self) -> StateCareer:
+        """This world a year on, for another player to start in. He stays in its books under another id."""
+        if not self.over:
+            raise ValueError("His career is not over yet.")
+        n = 1 + sum(p.startswith("was-me-") for p in self.world.players)
+        text = json.dumps(self.world.to_json()).replace(f'"{ME}"', f'"was-me-{n}"')
+        w = StateCareer.from_json(json.loads(text))
+        w.advance()
+        return w
+
+    def record(self) -> dict:
+        """The career in one page: its best, its place in the books, and a rating of it."""
+        t = self.totals
+        big = {k: t[k] for k in COMPS if k in t}
+        inns = [(r["bat"][0][0], not r["bat"][0][2], r) for r in self.best["bat"]]
+        ranks = {}
+        for name, c in ((self.state, self.world), ("IPL", self.ipl)):
+            rows = [(pid, x) for pid, x in c.stats.items()]
+            mine = c.stats.get(ME)
+            if mine:
+                for k in ("runs", "wkts"):
+                    if mine[k]:
+                        ranks[f"{COMP_LABEL['state'] if name != 'IPL' else 'IPL'} {'runs' if k == 'runs' else 'wickets'}"] = \
+                            [1 + sum(x[k] > mine[k] for _, x in rows), mine[k]]
+        g = lambda k, f: t.get(k, {}).get(f, 0)
+        cups = sum(bool(h.get("won")) for h in self.history)
+        pts = {"state": min(12, 0.15 * g("state", "m")), "ipl": min(28, 0.2 * g("ipl", "m")), "india": min(30, 0.45 * (g("series", "m") + g("worldcup", "m"))),
+               "best": max(0, min(20, (self.flags.get("peak", 30) - 45) * 0.45)), "cups": min(10, 2.0 * cups)}
+        n = round(sum(pts.values()))
+        words = next(w for at, w in ((85, "One of the greats"), (65, "A star of his time"), (45, "A fine career"), (28, "An IPL cricketer"),
+                                     (12, "A good state cricketer"), (4, "He played for his state"), (0, "A district cricketer, and proud of it")) if n >= at)
+        return {"rating": n, "words": words, "points": {k: round(v, 1) for k, v in pts.items()}, "ranks": ranks, "cups": cups,
+                "best_bat": [r for _, _, r in inns][:5], "best_bowl": self.best["bowl"][:5], "firsts": [
+                    {"season": x["season"], "age": x["age"], "text": x["text"]} for x in self.news if x.get("big")],
+                "peak": self.flags.get("peak"), "earned": self.life["earned"], "totals": big}
 
     def _joined(self, men: list[dict]) -> None:
         """District men good enough for better cricket go to the state's squad, as anybody would."""
@@ -785,7 +983,7 @@ class PlayerCareer:
                 "todo": t, "card": self.card() if not self.over else None, "trust": round(self.trust), "form": self.log[-FORM_N:],
                 "form_runs": round(self.form_runs(), 1), "news": self.news[-40:][::-1], "totals": real, "seasons":
                 {k: v for k, v in self.totals.items() if "|" in k}, "log": self.log[-60:][::-1], "history": self.history[::-1],
-                "comps": COMP_LABEL, "pace": self.pace, "over": self.over, "steps": [k for k in STEPS],
+                "life": self._life(), "comps": COMP_LABEL, "pace": self.pace, "over": self.over, "steps": [k for k in STEPS],
                 "training": {"focus": [{"id": k, "label": v} for k, v in growth.FOCUS_LABEL.items()
                                        if kinds.get("bowls") or k not in ("bowling", "death", "new_ball")],
                              "effort": [{"id": "easy", "label": "Take it easy"}, {"id": "normal", "label": "Normal"}, {"id": "hard", "label": "Work hard"}]},
