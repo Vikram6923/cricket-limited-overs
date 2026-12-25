@@ -1349,7 +1349,7 @@ const B3BODY = (() => {
       // the brows and lashes lie on the skin: drawn a little towards the eye so the skin does not cover them
       brow: new T.MeshStandardMaterial({map: tx.brow || null, roughness: 0.9, transparent: true, depthWrite: false, side: T.DoubleSide, forceSinglePass: true, visible: !!tx.brow, ...ONSKIN}),
       lash: new T.MeshStandardMaterial({map: tx.lash || null, roughness: 0.9, transparent: true, depthWrite: false, side: T.DoubleSide, forceSinglePass: true, visible: !!tx.lash, ...ONSKIN}),
-    }, tx.shoe ? {shoe: new T.MeshStandardMaterial({map: tx.shoe, color: 0xdcdcdc, roughness: 0.85})} : {});
+    }, tx.shoe ? {shoe: new T.MeshStandardMaterial({map: tx.shoe, color: 0xb2b2b2, roughness: 0.9})} : {});
     const h = hair.getHexString();
     // the hair's edge is smoothed by the antialiasing's samples (alpha to coverage), not cut off hard
     if (!HAIRS.has(h)) HAIRS.set(h, new T.MeshStandardMaterial({map: tx.hair || null, color: hair, roughness: 0.7, alphaTest: 0.2, alphaToCoverage: true, side: T.DoubleSide}));

@@ -559,7 +559,7 @@ const BAT3D = (() => {
     const bc = L && L.hair ? '#' + new T.Color(L.hair).multiplyScalar(0.8).getHexString() : '#17120e';
     const skin = beard ? paintMat(skin0, BEARD_FS, {kAccent: {value: new T.Color(bc)}, kText: {value: new T.Color(beard, 0, 0)}, kTex: {value: null}},
       'beard|' + skin0.uuid + beard + bc) : skin0;
-    const cloth = mat(shirt), legs = mat(opt.legs || shirt), shoe = mat('#dcdcda', {roughness: 0.85});
+    const cloth = mat(shirt), legs = mat(opt.legs || shirt), shoe = mat('#b2b2af', {roughness: 0.9});
     const put = (parent, gm, m, x, y, z) => { const o = new T.Mesh(gm, m); o.position.set(x, y, z); o.castShadow = true; parent.add(o); return o; };
     // the body (b3body.js: dress), coloured for the kit; the shaped figure's own parts only without it
     // trousers in the team's colour a shade darker than the shirt, so the kit does not read as one piece
@@ -2143,12 +2143,15 @@ const BAT3D = (() => {
     // a hat's brim is thinner than a cell: its top and its underside are gathered apart
     const up = g.name === 'hat' ? g.attributes.normal : null;
     const p = g.attributes.position.array, idx = g.index.array, cells = new Map(), n = mould ? 0 : idx.length;
-    const remap = new Uint16Array(p.length / 3), out = [], seen = new Set();
+    const remap = new Uint16Array(p.length / 3), keys = new Float64Array(p.length / 3), out = [], seen = new Set();
+    // a point with no direction can't stand for its neighbours: they would be drawn unlit, pure white or black
+    const nor = g.attributes.normal?.array, bare = i => nor && !nor[3*i] && !nor[3*i+1] && !nor[3*i+2];
     for (let i = 0; n && i < remap.length; i++) {
       const key = Math.round(p[3*i]/step) + 512*Math.round(p[3*i+1]/step) + 262144*Math.round(p[3*i+2]/step) + (up && up.getY(i) < 0 ? 0.5 : 0);
-      if (!cells.has(key)) cells.set(key, i);
-      remap[i] = cells.get(key);
+      if (!cells.has(key) || bare(cells.get(key)) && !bare(i)) cells.set(key, i);
+      keys[i] = key;
     }
+    for (let i = 0; n && i < remap.length; i++) remap[i] = cells.get(keys[i]);
     for (let i = 0; i < n; i += 3) {
       const a = remap[idx[i]], b = remap[idx[i+1]], c = remap[idx[i+2]];
       if (a === b || b === c || a === c) continue;

@@ -16,10 +16,30 @@ const B3PRO = (() => {
       geo.setAttribute('color',new T.BufferAttribute(rgb,3));
       geo.setIndex(new T.BufferAttribute(new Uint16Array(buf,base+p.i,p.t*3),1));
       geo.computeVertexNormals();
+      faceOut(geo);
       if (name==='uniform'||name==='gloves') geo.userData.nb = new Uint16Array(buf,base+p.bind,p.n);
       parts[name] = geo;
     }
     return {parts,h,base};
+  }
+
+  /* A point used only by a triangle of no area (the hub of each round stud and disc) gets no direction. Nothing shows
+     it on the full kit, but the lighter one for the middle distance (bat3d.js: reducedGear) may keep that point for
+     its neighbours: the disc on a helmet and the soles of the boots then had no light worked out, and shone pure white
+     with a glow round them on some graphics cards (black on others). It takes the direction of the nearest point. */
+  function faceOut(geo) {
+    const p=geo.attributes.position.array, n=geo.attributes.normal.array;
+    const lost=i=>!(n[i]*n[i]+n[i+1]*n[i+1]+n[i+2]*n[i+2]>1e-6), bare=[];
+    for(let i=0;i<n.length;i+=3) if(lost(i)) bare.push(i);
+    const found=bare.map(i=>{
+      let best=Infinity, at=-1;
+      for(let j=0;j<n.length;j+=3){
+        const d=(p[i]-p[j])**2+(p[i+1]-p[j+1])**2+(p[i+2]-p[j+2])**2;
+        if(d<best && !lost(j)){ best=d; at=j; }
+      }
+      return at<0 ? [0,1,0] : [n[at],n[at+1],n[at+2]];
+    });
+    bare.forEach((i,k)=>n.set(found[k],i));
   }
 
   // Combine per role at load time to keep the same draw count. Indices and
@@ -67,7 +87,7 @@ const B3PRO = (() => {
       const uniform=combine(T,parts.uniform,collar);
       // White leather, not a white light: under the floodlights pure white shoes burned out and glowed.
       const at=uniform.attributes.position, tone=uniform.attributes.color.array;
-      for(let i=0;i<at.count;i++) if(at.getY(i)<.13) for(let k=3*i;k<3*i+3;k++) tone[k]*=.72;
+      for(let i=0;i<at.count;i++) if(at.getY(i)<.13) for(let k=3*i;k<3*i+3;k++) tone[k]*=.45;
       const striker=combine(T,uniform,extra.gloves);
       const helmet=combine(T,parts.helmet,extra.helmet);
       Object.assign(parts,{uniform,striker,helmet,pad:extra.pad});
