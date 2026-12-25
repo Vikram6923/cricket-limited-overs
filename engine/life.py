@@ -14,7 +14,7 @@ from . import growth
 GAP = 3                          # seasons before the same decision can come again: never within two
 CHANCE = 0.72                    # that a step of the year brings a decision, if one fits
 MOST = 9                         # a season
-FEES = {"district": 0.02, "u19": 0.1, "state": 0.5, "oneday": 0.6, "ranji": 2.4, "u19wc": 0.5, "odis": 6.0, "odiwc": 6.0, "tests": 15.0, "series": 3.0, "worldcup": 3.0, "ipl": 7.5}    # lakh a match
+FEES = {"district": 0.02, "u19": 0.1, "state": 0.5, "oneday": 0.6, "ranji": 2.4, "u19wc": 0.5, "odis": 6.0, "odiwc": 6.0, "tests": 15.0, "series": 3.0, "worldcup": 3.0, "ipl": 7.5, "abroad": 0.0}    # lakh a match
 STAFF = {"coach": ("A personal coach", 6, "He improves 8% faster."), "physio": ("A physio", 4, "A third fewer injuries."),
          "bats": ("A bat maker", 2, "The middle of the bat is a little bigger: 2 points of power while you pay him.")}
 BATS = 2
@@ -43,6 +43,8 @@ def pick_people(c) -> None:
         men = sorted(c.clubs[c.club], key=lambda m: (abs(m["born"] - c.rec["born"]), -growth.overall(m)))
         L["friend"] = {"id": men[0]["id"], "name": men[0]["name"]}
         c.flags["friend"] = L["friend"]
+    if c.abroad:                               # new team-mates every few months
+        return
     r = L["rival"]
     gone = r and (w.players[r["id"]]["retired"] is not None or r["id"] not in w.squads[c.state])
     if not r or gone:
@@ -157,7 +159,7 @@ def new_year(c) -> None:
 
 def _where(c) -> str:
     """Where he will certainly play this season."""
-    return "ipl" if c.team() else "state" if c.in_state() else "district"
+    return "abroad" if c.abroad else "ipl" if c.team() else "state" if c.in_state() else "district"
 
 
 def goal_options(c) -> list[dict]:
@@ -165,7 +167,7 @@ def goal_options(c) -> list[dict]:
     bats = "bat" in growth.TYPES[c.me["type"]]["main"]
     bowls = growth.TYPES[c.me["type"]].get("bowls", 0) >= 1.5
     k = _where(c)
-    name = {"ipl": "the IPL", "state": "the Mushtaq Ali Trophy", "district": "the district league"}[k]
+    name = {"abroad": "the leagues abroad", "ipl": "the IPL", "state": "the Mushtaq Ali Trophy", "district": "the district league"}[k]
     out = []
     was = [v for key, v in c.totals.items() if key.startswith(k + "|")][-1:]
     m = was[0]["m"] if was else 7
@@ -181,6 +183,8 @@ def goal_options(c) -> list[dict]:
         out += [{"id": "wkts", "k": k, "n": n, "text": f"Take {n} wickets in {name}", "hard": 1},
                 {"id": "wkts", "k": k, "n": round(n * 1.45), "text": f"Take {round(n * 1.45)} wickets in {name}", "hard": 2}]
     out.append({"id": "trust", "k": k, "n": 65, "text": "Win the captain's trust: 65 or more at the end of the season", "hard": 1})
+    if c.abroad:
+        return out
     if not c.in_state():
         out.append({"id": "state", "k": k, "n": 1, "text": f"Get into the {c.state} squad", "hard": 2})
     elif not c.team() and c.ipl.phase == "advance" and c.eligible():       # an auction is coming
@@ -317,7 +321,7 @@ def _friend_near(c):
 
 
 ALWAYS = lambda c: True                                                                    # noqa: E731
-TRAINING, QUIET, BEFORE = ("summer", "camp", "spring"), ("trials", "auction", "end"), ("district", "state", "ipl", "u19", "oneday", "ranji", "odis", "odiwc", "tests", "series", "worldcup")
+TRAINING, QUIET, BEFORE = ("summer", "camp", "spring"), ("trials", "auction", "end"), ("district", "state", "ipl", "u19", "oneday", "ranji", "odis", "odiwc", "tests", "series", "worldcup", "away_summer", "away_autumn", "away_winter")
 
 # id, title, when (steps), if, text, options: (label, hint, effect, what came of it)
 EVENTS = [
@@ -386,7 +390,7 @@ EVENTS = [
          text=lambda c: "The board brings in a running test. You are close to the line.",
          options=lambda c: [("Train for it alone", "Fitness, but no cricket", {"skill": {"fitness": 6.0}, "boost": .95}, "You pass with a little to spare."),
                             ("Hope for the best", "You train cricket as usual", [(.55, {"trust": 1}, "You pass, just."), (.45, {"trust": -6}, "You fail it, and have to do it again in front of everybody.")], "")]),
-    dict(id="move", title="Another state", first=2, when=("summer", "trials", "end"), **{"if": lambda c: c.life["stuck"] >= 3 and c.age >= 19 and not c.team() and bool(c.weaker())},
+    dict(id="move", title="Another state", first=2, when=("summer", "trials", "end"), **{"if": lambda c: not c.abroad and c.life["stuck"] >= 3 and c.age >= 19 and not c.team() and bool(c.weaker())},
          text=lambda c: f"{c.life['stuck']} seasons, and no place in the {c.state} squad. {c.weaker()} would take you: their side is weaker, and they need {'a batter' if _bats(c) else 'a bowler'}.",
          options=lambda c: [(f"Move to {c.weaker()}", "A better chance of a place, new people", {"move": c.weaker(), "trust": -4}, "A new room, a new dressing room, a new start."),
                             (f"Stay in {c.state}", "They know how much you want it", {"trust": 6, "work": .10}, "You stay, and train harder.")]),
@@ -419,7 +423,7 @@ EVENTS = [
          text=lambda c: "Six weeks of hotels. Some of the others go out in the evenings, some stay in.",
          options=lambda c: [("Join in", "You get to know the side", {"trust": 4, "risk": 1.12}, "You know everybody's stories now."),
                             ("Stay in", "Sleep", {"risk": .85, "trust": -1}, "You read three books.")]),
-    dict(id="video", title="The analyst", when=("state", "oneday", "ranji", "ipl", "odis", "tests", "series", "worldcup"), **{"if": lambda c: c.in_state() or bool(c.team())},
+    dict(id="video", title="The analyst", when=BEFORE[1:], **{"if": lambda c: c.in_state() or bool(c.team()) or c.abroad},
          text=lambda c: "The analyst has found something the other sides have found too: a weakness.",
          options=lambda c: [("Work on it now", "Uncomfortable, but it helps", {"skill": {"bat_powerplay": 1.2, "bowl_powerplay": 1.2}, "form": -2.0}, "Twenty clips of you getting it wrong. Then twenty of you getting it right."),
                             ("After the season", "Do not think too much now", {"form": 3.0}, "You will look at it later.")]),

@@ -174,6 +174,55 @@ def long_game() -> str:
     return f"long game: {m['ranji']} Ranji matches, {m['tests']} Tests, {c.totals['ranji']['runs']} runs"
 
 
+def leagues_abroad() -> str:
+    """An old hand leaves for the leagues abroad: he is one of a side's overseas men, never more than it may have, his
+    pay is counted once, India's seasons go on without him, and he cannot come back."""
+    from engine import abroad
+    c = make("fast", 3, start=80, ceiling=85, age=31, at_state=True)
+    assert not abroad.may_go(c)                     # nobody has heard of him
+    c.scouted(4000)
+    c.totals.update(state={"m": 40}, ipl={"m": 80})        # selectors count experience
+    c.ipl.squads[c.ipl.franchises[0]][PC.ME] = 200
+    c.step = PC.STEPS.index("end")
+    while c.todo()["kind"] == "event":
+        c.answer({"choice": 1})
+    assert c.todo()["report"]["may_go"]
+    c.answer({"abroad": True})
+    assert c.abroad and not c.in_state() and not c.team() and not c.eligible(), c.team()
+    legs, paid, where = {}, 0, set()
+    while c.key() != "end":
+        t = c.todo()
+        if t["kind"] != "comp":
+            c.answer({"choice": 0})
+            continue
+        if t["comp"] != "abroad":
+            assert t["team"] is None, t
+            c.play({}, matches=None)
+            continue
+        d = dict(abroad.deal(c))
+        where.add(d["league"])
+        paid += d["pay"]
+        cards, done = {}, False
+        while not done:
+            done = c.play(cards)
+            c = again(c)
+        legs[d["league"]] = sum(PC.ME in {p["id"] for p in x["xi"][d["team"]]} for x in cards.values() if d["team"] in x["teams"])
+        side = next(s for s in abroad.sides()[d["league"]] if s["name"] == d["team"])
+        away = (set(side["overseas"]) - {d["out"]}) | {PC.ME}
+        for x in cards.values():
+            if d["team"] in x["teams"]:
+                xi = {p["id"] for p in x["xi"][d["team"]]}
+                assert len(xi & away) <= side["max_overseas"] and d["out"] not in xi
+    assert legs and sum(legs.values()) == c.totals["abroad"]["m"] >= 15, (legs, c.totals.get("abroad"))
+    assert c.life["earned"] >= paid > 0 and {"state", "ipl"} <= {h["comp"] for h in c.history if not h["team"]}
+    year = c.year
+    while c.year == year:
+        c.answer({"choice": 0})
+    assert c.life["stuck"] == 0 and c.abroad and PC.ME not in {p for s in c.world.squads.values() for p in s}
+    json.dumps(c.view())
+    return f"abroad: {legs}, paid {paid} lakh"
+
+
 def web() -> str:
     import web_ui
     web_ui.LOCAL.root = Path(tempfile.mkdtemp())
@@ -233,7 +282,7 @@ def web() -> str:
 
 def main() -> None:
     with ProcessPoolExecutor(5) as ex:
-        jobs = [ex.submit(resume), ex.submit(web), ex.submit(one_day), ex.submit(long_game)]
+        jobs = [ex.submit(resume), ex.submit(web), ex.submit(one_day), ex.submit(long_game), ex.submit(leagues_abroad)]
         got = [ex.submit(seasons, t) for t in ((74, 1), (74, 2), (30, 3))]
         cost = [ex.submit(prices, k) for k in (0, 2)]
         for j in jobs:

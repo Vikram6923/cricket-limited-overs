@@ -176,6 +176,10 @@ on a phone too. Modes:
   Test squad of its own. Ratings in the long game are estimated in the same way.
   A man with enough matches, trust and a certain place can be asked to captain his state, his IPL side or India: then
   the toss, the XI, the order and the bowlers are his too, and he is judged by results.
+  From 30, at the end of a season, a man the leagues abroad want can leave Indian cricket for them (Indians who still
+  play at home may not play there): then up to three leagues a year, of MLC, LPL, CPL, SA20, ILT20, BBL and BPL, may
+  sign him as an overseas player, and his state, the IPL and India go on without him (`engine/abroad.py`; the sides
+  are those of each league's last season in the data and do not age).
   Around the cricket there is a small life (`engine/life.py`): a few decisions each season out of 32, each with a
   cost and an effect, none twice within two seasons; injuries; goals from the coach and one of your own; a friend and
   a rival who are players of the same world; and money for a coach, a physio or a bat maker. From 26 he can retire
@@ -955,6 +959,7 @@ engine/            match engine (library)
   state_career.py  state career: a Mushtaq Ali Trophy state over many seasons (Elite, Plate, no auction)
   growth.py        made players: skills, ratings from skills, growth with age, what teams believe of them
   life.py          the life around it: decisions, injuries, goals, people, money
+  abroad.py        the leagues abroad in a career as one player: who signs him, for which side
   player_career.py a career as one player inside a state career: the year, selection, trust, auction, India
   pathway.py       made-up district and Under-19 sides
   ipl_link.py      the IPL played by the computer alongside a state career, sharing its players

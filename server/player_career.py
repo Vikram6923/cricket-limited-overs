@@ -47,7 +47,7 @@ def players_list(v: Visitor | None = None) -> list[dict]:
 
 
 def _cards_dir(pid: str, c: PC.PlayerCareer, v: Visitor | None = None) -> Path:
-    return _pc_dir(pid, v) / "cards" / f"{c.year}-{c.event['comp']}"
+    return _pc_dir(pid, v) / "cards" / f"{c.year}-{c.event.get('league', '')}{c.event['comp']}"
 
 
 def load_cards(d: Path) -> dict:
@@ -226,7 +226,7 @@ def api_pc_card():
     pid = request.args.get("id")
     _pc_get(pid)
     want, no = str(request.args.get("comp") or ""), int(request.args.get("no") or 0)
-    for d in (_pc_dir(pid) / "cards").glob(f"*-{_safe(want)}"):
+    for d in (_pc_dir(pid) / "cards").glob(f"*-*{_safe(want)}"):
         f = d / f"{no:04d}.json.gz"
         if f.exists():
             return jsonify(card=json.loads(gzip.decompress(f.read_bytes())))

@@ -20,7 +20,7 @@ import json
 import random
 import zlib
 
-from . import growth, life, pathway, test_selection, test_value
+from . import abroad, growth, life, pathway, test_selection, test_value
 from .captain import WICKET_VALUE
 from .career import FMT
 from .control import Controller
@@ -33,16 +33,16 @@ from .test_tournament import test_table
 from .tournament import play_series, play_tournament, points_table
 
 VERSION = 1
-STEPS = ("summer", "district", "trials", "u19", "camp", "state", "auction", "oneday", "ranji", "u19wc", "odis", "odiwc", "tests", "series",
-         "worldcup", "spring", "ipl", "end")
-COMPS = ("district", "u19", "state", "oneday", "ranji", "u19wc", "odis", "odiwc", "tests", "series", "worldcup", "ipl")
+STEPS = ("summer", "away_summer", "district", "trials", "away_autumn", "u19", "camp", "state", "auction", "oneday", "ranji", "u19wc", "odis", "odiwc", "tests", "series",
+         "worldcup", "away_winter", "spring", "ipl", "end")
+COMPS = ("district", "u19", "state", "oneday", "ranji", "u19wc", "odis", "odiwc", "tests", "series", "worldcup", "ipl", "abroad")
 FORMAT = {"oneday": "odi", "odis": "odi", "odiwc": "odi", "ranji": "test", "tests": "test"}      # the others are T20
 FOR_INDIA = ("odis", "odiwc", "tests", "series", "worldcup")
 SERIES = {"odis": 3, "tests": 3, "series": 5}                              # matches in a series
 COMP_LABEL = {"district": "District League", "u19": "State Under-19 T20 Cup", "state": "Mushtaq Ali Trophy",
               "u19wc": "Under-19 World Cup", "oneday": "Vijay Hazare Trophy", "ranji": "Ranji Trophy", "odis": "ODI series", "odiwc": "ODI World Cup",
-              "tests": "Test series", "series": "T20 series", "worldcup": "T20 World Cup", "ipl": "IPL"}
-STANDARD = {"district": 27, "u19": 37, "state": 48, "oneday": 48, "ranji": 48, "u19wc": 50, "odis": 76, "odiwc": 77, "tests": 76, "series": 76, "worldcup": 77, "ipl": 69}
+              "tests": "Test series", "series": "T20 series", "worldcup": "T20 World Cup", "ipl": "IPL", "abroad": "Leagues abroad"}
+STANDARD = {"district": 27, "u19": 37, "state": 48, "oneday": 48, "ranji": 48, "u19wc": 50, "odis": 76, "odiwc": 77, "tests": 76, "series": 76, "worldcup": 77, "ipl": 69, "abroad": 67}
 TRAIN = ("summer", "camp", "spring")
 START_AGE = 16
 STOP_AGE, LAST_AGE = 26, 41  # he may retire from this age; nobody plays on after this one
@@ -199,6 +199,11 @@ class PlayerCareer:
     def team(self) -> str | None:
         return self.ipl._team_of(ME) if self.ipl else None
 
+    @property
+    def abroad(self) -> bool:
+        """Has he left Indian cricket for the leagues abroad (engine/abroad.py)?"""
+        return "abroad" in self.flags
+
     def in_state(self) -> bool:
         return ME in self.world.squads[self.state]
 
@@ -351,10 +356,13 @@ class PlayerCareer:
         return {s: round((ref.get(s) or {}).get("seen_balls") or 0) for s in main}
 
     def _in_side(self, where: str) -> bool:
-        return where == self.team() or (where == self.state and self.in_state()) or where == self.club \
+        return self.abroad or where == self.team() or (where == self.state and self.in_state()) or where == self.club \
             or where in self.picked.get("sides", ())
 
     def _next_side(self) -> tuple[str, list]:
+        if self.abroad:
+            d = abroad.deal(self)
+            return (d["team"], [*abroad.squad(d), ME]) if d else ("", [])
         if self.team():
             return self.team(), list(self.ipl.squads[self.team()])
         if self.in_state() or self.age > U19_AGE or self.u19:
@@ -383,6 +391,10 @@ class PlayerCareer:
     def applies(self, k: str) -> bool:
         """Is there anything to do or see at this step?"""
         wc = (self.year + 1) % 2 == 0
+        if k in abroad.WINDOWS:
+            return self.abroad and self._select(k)
+        if self.abroad and k in ("district", "trials", "u19", "u19wc", *FOR_INDIA):
+            return False
         if k == "district":
             return not self.team() and not self.flags.get("no_district")
         if k == "u19":
@@ -422,7 +434,7 @@ class PlayerCareer:
             life.new_step(self, k)
         if self.life["event"]:
             return {"step": k, "kind": "event", **life.view(self)}
-        if k in COMPS:
+        if k in COMPS or k in abroad.WINDOWS:
             if self.event is None:
                 self._open(k)
             return {"step": k, "kind": "comp", **{x: self.event[x] for x in ("comp", "label", "team", "played", "total")}, "leads": self.leads_now()}
@@ -453,6 +465,8 @@ class PlayerCareer:
             if t["step"] == "end" and (self.must_stop() or (a.get("retire") and self.may_stop())):
                 self.retire()
                 return out
+            if t["step"] == "end" and a.get("abroad"):
+                abroad.go(self)
         else:
             raise ValueError("There are matches to play first.")
         self._next()
@@ -501,7 +515,7 @@ class PlayerCareer:
                          else f"No place this year. You are {pathway_nth(kind.index(mine) + 1)} of the {len(kind)} {ROLE_WORDS[mine['group']]} they looked at.")}
 
     def eligible(self) -> bool:
-        return self.age >= IPL_AGE or bool(self.totals.get("state", {}).get("m"))
+        return not self.abroad and (self.age >= IPL_AGE or bool(self.totals.get("state", {}).get("m")))
 
     def shortlisted(self) -> bool:
         """Is his name read out: he is in the IPL already, did well at the Trophy (the state career's own rule), or is
@@ -537,6 +551,8 @@ class PlayerCareer:
                 self.say(f"{before} let you go; {now} paid {money(paid)}.", True)
         elif now:
             out["text"] = f"{now} keep you at {money(paid)}."
+        elif self.abroad:
+            out["text"] = "The auction goes on without you: you have left Indian cricket."
         elif not put and self.eligible():
             out["text"] = "You put your name in, but no team asked for it to be read out. They want to see more of you first."
         elif not put:
@@ -557,7 +573,7 @@ class PlayerCareer:
         w = self.world
         ids = {p for t in self.ipl.franchises for p in self.ipl.squads[t]} | {p for p, r in w.players.items() if r["cap_year"] is not None}
         ids = [p for p in ids if w.players[p]["retired"] is None and w.players[p]["nation"] == "India" and not w.players[p]["overseas"]
-               and w.age(p) <= INDIA_AGE]
+               and w.age(p) <= INDIA_AGE and not (p == ME and self.abroad)]
         rows = [r for r in self.rows(sorted(set(ids) | ({ME} if self.team() or self.in_state() else set())), fmt)]
         most, out = {"wk": 6, "bat": 14, "ar": 10, "bowl": 16}, []
         for r in rows:
@@ -579,6 +595,8 @@ class PlayerCareer:
         return squad
 
     def _call_up(self, k: str) -> bool:
+        if k in abroad.WINDOWS:
+            return abroad.sign(self, k)
         if k == "u19wc":
             men = self.rows([*pathway.players(self._u19_men("India"), self.year), ME])
             ok = self.good_enough(men, next(r for r in men if r["id"] == ME))
@@ -633,7 +651,7 @@ class PlayerCareer:
     def _open(self, k: str) -> None:
         """A competition begins."""
         rng = self._rng("draw", self.year, k)
-        ev = {"comp": k, "played": 0, "seen": [], "team": None, "label": f"{COMP_LABEL[k]} {self.world.season_label}",
+        ev = {"comp": k, "played": 0, "seen": [], "team": None, "label": f"{COMP_LABEL.get(k, k)} {self.world.season_label}",
               "seed": zlib.crc32(f"{self.seed}|{k}|{self.year}".encode()), "mine": [], "next": None, "table": None}
         if k == "district":
             ev.update(team=self.club, total=29)
@@ -655,6 +673,8 @@ class PlayerCareer:
             ev.update(team=self.state, teams=self._one_day_teams("ranji", RANJI), total=RANJI * (RANJI - 1) // 2 + 3)
         elif k == "ipl":
             ev.update(team=self.team(), total=self.world.background_matches(), label=f"IPL {self.ipl.season_label}")
+        elif k in abroad.WINDOWS:
+            ev.update(abroad.event(self, self.picked[k]))
         elif k in SERIES:
             sides = pathway.TEST_SIDES if k == "tests" else pathway.T20_SIDES
             opp = sides[(self.year + 3 * (k == "odis") + self._rng("tour").randrange(len(sides))) % len(sides)]
@@ -704,6 +724,8 @@ class PlayerCareer:
             grounds = list(home_grounds()["India"])
             self._rng("grounds", self.year).shuffle(grounds)
             return play_tournament, {**intl, "teams": specs, "knockout": "semis", "venues": grounds, "match_kw": {"days": RANJI_DAYS}}
+        if k == "abroad":
+            return play_tournament, {**abroad.args(self, abroad.deal(self), self._me()), "seed": ev["seed"]}
         if k == "district":
             specs = []
             for club, men in self.clubs.items():
@@ -797,11 +819,16 @@ class PlayerCareer:
         return [{k: r[k] for k in ("team", "played", "won", "lost", "drawn", "points", "nrr") if k in r}
                 for r in make(rows, names)]
 
+    def _event_base(self) -> dict:
+        """The scoring of the cricket being played."""
+        d = abroad.deal(self)
+        return abroad.base(self, d) if d else self._base(FORMAT.get(self.event["comp"], FMT))
+
     def _mark_of(self, m: dict) -> float:
         """His match in runs against an ordinary man's at this level of cricket."""
         fmt = FORMAT.get(self.event["comp"], FMT)
         long = fmt == "test"
-        b = self._base(fmt)["all" if long else "middle"]
+        b = self._event_base()["all" if long else "middle"]
         dv = b["runs"] / b["wkt"] if long else WICKET_VALUE[fmt]
         v = 0.0
         for x in m["bat"]:
@@ -859,6 +886,7 @@ class PlayerCareer:
         fmt = FORMAT.get(self.event["comp"]) if self.event else None
         for p in self._live:
             p.seen_as = self.in_format(ME, fmt, True) if fmt else self.for_match()
+            p.overseas = p.seen_as.overseas = bool(self.event) and self.event["comp"] == "abroad"
 
     def _followed(self, told: list[dict], m: dict) -> int:
         """Did he do what his captain asked, whatever came of it? A count over what he was told."""
@@ -908,7 +936,7 @@ class PlayerCareer:
         firsts = {"state": f"State debut for {self.state}, {vs}.", "ipl": f"IPL debut for {row['team']}, {vs}.",
                   "series": f"India debut, {vs}.", "worldcup": f"World Cup debut, {vs}.",
                   "oneday": f"One-day debut for {self.state}, {vs}.", "odis": f"ODI debut, {vs}.",
-                  "ranji": f"Ranji Trophy debut for {self.state}, {vs}.", "tests": f"Test debut, {vs}.", "odiwc": f"ODI World Cup debut, {vs}."}
+                  "abroad": f"A first match abroad, for {row['team']}, {vs}.", "ranji": f"Ranji Trophy debut for {self.state}, {vs}.", "tests": f"Test debut, {vs}.", "odiwc": f"ODI World Cup debut, {vs}."}
         if k in firsts:
             self.mark(f"debut_{k}", firsts[k])
             if k in FOR_INDIA and self.rec["cap_year"] is None:
@@ -980,7 +1008,7 @@ class PlayerCareer:
         fn, args = self._args()
         for sp in args.get("teams") or [args["team_a"], args["team_b"]]:
             truth.update({p.id: p for p in sp["squad"]})
-        got = belief.league_obs(res["matches"], truth, self._base(FORMAT.get(self.event["comp"], FMT))).get(ME, {})
+        got = belief.league_obs(res["matches"], truth, self._event_base()).get(ME, {})
         obs = self.rec["obs"]
         for side, row in got.items():
             obs[side] = belief._add(obs.get(side), row)
@@ -992,7 +1020,7 @@ class PlayerCareer:
         rows = {k.split("|")[0]: v for k, v in self.totals.items() if k.endswith("|" + s)}
         return {"title": f"The {s} season", "age": self.age, "totals": rows, "level": round(growth.overall(self.me), 1),
                 "ceiling": growth.ceiling_words(self.me, self.age), "comps": [h for h in self.history if h["season"] == s],
-                "goals": goals, "money": self.life["money"], "may_stop": self.may_stop(), "must_stop": self.must_stop(),
+                "goals": goals, "money": self.life["money"], "may_stop": self.may_stop(), "may_go": abroad.may_go(self), "must_stop": self.must_stop(),
                 "text": "Nobody has a place for you any more. It is time to stop." if self.must_stop() else "The season is over."}
 
     def _new_year(self) -> None:
@@ -1114,7 +1142,7 @@ class PlayerCareer:
                             [1 + sum(x[k] > mine[k] for _, x in rows), mine[k]]
         g = lambda k, f: t.get(k, {}).get(f, 0)
         cups = sum(bool(h.get("won")) for h in self.history)
-        pts = {"state": min(12, 0.15 * (g("state", "m") + g("oneday", "m"))), "ipl": min(28, 0.2 * g("ipl", "m")), "india": min(30, 0.45 * sum(g(k, "m") for k in FOR_INDIA)),
+        pts = {"state": min(12, 0.15 * (g("state", "m") + g("oneday", "m"))), "ipl": min(28, 0.2 * g("ipl", "m") + 0.08 * g("abroad", "m")), "india": min(30, 0.45 * sum(g(k, "m") for k in FOR_INDIA)),
                "best": max(0, min(20, (self.flags.get("peak", 30) - 45) * 0.45)), "cups": min(10, 2.0 * cups)}
         n = round(sum(pts.values()))
         words = next(w for at, w in ((85, "One of the greats"), (65, "A star of his time"), (45, "A fine career"), (28, "An IPL cricketer"),
@@ -1153,7 +1181,8 @@ class PlayerCareer:
                 "todo": t, "card": self.card() if not self.over else None, "trust": round(self.trust), "form": self.log[-FORM_N:],
                 "form_runs": round(self.form_runs(), 1), "news": self.news[-40:][::-1], "totals": real, "seasons":
                 {k: v for k, v in self.totals.items() if "|" in k}, "log": self.log[-60:][::-1], "history": self.history[::-1],
-                "life": self._life(), "comps": COMP_LABEL, "pace": self.pace, "over": self.over, "steps": [k for k in STEPS],
+                "life": self._life(), "comps": COMP_LABEL, "pace": self.pace, "over": self.over, "abroad": self.abroad,
+                "steps": [k for k in STEPS if (k not in abroad.WINDOWS if not self.abroad else k in abroad.WINDOWS or k in (*TRAIN, "end"))],
                 "training": {"focus": [{"id": k, "label": v} for k, v in growth.FOCUS_LABEL.items()
                                        if kinds.get("bowls") or k not in ("bowling", "death", "new_ball")],
                              "effort": [{"id": "easy", "label": "Take it easy"}, {"id": "normal", "label": "Normal"}, {"id": "hard", "label": "Work hard"}]},

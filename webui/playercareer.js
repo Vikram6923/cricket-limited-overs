@@ -72,13 +72,13 @@ function pcShow(d, last) {
   showView('v-pc'); $('go-btn').disabled = false;
   const s = d.state;
   $('pc-head').innerHTML = `${avatar(s.name, s.team || s.state, 'lg')}<div><h2>${esc(s.name)}</h2>
-    <span class="muted">${s.age} · ${esc(s.type)} · ${esc([s.team && dn(s.team), s.in_state ? s.state : `${s.club}, ${s.state}`].filter(Boolean).join(' · '))}</span></div>
+    <span class="muted">${s.age} · ${esc(s.type)} · ${esc([s.team && dn(s.team), s.abroad ? `plays abroad, from ${s.state}` : s.in_state ? s.state : `${s.club}, ${s.state}`].filter(Boolean).join(' · '))}</span></div>
     <div class="pc-lvl"><b>${Math.round(s.level)}</b><span>level</span></div>`;
   $('pc-steps').innerHTML = s.over ? '' : `<span>${esc(s.season)}</span>` + s.steps.map((k, i) =>
     `<i class="${k === s.todo.step ? 'on' : i < s.steps.indexOf(s.todo.step) ? 'done' : ''}" title="${esc(pcStep(k))}"></i>`).join('') + `<span>${esc(pcStep(s.todo.step))}</span>`;
   pcTodo(last); pcSide(); pcBook();
 }
-const pcStep = k => (PC_WHAT[k] || [])[0] || PCR.s.comps[k] || {trials: 'State trials', auction: 'IPL auction', end: 'End of the season'}[k] || k;
+const pcStep = k => (PC_WHAT[k] || [])[0] || PCR.s.comps[k] || {trials: 'State trials', away_summer: 'Leagues abroad: summer', away_autumn: 'Leagues abroad: autumn', away_winter: 'Leagues abroad: winter', auction: 'IPL auction', end: 'End of the season'}[k] || k;
 
 function pcTodo(last) {
   const s = PCR.s, t = s.todo, el = $('pc-todo');
@@ -122,7 +122,8 @@ function pcTodo(last) {
     const r = t.report;
     el.innerHTML = `${lastHtml}${said}<h3>${esc(r.title)}</h3>${t.step === 'auction' ? '<div id="pc-lot"></div>' : ''}<p class="pc-say" id="pc-say">${esc(r.text)}</p>
       ${t.step === 'end' ? pcReview(r) : ''}<div class="pc-act"><button class="btn go" id="pc-go">${r.must_stop ? 'End his career' : t.step === 'end' ? 'Next season' : 'Go on'}</button>
-      ${r.may_stop && !r.must_stop ? '<button class="btn sec quiet" id="pc-stop">Retire</button>' : ''}</div>`;
+      ${r.may_go ? '<button class="btn sec" id="pc-abroad">Play abroad</button>' : ''}${r.may_stop && !r.must_stop ? '<button class="btn sec quiet" id="pc-stop">Retire</button>' : ''}</div>`;
+    if ($('pc-abroad')) $('pc-abroad').onclick = () => { if (confirm('Leave Indian cricket for the leagues abroad? You give up your state, the IPL and India, and cannot come back.')) pcAnswer({abroad: true}); };
     if ($('pc-stop')) $('pc-stop').onclick = () => { if (confirm(`End ${s.name}'s career now? He cannot come back.`)) pcAnswer({retire: true}); };
     $('pc-go').onclick = () => pcAnswer({});
     if (t.step === 'auction' && r.lot) pcLot(r);
