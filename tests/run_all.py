@@ -3,6 +3,11 @@
     python tests/run_all.py            # all of them, on most of this computer's cores (about a minute)
     python tests/run_all.py -j 1       # one at a time
     python tests/run_all.py engine tournament     # only tests/test_engine.py and tests/test_tournament.py
+    python tests/run_all.py --changed             # only what this branch's changes since origin/main can affect
+    python tests/run_all.py --changed HEAD        # ... what is not committed yet
+
+--changed is for the page (webui/), scripts, tests and documents: it finds the scripts that use them. A change to
+the engine, the server, the data or anything it does not know runs them all, as nearly every script plays matches.
 
 Each script is its own process (they patch engine functions and start servers, so they must not share one), and
 the longest ones start first, by their times in the last runs on this computer. As many run at once as there is free
@@ -13,14 +18,17 @@ printed in full.
 from __future__ import annotations
 
 import argparse
+import ast
 import contextlib
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
 import time
 from concurrent.futures import ThreadPoolExecutor
+from functools import lru_cache
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -89,6 +97,58 @@ def our_turn(wait: bool = True):
         yield
 
 
+@lru_cache(maxsize=None)
+def uses(path: Path) -> tuple[set[str], str]:
+    """(the modules a test script imports, its other strings joined: the files and programs it names). Its
+    docstrings are left out: they name documents it does not read."""
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    docs = {id(n.body[0].value) for n in ast.walk(tree)
+            if isinstance(n, (ast.Module, ast.ClassDef, ast.FunctionDef)) and n.body and isinstance(n.body[0], ast.Expr)}
+    mods, names = set(), []
+    for n in ast.walk(tree):
+        if isinstance(n, ast.Import):
+            mods |= {a.name for a in n.names}
+        elif isinstance(n, ast.ImportFrom) and n.module:
+            mods |= {n.module, *(f"{n.module}.{a.name}" for a in n.names)}
+        elif isinstance(n, ast.Constant) and isinstance(n.value, str) and id(n) not in docs:
+            names.append(n.value)
+    return mods, "\n".join(names)
+
+
+def affected(changed: list[str], files: list[Path]) -> list[Path]:
+    """The test scripts these changed files (paths from the project folder) can affect; all of them when in doubt."""
+    use = {f: uses(f) for f in files}
+    out: set[Path] = set()
+    for c in changed:
+        if re.fullmatch(r"tests/test_\w+\.py", c):
+            new = {f for f in files if f.name == Path(c).name}
+            while new:                              # and the scripts that import it, and those that import them
+                out |= new
+                new = {f for f in files for n in new if n.stem in use[f][0]} - out
+        elif re.match(r"webui/|(tests|scripts)/[^/]+\.(m?js|html)$", c):       # the page, and what checks it in node
+            out |= {f for f, (_, names) in use.items() if re.search(r"webui|\.(m?js|css|html)\b|\bnode\b|<\w+|^/$", names, re.M)}
+        elif re.match(r"scripts/", c):
+            out |= {f for f, (mods, names) in use.items()
+                    if "scripts" in names or Path(c).stem in names or any(Path(c).stem in m.split(".") for m in mods)}
+        elif re.match(r"docs/|[^/]+\.md$|LICENSE$", c):
+            out |= {f for f, (_, names) in use.items() if re.search(r"docs|\.md\b|LICENSE", names)}
+        else:
+            return files
+    return [f for f in files if f in out]
+
+
+def changed_since(base: str) -> list[str]:
+    """Files changed since this branch left base, committed or not, new ones too."""
+    def git(*a: str) -> list[str]:
+        p = subprocess.run(["git", "-c", "core.quotepath=off", *a], cwd=HERE.parent, capture_output=True, text=True,
+                           encoding="utf-8")
+        if p.returncode:
+            sys.exit(f"--changed: git {a[0]} failed: {p.stderr.strip()}")
+        return p.stdout.splitlines()
+    start = git("merge-base", base, "HEAD")[0]
+    return sorted({*git("diff", "--name-only", "--no-renames", start), *git("ls-files", "--others", "--exclude-standard")})
+
+
 def run(path: Path) -> tuple[str, int, float, str]:
     t = time.time()
     env = {"CRICKET_JOBS": "2", **os.environ, "PYTHONHASHSEED": os.environ.get("PYTHONHASHSEED", "random")}
@@ -101,8 +161,16 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("names", nargs="*", help="test scripts to run (engine, tournament ...); default: all")
     ap.add_argument("-j", "--jobs", type=int, help="scripts at once (default: what the cores and free memory allow)")
     ap.add_argument("--no-wait", action="store_true", help="do not wait for another full run to finish")
+    ap.add_argument("--changed", nargs="?", const="origin/main", metavar="BASE",
+                    help="only the scripts that changes since BASE (default origin/main) can affect")
     a = ap.parse_args(argv)
     files = sorted(HERE.glob("test_*.py"))
+    if a.changed and a.names:
+        ap.error("give --changed or names, not both")
+    if a.changed:
+        changed, every = changed_since(a.changed), len(files)
+        files = affected(changed, files)
+        print(f"{len(changed)} files changed since {a.changed}: {len(files)} of {every} test scripts")
     if a.names:
         want = {n.removeprefix("test_").removesuffix(".py") for n in a.names}
         missing = want - {f.stem.removeprefix("test_") for f in files}
