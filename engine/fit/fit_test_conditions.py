@@ -28,7 +28,7 @@ from collections import Counter, defaultdict
 
 from ..conditions import venue_key
 from .fit_basics import bowl_types
-from .fit_spin import fit_metric
+from .fit_spin import edge_row, spin_table
 from .fit_test_situation import BOWLER_WICKETS, OUT, is_draw, iter_tests, load_ratings, match_overs
 
 STEP = 5                       # overs: the grid of a day's loss
@@ -230,14 +230,7 @@ def fit_ball_level(matches: list, hosts: dict) -> tuple[dict, dict]:
                         a[5] += 1
         s, p = acc["spin"], acc["pace"]
         if s[5] >= MIN_SPIN_BALLS and p[5] >= MIN_SPIN_BALLS:
-            spin_rows.append({
-                "venue": venue_key(info.get("venue")),
-                "d_runs": math.log((s[0] + 1) / (s[1] + 1)) - math.log((p[0] + 1) / (p[1] + 1)),
-                "n_runs": s[2] / s[1] ** 2 + p[2] / p[1] ** 2,
-                "d_wkt": math.log((s[3] + 0.5) / (s[4] + 0.5)) - math.log((p[3] + 0.5) / (p[4] + 0.5)),
-                "n_wkt": 1 / (s[4] + 0.5) + 1 / (p[4] + 0.5),
-                "spin_share": s[5] / (s[5] + p[5]),
-            })
+            spin_rows.append({"venue": venue_key(info.get("venue")), **edge_row(s, p)})
 
     def edge(h):
         a, b = h["home"], h["away"]
@@ -246,19 +239,7 @@ def fit_ball_level(matches: list, hosts: dict) -> tuple[dict, dict]:
     home_out = {"matches": n_home, **edge(home),
                 "by_host": {h: edge(v) for h, v in sorted(by_host.items()) if v["home"][3] > 150 and v["away"][3] > 150}}
 
-    res = {k: fit_metric(spin_rows, k) for k in ("runs", "wkt")}
-    venues = {}
-    for v in res["runs"][0]:
-        (er, n), (ew, _) = res["runs"][0][v], res["wkt"][0][v]
-        venues[v] = {"runs": round(er, 4), "wkt": round(ew, 4), "n": n}
-    share = sum(r["spin_share"] for r in spin_rows) / len(spin_rows)
-    spin = {"venues": venues, "spin_share": round(share, 3),
-            "day": {"sd_runs": round(math.sqrt(res["runs"][2]), 4), "sd_wkt": round(math.sqrt(res["wkt"][2]), 4)},
-            "between_venue_sd": {"runs": round(math.sqrt(res["runs"][1]), 4),
-                                 "wkt": round(math.sqrt(res["wkt"][1]), 4)},
-            "overall": {"runs": round(res["runs"][3], 4), "wkt": round(res["wkt"][3], 4)},
-            "matches": len(spin_rows)}
-    return home_out, spin
+    return home_out, spin_table(spin_rows)
 
 
 def main(argv=None) -> int:

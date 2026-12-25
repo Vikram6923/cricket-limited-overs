@@ -70,15 +70,18 @@ def match_rows(fmt: str) -> list[dict]:
         s, p = acc["spin"], acc["pace"]
         if s[5] < MIN_BALLS[fmt] or p[5] < MIN_BALLS[fmt]:
             continue
-        rows.append({
-            "venue": venue_key(m["info"].get("venue")), "comp": comp,
-            "d_runs": math.log((s[0] + 1) / (s[1] + 1)) - math.log((p[0] + 1) / (p[1] + 1)),
+        rows.append({"venue": venue_key(m["info"].get("venue")), "comp": comp, **edge_row(s, p)})
+    return rows
+
+
+def edge_row(s: list, p: list) -> dict:
+    """A match's spin-less-pace edge in runs and wickets, with its noise, from the sums over its balls of spin and
+    of pace: [runs, expected runs, their variance, wickets, expected wickets, balls]."""
+    return {"d_runs": math.log((s[0] + 1) / (s[1] + 1)) - math.log((p[0] + 1) / (p[1] + 1)),
             "n_runs": s[2] / s[1] ** 2 + p[2] / p[1] ** 2,
             "d_wkt": math.log((s[3] + 0.5) / (s[4] + 0.5)) - math.log((p[3] + 0.5) / (p[4] + 0.5)),
             "n_wkt": 1 / (s[4] + 0.5) + 1 / (p[4] + 0.5),
-            "spin_share": s[5] / (s[5] + p[5]),
-        })
-    return rows
+            "spin_share": s[5] / (s[5] + p[5])}
 
 
 def fit_metric(rows: list[dict], k: str) -> tuple[dict, float, float, float]:
@@ -107,20 +110,25 @@ def fit_metric(rows: list[dict], k: str) -> tuple[dict, float, float, float]:
     return out, tau2, day, grand
 
 
+def spin_table(rows: list[dict]) -> dict:
+    """What spin_{fmt}.json holds, from the match rows."""
+    res = {k: fit_metric(rows, k) for k in ("runs", "wkt")}
+
+    def both(f):
+        return {k: round(f(res[k]), 4) for k in ("runs", "wkt")}
+    return {"venues": {v: {**both(lambda r: r[0][v][0]), "n": n} for v, (_, n) in res["runs"][0].items()},
+            "spin_share": round(sum(r["spin_share"] for r in rows) / len(rows), 3),
+            "day": {f"sd_{k}": x for k, x in both(lambda r: math.sqrt(r[2])).items()},
+            "between_venue_sd": both(lambda r: math.sqrt(r[1])),
+            "overall": both(lambda r: r[3]),
+            "matches": len(rows)}
+
+
 def main() -> None:
     for fmt in ("t20", "odi"):
         rows = match_rows(fmt)
-        res = {k: fit_metric(rows, k) for k in ("runs", "wkt")}
-        venues = {}
-        for v in res["runs"][0]:
-            (er, n), (ew, _) = res["runs"][0][v], res["wkt"][0][v]
-            venues[v] = {"runs": round(er, 4), "wkt": round(ew, 4), "n": n}
-        share = sum(r["spin_share"] for r in rows) / len(rows)
-        out = {"venues": venues, "spin_share": round(share, 3),
-               "day": {"sd_runs": round(math.sqrt(res["runs"][2]), 4), "sd_wkt": round(math.sqrt(res["wkt"][2]), 4)},
-               "between_venue_sd": {"runs": round(math.sqrt(res["runs"][1]), 4), "wkt": round(math.sqrt(res["wkt"][1]), 4)},
-               "overall": {"runs": round(res["runs"][3], 4), "wkt": round(res["wkt"][3], 4)},
-               "matches": len(rows)}
+        out = spin_table(rows)
+        venues, share = out["venues"], out["spin_share"]
         (DATA / "engine" / f"spin_{fmt}.json").write_text(json.dumps(out), encoding="utf-8")
         top = sorted(((v["wkt"], k, v["n"]) for k, v in venues.items() if v["n"] >= 15), reverse=True)
         print(fmt, f"{len(rows)} matches; spin share {share:.2f}; between-venue sd {out['between_venue_sd']}; "
