@@ -63,7 +63,7 @@ FEET_KIND = {"in": {"stumped": 0.2}, "out": {"stumped": 4.0}, "leg": {"stumped":
 # out less for it. The size is judgement (there is no data on how people swipe), set so that a typical player (three
 # swipes in four within 0.7 of the window: b3ball.js, meet) makes of either shot what he did before, runs against
 # wickets: only better or worse timing changes what it is worth. Only a played ball says where it met the bat, so
-# simulated matches never come here. Blocks and leaves keep the slopes in situation.py.
+# simulated matches never come here. Blocks keep the slopes in situation.py; a ball left alone has its own odds (left).
 TIMED = {"ground": {"W": -0.6, "4": 0.38, "0": -0.15},
          "loft": {"W": -0.18, "4": 0.05, "6": 0.15, "0": -0.3, "1": -0.1}}
 TIMED_UP = {"ground": {"W": -0.5, "0": -0.9, "1": -0.5, "4": 0.55},
@@ -292,11 +292,13 @@ class BallModel:
         nb_ = no_ball if no_ball is not None else u < (w + nb) / tot
         given = None                         # the odds, the kinds of dismissal and the byes' share, before the timing
         if memo is not None and ball is None:
-            key = (intent, contact, feet, lbw, None if contact and intent in TIMED else q)
+            key = (intent, contact, feet, lbw, None if contact and intent in TIMED else q)      # (a leave keeps its q: left)
             given = memo.get(key)
         if given is None:
             probs = self.legal_probs(base, bat, bwl, striker.other_out, sit, "nb" if nb_ else free_hit, phase)
             given = self._given(probs, phase, bowl_type, contact, lbw, feet, ball)
+            if intent == "leave" and not contact:
+                given = self.left(given, q, lbw)
             if memo is not None and ball is None:
                 memo[key] = given
         if nb_:
@@ -466,6 +468,26 @@ class BallModel:
         s = sum(out.values())
         return {k: p / s for k, p in out.items()} if s > 0 else probs
 
+    @staticmethod
+    def left(given: tuple, q: float, lbw: bool | None) -> tuple[dict, dict, float]:
+        """The odds of a ball left alone that ball tracking would not give out lbw, or about which nothing is known
+        but that it was left. It never touches the bat, so it brings no runs off it, no catch and no run out: a dot,
+        byes, or the stumps. q = -1: the 3D view's ball goes on to hit them, and it does (not off a no-ball or a free
+        hit). lbw False: it was tracked and misses. Otherwise (a leave called without seeing the ball: two players)
+        the engine's own chance of bowled or lbw."""
+        probs, mix, _ = given
+        hit = {d: (m if d in ("bowled", "lbw") else 0.0) for d, m in mix.items()}
+        s, tot = sum(hit.values()), sum(mix.values()) or 1.0
+        if q <= -1.0:
+            w, hit = float(probs["W"] > 0), {"bowled": 1.0}
+        elif lbw is False or s <= 0:
+            w = 0.0
+        else:
+            w = probs["W"] * s / tot
+            hit = {d: m / s for d, m in hit.items()}
+        return ({k: w if k == "W" else 1.0 - w if k == "0" else 0.0 for k in probs}, hit,
+                CONTACT_GIVEN["0"]["miss"] + CONTACT_GIVEN["0"]["pad_out"])
+
     def _given(self, probs: dict, phase: str, bowl_type: str, contact: str | None, lbw: bool | None,
                feet: str | None, ball: dict | None) -> tuple[dict, dict, float]:
         """The outcomes' odds and the dismissal kinds, given how the ball was bowled and where it met the bat, and the
@@ -497,7 +519,9 @@ class BallModel:
         if r == 0:
             bys = self.b["byes"][phase]
             p_lb, p_b = (nb["p_legbye"], nb["p_bye"]) if nb and "p_bye" in nb else (bys["p_legbye"], bys["p_bye"])
-            if contact:                    # byes and leg byes go past the bat: all of them on a missed ball (one
+            if intent == "leave":          # no shot offered: no leg byes (Law 23.2); one that hits the pad is no bye
+                p_lb, p_b = 0.0, 0.0 if contact else p_b / miss_share
+            elif contact:                  # byes and leg byes go past the bat: all of them on a missed ball (one
                 # that hit the pad is a leg bye, never a bye)
                 p_lb, p_b = ((p_lb / miss_share, p_b / miss_share) if contact == "miss"
                              else (p_lb / miss_share, 0.0) if contact == "pad_out" else (0.0, 0.0))

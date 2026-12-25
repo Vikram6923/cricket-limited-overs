@@ -3317,6 +3317,8 @@ const BAT3D = (() => {
       S.track = track(d, shot.intent !== 'leave');
       if (S.track.out && !far) more = {contact: 'pad_out'};     // (here it stays a miss: the bat did not touch it)
       else if (shot.intent === 'leave' || far) more = {lbw: false};
+      // left, and it was going on to the stumps: bowled (q -1: ballmodel.py, left), unless his pads are in the way
+      if (shot.intent === 'leave' && S.track.pad) shot.q = 0.2;
     }
     // where his feet were, for the engine: out of his ground (out: a miss can be stumped), in it (in: hardly ever),
     // or moved across or away (a miss after making room can bowl him)

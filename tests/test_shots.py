@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import math
+import random
 import sys
 from pathlib import Path
 
@@ -16,6 +17,7 @@ sys.path.insert(0, str(ROOT))
 from engine import simulate_match  # noqa: E402
 from engine.ballmodel import CONTACTS, BallModel  # noqa: E402
 from engine.control import Controller  # noqa: E402
+from engine.data import basics, baseline, player, resolve  # noqa: E402
 from engine.situation import SHOT_BARS, Situation, shot_of  # noqa: E402
 from test_aggression import GAMES, TEAMS, play  # noqa: E402
 from test_engine import check_card  # noqa: E402
@@ -57,6 +59,7 @@ def main() -> None:
     timing_counts()
     feet_given()
     contact_matches()
+    leave_alone()
     wides_follow()
 
     # the multipliers: 0 changes nothing, better shots score more and get out less
@@ -236,6 +239,40 @@ def contact_matches() -> None:
     two = simulate_match(TEAMS[a], TEAMS[b], "t20", comp, year, seed=3, control={a: ctl2}, toss=a, decision="bat")
     assert json.dumps(one["innings"]) == json.dumps(two["innings"])
     print("contact: run rate", {k: round(v, 2) for k, v in rate.items()}, "wickets", {k: round(v, 1) for k, v in wk.items()})
+
+
+def leave_alone() -> None:
+    """A ball left alone: never a run off the bat, a catch, a run out or a leg bye. Tracked and missing the stumps it
+    is never out; going on to hit them it is bowled, but not off a free hit; with nothing said, now and then."""
+    a, b, comp, year = GAMES["t20"]
+    n, outs = 0, {}
+    for name, shot in (("missing", {"q": 0.2, "lbw": False, "wide": False}), ("hitting", {"q": -1.0, "lbw": False, "wide": False}),
+                       ("in front", {"q": 0.2, "contact": "pad_out", "wide": False}), ("unseen", {"q": 0.0})):
+        got, free = {}, 0
+        for seed in range(40 if name == "hitting" else 10):
+            ctl = Shots(a, {"intent": "leave", **shot})
+            simulate_match(TEAMS[a], TEAMS[b], "t20", comp, year, seed=seed, control={a: ctl}, toss=a, decision="bat")
+            for x in ctl.balls:
+                if x["batting"] != a or not x.get("shot"):
+                    continue
+                n += 1
+                assert x["runs"] == 0 and x["extra"] != "lb" and x.get("bye_kind") != "lb", x
+                if name == "hitting" and not x["wicket"]:
+                    assert x["free_hit"] or x["extra"] == "nb", x
+                    free += 1
+                k = x["wicket"] or "in"
+                got[k] = got.get(k, 0) + 1
+        outs[name] = got
+    assert set(outs["missing"]) == {"in"}, outs
+    assert outs["hitting"].get("bowled") and set(outs["hitting"]) <= {"bowled", "in"}, outs
+    assert set(outs["in front"]) == {"lbw", "in"} and set(outs["unseen"]) <= {"bowled", "lbw", "in"}, outs
+    # and the odds themselves, over many balls at one point: 10,000 leaves, not a run off the bat
+    m, r = BallModel(basics("t20")), random.Random(5)
+    base, (p, q) = baseline("t20", comp, year)["middle"], (player("t20", resolve("t20", x)) for x in ("V Kohli", "MA Starc"))
+    for _ in range(10000):
+        o = m.delivery(r, base, p, q, "middle", "pace", intent="leave", wide=False, lbw=False, q=0.2)
+        assert not o.bat_runs and not o.wicket and o.extra in ("", "b", "nb"), o
+    print(f"leave: {n} balls left, no run off the bat; out:", outs)
 
 
 class Wides(Shots):

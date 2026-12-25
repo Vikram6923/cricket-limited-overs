@@ -27,7 +27,7 @@ def a_shot(r: random.Random) -> dict:
     s = {"intent": intent, "q": round(r.uniform(-1, 1), 3), "angle": round(r.uniform(-180, 180), 1),
          "feet": r.choice(["in", "in", "out", "leg", "off"]), "wide": False}
     if intent == "leave":
-        s["q"] = r.choice([-1, 0.2])
+        s["q"] = r.choice([-1] + [0.2] * 7)      # (-1: hitting the stumps, and so bowled)
         s.update(r.choice([{"lbw": False}, {"lbw": False}, {"contact": "pad_out"}, {"wide": True}]))
     else:
         s["contact"] = r.choice(["middle"] * 5 + ["edge", "miss", "pad_out"])
@@ -68,7 +68,7 @@ class Reader(Controller):
 
 def main() -> None:
     n, seen, biggest = 0, {}, 0
-    for fmt, seeds in (("t20", 14), ("odi", 2)):
+    for fmt, seeds in (("t20", 16), ("odi", 2)):
         for seed in range(seeds):
             c = Reader(GAMES[fmt][0], seed)
             play(fmt, seed, c)
