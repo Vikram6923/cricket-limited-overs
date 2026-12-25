@@ -46,6 +46,15 @@ def test_period_changes_ratings_and_slot():
     assert set(early.bat) == set(PHASES)
 
 
+def test_nations_count_the_players_who_appeared():
+    """nations() counts every nation's players in one pass: the same players appearances() finds for each."""
+    from engine import history as H
+    for fmt, y1, y2 in (("t20", 2010, 2015), ("odi", 1975, 1996), ("test", 1877, 1914), ("test", 2020, 2024)):
+        found = {n for n, _ in H.nations(fmt, y1, y2)}
+        every = {t for by in H._intl_years(fmt).values() for y, ts in by.items() if y1 <= y <= y2 for t in ts}
+        assert found and found == {n for n in every if len(H.appearances(fmt, n, y1, y2)) >= H.MIN_PLAYERS}
+
+
 def test_historical_team_and_match():
     t = history.historical_team("odi", "Australia", 2003, 2007)
     assert t["years"] == [2003, 2007] and len(t["squad"]) == 20

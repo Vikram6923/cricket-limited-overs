@@ -77,15 +77,18 @@ def appearances(fmt: str, nation: str, y1: int, y2: int) -> dict:
 @lru_cache(maxsize=256)
 def nations(fmt: str, y1: int, y2: int, min_players: int = MIN_PLAYERS) -> tuple:
     """Nations with at least min_players players in the period, most matches first: ((name, approx matches), ...)."""
-    apps: dict = {}
+    apps: dict = {}                      # nation -> [appearances, players]
     for by in _intl_years(fmt).values():
+        his: dict = {}                   # as appearances() counts them, for every nation in one pass
         for y, teams in by.items():
             if y1 <= y <= y2:
                 for t, n in teams.items():
                     a = apps.setdefault(t, [0, 0])
                     a[0] += n
-    for t in apps:
-        apps[t][1] = len(appearances(fmt, t, y1, y2))
+                    his[t] = his.get(t, 0) + n
+        for t, n in his.items():
+            if n:
+                apps[t][1] += 1
     rows = [(t, round(a[0] / 11)) for t, a in apps.items() if a[1] >= min_players]
     return tuple(sorted(rows, key=lambda r: (-r[1], r[0])))
 
