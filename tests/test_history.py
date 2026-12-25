@@ -95,6 +95,16 @@ def test_raw_career_files_are_parsed_once():
     history._intl_years.cache_clear()
 
 
+def test_positions_file_matches_the_raw_stats():
+    """data/engine/positions_*.json is what the raw stats say, to the order (it settles ties for a usual slot). If
+    this fails, the raw stats were rebuilt without scripts/build_ratings.py."""
+    from engine import data
+    order = lambda d: [(pid, list(h.items())) for pid, h in d.items()]
+    for fmt in ("t20", "odi", "test"):
+        assert (data.DATA / "engine" / f"positions_{fmt}.json").exists()
+        assert order(data._positions(fmt)) == order(data.raw_positions(fmt)), fmt
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):

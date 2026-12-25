@@ -251,7 +251,16 @@ def _raw_players(f: str) -> dict:
 
 @lru_cache(maxsize=None)
 def _positions(fmt: str) -> dict:
-    """Batting-position histograms from the raw stats (T20: internationals + leagues combined)."""
+    """Batting-position histograms, pid -> {position: innings}. Every match needs them, so scripts/build_ratings.py
+    keeps them in a small file: a T20 process need not read 23 MB of raw stats for them."""
+    path = DATA / "engine" / f"positions_{fmt}.json"
+    if not path.exists():
+        return raw_positions(fmt)
+    return {pid: {int(k): v for k, v in h.items()} for pid, h in json.loads(path.read_text(encoding="utf-8")).items()}
+
+
+def raw_positions(fmt: str) -> dict:
+    """The same from the raw stats (T20: internationals + leagues combined)."""
     out: dict = {}
     for f in RAW_STATS[fmt]:
         for pid, r in raw_players(f).items():

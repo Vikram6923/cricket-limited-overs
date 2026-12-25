@@ -816,7 +816,8 @@ python scripts/build_pre2002.py        # pre-2002 ODI players' career totals fro
 python scripts/fetch_wiki_matches.py   # ODI match summaries (top scorers' runs and balls), cached
 python scripts/build_pre_tests.py      # Test career totals since 1877 and the era table; needs the old Test
                                        #   simulator's folder beside this one (--source), see Credits
-python scripts/build_ratings.py        # player ratings -> data/ratings_{odi,t20,test}.json (+ _years, _comps)
+python scripts/build_ratings.py        # player ratings -> data/ratings_{odi,t20,test}.json (+ _years, _comps),
+                                       #   batting positions -> data/engine/positions_{odi,t20,test}.json
 python scripts/build_league_presets.py # every season of 11 leagues (+ home grounds) -> data/league_seasons.json
 python scripts/build_home_grounds.py   # national sides' home grounds -> data/home_grounds.json
 python scripts/build_domestic_presets.py # Mushtaq Ali Trophy seasons -> data/domestic_seasons.json
