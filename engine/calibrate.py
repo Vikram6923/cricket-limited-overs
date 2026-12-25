@@ -31,6 +31,7 @@ from .match import simulate_match
 
 ROOT = Path(__file__).resolve().parent.parent
 RAW = ROOT / "data" / "raw"
+CACHE = ROOT / "data" / "cache"
 OUT = ROOT / "data" / "engine"
 FULL = {"Afghanistan", "Australia", "Bangladesh", "England", "India", "Ireland", "New Zealand", "Pakistan",
         "South Africa", "Sri Lanka", "West Indies", "Zimbabwe"}
@@ -45,7 +46,32 @@ SUITES = {
 
 
 def fixtures(suite: dict) -> list[dict]:
-    """Real matches as replay specs plus their real summary stats."""
+    """Real matches as replay specs plus their real summary stats. Reading them from the archive takes about 10
+    seconds a format, so they are kept in data/cache while nothing they come from changes: the archive (size and
+    time), the suite, and the two files whose code reads them."""
+    import hashlib
+    import pickle
+    z = RAW / suite["zip"]
+    h = hashlib.sha256(repr((sorted(suite.items()), z.stat().st_size, z.stat().st_mtime_ns)).encode())
+    for f in (Path(__file__), Path(__file__).with_name("data.py")):
+        h.update(f.read_bytes())
+    key, path = h.hexdigest(), CACHE / f"fixtures_{Path(suite['zip']).name.split('_json')[0]}.pkl"
+    try:
+        was, out = pickle.loads(path.read_bytes())
+        if was == key:
+            return out
+    except Exception:                    # none yet, or one that does not read (any error: pickle has many)
+        pass
+    out = read_fixtures(suite)
+    CACHE.mkdir(parents=True, exist_ok=True)
+    new = path.with_suffix(f".{time.time_ns()}.tmp")
+    new.write_bytes(pickle.dumps((key, out), protocol=pickle.HIGHEST_PROTOCOL))
+    new.replace(path)
+    return out
+
+
+def read_fixtures(suite: dict) -> list[dict]:
+    """fixtures() from the archive itself."""
     out = []
     fmt = suite["fmt"]
     overs = FORMATS[fmt]["overs"]
