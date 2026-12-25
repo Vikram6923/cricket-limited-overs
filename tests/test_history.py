@@ -69,6 +69,32 @@ def test_nations_by_era():
         pass
 
 
+def test_raw_career_files_are_parsed_once():
+    """Five modules read data/raw_stats/players_*.json (23 MB for T20): each file is parsed once a process, and
+    what one of them adds to its own tables does not reach the others."""
+    import json
+    from engine import auction, data, draft
+    for f in (data._raw_players, data._positions, data.year_records, history._intl_years, auction.first_cap):
+        f.cache_clear()
+    loads, sizes = json.loads, []
+    json.loads = lambda s, *a, **k: (sizes.append(len(s)), loads(s, *a, **k))[1]
+    try:
+        for fmt in ("t20", "odi", "test"):
+            data._positions(fmt), data.year_records(fmt), history._intl_years(fmt)
+            draft._appearances(fmt, 2005, 2022, "leagues" if fmt == "t20" else "full")
+        auction.first_cap()
+    finally:
+        json.loads = loads
+    names = {f for fs in data.RAW_STATS.values() for f in fs}
+    big = {len((data.DATA / "raw_stats" / f).read_text(encoding="utf-8")) for f in names}
+    assert sorted(n for n in sizes if n in big) == sorted(big), sizes
+    covered = next(p for p, r in data.raw_players("players_test.json").items() if r["by_year"])
+    y = next(iter(data.raw_players("players_test.json")[covered]["by_year"]))
+    history._intl_years("test")[covered][int(y)]["Nowhere"] = 1
+    assert "Nowhere" not in data.raw_players("players_test.json")[covered]["by_year"][y]["teams"]
+    history._intl_years.cache_clear()
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):

@@ -15,7 +15,7 @@ from __future__ import annotations
 import json
 from functools import lru_cache
 
-from .data import DATA, RAW_STATS, _keepers
+from .data import DATA, RAW_STATS, _keepers, raw_players
 
 FULL_MEMBERS = {"Afghanistan", "Australia", "Bangladesh", "England", "India", "Ireland", "New Zealand", "Pakistan",
                 "South Africa", "Sri Lanka", "West Indies", "Zimbabwe"}   # as in scripts/build_ratings.py
@@ -27,10 +27,8 @@ FMT_NAME = {"t20": "T20", "odi": "ODI", "test": "Test"}
 @lru_cache(maxsize=None)
 def _intl_years(fmt: str) -> dict:
     """pid -> {year: {team: matches}} for international matches only."""
-    path = DATA / "raw_stats" / RAW_STATS[fmt][0]
-    out = {}
-    for pid, r in json.loads(path.read_text(encoding="utf-8")).items():
-        out[pid] = {int(y): rec.get("teams") or {} for y, rec in (r.get("by_year") or {}).items()}
+    out = {pid: {int(y): dict(rec["teams"]) for y, rec in r["by_year"].items()}
+           for pid, r in raw_players(RAW_STATS[fmt][0]).items()}
     if fmt == "odi":   # before Cricsheet: Wikipedia career totals, matches spread evenly over the years
         pre = DATA / "raw_stats" / "pre2002_players.json"
         for pid, q in (json.loads(pre.read_text(encoding="utf-8")) if pre.exists() else {}).items():
