@@ -123,6 +123,9 @@ class BallDesk:
             "can_change": q["can_change"] and first, "by_ball": True,
             "field": [{"id": p.id, "name": p.name, "keeper": p is inn.bowl.keeper, "look": look(p)}
                       for p in inn.bowl.players if p is not bowler]})
+        man = self.man(team)
+        if man:
+            self.man_question(man, team, inn, bowler, q)
         if batting and self.control[team.name].ready_balls:
             q["ready"] = inn.ready_balls(bowler, "middle", base)       # (as the balls are logged)
         return q
@@ -130,10 +133,17 @@ class BallDesk:
     def ball_turn(self, inn, bowler, seq: list, base: dict) -> bool:
         """Before a ball: the person's shot or ball, if this side plays ball by ball. True: declared."""
         for team in (inn.bat, inn.bowl):
-            if not self.has(team) or self.asked_first.pop(team.name, None) or not self.ball_pause(team, inn):
+            if not self.has(team):
+                continue
+            man = self.man(team)
+            if man:
+                if not self.man_asked(man, team, inn, bowler):
+                    continue
+            elif self.asked_first.pop(team.name, None) or not self.ball_pause(team, inn):
                 continue
             ans = self.ask_ball(team, inn, bowler, seq, base)
-            if ans.get("declare") and team is inn.bat and inn.number < 4 and self.m.declare_on:
+            if ans.get("declare") and team is inn.bat and inn.number < 4 and self.m.declare_on \
+                    and (not man or self.manual(team, "declare", inn)):
                 adv = self.declare_advice(inn, self.m.clock.left, 2)
                 self.note(team, "declare", self.when(inn), "declare", "bat on",
                           self._delta(adv["declare"], adv["bat_on"]) if adv else None)
@@ -152,5 +162,5 @@ class BallDesk:
             self.shots[team.name] = shot
         if ball:
             self.balls[team.name] = ball
-        self.set_ball_pace(team, inn, ans.get("until"))
+        (self.set_man_pace if self.man(team) else self.set_ball_pace)(team, inn, ans.get("until"))
         return ans

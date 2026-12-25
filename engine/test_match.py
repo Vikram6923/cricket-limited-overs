@@ -700,7 +700,9 @@ class TestMatch:
                                        "session": tp["session"]})
         card["player_of_match"] = player_of_match(card, self.base[PHASE])
         if desk:
-            card["captaincy"] = desk.log
+            log = {t: rows for t, rows in desk.log.items() if desk.control[t].captains}
+            if log:                            # (one man's calls are not valued)
+                card["captaincy"] = log
             desk.result(card)
         return card
 

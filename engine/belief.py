@@ -186,20 +186,21 @@ def seen_player(pid: str, season: int, league: str) -> Player:
 
 def _shares(p: Player, side: str) -> dict:
     sh = p.bat_phase_share if side == "bat" else p.bowl_phase_share
-    return sh or {ph: 1 / len(PHASES) for ph in PHASES}
+    names = PHASES if "middle" in getattr(p, side) else tuple(getattr(p, side))         # a Test has one phase
+    return {ph: sh.get(ph, 0.0) for ph in names} if sh else {ph: 1 / len(names) for ph in names}
 
 
 def level(p: Player, side: str) -> dict:
     """metric -> the player's index averaged over his usual phases."""
     sh, idx = _shares(p, side), getattr(p, side)
-    return {m: sum(sh[ph] * idx[ph][m] for ph in PHASES) for m in METRICS}
+    return {m: sum(sh[ph] * idx[ph][m] for ph in sh) for m in METRICS}
 
 
 def _rates(p: Player, side: str, base: dict) -> tuple[dict, float]:
     """(metric -> baseline rate per ball over his usual phases, variance of runs per ball)."""
     sh = _shares(p, side)
-    rate = {m: sum(sh[ph] * base[ph][m] for ph in PHASES) for m in METRICS}
-    var = sum(sh[ph] * (base[ph]["runs_sq"] - base[ph]["runs"] ** 2) for ph in PHASES)
+    rate = {m: sum(sh[ph] * base[ph][m] for ph in sh) for m in METRICS}
+    var = sum(sh[ph] * (base[ph]["runs_sq"] - base[ph]["runs"] ** 2) for ph in sh)
     return rate, var
 
 

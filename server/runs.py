@@ -675,9 +675,7 @@ def api_run():
             title += f" - you captain {cap}"
         one = str(p.get("player") or "").strip() if cap else ""       # he is one man of the side, not its captain
         if one:
-            if test:
-                return jsonify(error="You can play as one player in T20s and ODIs."), 400
-            if p.get("mode") not in ("series", "tournament", "league", "domestic"):
+            if p.get("mode") not in (("series", "tournament") if test else ("series", "tournament", "league", "domestic")):
                 return jsonify(error="You cannot play as one player in this mode."), 400
             if one.startswith("mine-"):        # a player he made (engine/growth.py)
                 p["mine"] = created_player(v, one)

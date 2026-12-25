@@ -83,7 +83,7 @@ async function playAs(id) {
   const box = $(id + '-as-box'), sel = $(id + '-as'), cap = $(id + '-captain'), side = cap.value === '' ? '' : cap.options[cap.selectedIndex].text.replace(/ \(Plate\)$/, '');
   if (!box) return;                              // a form without the choice (first-class: Tests)
   const test = document.body.classList.contains('fmt-test');
-  const on = side && !test && ['series', 'classic', 'tournament', 'classic_t', 'league', 'domestic'].includes(MODE);
+  const on = side && ['series', 'classic', 'tournament', 'classic_t', ...(test ? [] : ['league', 'domestic'])].includes(MODE);
   box.style.display = on ? '' : 'none';
   if (!on) { AS[id] = ''; sel.innerHTML = ''; asBoxes(id); return; }
   const body = {...payload(), side}, key = JSON.stringify([side, body.fmt, body.league, body.season, body.years_mode, body.squad_size]);

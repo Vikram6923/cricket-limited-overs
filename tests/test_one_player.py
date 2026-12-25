@@ -134,6 +134,79 @@ def test_what_he_was_told():
     assert sides == {"bat", "bowl"} and len(ids) >= 5, (ids, sides)
 
 
+# ------------------------------------------------------------------ a Test (engine/test_one_player.py)
+@lru_cache(maxsize=None)
+def a_test(seed: int) -> dict:
+    return simulate_match(*test_sides(), fmt="test", year=2023, seed=seed)
+
+
+def test_sides():
+    from test_test_engine import AUS, IND, team
+    return team("India", IND), team("Australia", AUS)
+
+
+def test_a_test_as_one_man():
+    """Only his own balls are asked, all of them, and the match is the one that would have been played."""
+    a, b = test_sides()
+    n, ids = {}, set()
+    for seed in range(4):
+        auto = a_test(seed)
+        for i in (0, 4, 9):
+            pid = auto["xi"]["India"][i]["id"]
+            for until in ("ball", "key", "big"):
+                me = Me("India", pid, until)
+                c = simulate_match(a, b, fmt="test", year=2023, seed=seed, control={"India": me})
+                assert scores(c) == scores(auto) and "captaincy" not in c, (seed, i, until)
+                n[until] = n.get(until, 0) + len(me.asked)
+                ids |= {t["id"] for t in me.told}
+                assert not any(ch in t["text"] for t in me.told for ch in "{}")
+                if until == "ball":
+                    mine = his_match(c, pid)
+                    assert len(me.asked) >= sum(x["balls"] for x in mine["bat"] + mine["bowl"]) > 0
+                    assert not any(q["can_change"] or q["can_declare"] for q in me.asked)
+                    assert len({x["innings"] for x in mine["bat"]}) == len(mine["bat"]) <= 2
+    assert n["ball"] > 2 * n["key"] and n["key"] > 1.3 * n["big"] > 0 and len(ids) >= 6, (n, ids)
+    print("questions a Test:", {k: round(v / 12) for k, v in n.items()}, sorted(ids))
+
+
+def test_how_far_he_plays_on():
+    """"session", "day", "wicket", "over": the next question comes after it."""
+    a, b = test_sides()
+    pid = a_test(0)["xi"]["India"][0]["id"]
+    for until, at in (("over", lambda q: (q["innings"], q["over"])), ("wicket", lambda q: (q["innings"], q["state"]["wkts"])),
+                      ("session", lambda q: (q["state"]["day"], q["state"]["session"])), ("day", lambda q: q["state"]["day"]),
+                      ("innings", lambda q: q["innings"])):
+        me = Me("India", pid, until)
+        simulate_match(a, b, fmt="test", year=2023, seed=0, control={"India": me})
+        seen = [at(q) for q in me.asked]
+        assert seen and len(set(seen)) == len(seen), (until, seen)
+
+
+def test_a_test_series_match_by_match():
+    """Stopped before every match and taken up again, a series and a tournament are the ones played in one go."""
+    from engine.tournament import play_series, play_tournament
+
+    class Stop(Exception):
+        pass
+    a, b = test_sides()
+    c = {**b, "name": "Visitors"}
+    for fn, args in ((play_series, {"team_a": a, "team_b": b, "n": 3}), (play_tournament, {"teams": [a, b, c], "knockout": "final", "match_kw": {"days": 4}})):
+        whole = fn(**args, fmt="test", year=2023, seed=7)
+        cards, res = {}, None
+
+        def before(m):
+            if len(cards) > n:
+                raise Stop
+        while res is None:
+            n = len(cards)
+            try:
+                res = fn(**args, fmt="test", year=2023, seed=7, played=cards, before=before,
+                         on_match=lambda card: cards.__setitem__(card["match_no"], card))
+            except Stop:
+                assert len(cards) == n + 1
+        assert [scores(x) for x in res["matches"]] == [scores(x) for x in whole["matches"]] and res["winner"] == whole["winner"]
+
+
 if __name__ == "__main__":
     for name, f in list(globals().items()):
         if name.startswith("test_"):

@@ -138,25 +138,28 @@ def in_a_match():
         faces = [cl.post("/api/mine/look", json={**body, "face": i}).get_json()["look"] for i in range(40)]
         assert len({json.dumps(f["keys"]) for f in faces}) == 40 and max(f["keys"]["asian"] for f in faces) <= .25   # south Asian
         assert k["own"] == {"beard": 0.5} and k["look"]["beard"] == 0.5 and k["options"]
-        run = {"mode": "series", "fmt": "t20", "n": 1, "year": 2025, "matches": 1, "seed": 3, "player": pid}
         meta = cl.get("/api/meta?quick=1").get_json()
-        names = [t["name"] for t in meta["teams"] if t["name"].startswith(("India T20", "Australia T20"))]
-        run.update(team1=names[0], team2=names[1], captain_i=0)
-        rows = cl.post("/api/side", json={**run, "side": names[0]}).get_json()["players"]
-        assert rows[0]["id"] == pid and rows[0]["name"] == "Test Player", rows[:2]
-        r = cl.post("/api/run", json=run)
-        assert r.status_code == 200, r.get_json()
-        me, t0 = None, time.time()
-        while time.time() - t0 < 60:
-            j = cl.get("/api/status").get_json()
-            q = (j.get("captain") or {}).get("pending")
-            if q or j["status"] != "running":
-                break
-            time.sleep(.05)
-        assert "captain" in j, j
-        assert j["captain"]["player"] == {"id": pid, "name": "Test Player"} and q["kind"] == "ball", j
-        assert pid in ((q.get("striker") or {}).get("id"), (q.get("bowler") or {}).get("id"))
-        cl.post("/api/stop", json={})
+        for fmt, kind in (("t20", "T20"), ("test", "Test")):              # a Test asks for his own balls too
+            names = [t["name"] for t in meta["teams"] if t["name"].startswith((f"India {kind}", f"Australia {kind}"))]
+            run = {"mode": "series", "fmt": fmt, "n": 1, "year": 2025, "matches": 1, "seed": 3, "player": pid,
+                   "team1": names[0], "team2": names[1], "captain_i": 0}
+            rows = cl.post("/api/side", json={**run, "side": names[0]}).get_json()["players"]
+            assert rows[0]["id"] == pid and rows[0]["name"] == "Test Player", rows[:2]
+            r = cl.post("/api/run", json=run)
+            assert r.status_code == 200, r.get_json()
+            t0 = time.time()
+            while time.time() - t0 < 60:
+                j = cl.get("/api/status").get_json()
+                q = (j.get("captain") or {}).get("pending")
+                if q or j["status"] != "running":
+                    break
+                time.sleep(.05)
+            assert q and q["kind"] == "ball" and q["state"]["format"] == fmt, (fmt, j["status"], j.get("error"))
+            assert j["captain"]["player"] == {"id": pid, "name": "Test Player", "leads": False}, j["captain"]["player"]
+            assert pid in ((q.get("striker") or {}).get("id"), (q.get("bowler") or {}).get("id"))
+            cl.post("/api/stop", json={})
+            while cl.get("/api/status").get_json()["status"] == "running" and time.time() - t0 < 60:
+                time.sleep(.05)
         assert cl.post("/api/mine/delete", json={"id": pid}).status_code == 200
         assert json.loads((tmp / "my_players.json").read_text()) == {}
     finally:

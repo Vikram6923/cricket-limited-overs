@@ -180,14 +180,15 @@ test_stats.__test__ = False            # not a test (the name starts with test_)
 def play_test_series(team_a: dict, team_b: dict, n: int = 3, comp: str | None = None, year: int = 2025,
                      venues: list | None = None, seed: int | None = None, on_match=None,
                      host: str | None = None, control: dict | None = None, skill: dict | None = None,
-                     best_of: bool = False, **kw) -> dict:
+                     best_of: bool = False, played: dict | None = None, before=None, **kw) -> dict:
     """A series of n Tests; all are played, unless best_of: then it stops once one side cannot be caught (2-0
     in a three-Test series; draws count for nobody). skill: {team name: "expert" | "average" | "easy"} for
     computer captains (engine/test_captain.py). host: the country it is played in: None = team_a's (the first
     side is at home), "neutral" = nobody's, or a country's name. Its grounds are used in rotation (venues: use
     these instead; a ground's own country then decides the weather and the home side), it sets the weather, and
     the side whose nation it is gets the home edge. control: {team name: engine.control.Controller} for a
-    side a person captains (engine/test_control.py). kw goes to every match (engine/test_match.py)."""
+    side a person captains (engine/test_control.py). played, before: as in engine/tournament.py, for a series played
+    match by match. kw goes to every match (engine/test_match.py)."""
     if n not in SIZES:
         raise ValueError(f"A Test series has {SIZES[0]} to {SIZES[-1]} matches.")
     a, b = team_spec(FMT, team_a), team_spec(FMT, team_b)
@@ -210,12 +211,17 @@ def play_test_series(team_a: dict, team_b: dict, n: int = 3, comp: str | None = 
             args["control"] = control
             for ctl in control.values():
                 ctl.context = {"stage": stage, "match_no": i + 1, "knockout": False, "venue": grounds[i]}
-        card = simulate_match(a, b, fmt=FMT, comp=comp, year=year, venue=grounds[i], seed=_seed(seed, i + 1), **args)
-        card["match_no"], card["knockout"] = i + 1, False
-        card["stage"] = stage
-        cards.append(card)
-        if on_match:
-            on_match(card)
+        if i + 1 in (played or {}):
+            cards.append(played[i + 1])
+        else:
+            if before:
+                before({"teams": [a["name"], b["name"]], "stage": stage, "match_no": i + 1, "knockout": False, "venue": grounds[i]})
+            card = simulate_match(a, b, fmt=FMT, comp=comp, year=year, venue=grounds[i], seed=_seed(seed, i + 1), **args)
+            card["match_no"], card["knockout"] = i + 1, False
+            card["stage"] = stage
+            cards.append(card)
+            if on_match:
+                on_match(card)
         w = Counter(c["result"]["winner"] for c in cards if c["result"].get("winner"))
         if best_of and abs(w.get(a["name"], 0) - w.get(b["name"], 0)) > n - i - 1:
             break

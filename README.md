@@ -146,12 +146,13 @@ on a phone too. Modes:
   for first-innings runs and wickets as that competition gives them; that competition's own conditions. Captain
   any side with the Test decisions (declarations, follow-on, new ball, nightwatchman, the bars) or just watch.
   Details: [`docs/first_class_design.md`](docs/first_class_design.md).
-- **Play as one player (a match, a series, a tournament, a league or Mushtaq Ali Trophy season; T20 and ODI):** pick your
-  side, then *Play as* one of its players. You play only his balls: the ones he faces, in 3D or with the bars, and the
+- **Play as one player (a match, a series, a tournament, a league or Mushtaq Ali Trophy season; T20, ODI and Test):** pick
+  your side, then *Play as* one of its players. You play only his balls: the ones he faces, in 3D or with the bars, and the
   ones he bowls. The computer captains, and tells you before each ball what it wants of him and why ("3 down. Bat
   through to over 12, then go."). Under More: every ball of his, his *Key moments* (the start of an innings or spell,
   after a wicket, near a milestone, the last overs), or *Only when it matters*. A No. 4 in a T20 is asked about 33, 18
-  or 7 times a match. The balls you leave are played at his own rating (`engine/one_player.py`).
+  or 7 times a match; in a Test, about 160, 55 or 25 times, with plans for the new ball, stumps, the draw and a
+  declaration (`engine/test_one_player.py`). The balls you leave are played at his own rating (`engine/one_player.py`).
 - **Your own players (Teams > Your own players):** make a player: his name, one of eleven types (opener to left-arm
   spinner), hands, how good he is, one strength, 20 points over ten skills, and his face and kit in 3D. He then heads
   *Play as* for any side in a match, series, tournament or league season. A skill of 0 to 100 is the engine's own
@@ -170,6 +171,9 @@ on a phone too. Modes:
   A state man also plays the one-day trophy (16 states, his own among them), and India plays an ODI series each winter
   and an ODI World Cup every fourth year, with a squad picked for one-day cricket. Most state players have no one-day
   record in the data; theirs is estimated from T20 (`engine/stand_in.py`).
+  Then comes the Ranji Trophy, four days a match (his group of eight states, semi-finals and a final, on India's
+  Test grounds; the real one has more groups), and India plays three Tests each winter, home and away in turn, with a
+  Test squad of its own. Ratings in the long game are estimated in the same way.
   A man with enough matches, trust and a certain place can be asked to captain his state, his IPL side or India: then
   the toss, the XI, the order and the bowlers are his too, and he is judged by results.
   Around the cricket there is a small life (`engine/life.py`): a few decisions each season out of 32, each with a

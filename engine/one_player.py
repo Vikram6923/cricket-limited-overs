@@ -130,13 +130,15 @@ class OneMan(Controller):
         keep = set([i for i, b in enumerate(balls) if b["batter_id"] == self.player][-3:]) | set(range(max(0, len(balls) - 12), len(balls)))
         return [b for i, b in enumerate(balls) if i in keep]
 
-    def his_ball(self, match, inn, bowler) -> bool:
+    def his_ball(self, match, inn, bowler, plans: tuple | None = None) -> bool:
         """Is the coming ball his: on strike, or bowling it? Called before every ball, asked or not, so that what the
-        captain told him is known for the balls he skipped too."""
+        captain told him is known for the balls he skipped too. plans: the captain's (batting, bowling) plans of
+        another game (engine/test_one_player.py)."""
         batting = inn.bat.name == self.team
         if (inn.striker.p.id if batting else bowler.id) != self.player:
             return False
-        p = bat_plan(match, inn) if batting else bowl_plan(match, inn, bowler)
+        on_bat, on_bowl = plans or (bat_plan, bowl_plan)
+        p = on_bat(match, inn) if batting else on_bowl(match, inn, bowler)
         c, f = (inn.striker, None) if batting else (None, inn.fig(bowler))
         now = {"match": match.key, "innings": inn.number, "side": "bat" if batting else "bowl", "id": p["id"],
                "text": p["text"], "bars": list(p["bars"]), "n": len(inn.ball_log),
@@ -182,15 +184,15 @@ class OneMan(Controller):
 def his_match(card: dict, pid: str) -> dict:
     """What one man did in a finished match: {"bat": [...], "bowl": [...], "catches"}; super overs are not counted."""
     bat, bowl, catches = [], [], 0
-    for inn in card["innings"]:
+    for no, inn in enumerate(card["innings"], 1):
         for b in inn["batting"]:
             h = b["how_out"] or {}
             catches += h.get("fielder_id") == pid and h.get("kind") not in ("run_out", "stumped")
             if b["id"] == pid and b["batted"]:
-                bat.append({k: b[k] for k in ("runs", "balls", "fours", "sixes", "out", "dismissal")})
+                bat.append({"innings": no, **{k: b[k] for k in ("runs", "balls", "fours", "sixes", "out", "dismissal")}})
         for w in inn["bowling"]:
             if w["id"] == pid:
-                bowl.append({k: w[k] for k in ("overs", "balls", "runs", "wickets", "maidens")})
+                bowl.append({"innings": no, **{k: w[k] for k in ("overs", "balls", "runs", "wickets", "maidens")}})
     return {"bat": bat, "bowl": bowl, "catches": catches}
 
 

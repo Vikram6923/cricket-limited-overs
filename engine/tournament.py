@@ -211,6 +211,9 @@ class _Runner:
             venue = self.home[a["name"]] if a["name"] in self.home else                 self.venues[(n0 + i) % len(self.venues)] if self.venues else None
             tasks.append((a, b, {"fmt": self.fmt, "comp": self.comp, "year": self.year, "venue": venue,
                                  "seed": _seed(self.seed, n0 + i + 1), "rain_on": self.rain, "skill": self.skill}))
+        self._pool(fixtures, tasks)
+
+    def _pool(self, fixtures: list[tuple], tasks: list[tuple]) -> None:
         futures = []
         _league_starts()
         try:
@@ -536,7 +539,7 @@ def play_series(team_a: dict, team_b: dict, n: int = 3, fmt: str = "t20", comp: 
     if fmt == "test":
         from .test_series import play_test_series
         return play_test_series(team_a, team_b, n, comp, year, venues, seed, on_match, control=control,
-                                skill=skill, best_of=best_of)
+                                skill=skill, best_of=best_of, played=played, before=before)
     a, b = team_spec(fmt, team_a), team_spec(fmt, team_b)
     run = _Runner(fmt, comp, year, seed, venues, None, None, rain, control, skill)
     run.on_match, run.played, run.before = on_match, played, before

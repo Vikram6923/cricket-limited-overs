@@ -62,6 +62,19 @@ def odi_squads() -> dict:
     return out
 
 
+TEST_SIDES = ("Australia", "England", "South Africa", "Pakistan", "New Zealand", "West Indies", "Sri Lanka", "Bangladesh")
+
+
+@lru_cache(maxsize=1)
+def test_squads() -> dict:
+    """nation -> its Test squad of today (the "Test 2025" sides of data/teams_default.json). They do not age either."""
+    rows = {t["name"]: t for t in json.loads((DATA / "teams_default.json").read_text(encoding="utf-8"))}
+    return {n: [p["id"] for p in rows[f"{n} Test 2025"]["players"]] for n in TEST_SIDES}
+
+
+test_squads.__test__ = False
+
+
 @lru_cache(maxsize=None)
 def nation_names(nation: str) -> tuple:
     return tuple(sorted(r["name"] for r in ratings("t20")["players"].values()

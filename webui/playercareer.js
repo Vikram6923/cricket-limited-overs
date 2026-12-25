@@ -210,10 +210,10 @@ function pcBook() {
   const el = $('pc-book');
   if (PCR.tab === 'season') {
     const rows = t.kind === 'comp' && t.team ? (t.mine || []).slice().reverse() : s.log.slice(0, 20);
-    const tb = t.table;
+    const tb = t.table, long = tb && tb.length && tb[0].drawn !== undefined;       // four- and five-day cricket
     el.innerHTML = (rows.length ? `<div class="pc-ms">${rows.map(r => `<button data-c="${esc(r.c)}" data-n="${r.no}" class="${pcHow(r)}"><i></i><span><b>${esc(pcLine(r))}</b><small>v ${esc(dn(r.opp))} · ${r.won ? 'won' : 'not won'} · ${esc(s.comps[r.c])} ${esc(r.s)}</small></span></button>`).join('')}</div>`
       : '<p class="muted">No matches yet.</p>')
-      + (tb && tb.length ? `<div class="tblwrap"><table class="pc-t"><tr><th>Table</th><th>P</th><th>W</th><th>L</th><th>Pts</th><th>NRR</th></tr>${tb.map(r => `<tr class="${r.team === t.team ? 'me' : ''}"><th>${esc(dn(r.team))}</th><td>${r.played}</td><td>${r.won}</td><td>${r.lost}</td><td>${r.points}</td><td>${Number(r.nrr).toFixed(2)}</td></tr>`).join('')}</table></div>` : '');
+      + (tb && tb.length ? `<div class="tblwrap"><table class="pc-t"><tr><th>Table</th><th>P</th><th>W</th><th>L</th>${long ? '<th>D</th>' : ''}<th>Pts</th><th${long ? ' title="Runs a wicket made over runs a wicket conceded">Ratio' : '>NRR'}</th></tr>${tb.map(r => `<tr class="${r.team === t.team ? 'me' : ''}"><th>${esc(dn(r.team))}</th><td>${r.played}</td><td>${r.won}</td><td>${r.lost}</td>${long ? `<td>${r.drawn}</td>` : ''}<td>${r.points}</td><td>${Number(r.nrr).toFixed(2)}</td></tr>`).join('')}</table></div>` : '');
     el.querySelectorAll('[data-n]').forEach(b => b.onclick = () => pcCard(b.dataset.c, +b.dataset.n));
   } else if (PCR.tab === 'figures') {
     const rows = Object.entries(s.totals), by = Object.entries(s.seasons).reverse();

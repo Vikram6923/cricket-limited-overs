@@ -3,8 +3,8 @@ and India, inside the world of a state career with its IPL (engine/state_career.
 auctions and seasons, computer-run, with him as one record more (id "me").
 
 A year is a row of steps (STEPS): training, the district league, the state's trials, the Under-19 cup, the Mushtaq Ali
-Trophy, the auction, the winter's internationals, more training, the IPL, and the end of the season. todo() says what
-comes next; answer() takes a decision; play() plays the competition on to the end of his next match. Every match card
+Trophy, the auction, the one-day and the Ranji Trophy, the winter's internationals, more training, the IPL, and the
+end of the season. todo() says what comes next; answer() takes a decision; play() plays the competition on to the end of his next match. Every match card
 is kept by the caller (cards: match number -> card), so a season goes on from the last match after any stop.
 
 He is picked on what teams believe of him (growth.seen: an ordinary man of his age, moved by his record), nudged a
@@ -20,7 +20,7 @@ import json
 import random
 import zlib
 
-from . import growth, life, pathway
+from . import growth, life, pathway, test_selection, test_value
 from .captain import WICKET_VALUE
 from .career import FMT
 from .control import Controller
@@ -28,17 +28,21 @@ from .data import baseline, player as rated_player, scale_indexes
 from .one_player import OneMan, his_match
 from .selection import choose, value_parts
 from .state_career import COMP, ME, StateCareer, _label, start_seasons
+from .test_series import home_grounds
+from .test_tournament import test_table
 from .tournament import play_series, play_tournament, points_table
 
 VERSION = 1
-STEPS = ("summer", "district", "trials", "u19", "camp", "state", "auction", "oneday", "u19wc", "odis", "odiwc", "series", "worldcup", "spring", "ipl", "end")
-COMPS = ("district", "u19", "state", "oneday", "u19wc", "odis", "odiwc", "series", "worldcup", "ipl")
-FORMAT = {"oneday": "odi", "odis": "odi", "odiwc": "odi"}      # the others are T20
-FOR_INDIA = ("odis", "odiwc", "series", "worldcup")
-SERIES = {"odis": 3, "series": 5}                              # matches in a series
+STEPS = ("summer", "district", "trials", "u19", "camp", "state", "auction", "oneday", "ranji", "u19wc", "odis", "odiwc", "tests", "series",
+         "worldcup", "spring", "ipl", "end")
+COMPS = ("district", "u19", "state", "oneday", "ranji", "u19wc", "odis", "odiwc", "tests", "series", "worldcup", "ipl")
+FORMAT = {"oneday": "odi", "odis": "odi", "odiwc": "odi", "ranji": "test", "tests": "test"}      # the others are T20
+FOR_INDIA = ("odis", "odiwc", "tests", "series", "worldcup")
+SERIES = {"odis": 3, "tests": 3, "series": 5}                              # matches in a series
 COMP_LABEL = {"district": "District League", "u19": "State Under-19 T20 Cup", "state": "Mushtaq Ali Trophy",
-              "u19wc": "Under-19 World Cup", "oneday": "Vijay Hazare Trophy", "odis": "ODI series", "odiwc": "ODI World Cup", "series": "T20 series", "worldcup": "T20 World Cup", "ipl": "IPL"}
-STANDARD = {"district": 27, "u19": 37, "state": 48, "oneday": 48, "u19wc": 50, "odis": 76, "odiwc": 77, "series": 76, "worldcup": 77, "ipl": 69}
+              "u19wc": "Under-19 World Cup", "oneday": "Vijay Hazare Trophy", "ranji": "Ranji Trophy", "odis": "ODI series", "odiwc": "ODI World Cup",
+              "tests": "Test series", "series": "T20 series", "worldcup": "T20 World Cup", "ipl": "IPL"}
+STANDARD = {"district": 27, "u19": 37, "state": 48, "oneday": 48, "ranji": 48, "u19wc": 50, "odis": 76, "odiwc": 77, "tests": 76, "series": 76, "worldcup": 77, "ipl": 69}
 TRAIN = ("summer", "camp", "spring")
 START_AGE = 16
 STOP_AGE, LAST_AGE = 26, 41  # he may retire from this age; nobody plays on after this one
@@ -51,7 +55,13 @@ SHORTLIST, NOTICED = 0.35, 60 # see shortlisted()
 LOOKING = 2                  # states a year that would take a man from outside who has no place at home
 MOVE_ENTRY = 0.9             # and he must be better than this share of its men of his kind: it has its own youngsters
 ONE_DAY = (2, 8)            # the one-day trophy: groups, and states in each
-SIDE_OF = {"state": "state", "oneday": "state", "ipl": "ipl", "odis": "india", "odiwc": "india", "series": "india", "worldcup": "india"}
+SIDE_OF = {"state": "state", "oneday": "state", "ranji": "state", "tests": "india", "ipl": "ipl", "odis": "india", "odiwc": "india", "series": "india", "worldcup": "india"}
+RANJI = 8                    # the Ranji Trophy: the states of his group
+RANJI_DAYS = 4
+LONG_MARK = 0.3              # a match over days is worth this much of its runs, against a T20 (innings are that much longer)
+# what "do as the captain asks" means by format: runs a ball for an attack, too slow for one, tight bowling, loose
+# bowling, and the balls a careful innings has to last
+PLAN_RATES = {"t20": (1.3, 0.9, 1.3, 1.8, 12), "odi": (1.1, 0.75, 0.9, 1.2, 20), "test": (0.7, 0.45, 0.45, 0.7, 40)}
 LEAD = {"state": (21, 18, 68), "ipl": (24, 35, 72), "india": (25, 40, 75)}     # captain: from this age, matches, trust
 LEAD_BEST, LEAD_LOST = 6, 38 # he must be thought one of the best six of the squad; below this trust he loses it
 CHANCE = 3                   # matches in a row a man given his chance gets
@@ -66,10 +76,13 @@ class Pause(Exception):
     """His match is over: the competition stops here."""
 
 
-def group_of(p) -> str:
+OVERS = {"t20": 1.0, "odi": 2.2, "test": 4.5}         # overs a man bowls in a match of the format, against a T20
+
+
+def group_of(p, fmt: str = FMT) -> str:
     """What he is picked as."""
-    return "wk" if p.keeper else "bowl" if p.bowl_overs_per_match >= 3 and p.bat_role != "middle" else \
-        "ar" if p.bowl_overs_per_match >= 1.5 else "bat"
+    overs = p.bowl_overs_per_match / OVERS[fmt]
+    return "wk" if p.keeper else "bowl" if overs >= 3 and p.bat_role != "middle" else "ar" if overs >= 1.5 else "bat"
 
 
 class Man(OneMan):
@@ -171,7 +184,7 @@ class PlayerCareer:
         return sorted(out) if len(out) >= 6 else sorted(r["name"] for r in w.players.values() if " " in r["name"] and r["nation"] in ("India", ""))
 
     def _base(self, fmt: str = FMT) -> dict:
-        return baseline(fmt, COMP if fmt == FMT else "odi", self.world.cond_year())
+        return baseline(fmt, {FMT: COMP, "odi": "odi", "test": "test"}[fmt], self.world.cond_year())
 
     def say(self, text: str, big: bool = False) -> None:
         self.news.append({"season": self.world.season_label, "age": self.age, "text": text, **({"big": True} if big else {})})
@@ -192,18 +205,22 @@ class PlayerCareer:
     # ---------------------------------------------------------------- what they think of him
     def value(self, p, fmt: str = FMT) -> float:
         """Runs a match, as selectors count (engine/selection.py)."""
-        return sum(value_parts(p, fmt, self._base(fmt)))
+        return sum(test_value.value_parts(p, self._base(fmt)) if fmt == "test" else value_parts(p, fmt, self._base(fmt)))
 
-    def one_day(self, pid: str, seen: bool = False):
-        """A man of the world in a one-day match, as good as he is or (seen) as his selectors think. His one-day record,
+    def pick(self, men: list, fmt: str = FMT) -> list | None:
+        """The XI a captain would pick from them."""
+        return test_selection.choose(men, self._base(fmt)) if fmt == "test" else choose(men, fmt, self._base(fmt))
+
+    def in_format(self, pid: str, fmt: str = "odi", seen: bool = False):
+        """A man of the world in a one-day match or a Test, as good as he is or (seen) as his selectors think. His record in it,
         or the estimate from his T20 one (engine/stand_in.py), with the same age, form and distance between what he is
         and what is believed of him as in T20."""
         from .belief import level
         w, r = self.world, self.world.players[pid]
         if r.get("made"):
-            p = growth.engine_player(r["made"], "odi", w.age(pid), r["form"], pid, r.get("look"))
+            p = growth.engine_player(r["made"], fmt, w.age(pid), r["form"], pid, r.get("look"))
         else:
-            p = rated_player("odi", r["src"])
+            p = rated_player(fmt, r["src"])
             p.id, p.name, p.overseas = pid, r["name"], r["overseas"]
             scale_indexes(p, w.factors(pid))
         if seen:
@@ -291,12 +308,12 @@ class PlayerCareer:
         return p
 
     def rows(self, ids_or_players: list, fmt: str = FMT) -> list[dict]:
-        """Men of a squad as the selectors see them: [{id, name, group, value}], the best first. fmt "odi": ids only."""
+        """Men of a squad as the selectors see them: [{id, name, group, value}], the best first. fmt other than T20: ids only."""
         out = []
         for x in ids_or_players:
-            if fmt == "odi":
-                p = self.one_day(x, True)
-                out.append({"id": x, "name": p.name, "group": group_of(p), "value": round(self.value(p, fmt), 2), "p": p})
+            if fmt != FMT:
+                p = self.in_format(x, fmt, True)
+                out.append({"id": x, "name": p.name, "group": group_of(p, fmt), "value": round(self.value(p, fmt), 2), "p": p})
                 continue
             p = (self.judged() if x == ME else self.world.seen_player(x)) if isinstance(x, str) else x
             if p.id == ME and not isinstance(x, str):
@@ -376,10 +393,10 @@ class PlayerCareer:
             return self._select("series")
         if k == "worldcup":
             return wc and self._select("worldcup")
-        if k == "oneday":
+        if k in ("oneday", "ranji"):
             return self.in_state()
-        if k == "odis":
-            return self._select("odis")
+        if k in ("odis", "tests"):
+            return self._select(k)
         if k == "odiwc":
             return (self.year + 1) % 4 == 3 and self._select("odiwc")
         if k in TRAIN:
@@ -552,7 +569,7 @@ class PlayerCareer:
     def india(self, fmt: str = FMT) -> list[dict]:
         """India's squad of 15 for the winter: the best XI, then cover for each kind."""
         rows = self.indians(fmt)
-        xi = {p.id for p in choose([r["p"] for r in rows], fmt, self._base(fmt)) or [r["p"] for r in rows[:11]]}
+        xi = {p.id for p in self.pick([r["p"] for r in rows], fmt) or [r["p"] for r in rows[:11]]}
         squad = [r for r in rows if r["id"] in xi]
         fast = lambda r: r["group"] == "bowl" and r["p"].bowl_type != "spin"
         short = sum(map(fast, squad)) < PACE_BOWLERS          # the squad always has its fast bowlers
@@ -569,7 +586,7 @@ class PlayerCareer:
                 self.mark("u19wc", "Picked for India Under-19 at the World Cup.")
             return ok
         fmt = FORMAT.get(k, FMT)
-        key = "india" if fmt == FMT else "india_odi"
+        key = "india" if fmt == FMT else f"india_{fmt}"
         ids = self.picked.get(key)
         if ids is None:
             ids = self.picked[key] = [r["id"] for r in self.india(fmt)]
@@ -604,13 +621,13 @@ class PlayerCareer:
         self._live.append(p)
         self._refresh()
 
-    def _one_day_man(self, pid: str):
-        """He or another man of the world, for a one-day match: as good as he is, picked on what is thought of him."""
-        p = self.one_day(pid)
+    def _format_man(self, pid: str, fmt: str):
+        """He or another man of the world, for a one-day match or a Test: as good as he is, picked on what is thought of him."""
+        p = self.in_format(pid, fmt)
         if pid == ME:
             self._mark(p)
         else:
-            p.seen_as = self.one_day(pid, True)
+            p.seen_as = self.in_format(pid, fmt, True)
         return p
 
     def _open(self, k: str) -> None:
@@ -634,25 +651,30 @@ class PlayerCareer:
             ev.update(team=self.state if self.in_state() else None, total=self.world.match_total())
         elif k == "oneday":
             ev.update(team=self.state, teams=self._one_day_teams(), total=ONE_DAY[0] * ONE_DAY[1] * (ONE_DAY[1] - 1) // 2 + 7)
+        elif k == "ranji":
+            ev.update(team=self.state, teams=self._one_day_teams("ranji", RANJI), total=RANJI * (RANJI - 1) // 2 + 3)
         elif k == "ipl":
             ev.update(team=self.team(), total=self.world.background_matches(), label=f"IPL {self.ipl.season_label}")
         elif k in SERIES:
-            opp = pathway.T20_SIDES[(self.year + 3 * (k == "odis") + self._rng("tour").randrange(7)) % 7]
-            ev.update(team="India", teams=["India", opp], total=SERIES[k], label=f"India v {opp}, {'ODIs, ' if k == 'odis' else ''}{self.year + 1}")
+            sides = pathway.TEST_SIDES if k == "tests" else pathway.T20_SIDES
+            opp = sides[(self.year + 3 * (k == "odis") + self._rng("tour").randrange(len(sides))) % len(sides)]
+            teams = ["India", opp] if k != "tests" or self.year % 2 else [opp, "India"]          # Tests: home and away in turn
+            ev.update(team="India", teams=teams, total=SERIES[k],
+                      label=f"{teams[0]} v {teams[1]}, {({'odis': 'ODIs, ', 'tests': 'Tests, '}).get(k, '')}{self.year + 1}")
         elif k in ("worldcup", "odiwc"):
             teams = ["India", *pathway.T20_SIDES]
             rng.shuffle(teams)
             ev.update(team="India", teams=teams, total=15, label=f"{COMP_LABEL[k]} {self.year + 1}")
         self.event = ev
 
-    def _one_day_teams(self) -> list[str]:
-        """The states of the one-day trophy: his, and the best others. (The real one has them all; the rest would only
+    def _one_day_teams(self, k: str = "oneday", n: int = ONE_DAY[0] * ONE_DAY[1]) -> list[str]:
+        """The states of the one-day trophy or his Ranji group: his, and the best others. (The real one has them all; the rest would only
         be matches nobody sees.)"""
         w = self.world
         order = [s for s in [*w.elite(), *w.plate] if s != self.state]
-        self._rng("oneday", self.year).shuffle(order)
-        teams = [self.state, *sorted(order, key=lambda s: s in w.plate)[:ONE_DAY[0] * ONE_DAY[1] - 1]]
-        self._rng("oneday groups", self.year).shuffle(teams)
+        self._rng(k, self.year).shuffle(order)
+        teams = [self.state, *sorted(order, key=lambda s: s in w.plate)[:n - 1]]
+        self._rng(f"{k} groups", self.year).shuffle(teams)
         return teams
 
     def _made_side(self, label: str, men: list[dict], me: bool) -> dict:
@@ -660,9 +682,9 @@ class PlayerCareer:
         return {"name": label, "squad": ps + ([self._me()] if me else [])}
 
     def _nation(self, n: str, fmt: str = FMT) -> dict:
-        if fmt == "odi":
-            return {"name": n, "squad": [self._one_day_man(pid) for pid in self.picked["india_odi"]] if n == "India" else
-                    [rated_player(fmt, pid) for pid in pathway.odi_squads()[n]]}
+        if fmt != FMT:
+            return {"name": n, "squad": [self._format_man(pid, fmt) for pid in self.picked[f"india_{fmt}"]] if n == "India" else
+                    [rated_player(fmt, pid) for pid in (pathway.odi_squads() if fmt == "odi" else pathway.test_squads())[n]]}
         if n == "India":
             return {"name": n, "squad": [self._me() if pid == ME else self.world.match_player(pid) for pid in self.picked["india"]]}
         return {"name": n, "squad": [rated_player(FMT, pid) for pid in pathway.t20_squads()[n]]}
@@ -673,10 +695,15 @@ class PlayerCareer:
         k, fmt = ev["comp"], FORMAT.get(ev["comp"], FMT)
         common = {"fmt": fmt, "seed": ev["seed"]}
         dom = {**common, "comp": COMP, "year": w.cond_year(), "win_points": 4}
-        intl = {**common, "comp": "t20i_full" if fmt == FMT else "odi", "year": w.cond_year()}
+        intl = {**common, "comp": {FMT: "t20i_full", "odi": "odi", "test": "test"}[fmt], "year": w.cond_year()}
         if k == "oneday":
-            specs = [{"name": s, "squad": [self._one_day_man(pid) for pid in w.squads[s]]} for s in ev["teams"]]
+            specs = [{"name": s, "squad": [self._format_man(pid, fmt) for pid in w.squads[s]]} for s in ev["teams"]]
             return play_tournament, {**intl, "teams": specs, "groups": ONE_DAY[0], "knockout": "qf", "win_points": 4}
+        if k == "ranji":                       # on India's Test grounds, with nobody at home
+            specs = [{"name": s, "nation": s, "squad": [self._format_man(pid, fmt) for pid in w.squads[s]]} for s in ev["teams"]]
+            grounds = list(home_grounds()["India"])
+            self._rng("grounds", self.year).shuffle(grounds)
+            return play_tournament, {**intl, "teams": specs, "knockout": "semis", "venues": grounds, "match_kw": {"days": RANJI_DAYS}}
         if k == "district":
             specs = []
             for club, men in self.clubs.items():
@@ -764,21 +791,24 @@ class PlayerCareer:
         league = [c for c in cards.values() if not c["knockout"]]
         mine = next((c["stage"] for c in league if ev["team"] in c["teams"]), None)
         rows = [c for c in league if c["stage"] == mine]
+        make = test_table if FORMAT.get(ev["comp"]) == "test" else lambda rows, names: points_table(
+            rows, names, 4 if ev["comp"] in ("district", "u19", "state", "oneday") else 2)
         names = sorted({t for c in rows for t in c["teams"]})
-        return [{k: r[k] for k in ("team", "played", "won", "lost", "points", "nrr")}
-                for r in points_table(rows, names, 4 if ev["comp"] in ("district", "u19", "state", "oneday") else 2)]
+        return [{k: r[k] for k in ("team", "played", "won", "lost", "drawn", "points", "nrr") if k in r}
+                for r in make(rows, names)]
 
     def _mark_of(self, m: dict) -> float:
         """His match in runs against an ordinary man's at this level of cricket."""
         fmt = FORMAT.get(self.event["comp"], FMT)
-        b = self._base(fmt)["middle"]
-        dv = WICKET_VALUE[fmt]
+        long = fmt == "test"
+        b = self._base(fmt)["all" if long else "middle"]
+        dv = b["runs"] / b["wkt"] if long else WICKET_VALUE[fmt]
         v = 0.0
         for x in m["bat"]:
             v += x["runs"] - b["runs"] * x["balls"] - dv * (bool(x["out"]) - b["wkt"] * x["balls"])
         for x in m["bowl"]:
             v += b["runs"] * x["balls"] - x["runs"] + dv * (x["wickets"] - b["wkt"] * x["balls"])
-        return round(growth.clamp(v, -25, 40), 1)
+        return round(growth.clamp(v * (LONG_MARK if long else 1), -25, 40), 1)
 
     def _after(self, card: dict, man: OneMan | None) -> bool:
         """A match of his side is over. Was he in it?"""
@@ -826,17 +856,17 @@ class PlayerCareer:
         return True
 
     def _refresh(self) -> None:
-        odi = self.event and self.event["comp"] in FORMAT
+        fmt = FORMAT.get(self.event["comp"]) if self.event else None
         for p in self._live:
-            p.seen_as = self.one_day(ME, True) if odi else self.for_match()
+            p.seen_as = self.in_format(ME, fmt, True) if fmt else self.for_match()
 
-    @staticmethod
-    def _followed(told: list[dict], m: dict) -> int:
+    def _followed(self, told: list[dict], m: dict) -> int:
         """Did he do what his captain asked, whatever came of it? A count over what he was told."""
         out = 0
+        quick, slow, tight, loose, last_n = PLAN_RATES[FORMAT.get(self.event["comp"], FMT)]
         for i, t in enumerate(told):
-            end = next((x for x in told[i + 1:] if x["side"] == t["side"]), None)
-            last = (m["bat"] if t["side"] == "bat" else m["bowl"])
+            end = next((x for x in told[i + 1:] if x["side"] == t["side"] and x["innings"] == t["innings"]), None)
+            last = [x for x in m[t["side"]] if x["innings"] == t["innings"]]
             if not last:
                 continue
             e = end or {"balls": last[-1]["balls"], "runs": last[-1]["runs"], "wkts": last[-1].get("wickets", 0)}
@@ -846,10 +876,10 @@ class PlayerCareer:
             rate, careful = r / n, t["bars"][1] <= 5
             if t["side"] == "bat":
                 gone = end is None and last[-1]["out"]
-                out += (1 if not gone or n >= 12 else -1) if careful else (1 if rate >= 1.3 else -1 if rate < 0.9 else 0)
+                out += (1 if not gone or n >= last_n else -1) if careful else (1 if rate >= quick else -1 if rate < slow else 0)
             else:
                 w = e.get("wkts", 0) - t["wkts"]
-                out += (1 if rate <= 1.3 else -1 if rate > 1.8 else 0) if careful else (1 if w > 0 else 0)
+                out += (1 if rate <= tight else -1 if rate > loose else 0) if careful else (1 if w > 0 else 0)
         return max(-2, min(3, out))
 
     def _count(self, row: dict) -> None:
@@ -877,7 +907,8 @@ class PlayerCareer:
         vs = f"against {row['opp']}"
         firsts = {"state": f"State debut for {self.state}, {vs}.", "ipl": f"IPL debut for {row['team']}, {vs}.",
                   "series": f"India debut, {vs}.", "worldcup": f"World Cup debut, {vs}.",
-                  "oneday": f"One-day debut for {self.state}, {vs}.", "odis": f"ODI debut, {vs}.", "odiwc": f"ODI World Cup debut, {vs}."}
+                  "oneday": f"One-day debut for {self.state}, {vs}.", "odis": f"ODI debut, {vs}.",
+                  "ranji": f"Ranji Trophy debut for {self.state}, {vs}.", "tests": f"Test debut, {vs}.", "odiwc": f"ODI World Cup debut, {vs}."}
         if k in firsts:
             self.mark(f"debut_{k}", firsts[k])
             if k in FOR_INDIA and self.rec["cap_year"] is None:
@@ -934,8 +965,8 @@ class PlayerCareer:
     def _mark_scale(self, k: str) -> tuple:
         """What a man of his level makes of a match at this level: runs, against an ordinary man of it."""
         fmt = FORMAT.get(k, FMT)
-        p = self.world.engine_player(ME) if fmt == FMT else self.one_day(ME)
-        return (self.value(p, fmt) - self._level_value(STANDARD[k], fmt), 2.0)
+        p = self.world.engine_player(ME) if fmt == FMT else self.in_format(ME, fmt)
+        return ((self.value(p, fmt) - self._level_value(STANDARD[k], fmt)) * (LONG_MARK if fmt == "test" else 1), 2.0)
 
     def _level_value(self, lvl: float, fmt: str = FMT) -> float:
         d = lvl - growth.overall(self.me)

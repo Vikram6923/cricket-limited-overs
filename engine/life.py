@@ -14,7 +14,7 @@ from . import growth
 GAP = 3                          # seasons before the same decision can come again: never within two
 CHANCE = 0.72                    # that a step of the year brings a decision, if one fits
 MOST = 9                         # a season
-FEES = {"district": 0.02, "u19": 0.1, "state": 0.5, "oneday": 0.6, "u19wc": 0.5, "odis": 6.0, "odiwc": 6.0, "series": 3.0, "worldcup": 3.0, "ipl": 7.5}    # lakh a match
+FEES = {"district": 0.02, "u19": 0.1, "state": 0.5, "oneday": 0.6, "ranji": 2.4, "u19wc": 0.5, "odis": 6.0, "odiwc": 6.0, "tests": 15.0, "series": 3.0, "worldcup": 3.0, "ipl": 7.5}    # lakh a match
 STAFF = {"coach": ("A personal coach", 6, "He improves 8% faster."), "physio": ("A physio", 4, "A third fewer injuries."),
          "bats": ("A bat maker", 2, "The middle of the bat is a little bigger: 2 points of power while you pay him.")}
 BATS = 2
@@ -65,7 +65,7 @@ def new_step(c, step: str) -> None:
     L = c.life
     L["event"] = None
     heal(c, WEEKS.get(step, 0))
-    away = (step in ("state", "oneday") and not c.in_state()) or (step == "ipl" and not c.team())       # played without him
+    away = (step in ("state", "oneday", "ranji") and not c.in_state()) or (step == "ipl" and not c.team())       # played without him
     if not away and L["injury"] is None and c.rec.get("retired") is None and L["count"] < MOST:
         rng = c._rng("event", c.year, step)
         if rng.random() < CHANCE:
@@ -317,7 +317,7 @@ def _friend_near(c):
 
 
 ALWAYS = lambda c: True                                                                    # noqa: E731
-TRAINING, QUIET, BEFORE = ("summer", "camp", "spring"), ("trials", "auction", "end"), ("district", "state", "ipl", "u19", "oneday", "odis", "odiwc", "series", "worldcup")
+TRAINING, QUIET, BEFORE = ("summer", "camp", "spring"), ("trials", "auction", "end"), ("district", "state", "ipl", "u19", "oneday", "ranji", "odis", "odiwc", "tests", "series", "worldcup")
 
 # id, title, when (steps), if, text, options: (label, hint, effect, what came of it)
 EVENTS = [
@@ -415,11 +415,11 @@ EVENTS = [
          text=lambda c: f"{c.life['coach']} asks what you want to be known for.",
          options=lambda c: [("Taking wickets", "Threat; your body pays", {"skill": {"threat": 1.6, "accuracy": -.4}, "risk": 1.2}, "The stumps in the nets have had a hard month."),
                             ("Giving nothing away", "Accuracy", {"skill": {"accuracy": 1.5}}, "A coin on a good length, and you hit it one ball in three.")]),
-    dict(id="travel", title="A long way from home", when=("state", "oneday", "ipl", "u19", "u19wc", "odis", "series"), **{"if": ALWAYS},
+    dict(id="travel", title="A long way from home", when=("state", "oneday", "ranji", "ipl", "u19", "u19wc", "odis", "tests", "series"), **{"if": ALWAYS},
          text=lambda c: "Six weeks of hotels. Some of the others go out in the evenings, some stay in.",
          options=lambda c: [("Join in", "You get to know the side", {"trust": 4, "risk": 1.12}, "You know everybody's stories now."),
                             ("Stay in", "Sleep", {"risk": .85, "trust": -1}, "You read three books.")]),
-    dict(id="video", title="The analyst", when=("state", "oneday", "ipl", "odis", "series", "worldcup"), **{"if": lambda c: c.in_state() or bool(c.team())},
+    dict(id="video", title="The analyst", when=("state", "oneday", "ranji", "ipl", "odis", "tests", "series", "worldcup"), **{"if": lambda c: c.in_state() or bool(c.team())},
          text=lambda c: "The analyst has found something the other sides have found too: a weakness.",
          options=lambda c: [("Work on it now", "Uncomfortable, but it helps", {"skill": {"bat_powerplay": 1.2, "bowl_powerplay": 1.2}, "form": -2.0}, "Twenty clips of you getting it wrong. Then twenty of you getting it right."),
                             ("After the season", "Do not think too much now", {"form": 3.0}, "You will look at it later.")]),
@@ -439,7 +439,7 @@ EVENTS = [
          text=lambda c: "A boy of seventeen in the nets reminds you of somebody. He asks you to look at his game.",
          options=lambda c: [("Help him", "The captain sees it", {"trust": 5, "boost": .98}, "He listens to every word. Were you like that?"),
                             ("You have your own work", "You need the time yourself", {"work": .08}, "He nods, and goes back to his net.")]),
-    dict(id="tip", title="A tip for a new ground", when=("state", "oneday", "ipl", "worldcup"), **{"if": ALWAYS},
+    dict(id="tip", title="A tip for a new ground", when=("state", "oneday", "ranji", "ipl", "worldcup"), **{"if": ALWAYS},
          text=lambda c: "The curator says the pitches will be slow this year.",
          options=lambda c: [("Prepare for slow pitches", "Rotation and accuracy", {"skill": {"rotation": 1.1, "accuracy": 1.1}, "boost": .98}, "You practise on the oldest strip they have."),
                             ("Prepare as always", "Your own game", {"form": 2.5}, "A pitch is a pitch.")]),

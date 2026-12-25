@@ -123,13 +123,35 @@ class TestRunner(_Runner):
         return summary_card(card)
 
     def play_league(self, fixtures: list[tuple]) -> None:
+        if self.played is not None:            # match by match (a career as one player)
+            self._resume_league(fixtures)
+            return
         for a, b, stage in fixtures:
             self.play(a, b, stage)
 
-    def ground(self, home: dict, knockout: bool) -> tuple:
+    def _pool_league(self, fixtures: list[tuple]) -> None:
+        n0, tasks = len(self.cards), []
+        for i, (a, b, _) in enumerate(fixtures):
+            self.nations(a, b)
+            venue, host = self.ground(a, False, n0 + i)
+            tasks.append((a, b, {**self.match_args(host), "venue": venue, "seed": _seed(self.seed, n0 + i + 1),
+                                 "skill": self.skill or None}))
+        self._pool(fixtures, tasks)
+
+    @staticmethod
+    def nations(*sides) -> None:
+        for sp in sides:
+            if "nation" not in sp:
+                sp["nation"] = nation_of(sp)
+
+    def match_args(self, host: str | None) -> dict:
+        return {"fmt": FMT, "comp": self.comp, "year": self.year, **self.match_kw, **({"host": host} if host else {})}
+
+    def ground(self, home: dict, knockout: bool, n: int | None = None) -> tuple:
         """(venue, host): a ground given by hand decides its own country; otherwise a league Test is in the home
         side's country, on its grounds in rotation, and a knockout is on neutral ground."""
-        venue = self.venue_for(home["name"], knockout)
+        venue = self.venues[n % len(self.venues)] if n is not None and self.venues and home["name"] not in self.home \
+            else self.venue_for(home["name"], knockout)             # n: the match's place, when not played in turn
         if venue or knockout:
             return venue, None
         nation = home.get("nation")
@@ -141,16 +163,18 @@ class TestRunner(_Runner):
         return pool[k % len(pool)], nation
 
     def play(self, a: dict, b: dict, stage: str, knockout: bool = False, higher: str | None = None) -> dict:
-        for sp in (a, b):
-            if "nation" not in sp:
-                sp["nation"] = nation_of(sp)
+        self.nations(a, b)
         no = len(self.cards) + 1
         venue, host = self.ground(a, knockout)
+        if self.played and no in self.played:
+            self.cards.append(self.played[no])
+            return self.played[no]
+        if self.before:
+            self.before({"teams": [a["name"], b["name"]], "stage": stage, "match_no": no, "knockout": knockout, "venue": venue})
         for ctl in self.control.values():
             ctl.context = {"stage": stage, "match_no": no, "knockout": knockout, "venue": venue}
-        args = {**self.match_kw, **({"host": host} if host else {})}
-        card = simulate_match(a, b, fmt=FMT, comp=self.comp, year=self.year, venue=venue, seed=_seed(self.seed, no),
-                              control=self.control or None, skill=self.skill or None, **args)
+        card = simulate_match(a, b, venue=venue, seed=_seed(self.seed, no), control=self.control or None,
+                              skill=self.skill or None, **self.match_args(host))
         if knockout and not card["result"].get("winner"):
             r = card["result"]
             lead = first_innings_lead(card)

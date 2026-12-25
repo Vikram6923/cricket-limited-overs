@@ -42,6 +42,7 @@ from .data import Player
 from .match import Match
 from .scorebook import over_balls, take_seen, unseen_balls
 from .test_balls import BallDesk
+from .test_one_player import ManDesk
 from .test_situation import NORMAL_BARS, tail_role, tail_table
 
 PHASE = "all"
@@ -74,7 +75,7 @@ def spell_caps() -> dict:
     return out
 
 
-class Desk(BallDesk):
+class Desk(BallDesk, ManDesk):
     def __init__(self, m, control: dict):
         self.m = m
         self.control = {t.name: control[t.name] for t in m.teams if t.name in control}
@@ -93,6 +94,7 @@ class Desk(BallDesk):
         self.shots: dict = {}                                   # team -> the shot played at the coming ball
         self.balls: dict = {}                                   # team -> the ball bowled by hand
         self.asked_first: dict = {}                             # team -> it was asked with the bowler
+        self.man_pace: dict = {}                                # team -> how far its one man plays on (engine/test_one_player.py)
 
     # ------------------------------------------------------------------ asking
     def has(self, team) -> bool:
@@ -221,6 +223,9 @@ class Desk(BallDesk):
     def since(self, team, inn) -> list:
         """The balls the person has not been shown (at most SINCE_MAX): this innings', led by the end of the one
         before when it finished after the last question."""
+        man = self.man(team)
+        if man:
+            return man.shown(unseen_balls(self.seen, team.name, inn, self.m.innings, 400))
         return unseen_balls(self.seen, team.name, inn, self.m.innings, SINCE_MAX)
 
     # ------------------------------------------------------------------ bars and pace
@@ -462,8 +467,8 @@ class Desk(BallDesk):
             if test_captain.declare_prob(inn.number, inn.runs, inn.lead(), inn.wkts, c.left, nineties) >= DECLARE_POINT \
                     and self.declare(inn, False, c.left, change_overs, session_start=True):
                 return True
-        if not self.manual(team, "ball", inn) or not self.pause(team, inn) or self.ball_mode(team, inn):
-            return False                       # (ball by ball: its first ball asks)
+        if self.man(team) or not self.manual(team, "ball", inn) or not self.pause(team, inn) or self.ball_mode(team, inn):
+            return False                       # (ball by ball, or one man: the ball itself asks)
         ans = self.ask(team, "ball", self.bars_question(team, inn, None, change_overs), inn)
         ans = ans if isinstance(ans, dict) else {}
         self.set_bars(team, ans)
@@ -526,6 +531,8 @@ class Desk(BallDesk):
         if self.manual(team, "bowler", inn) and (change or due or self.key_moment(inn)) \
                 and not self.fast(team, inn):
             pick = self.ask_bowler(inn, n, default)
+        if self.man(team):                                     # his balls ask for themselves
+            return pick
         if self.ball_mode(team, inn):
             for again in (True, False):
                 if not self.ball_pause(team, inn):
@@ -610,7 +617,7 @@ class Desk(BallDesk):
         for t in self.m.teams:                  # two people: both see the result at once (post, then wait)
             if last is not None and self.manual(t, "result"):
                 q = {"kind": "result", "team": t.name, "match_key": self.m.key, "innings": last.number,
-                     "state": self.live(last), "since": self.since(t, last), **pause}
+                     "state": self.live(last), "since": self.since(t, last), **pause, **self.control[t.name].result(card)}
                 self.control[t.name].post(q)
                 asked.append(t)
         for t in asked:
