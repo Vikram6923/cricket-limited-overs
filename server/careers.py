@@ -28,7 +28,7 @@ def api_career_new():
     if _busy():
         return jsonify(error="A simulation is running."), 409
     try:
-        seed = int(d["seed"]) if str(d.get("seed") or "").strip() else None
+        seed = replay_code(d)
         name = " ".join(str(d.get("name") or "").split())[:80] or None
         know = d.get("knowledge") or "realistic"  # what the person sees of the players (engine/career.py)
         if d.get("league") == "test":            # a Test career (engine/test_career.py): nations, no auction
@@ -91,7 +91,10 @@ def api_career_auction():
     d = request.get_json(force=True)
     if _busy():
         return jsonify(error="A simulation is running."), 409
-    c = load_career(d.get("id"))
+    try:
+        c = load_career(d.get("id"))
+    except FileNotFoundError:
+        return jsonify(error="Unknown career."), 404
     if c.phase != "auction":
         return jsonify(error="No auction is due."), 400
     if d.get("auto") or not c.user:
@@ -109,7 +112,10 @@ def api_career_auction_done():
     a = V().auction
     if not a or getattr(a, "career_id", None) != d.get("id") or not a.done:
         return jsonify(error="Finish the auction first."), 400
-    c = load_career(d["id"])
+    try:
+        c = load_career(d["id"])
+    except FileNotFoundError:
+        return jsonify(error="Unknown career."), 404
     if c.phase != "auction":
         return jsonify(error="This auction is already saved."), 400
     c.apply_auction(a)

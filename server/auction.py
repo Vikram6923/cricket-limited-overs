@@ -51,7 +51,7 @@ def api_auction_start():
     if v.busy():
         return jsonify(error="A simulation is running."), 409
     try:
-        seed = int(d["seed"]) if str(d.get("seed") or "").strip() else None
+        seed = replay_code(d)
         if d.get("pool") == "season":
             if not league_season(d.get("league"), d.get("season")):
                 return jsonify(error="Unknown league or season."), 400

@@ -205,6 +205,25 @@ def load_register() -> dict[str, str]:
     return out
 
 
+def joined(a: dict, b: dict) -> dict:
+    """The career of a player who appears in two nations' lists: totals added up, his nation the one he played more
+    for, and "nations" with each part's years and matches (engine/history.py picks him for either)."""
+    out = dict(a if a["matches"] >= b["matches"] else b)
+    for k in ("matches", "runs", "outs", "balls", "wkts", "runs_conceded", "catches", "stumpings"):
+        out[k] = None if a[k] is None and b[k] is None else (a[k] or 0) + (b[k] or 0)
+    out["bat_avg"] = round(out["runs"] / out["outs"], 2) if out["runs"] and out["outs"] else None
+    out["bowl_avg"] = round(out["runs_conceded"] / out["wkts"], 2) if out["runs_conceded"] and out["wkts"] else None
+    out["first"], out["last"] = min(a["first"], b["first"]), max(a["last"], b["last"])
+    out["keeper"], out["captain"] = a["keeper"] or b["keeper"], a["captain"] or b["captain"]
+    out["cricinfo_id"] = a["cricinfo_id"] or b["cricinfo_id"]
+    out["nations"] = sorted((a.get("nations") or [part_of(a)]) + [part_of(b)], key=lambda p: p["first"])
+    return out
+
+
+def part_of(rec: dict) -> dict:
+    return {k: rec[k] for k in ("nation", "first", "last", "matches")}
+
+
 def main(argv: list[str] | None = None) -> int:
     register = load_register()
     cs = json.loads((STATS / "players_odi.json").read_text(encoding="utf-8"))
@@ -229,8 +248,8 @@ def main(argv: list[str] | None = None) -> int:
                    "keeper": r.get("keeper") or (_n(r.get("stumpings")) or 0) > 0, "captain": r.get("captain"),
                    "cricinfo_id": r.get("cricinfo_id")}
             key = r["title"]
-            if key in players:      # played for two nations (e.g. Kepler Wessels): keep both, count once each
-                players[key].setdefault("also", []).append(rec)
+            if key in players:      # played for two nations (e.g. Kepler Wessels): one career of the two parts
+                players[key] = joined(players[key], rec)
                 continue
             players[key] = rec
             kept += 1
@@ -258,7 +277,8 @@ def main(argv: list[str] | None = None) -> int:
         p["bowl_type"], p["bowl_kind"], p["bowl_arm"] = bw.get("type"), bw.get("kind"), bw.get("arm")
         # Cricsheet part (players who carried on past 2002): subtract to get the pre-Cricsheet career
         c = cs.get(p["cricsheet_id"]) if p["cricsheet_id"] else None
-        if c:
+        # - but not from the career for another nation (Anderson Cummins: West Indies here, Canada in Cricsheet)
+        if c and set(c["teams"]) & {x["nation"] for x in p.get("nations") or [p]}:
             cb, cw = c["bat"], c["bowl"]
             p["cricsheet_part"] = {"matches": c["matches"], "runs": cb["runs"], "outs": cb.get("outs"),
                                    "balls": cw["balls"], "runs_conceded": cw["runs"], "wkts": cw["wkts"],
@@ -275,7 +295,7 @@ def main(argv: list[str] | None = None) -> int:
             q["balls"], q["wkts"] = sub(p["balls"], cp["balls"]), sub(p["wkts"], cp["wkts"])
             q["runs_conceded"] = sub(p["runs_conceded"], cp["runs_conceded"])
             q["last"] = min(p["last"], max(cp["first"] - 1, p["first"]))
-        pre[p["id"]] = {k: v for k, v in q.items() if k not in ("also",)}
+        pre[p["id"]] = q
     STATS.mkdir(parents=True, exist_ok=True)
     (STATS / "pre2002_players.json").write_text(json.dumps(pre, ensure_ascii=False, indent=1), encoding="utf-8")
 

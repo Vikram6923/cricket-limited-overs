@@ -35,7 +35,7 @@ def api_draft_start():
     if source == "leagues" and fmt != "t20":
         source = "full"
     try:
-        seed = int(d["seed"]) if str(d.get("seed") or "").strip() else None
+        seed = replay_code(d)
         ym = d.get("years_mode") if d.get("years_mode") in ("blend", "only") else "blend"
         dr = Draft(fmt, y1, y2, names, user=d.get("user") or None, source=source, seed=seed, years_mode=ym)
     except ValueError as e:

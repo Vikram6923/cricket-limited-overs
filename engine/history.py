@@ -34,13 +34,15 @@ def _intl_years(fmt: str) -> dict:
     if fmt == "odi":   # before Cricsheet: Wikipedia career totals, matches spread evenly over the years
         pre = DATA / "raw_stats" / "pre2002_players.json"
         for pid, q in (json.loads(pre.read_text(encoding="utf-8")) if pre.exists() else {}).items():
-            ys = range(q["first"], q["last"] + 1)
-            if not q.get("matches") or not ys:
-                continue
-            by = out.setdefault(pid, {})
-            for y in ys:
-                if y not in by:
-                    by[y] = {q["nation"]: q["matches"] / len(ys)}
+            covered = set(out.get(pid, ()))
+            for part in q.get("nations") or [q]:       # two nations: each with its own years (Kepler Wessels)
+                ys = range(part["first"], part["last"] + 1)
+                if not part.get("matches") or not ys:
+                    continue
+                by = out.setdefault(pid, {})
+                for y in ys:
+                    if y not in covered:
+                        by.setdefault(y, {})[part["nation"]] = part["matches"] / len(ys)
     if fmt == "test":  # before and outside Cricsheet (1877 on): career totals, Tests spread evenly over the years
         pre = DATA / "raw_stats" / "test_careers.json"
         for pid, q in (json.loads(pre.read_text(encoding="utf-8")) if pre.exists() else {}).items():

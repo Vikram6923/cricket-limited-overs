@@ -25,11 +25,14 @@ function drawSaved() {
     el.querySelector('[data-a="open"]').onclick = () => showResults(id);
     el.querySelector('[data-a="rename"]').onclick = async () => {
       const name = prompt('New name', s.name);
-      if (name) { META.saved = (await api('/api/saved/rename', {id, name})).saved; drawSaved(); aRefresh(); }
+      if (!name) return;
+      try { META.saved = (await api('/api/saved/rename', {id, name})).saved; drawSaved(); aRefresh(); }
+      catch (e) { toast(e.message, true); }
     };
     el.querySelector('[data-a="delete"]').onclick = async () => {
       if (!confirm(`Delete the saved run “${s.name}”? This cannot be undone.`)) return;
-      META.saved = (await api('/api/saved/delete', {id})).saved; drawSaved(); aRefresh();
+      try { META.saved = (await api('/api/saved/delete', {id})).saved; } catch (e) { toast(e.message, true); return; }
+      drawSaved(); aRefresh();
       if (R_RUN === id) showView('v-home');
     };
   });

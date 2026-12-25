@@ -123,7 +123,9 @@ def _run(job: Job, params: dict, v: Visitor) -> None:
             if job.cancel:
                 raise Stopped()
         fmt, comp, year = params["fmt"], params.get("comp"), int(params["year"])
-        seed = int(params["seed"]) if str(params.get("seed") or "").strip() else random.randrange(1 << 30)
+        seed = replay_code(params)
+        if seed is None:
+            seed = random.randrange(1 << 30)
         venues_ = params.get("venues") or None
         rain_ = bool(params.get("rain"))
         size = history.SQUAD_SIZE          # Classic modes: most-capped N of the period ("" = everyone)
@@ -400,12 +402,12 @@ def api_look_save(pid):
         return jsonify(error="Player looks can only be changed when the simulator runs on your own computer."), 403
     try:
         rec = L.clean((request.get_json(silent=True) or {}).get("look"))
+        if rec:
+            L.save(pid, rec)
+        else:
+            L.forget(pid)
     except ValueError as e:
         return jsonify(error=str(e)), 400
-    if rec:
-        L.save(pid, rec)
-    else:
-        L.forget(pid)
     return jsonify(ok=True, own=L.own(pid))
 
 
@@ -414,7 +416,10 @@ def api_look_reset(pid):
     from engine import look as L
     if app.config.get("MULTI"):
         return jsonify(error="Player looks can only be changed when the simulator runs on your own computer."), 403
-    L.forget(pid)
+    try:
+        L.forget(pid)
+    except ValueError as e:
+        return jsonify(error=str(e)), 400
     return jsonify(ok=True)
 
 
@@ -452,16 +457,21 @@ def api_team_save():
         return jsonify(error="A player is in the team twice."), 400
     with V().teams_lock:
         teams = load_teams()
-        original = d.get("replace")
+        original, keep = d.get("replace"), {}
         if original:
-            if not any(t["name"] == original for t in teams):
+            old = next((t for t in teams if t["name"] == original), None)
+            if old is None:
                 return jsonify(error="The original team no longer exists. Reload your teams."), 409
+            # a franchise side keeps its home ground and overseas limit (its new players count as home players)
+            keep = {k: old[k] for k in ("overseas", "max_overseas", "home_venue") if k in old}
+            if "overseas" in keep:
+                keep["overseas"] = [i for i in keep["overseas"] if i in {p["id"] for p in ps}]
             teams = [t for t in teams if t["name"] != original]
         if any(t["name"] == name for t in teams):
             return jsonify(error=f"There is already a team called {name!r}."), 400
         if (cap := _limit("teams")) and len(teams) >= cap:
             return jsonify(error=f"You can keep up to {cap} teams here: delete one first."), 400
-        teams.append({"name": name, "players": [{"id": p["id"], "name": p["name"]} for p in ps]})
+        teams.append({"name": name, "players": [{"id": p["id"], "name": p["name"]} for p in ps], **keep})
         save_teams(teams)
     return jsonify(teams=teams)
 
@@ -499,6 +509,10 @@ def api_run():
         fmt = p.get("fmt")
         if fmt not in FMTS:
             return jsonify(error="Choose T20, ODI or Test."), 400
+        try:
+            replay_code(p)
+        except ValueError as e:
+            return jsonify(error=str(e)), 400
         test = fmt == "test"
         if test and p.get("mode") not in TEST_MODES and not test_career_run:
             return jsonify(error=NOT_FOR_TESTS), 400

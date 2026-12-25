@@ -34,6 +34,7 @@ import random
 from functools import lru_cache
 
 from .data import DATA, Player, ratings
+from .leagues import FIRST_CLASS, LEAGUES
 
 VERSION = 2
 STORE = DATA / "looks.json"
@@ -90,9 +91,8 @@ NATION_REGION = {
     "Jersey": "europe_oceania", "Guernsey": "europe_oceania",
 }
 # a player known only from a franchise league: the league's country, as a weaker guess (mixed with "mixed")
-LEAGUE_NATION = {"league:ipl": "India", "league:psl": "Pakistan", "league:bpl": "Bangladesh", "league:lpl": "Sri Lanka",
-                 "league:cpl": "West Indies", "league:bbl": "Australia", "league:ntb": "England",
-                 "league:ssm": "New Zealand", "league:sa20": "South Africa"}
+# (engine/leagues.py; the ILT20's and Major League Cricket's players come from everywhere)
+LEAGUE_NATION = {c: lg.home for c, lg in {**LEAGUES, **FIRST_CLASS}.items() if c not in ("ilt", "mlc")}
 # the face's two-sided keys (MakeHuman's, -1..1) and the head shapes (0..1): scripts/build_body.py
 FACE = ["head-fat", "head-wide", "head-long", "nose-wide", "nose-long", "nose-hump", "nose-flare", "chin-jut",
         "chin-wide", "jaw", "mouth-wide", "lips", "brows", "brow-angle", "forehead", "ears", "cheeks"]
@@ -118,7 +118,7 @@ def nation(pid: str) -> str:
             league = league or t
         elif t and t != "unknown":
             return t
-    return LEAGUE_NATION.get(league, "")
+    return LEAGUE_NATION.get((league.split(":") + [""])[1], "")       # "league:ipl", "league:sma:Kerala"
 
 
 def _weights(pid: str) -> list[float]:
@@ -309,9 +309,20 @@ def own(pid: str) -> dict | None:
     return _stored().get(pid)
 
 
+def _to_change() -> dict:
+    """the records on disk, to change and write back. A file that is there but cannot be read (edited by hand) counts
+    as no records while playing; writing over it would lose them, so here it is a ValueError"""
+    if not STORE.exists():
+        return {}
+    try:
+        return json.loads(STORE.read_text(encoding="utf-8"))
+    except ValueError as e:
+        raise ValueError(f"{STORE.name} cannot be read ({e}). Mend or remove it, then save again.") from e
+
+
 def save(pid: str, rec: dict) -> None:
     """set a player's record (a player creator's save); only the fields given are kept as his own"""
-    data = dict(_stored())
+    data = _to_change()
     data[pid] = {k: v for k, v in rec.items() if k != "v"}
     STORE.write_text(json.dumps(data, indent=1, sort_keys=True), encoding="utf-8")
     _stored.cache_clear()
@@ -319,7 +330,7 @@ def save(pid: str, rec: dict) -> None:
 
 def forget(pid: str) -> None:
     """back to his made record"""
-    data = dict(_stored())
+    data = _to_change()
     if data.pop(pid, None) is not None:
         STORE.write_text(json.dumps(data, indent=1, sort_keys=True), encoding="utf-8")
     _stored.cache_clear()

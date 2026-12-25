@@ -52679,8 +52679,8 @@
   "dob": "1973-04-01",
   "bat_hand": "left",
   "bowl": {
-   "type": "spin",
-   "kind": "spin",
+   "type": "pace",
+   "kind": "medium",
    "arm": "right"
   },
   "bowling_text": "Right-arm medium-slow",
@@ -54917,8 +54917,8 @@
   "dob": "1984-12-25",
   "bat_hand": "left",
   "bowl": {
-   "type": "spin",
-   "kind": "spin",
+   "type": "pace",
+   "kind": "medium",
    "arm": "right"
   },
   "bowling_text": "Right-arm slow seam",

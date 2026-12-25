@@ -190,7 +190,7 @@ class Career:
         cap = first_cap().get(pid)
         self.players[pid] = {"id": pid, "src": pid, "name": rec.get("name") or pid, "nation": rec.get("team") or "",
                              "born": born, "ref": ref, "overseas": overseas,
-                             "cap_year": cap if cap and cap < 9999 else None, "joined": self.year,
+                             "cap_year": cap, "joined": self.year,      # 0: capped, the year unknown (Afghanistan)
                              "made_up": False, "form": {}, "retired": None, "teams": {}, "obs": {}}
 
     def age(self, pid: str) -> int:
@@ -438,7 +438,7 @@ class Career:
             pid = f"mx{self.year}{k:03d}"
             self.players[pid] = {"id": pid, "src": src, "name": name, "nation": nation,
                                  "born": self.year - (y - born), "ref": ref, "overseas": os_,
-                                 "cap_year": self.year + (cap - y) if cap and cap < 9999 else None,
+                                 "cap_year": self.year + (cap - y) if cap else cap,
                                  "joined": self.year, "made_up": True, "form": {}, "retired": None, "teams": {},
                                  "obs": {}}
             self.free[pid] = 0

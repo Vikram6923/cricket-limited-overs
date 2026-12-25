@@ -1,7 +1,7 @@
 {
  "t20i_xi": {
   "results": [
-   "Match tied; India T20 2024 won the super over (Australia T20 2024 6/0, India T20 2024 7/0) | 197/7, 197/9",
+   "Match tied; Australia T20 2024 won the super over (Australia T20 2024 22/1, India T20 2024 11/0) | 197/7, 197/9",
    "India T20 2024 won by 7 wickets (24 balls left) | 186/7, 187/3",
    "India T20 2024 won by 9 wickets (37 balls left) | 118/10, 119/1",
    "India T20 2024 won by 4 wickets (1 ball left) | 180/5, 183/6",
@@ -10,7 +10,7 @@
    "Australia T20 2024 won by 6 wickets (7 balls left) | 145/9, 146/4",
    "Australia T20 2024 won by 7 wickets (1 ball left) | 219/7, 222/3"
   ],
-  "sha256": "b9eed8476710d8612eb1c098bec3b63b4e74ce4005b63cc8f6f9e9419c977590"
+  "sha256": "ba8a9e2c4f1ab80ece77a7f8c5b6c93393ed1f5c2727547930373df8485490f7"
  },
  "t20i_squads_venue": {
   "results": [
@@ -36,26 +36,26 @@
   "results": [
    "Australia ODI 2023 won by 9 wickets (108 balls left) | 181/10, 182/1",
    "India ODI 2023 won by 63 runs | 284/7, 221/10",
-   "India ODI 2023 won by 65 runs | 315/10, 250/10"
+   "India ODI 2023 won by 127 runs | 306/10, 179/10"
   ],
-  "sha256": "0434706e4812ec3b5a2b68f62b0f7f57797370cabd314f12624747f32bf5f776"
+  "sha256": "b69fc9f5e85cc37fb53c76e90a9ccce0da5e2be10c0b9a4f0e7c60ebd65733a7"
  },
  "t20i_rain": {
   "results": [
    "England T20 2024 won by 4 wickets (11 balls left) | 127/9, 128/6",
    "No result | 164/8, 13/0",
-   "India T20 2024 won by 9 wickets (20 balls left) | 171/5, 175/1",
-   "India T20 2024 won by 113 runs | 237/5, 124/10",
-   "India T20 2024 won by 88 runs | 169/4, 81/10",
-   "India T20 2024 won by 106 runs | 196/4, 90/10",
+   "England T20 2024 won by 15 runs | 175/6, 160/4",
+   "India T20 2024 won by 65 runs | 200/6, 135/10",
+   "England T20 2024 won by 2 wickets (0 balls left) | 169/4, 173/8",
+   "India T20 2024 won by 78 runs | 196/4, 118/10",
    "India T20 2024 won by 8 wickets (61 balls left) | 94/10, 95/2",
    "England T20 2024 won by 8 wickets (66 balls left) | 80/10, 85/2"
   ],
-  "sha256": "e046b4013db95fd7887eefa974b19fb6d8949ad64c9bf4b43d365b2ea42df0e7"
+  "sha256": "fad0c58f2cc7fbb0684bdd26e1610073d69f92b92c862390df651cb2a872d925"
  },
  "odi_rain": {
   "results": [
-   "Match tied; Australia ODI 2023 won the 2 super overs (Australia ODI 2023 10/1, India ODI 2023 8/0) | 291/9, 291/6",
+   "Match tied; India ODI 2023 won the 2 super overs (Australia ODI 2023 7/2, India ODI 2023 10/1) | 291/9, 291/6",
    "India ODI 2023 won by 25 runs | 267/10, 242/10",
    "No result | 129/2",
    "India ODI 2023 won by 64 runs | 379/8, 315/10",
@@ -64,7 +64,7 @@
    "India ODI 2023 won by 7 runs | 282/9, 275/10",
    "Australia ODI 2023 won by 94 runs | 305/8, 211/10"
   ],
-  "sha256": "7a9cdf04415d5be4b416b82598d2cbbab66e472c177739125d0c75b057bac917"
+  "sha256": "95142c841aa2162301c3577461f41f8f01e232acbe93113319deed50274d9574"
  },
  "ipl_impact": {
   "results": [

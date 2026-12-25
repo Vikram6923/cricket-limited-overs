@@ -65,6 +65,8 @@ function drawHero() {
 }
 function setHeroTeam(i, name) {
   const id = 's-t' + (i + 1);
+  const other = 's-t' + (2 - i), old = $(id).value;
+  if (name === $(other).value) { $(other).value = old; showRoster(other, 's-r' + (2 - i)); }     // the other side's team: the two swap
   $(id).value = name; showRoster(id, 's-r' + (i + 1)); drawHero();
 }
 /* T20, ODI or Test: the two teams follow the format (fillTeams: "India T20 2024" -> "India Test 2025") */

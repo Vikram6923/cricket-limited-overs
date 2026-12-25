@@ -48,8 +48,8 @@ def rules(comp: str, year: int) -> dict:
     bat: run thresholds worth one batting point each, or {"per_run": p, "over": r}; bowl: wicket thresholds worth
     one bowling point each, or {"per_wkt": p}; overs: the first-innings overs the bonus points count."""
     if comp == "cch":
-        return {"win": 16, "draw": 5 if year <= 2019 else 8, "tie": 8, "overs": 110,
-                "bat": [200, 250, 300, 350, 400] if year <= 2023 else [250, 300, 350, 400, 450],
+        return {"win": 16, "draw": 5 if year <= 2019 or year == 2023 else 8, "tie": 8, "overs": 110,
+                "bat": [200, 250, 300, 350, 400] if year <= 2022 else [250, 300, 350, 400, 450],
                 "bowl": [3, 6, 9], "days": 4, "final": None}
     if comp == "ssh":
         return {"win": 6, "draw": 1, "tie": 3, "overs": 100, "bat": {"per_run": 0.01, "over": 200},

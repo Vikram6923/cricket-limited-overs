@@ -255,10 +255,11 @@ def points_table(cards: list[dict], teams: list[str], win_points: int = 2) -> li
 # ------------------------------------------------------------------------------------------------ stats
 
 def match_players(c: dict) -> dict[str, list[dict]]:
-    """Everyone who played in the match, per team: the XI plus the player an Impact Player replaced (the card's
-    XI lists the final side, with the substitute in place of the player he replaced)."""
+    """Everyone who played in the match, per team: the XI plus the player an Impact Player, or in a Test the
+    replacement for a hurt player, came in for (the card's XI lists the final side)."""
     out = {t: list(xi) for t, xi in c["xi"].items()}
-    for t, ip in (c.get("impact_player") or {}).items():
+    subs = list((c.get("impact_player") or {}).items()) + [(r["team"], r) for r in c.get("replacements") or []]
+    for t, ip in subs:
         ids = {p["id"] for p in out.get(t, [])}
         for pid, name in ((ip.get("out_id"), ip.get("out")), (ip.get("in_id"), ip.get("in"))):
             if pid and pid not in ids:
@@ -519,7 +520,7 @@ def _per_group(advance, need: int, n_groups: int) -> list[int]:
         if len(advance) != n_groups:
             raise ValueError(f"advance has {len(advance)} entries for {n_groups} groups")
         return [int(k) for k in advance]
-    return [advance or max(1, need // n_groups)] * n_groups
+    return [advance or max(1, -(-need // n_groups))] * n_groups     # rounded up: the best of them go through
 
 
 def _seeded(tables: dict, labels: list[str], per: list[int]) -> list[tuple[str, str]]:
@@ -619,7 +620,8 @@ def _knockouts(run: "_Runner", by_name: dict, tables: dict, labels: list[str], k
         rank = {t: i for i, (t, _) in enumerate(seeds)}
         q = {label: [r["team"] for r in tables[label][:k]] for label, k in zip(labels, per)}
         if knockout == "final":
-            f1, f2 = (q[labels[0]][0], q[labels[0]][1]) if len(labels) == 1 else (q[labels[0]][0], q[labels[1]][0])
+            # one group: its top two; two: their winners; more: the two best group winners
+            f1, f2 = (seeds[0][0], seeds[1][0]) if len(labels) != 2 else (q[labels[0]][0], q[labels[1]][0])
             out["champion"], out["runner_up"] = ko_match(f1, f2, "Final")
         elif knockout == "semis":
             if len(labels) == 1:
@@ -630,9 +632,7 @@ def _knockouts(run: "_Runner", by_name: dict, tables: dict, labels: list[str], k
                 pairs = [(A[0], B[1]), (B[0], A[1])]
             else:
                 # more groups: rank the qualifiers by their group standing, then points and NRR
-                allq = sorted((r for label, k in zip(labels, per) for r in tables[label][:k]),
-                              key=lambda r: (r["pos"], -r["points"], -r["nrr"]))
-                s = [r["team"] for r in allq[:4]]
+                s = [t for t, _ in seeds[:4]]
                 pairs = [(s[0], s[3]), (s[1], s[2])]
             w1, _ = ko_match(*pairs[0], "Semi-final 1")
             w2, _ = ko_match(*pairs[1], "Semi-final 2")

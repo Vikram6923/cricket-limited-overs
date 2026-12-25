@@ -1422,8 +1422,8 @@ const BAT3D = (() => {
         <label class="b3-opt b3-mapc"><input type="checkbox"> Field map: where the fielders are and where the ball goes</label>
         <label class="b3-opt b3-shc"><input type="checkbox"> Celebration shots of fifties, hundreds, partnerships and wickets</label>
         <label class="b3-gfx">Graphics <select><option value="auto">Auto · adapt between balls</option><option value="fast">Fast · save power</option><option value="balanced">Balanced · soft shadows</option><option value="sharp">Sharp · high detail</option></select></label>
+        <p class="muted small">Choose Fast if the ball stutters on a slow phone or laptop.</p>
         <label class="b3-opt b3-motion"><input type="checkbox"> Reduce camera motion and celebrations</label>
-        <p class="muted small">Turn it off if the ball stutters on a slow phone or laptop.</p>
         <button class="btn sec sm b3-close" type="button">Close</button></div>`;
     const canvas = wrap.querySelector('canvas');
     const renderer = new T.WebGLRenderer({canvas, antialias: true, powerPreference: 'high-performance'});
@@ -1998,6 +1998,7 @@ const BAT3D = (() => {
     for (const [m, day, nt] of L.stands) m.color.set(n ? nt : day);
     S.trail.material.blending = n ? T.AdditiveBlending : T.NormalBlending; S.trail.material.needsUpdate = true;
     S.renderer.toneMappingExposure = n ? 1.1 : 1.01;
+    if (S.rain) S.rain.exp = S.renderer.toneMappingExposure;       // switched under a shower: it clears to this light
     S.fx?.night(n);
   }
   function applyNight() {
@@ -2427,7 +2428,7 @@ const BAT3D = (() => {
     const player=(shirt,opt)=>{
       const slot=opt.actorKey || opt.pro;
       const record=slot==='bat'?q.striker:slot==='ns'?q.non_striker:null;
-      const signature=JSON.stringify([shirt,opt,record?.look?.gear,!!S.tex]);
+      const signature=JSON.stringify([shirt,opt,record?.look?.gear,!!S.tex,!!S.night]);
       const prev=old.get(slot);
       if(prev?.appearance===signature){
         old.delete(slot);
@@ -3175,9 +3176,9 @@ const BAT3D = (() => {
   function calibrate(done) {
     const box = S.wrap.querySelector('.b3-cal'), dot = box.querySelector('.b3-cal-dot'), out = box.querySelector('.b3-cal-out');
     const P = 0.9, errs = [];
-    let t0 = performance.now() + 600, raf = 0, ptr = null, over = false;
+    let t0 = performance.now() + 600, raf = 0, ptr = null, over = false, closing = 0;
     box.hidden = false; out.textContent = '0 of 10';
-    const stop = () => { cancelAnimationFrame(raf); box.hidden = true; box.onpointerdown = box.onpointermove = box.onpointerup = null; S.calKey = null; };
+    const stop = () => { clearTimeout(closing); cancelAnimationFrame(raf); box.hidden = true; box.onpointerdown = box.onpointermove = box.onpointerup = null; S.calKey = null; };
     const frame = now => {
       const k = ((now - t0) / 1000 / P) % 1;
       dot.style.left = `${(now < t0 ? 0 : k) * 100}%`;
@@ -3196,7 +3197,7 @@ const BAT3D = (() => {
         const v = clamp(Math.round(med / 5) * 5, -150, 150);
         out.textContent = `Your swipes come ${Math.abs(v)} ms ${v < 0 ? 'early' : 'late'} on this screen: the timing offset is now ${v > 0 ? '+' : ''}${v} ms.`;
         done(v);
-        setTimeout(stop, 2600);
+        closing = setTimeout(stop, 2600);
       }
     };
     box.onpointerdown = ev => { if (ev.target.closest('button')) return; ptr = {x: ev.clientX, y: ev.clientY, t: ev.timeStamp}; };
@@ -7466,7 +7467,10 @@ const BAT3D = (() => {
       }
       return best;
     };
-    const runs = e.extra === 'b' || e.extra === 'lb' ? (e.ran || 0) : e.runs;
+    // byes and leg byes, off a no-ball too: how many they ran, or four to the rope (then ran is 0)
+    const bye = e.extra === 'b' || e.extra === 'lb' ? e.extra : nb && e.byes ? e.bye_kind : '', nBye = nb ? e.byes : e.extra_runs;
+    const byeText = bye && `${nBye} ${bye === 'lb' ? 'LEG BYE' : 'BYE'}${nBye > 1 ? 'S' : ''}`;
+    const four = e.runs === 4 || (bye && !w && nBye === 4 && !e.ran), runs = bye ? (e.ran || 0) : e.runs;
     if (e.runs === 6) {
       const a = ang, dist = ropeAt(a) + 6 + 10 * Math.max(0, sh.q);
       const s = BP.airShot(C, a, h, dist, 38, BP.RADIUS, dec);
@@ -7478,29 +7482,29 @@ const BAT3D = (() => {
       P.onSay = () => { S.shake = {t: 0, dur: 0.3, amp: 0.05}; };
       say('SIX', '#3ee08f', tOver); P.end = Math.min(5, Math.max(endT(), tOver + 0.6)); return P;
     }
-    const Fs = fielders(e.extra !== 'b');                  // a bye: the keeper missed it
-    const base = e.extra === 'lb' ? -150 : e.extra === 'b' ? 175 : ang;
-    if (e.runs === 4) {
+    const Fs = fielders(bye !== 'b');                  // a bye: the keeper missed it
+    const base = bye === 'lb' ? -150 : bye === 'b' ? 175 : ang;
+    if (four) {
       // along the ground: the hardest-looking angle near the aim that no fielder (nor his dive) reaches before the rope
-      if (sh.intent !== 'loft' || edged) {
+      if (sh.intent !== 'loft' || edged || bye) {
         const want = 24 + 10 * Math.max(0, sh.q);
-        const best = search(ang, [20, 23, 26, 30, 34, 38], c => (c.got ? null : Math.abs(c.s - want)), Fs, 44, [4]);
+        const best = search(base, [20, 23, 26, 30, 34, 38], c => (c.got ? null : Math.abs(c.s - want)), Fs, 44, [4]);
         if (best) {
           const full = aim(roll(best.s, 4), best.a), cross = full.findIndex(x => !BP.inField(x.p));
           P.path = full.slice(0, cross > 0 ? Math.min(full.length, cross + 40) : full.length);
           chaseMiss(P.path, Fs);
           const tx = cross > 0 ? full[cross].t : P.path[P.path.length - 1].t;
           cheer(tx, 0.6, 2.2);
-          say('FOUR', '#58a6ff', tx); P.end = P.path[P.path.length - 1].t + 0.4; return P;
+          say(byeText || 'FOUR', '#58a6ff', tx); P.end = P.path[P.path.length - 1].t + 0.4; return P;
         }
       }
-      const a = gap(ang, 14), R = ropeAt(a);              // a gap near where the person aimed
-      const s = sh.intent === 'loft' ? BP.airShot(C, a, h, R * 0.82, 26, BP.RADIUS, dec) : BP.groundShot(C, a, h, R + 22, 4, dec);
+      const a = gap(base, 14), R = ropeAt(a);              // a gap near where the person aimed
+      const s = sh.intent === 'loft' && !bye ? BP.airShot(C, a, h, R * 0.82, 26, BP.RADIUS, dec) : BP.groundShot(C, a, h, R + 22, 4, dec);
       const cross = s.path.findIndex(x => BP.flat(x.p, C) >= R + 2);
       P.path = s.path.slice(0, cross > 0 ? cross : s.path.length);
       chaseMiss(P.path, Fs);
       cheer(P.path[P.path.length - 1].t - 0.2, 0.6, 2.2);
-      say('FOUR', '#58a6ff', endT() - 0.1); P.end = P.path[P.path.length - 1].t + 0.3; return P;
+      say(byeText || 'FOUR', '#58a6ff', endT() - 0.1); P.end = P.path[P.path.length - 1].t + 0.3; return P;
     }
     const SPEEDS = [7, 8.5, 10, 12, 14.5, 17, 20, 23.5, 27, 31];
     const THREE_SPEEDS = [13, 14, 15, 16, 17, 18, 19, 20, 21.5, 23, 25];      // dying before the rope
@@ -7552,7 +7556,7 @@ const BAT3D = (() => {
       }, Fs, n === 3 ? 64 : 44) || late;
       if (best) {
         const r = fieldIt(best, endOf(best), false, r => (r.tR < lo + 0.35 ? 0 : hi + 0.15 - r.tR)), tr = runBetween(n, 0.3);
-        say(e.extra === 'b' || e.extra === 'lb' ? `${e.extra_runs} ${e.extra === 'lb' ? 'LEG BYE' : 'BYE'}${e.extra_runs > 1 ? 'S' : ''}` : `${runs} RUN${runs > 1 ? 'S' : ''}`, '#ffffff', tr);
+        say(byeText || `${runs} RUN${runs > 1 ? 'S' : ''}`, '#ffffff', tr);
         P.end = Math.min(14, Math.max(r.tR, tr) + 0.4); return P;
       }
     }
@@ -7595,7 +7599,7 @@ const BAT3D = (() => {
         say('RUN OUT', '#ff5d5d', tEnd); P.end = tEnd + 0.5;
       } else {
         const tr = runBetween(e.ran || runs);
-        say(e.extra === 'b' || e.extra === 'lb' ? `${e.extra_runs} ${e.extra === 'lb' ? 'LEG BYE' : 'BYE'}${e.extra_runs > 1 ? 'S' : ''}` : `${runs} RUN${runs > 1 ? 'S' : ''}`, '#ffffff', tr);
+        say(byeText || `${runs} RUN${runs > 1 ? 'S' : ''}`, '#ffffff', tr);
         P.end = Math.min(14, Math.max(tEnd, tr) + 0.2);
       }
       return P;

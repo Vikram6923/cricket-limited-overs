@@ -217,7 +217,8 @@ def match_report(card: dict) -> str:
         if bw:
             s.append("For " + inn["bowling_team"] + ", " + " and ".join(_bowl_line(w, rng) for w in bw[:2]) + ".")
         if inn is i1:
-            s.append(f"That set a target of {i1['runs'] + 1}.")
+            target = i2.get("target") or i1["runs"] + 1
+            s.append(f"That set a target of {target}" + (" (DLS method)." if target != i1["runs"] + 1 else "."))
             for team, ip in (card.get("impact_player") or {}).items():
                 what = ("bowling" if ip["for"] == "bowl" else "chase" if team == i2["team"] else "batting")
                 s.append(f"{team} brought in {ip['in']} as their Impact Player in place of {ip['out']}"

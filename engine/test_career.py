@@ -33,6 +33,7 @@ from functools import lru_cache
 from . import history, test_selection, test_value
 from .data import DATA, METRICS, baseline, player as base_player, ratings, scale_indexes
 from .test_captain import batting_value, group
+from .tournament import match_players
 
 FMT = "test"
 COMP = "test_full"
@@ -286,7 +287,7 @@ class TestCareer:
         for pid in self.active():
             self.players[pid]["played"] = 0
         for c in res["matches"]:
-            for xi in c.get("xi", {}).values():
+            for xi in match_players(c).values() if c.get("xi") else ():
                 for q in xi:
                     if q["id"] in self.players:
                         self.players[q["id"]]["caps"] += 1

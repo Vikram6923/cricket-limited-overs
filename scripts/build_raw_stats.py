@@ -182,10 +182,10 @@ def process_match(m: dict, fmt: dict, players: dict, years: dict, comp: str) -> 
                         s["runs"] += br  # always 0 in practice
                 inn_bat[bat]["runs"] += br
                 if is_boundary(d, 4):
-                    for s in (pb["bat"], bp, wp, pw["bowl"]):
+                    for s in (pb["bat"], bp, by_b, cb, wp, pw["bowl"], by_w, cw):
                         s["fours"] += 1
                 if is_boundary(d, 6):
-                    for s in (pb["bat"], bp, wp, pw["bowl"]):
+                    for s in (pb["bat"], bp, by_b, cb, wp, pw["bowl"], by_w, cw):
                         s["sixes"] += 1
 
                 # --- bowler ---
@@ -197,11 +197,11 @@ def process_match(m: dict, fmt: dict, players: dict, years: dict, comp: str) -> 
                         if d["runs"]["total"] == 0:
                             s["dots"] += 1
                 if wide:
-                    pw["bowl"]["wides"] += 1
-                    wp["wides"] += 1
+                    for s in (pw["bowl"], wp, by_w, cw):
+                        s["wides"] += 1
                 if nb:
-                    pw["bowl"]["noballs"] += 1
-                    wp["noballs"] += 1
+                    for s in (pw["bowl"], wp, by_w, cw):
+                        s["noballs"] += 1
                 bw["runs"] += conceded
                 if legal_ball:
                     bw["balls"] += 1

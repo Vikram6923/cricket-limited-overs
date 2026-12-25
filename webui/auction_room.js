@@ -147,10 +147,9 @@ function drawSets(st) {
     box.innerHTML = `<span title="${esc(all)}"><b>${n} sets</b> <span class="muted">${st.done ? 'all done' : 'bidding starts after retentions'}</span></span>`;
     return;
   }
-  const left = st.upcoming.length + (st.lot && APOOL.get(st.lot.id) && APOOL.get(st.lot.id).status === 'pool' ? 1 : 0);
   const next = st.sets.slice(i + 1, i + 3).map(x => esc(x.name)).join(' → ');
   box.innerHTML = `<div class="ar-sprog" title="${esc(all)}"><i style="width:${100 * i / n}%"></i></div>
-    <span title="${esc(all)}"><b>Set ${i + 1} of ${n}</b> · ${esc(s.name)} <span class="muted">· ${left} of ${s.n} left</span></span>
+    <span title="${esc(all)}"><b>Set ${i + 1} of ${n}</b> · ${esc(s.name)} <span class="muted">· ${st.left} of ${s.n} left</span></span>
     ${next ? `<span class="muted nx">Next: ${next}${i + 3 < n ? ' …' : ''}</span>` : ''}`;
 }
 
@@ -375,7 +374,7 @@ function wireStage(q) {
 function setBusy(on) {
   RP.busy = on;
   document.querySelectorAll('#au-q .ar-ctl button, #au-q .ar-limit button, #au-q .ar-limit input').forEach(b => {
-    if (on) { b.dataset.was = b.disabled ? '1' : ''; b.disabled = true; } else if (b.dataset.was !== undefined) { b.disabled = b.dataset.was === '1'; delete b.dataset.was; }
+    if (on) { if (b.dataset.was === undefined) b.dataset.was = b.disabled ? '1' : ''; b.disabled = true; } else if (b.dataset.was !== undefined) { b.disabled = b.dataset.was === '1'; delete b.dataset.was; }
   });
   if ($('ar-skip')) $('ar-skip').style.visibility = on ? 'visible' : 'hidden';
   $('au-turn').textContent = on ? 'Bidding…' : 'Your call!';
@@ -399,6 +398,7 @@ function showBid(i) {
 function replay(from, done = finishReplay) {
   const log = RP.view.log, sp = SPEED[replaySpeed()];
   if (!log.length || !sp || from >= log.length) return done();
+  RP.watched = done === finishReplay ? null : done;      // what Skip does when no question of yours is open
   let i = Math.max(from, log.length - 40);
   setBusy(true);
   const tick = () => {
@@ -410,7 +410,10 @@ function replay(from, done = finishReplay) {
 function skipReplay() {               // straight to the question, whatever was playing
   clearTimeout(RP.timer);
   const q = AU.question;
-  if (!q || !LOT_KINDS.includes(q.kind)) return;
+  if (!q || !LOT_KINDS.includes(q.kind)) {      // watching: to the end of the bidding so far
+    if (RP.busy && RP.watched) RP.watched();
+    return;
+  }
   if (RP.view !== AU.lot) showLot(AU, q, AU.lot);
   else if ($('ar-sold')) $('ar-sold').classList.remove('on');
   finishReplay();

@@ -475,6 +475,15 @@ def home_ground(entry, fmt: str, v: Visitor | None = None) -> str | None:
     return home_grounds().get(fmt, {}).get(top[0][0]) if top and top[0][1] >= 6 else None
 
 
+def replay_code(d: dict) -> int | None:
+    """The replay code (seed) of a request, None when it was left empty; a ValueError in words if it is no code."""
+    s = str(d.get("seed") or "").strip()
+    try:
+        return int(s) if s else None
+    except ValueError:
+        raise ValueError("The replay code is a whole number, or empty for a new match each time.") from None
+
+
 def team_spec(entry, fmt: str = "t20", squad_size: int | None = history.SQUAD_SIZE, years_mode: str = "blend",
               v: Visitor | None = None) -> dict:
     """A saved team (by name, from v's teams) or a historical team ({"nation", "y1", "y2"}; squad = the most-capped

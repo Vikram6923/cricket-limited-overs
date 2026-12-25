@@ -99,7 +99,7 @@ def fit(fmt: str) -> dict:
                         cell[2] += 1
                     if not wide:
                         faced[bid] += 1
-                    prev_nb = nb
+                    prev_nb = nb or (prev_nb and wide)       # a wide does not use up the free hit
                     if not wide and not nb:
                         legal += 1
                     runs += d["runs"]["total"]

@@ -81,8 +81,6 @@ def classify_bowling(text: str) -> dict:
         kind, typ = "leg_spin", "spin"
     elif re.search(r"off[- ]?break|off[- ]?spin|offbreak", s):
         kind, typ = "off_spin", "spin"
-    elif re.search(r"\bspin|slow\b", s):
-        kind, typ = "spin", "spin"
     elif re.search(r"fast[- ]?medium", s):
         kind, typ = "fast_medium", "pace"
     elif re.search(r"medium[- ]?fast", s):
@@ -91,6 +89,8 @@ def classify_bowling(text: str) -> dict:
         kind, typ = "fast", "pace"
     elif re.search(r"medium|seam|swing", s):
         kind, typ = "medium", "pace"
+    elif re.search(r"\bspin|slow\b", s):           # after the seamers: "slow seam", "medium-slow"
+        kind, typ = "spin", "spin"
     else:
         kind, typ = None, None
     if typ == "spin" and arm is None:

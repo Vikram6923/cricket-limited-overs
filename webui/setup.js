@@ -287,8 +287,7 @@ function initLeague() {
   const league = () => META.leagues.find(x => x.id === $('l-league').value);
   const show = () => {
     const l = league(), s = l && l.seasons.find(x => x.season === $('l-season').value);
-    if (!s) { $('l-teams').textContent = 'No league data - run scripts/build_league_presets.py'; return; }
-    $('l-teams').innerHTML = s.teams.map(t => `${esc(t.name)} <span class="muted">(${t.n} players, ${t.overseas} overseas)</span>`).join('<br>');
+    if (!s) { $('l-total').textContent = 'No league data - run scripts/build_league_presets.py'; return; }
     const lf = $('l-fmt').value, n = matchCount(s.teams.length, 2, 1, 'ipl');
     $('l-total').textContent = `${s.teams.length} teams · ${n} ${lf === 'test' ? 'Tests' : lf === 'odi' ? 'ODIs' : 'matches'} · `
       + (lf === 't20' ? `${l.label} ${s.year} conditions` : `${lf === 'test' ? 'Test' : 'ODI'} conditions of ${s.year}`)

@@ -38,8 +38,8 @@ def test_bonus_points_count_the_first_innings_up_to_the_over_limit():
     assert bonus_points(card, r) == {"A": [4.0, 3.0], "B": [0.0, 1.0]}
     t = fc_table([card], ["A", "B"], r)
     assert [(x["team"], x["points"]) for x in t] == [("A", 23.0), ("B", 1.0)]
-    # before 2024 the batting points began at 200
-    assert bonus_points(card, rules("cch", 2023))["A"][0] == 5.0
+    # before 2023 the batting points began at 200
+    assert bonus_points(card, rules("cch", 2022))["A"][0] == 5.0
     # the Sheffield Shield: 0.01 a run over 200 and 0.1 a wicket in the first 100 overs
     s = rules("ssh", 2024)
     assert bonus_points(card, s) == {"A": [1.8, 1.0], "B": [0.0, 0.4]}

@@ -24,6 +24,7 @@ from ..data import DATA, baseline, phase_of, player
 from .fit_venues import real_matches
 
 MIN_BALLS = {"t20": 24, "odi": 60}
+BOWLER_WICKETS = ("bowled", "caught", "caught and bowled", "lbw", "stumped", "hit wicket")
 
 
 def match_rows(fmt: str) -> list[dict]:
@@ -66,8 +67,7 @@ def match_rows(fmt: str) -> list[dict]:
                     a[0] += d["runs"]["batter"]
                     a[1] += e_r
                     a[2] += max(b0["runs_sq"] - b0["runs"] ** 2, 0.1)
-                    a[3] += sum(1 for w in d.get("wickets", []) if w["kind"] not in ("run out", "retired hurt",
-                                                                                   "retired not out", "obstructing the field"))
+                    a[3] += sum(1 for w in d.get("wickets", []) if w["kind"] in BOWLER_WICKETS)
                     a[4] += b0["wkt"] * bt.bat[ph]["wkt"] * bw.bowl[ph]["wkt"]
                     a[5] += 1
         s, p = acc["spin"], acc["pace"]
@@ -84,8 +84,8 @@ def match_rows(fmt: str) -> list[dict]:
     return rows
 
 
-def fit_metric(rows: list[dict], k: str) -> tuple[dict, float, float]:
-    """(venue -> (edge, matches), between-venue variance tau2, day variance)."""
+def fit_metric(rows: list[dict], k: str) -> tuple[dict, float, float, float]:
+    """(venue -> (edge, matches), between-venue variance tau2, day variance, mean over venues)."""
     by = defaultdict(list)
     for r in rows:
         by[r["venue"]].append(r)

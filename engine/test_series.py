@@ -20,7 +20,7 @@ from functools import lru_cache
 from .data import DATA, ratings
 from .match import simulate_match
 from .test_records import test_records
-from .tournament import _seed, team_spec, tournament_stats
+from .tournament import _seed, match_players, team_spec, tournament_stats
 
 FMT = "test"
 SIZES = (1, 2, 3, 4, 5, 6)             # a Test series has 1 to 6 matches (the page offers 1, 2, 3 and 5)
@@ -109,8 +109,9 @@ def points(cards: list[dict], wins: dict) -> list[dict]:
     table)."""
     people: dict = {}
     for c in cards:
-        team_of = {p["id"]: t for t, xi in c["xi"].items() for p in xi}
-        name_of = {p["id"]: p["name"] for xi in c["xi"].values() for p in xi}
+        sides = match_players(c)               # with anyone hurt and replaced
+        team_of = {p["id"]: t for t, xi in sides.items() for p in xi}
+        name_of = {p["id"]: p["name"] for xi in sides.values() for p in xi}
         for pid, (bat, bowl, field, win) in (c.get("points") or {}).items():
             t = team_of.get(pid)
             if not t:

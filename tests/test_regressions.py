@@ -14,6 +14,7 @@ sys.path.insert(0, str(ROOT))
 from engine import tournament
 from engine.ballmodel import BallModel, Outcome, winning_delivery
 from engine.control import Cancelled, WaitingController
+from engine.match import Match
 from server import runs
 
 
@@ -96,6 +97,57 @@ class Regressions(unittest.TestCase):
                     patch.object(m, "_legal", return_value=Outcome(True, True)):
                 o = m.delivery(random.Random(1), dict(wide=.1, noball=.1), p, p, "p", "pace", {}, ball={"nb": nb})
                 self.assertEqual((o.extra, o.legal, o.extra_runs), (expected, not expected, int(bool(expected))))
+
+    def test_super_overs_are_hit_at(self):
+        from engine.fit.fit_aggression import squads
+        t, first, chase = squads(), [], []
+        for seed in range(150):
+            m = Match("t20", t["India T20 2024"], t["Australia T20 2024"], "t20i_full", 2024, seed=seed)
+            m.innings = []
+            m.play_super_overs(*m.teams, {"type": "tie"})
+            first.append(m.super_overs[0].runs)
+            chase.append(m.super_overs[1].runs)
+        self.assertTrue(8.5 < sum(first) / 150 < 13, sum(first) / 150)       # real ones: 9 to 12
+        self.assertGreater(sum(chase) / 150, 7.5)
+
+    def test_report_gives_the_dls_target(self):
+        from engine import match_report, simulate_match
+        from engine.fit.fit_aggression import squads
+        t = squads()
+        for seed in range(400):
+            c = simulate_match(t["India T20 2024"], t["Australia T20 2024"], "t20", year=2024, seed=seed, rain_on=True)
+            i = c["innings"]
+            if len(i) == 2 and i[1].get("target") and i[1]["target"] != i[0]["runs"] + 1:
+                self.assertIn(f"set a target of {i[1]['target']} (DLS method)", match_report(c))
+                return
+        self.fail("no match with a DLS target")
+
+    def test_three_groups_reach_the_final(self):
+        from engine.fit.fit_aggression import squads
+        teams = [{**t, "name": f"T{k}"} for k, t in enumerate(list(squads().values())[:9])]
+        for ko in ("semis", "final"):
+            r = tournament.play_tournament(teams, "t20", groups=3, knockout=ko, seed=3)
+            self.assertTrue(r["winner"])
+        best = sorted((rows[0] for rows in r["tables"].values()), key=lambda x: (-x["points"], -x["nrr"]))[:2]
+        self.assertEqual({x["team"] for x in best}, {r["winner"], r["runner_up"]})
+
+    def test_a_replaced_player_keeps_his_match(self):
+        c = {"xi": {"A": [{"id": "new", "name": "New"}]}, "replacements": [{"team": "A", "out_id": "hurt", "out": "Hurt"}]}
+        self.assertEqual({p["id"] for p in tournament.match_players(c)["A"]}, {"new", "hurt"})
+
+    def test_editing_a_franchise_keeps_its_rules(self):
+        cl = runs.app.test_client()
+        old = {"name": "Kings", "players": [], "overseas": ["p1", "gone"], "max_overseas": 4, "home_venue": "Ground"}
+        ps = [{"id": f"p{i}", "name": f"P{i}"} for i in range(11)]
+        with patch.object(runs, "load_teams", return_value=[old]), patch.object(runs, "save_teams"):
+            r = cl.post("/api/team", json={"name": "Kings 2", "players": ps, "replace": "Kings"}).get_json()
+        self.assertEqual({k: r["teams"][0].get(k) for k in ("overseas", "max_overseas", "home_venue")},
+                         {"overseas": ["p1"], "max_overseas": 4, "home_venue": "Ground"})
+
+    def test_replay_code_in_words(self):
+        r = runs.app.test_client().post("/api/run", json={"mode": "series", "fmt": "t20", "seed": "abc"})
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("replay code", r.get_json()["error"])
 
     @unittest.skipUnless(shutil.which("node"), "requires Node")
     def test_scorecard_retry(self):

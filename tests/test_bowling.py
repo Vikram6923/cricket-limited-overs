@@ -197,7 +197,7 @@ def honest(full: bool = False) -> None:
     import os
     from concurrent.futures import ProcessPoolExecutor
     with ProcessPoolExecutor(max_workers=max(1, min(4, (os.cpu_count() or 2) - 1))) as pool:
-        for fmt, n in (("t20", 92), ("odi", 38)):
+        for fmt, n in (("t20", 92), ("odi", 46)):
             n, least = (n, 20000) if full else (n // 3, 6000)
             eng, me = season(fmt, False, range(n), pool), season(fmt, True, range(n), pool)
             assert me["balls"] >= least and eng["balls"] >= least, (fmt, me["balls"], eng["balls"])

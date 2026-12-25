@@ -34,7 +34,7 @@ function seenInfo(p) {
 }
 const seenTag = p => { const i = seenInfo(p); return i ? `<span class="seen-tag" title="${esc(i.title)}">${i.label}</span>` : ''; };
 const sur = n => String(n || '').trim().split(/\s+/).pop();
-const isSpin = k => /break|orthodox|googly|chinaman|spin|slow/i.test(k || '');
+const isSpin = k => /break|orthodox|wrist|googly|chinaman|spin|slow/i.test(k || '');
 const KIND_ICON = {
   pace: '<svg class="kind" viewBox="0 0 24 24" fill="none" stroke="#ff9a76" stroke-width="2" aria-label="pace"><circle cx="15" cy="12" r="5"/><path d="M2 9h6M3 13h5M2 17h7"/></svg>',
   spin: '<svg class="kind" viewBox="0 0 24 24" fill="none" stroke="#9ed1ff" stroke-width="2" aria-label="spin"><circle cx="12" cy="12" r="5"/><path d="M4 8a9 9 0 0 1 14-3M20 16a9 9 0 0 1-14 3M18 2v4h-4M6 22v-4h4"/></svg>'};
@@ -210,7 +210,7 @@ function cardsHTML(q) {
   const bn = q.kind === 'ball' ? q.bowler.name : (s.recent && s.recent.length ? s.recent[s.recent.length - 1].bowler : '');
   const f = (s.bowlers || []).find(b => b.name === bn);
   const balls = o => { const [p, r] = String(o).split('.').map(Number); return 6 * p + (r || 0); };
-  const bw = bn ? `<div class="bw">${kindIcon(q.kind === 'ball' ? q.bowler.kind : '')}<b>${esc(bn)}</b>${f ? `<span class="num">${f.wkts}-${f.runs} (${esc(f.overs)})</span>
+  const bw = bn ? `<div class="bw">${kindIcon(q.kind === 'ball' ? q.bowler.kind : f && f.kind)}<b>${esc(bn)}</b>${f ? `<span class="num">${f.wkts}-${f.runs} (${esc(f.overs)})</span>
     <span class="full-only small">econ ${balls(f.overs) ? (6 * f.runs / balls(f.overs)).toFixed(1) : '–'}${q.kind === 'ball' ? ` · expected ${n1(q.bowler.econ)}` : ''}</span>` : ''}</div>` : '';
   return `<div class="ln">${crease.map(pl).join('')}</div>${bw}`;
 }
@@ -980,7 +980,7 @@ function coachBowler() {
 }
 function coachShow(sel, text, done, next, anchor) {         // sel: a selector or the element itself
   const t = typeof sel === 'string' ? document.querySelector(sel) : sel;
-  if (!t || !t.offsetParent) return;
+  if (!t || !onScreen(t)) return;
   coachHide(false);
   COACH.cur = {t, done, at: anchor ? document.querySelector(anchor) : t};
   const c = $('coach');

@@ -114,7 +114,7 @@ def fit(fmt: str) -> dict:
                         en[2] += v * ro_b
                     if not wide:
                         faced[bid] += 1
-                    prev_nb = nb
+                    prev_nb = nb or (prev_nb and wide)       # a wide does not use up the free hit
                     if not wide and not nb:
                         legal += 1
                     runs += d["runs"]["total"]
@@ -179,6 +179,12 @@ SCAN = {"t20": ("t20i_full", 2024, "India T20 2024", "Australia T20 2024", 300),
         "odi": ("odi_full", 2023, "India ODI 2023", "Australia ODI 2023", 200)}
 
 
+def squads() -> dict:
+    """The default teams by name, as squads the engine picks an XI from ("players" would play all 15)."""
+    saved = json.loads((ROOT / "data" / "teams_default.json").read_text(encoding="utf-8"))
+    return {t["name"]: {"name": t["name"], "squad": [p["id"] for p in t["players"]]} for t in saved}
+
+
 def scan(fmt: str, ks: list[float]) -> None:
     """First-innings totals of a side batting at fixed bars 3-7 for each wicket-value scale k (bowling at 5)."""
     import statistics
@@ -186,7 +192,7 @@ def scan(fmt: str, ks: list[float]) -> None:
     from engine.match import simulate_match
     from engine.situation import aggression_table
     comp, year, a, b, n = SCAN[fmt]
-    teams = {t["name"]: t for t in json.loads((ROOT / "data" / "teams_default.json").read_text(encoding="utf-8"))}
+    teams = squads()
 
     class Fixed(Controller):
         def __init__(self, bars):
@@ -217,7 +223,7 @@ def scan_bowl(fmt: str, gs: list[float]) -> None:
     from engine.match import simulate_match
     from engine.situation import aggression_table
     comp, year, a, b, n = SCAN[fmt]
-    teams = {t["name"]: t for t in json.loads((ROOT / "data" / "teams_default.json").read_text(encoding="utf-8"))}
+    teams = squads()
 
     class Fixed(Controller):
         def __init__(self, bars):
@@ -247,7 +253,7 @@ def scan_contain(fmt: str, ms: list[float], n: int = 400) -> None:
     from engine.match import simulate_match
     from engine.situation import aggression_table
     comp, year, a, b, _ = SCAN[fmt]
-    teams = {t["name"]: t for t in json.loads((ROOT / "data" / "teams_default.json").read_text(encoding="utf-8"))}
+    teams = squads()
 
     class Fixed(Controller):
         def __init__(self, bars):

@@ -61,6 +61,22 @@ def field(t: str, name: str) -> str:
     return m.group(1).strip() if m else ""
 
 
+# one code per side: Wikipedia's pages write the same one as {{cr|NZ}}, {{cr-rt|NZL}} or New Zealand {{flagicon|NZ}}
+CODES = {"NZ": "NZL", "SA": "RSA", "SAF": "RSA", "SL": "SRI", "LKA": "SRI", "ARE": "UAE", "Australia": "AUS",
+         "Bangladesh": "BAN", "Canada": "CAN", "East Africa": "EAF", "England": "ENG", "India": "IND", "Ireland": "IRE",
+         "Kenya": "KEN", "Netherlands": "NED", "New Zealand": "NZL", "Pakistan": "PAK", "Scotland": "SCO",
+         "South Africa": "RSA", "Sri Lanka": "SRI", "United Arab Emirates": "UAE", "West Indies": "WIN",
+         "Zimbabwe": "ZIM"}
+
+
+def team_code(text: str) -> str:
+    """The side a match summary's team field names: a code of CODES, else its name as written."""
+    m = re.search(r"\{\{\s*cr[-\w]*\s*\|\s*([^|}]+)", text, re.I)
+    name = m.group(1) if m else re.sub(r"\{\{[^}]*\}\}|\[\[(?:File|Image):[^\]]*\]\]|\[\[(?:[^\]|]*\|)?([^\]|]*)\]\]", r"\1", text)
+    name = name.strip()
+    return CODES.get(name, name)
+
+
 def parse(t: str, page: str) -> dict | None:
     date = field(t, "date")
     year = re.search(r"(19[7-9]\d|20[01]\d)", date + " " + page)
@@ -75,8 +91,7 @@ def parse(t: str, page: str) -> dict | None:
         inns.append({"bat": bats, "bowl": bowls})
     ovs = [float(o) for k in ("1", "2") for o in re.findall(r"\((\d+(?:\.\d)?)\s*overs?\)", field(t, "score" + k))]
     report = re.search(r"/(\d{5,7})(?:\.html|/)", field(t, "report"))
-    teams = sorted(re.sub(r"\{\{\s*cr[-a-z]*\s*\|\s*([A-Z]{2,4}).*", r"", field(t, "team" + k)).strip()[:4]
-                   for k in ("1", "2"))
+    teams = sorted(team_code(field(t, "team" + k)) for k in ("1", "2"))
     day = re.search(r"(\d{1,2})\s*(January|February|March|April|May|June|July|August|September|October|November|December)",
                     date)
     return {"page": page, "year": int(year.group(1)), "date": date, "teams": teams,

@@ -20,6 +20,11 @@ def tables(fmt: str) -> dict:
 
 
 @lru_cache(maxsize=None)
+def super_over_table() -> dict:
+    return json.loads((DATA / "engine" / "super_over.json").read_text(encoding="utf-8"))
+
+
+@lru_cache(maxsize=None)
 def depth_table(fmt: str) -> dict | None:
     p = DATA / "engine" / f"depth_{fmt}.json"
     return json.loads(p.read_text(encoding="utf-8")) if p.exists() else None
@@ -184,6 +189,18 @@ class Situation:
             se = t["settle"][s]
             m = {name: se[j] * st[j] for j, name in enumerate(self.metrics)}
             self._cache[key] = m
+        return m
+
+    def super_over(self, legal: int, runs: int, target: int | None) -> dict:
+        """Metric multipliers for a ball of a super over (engine/fit/fit_super_over.py). The tables of multipliers()
+        know full innings, where six balls from the start is no hurry at all."""
+        t = super_over_table()
+        g = None if target is None else bisect.bisect_left(t["need_edges"], (target - runs) / max(6 - legal, 1))
+        m = self._cache.get(("super over", g))           # (kept: what is laid over it is cached by the dict's id)
+        if m is None:
+            scale = t["odi_scale"] if self.fmt == "odi" else {}
+            m = {k: v * scale.get(k, 1.0) for k, v in (t["first"] if g is None else t["chase"][g]).items()}
+            self._cache["super over", g] = m
         return m
 
     def with_depth(self, mult: dict, innings: int, wk: int, depth: float) -> dict:

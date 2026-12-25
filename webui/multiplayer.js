@@ -29,6 +29,17 @@ function mpForget() {
   try { sessionStorage.removeItem(MP_KEY); } catch (e) { /* private mode */ }
   try { localStorage.removeItem(MP_KEY); } catch (e) { /* private mode */ }
   document.body.classList.remove('mp-on', 'mp-wait');
+  mpRestore();
+}
+/* the draft, auction and match screens are shared with the one-player modes: as they were before a room used them */
+const MP_SHARED = {};           // button id -> its own words and look, noted when the page loads
+function mpRestore() {
+  Object.assign(MP, {oppHTML: '', waitHTML: '', deadline: null, dlFor: null, poolKey: null, draftKey: null, auId: null});
+  ['dr-mp-extra', 'au-mp-extra'].forEach(id => { const e = document.getElementById(id); if (e) e.remove(); });
+  Object.entries(MP_SHARED).forEach(([id, [text, cls]]) => { $(id).textContent = text; $(id).className = cls; });
+  $('cap-more').style.display = '';
+  $('cap-opp').textContent = ''; $('cap-clock').textContent = '';
+  $('cap-back').style.display = 'none';
 }
 function mpSaved() {
   for (const get of [() => sessionStorage, () => localStorage]) {
@@ -70,6 +81,7 @@ function mpSetupInit() {
 
 /* on page load: back into a room this tab (or browser) was in, or join from a ?join=CODE link */
 async function mpInit() {
+  ['dr-auto', 'dr-rest', 'dr-play', 'au-play'].forEach(id => { MP_SHARED[id] = [$(id).textContent, $(id).className]; });
   $('mp-leave').onclick = mpLeave;
   $('cap-back').onclick = () => mpControl('me');
   $('r-mp').onclick = mpRematch;

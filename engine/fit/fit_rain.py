@@ -46,7 +46,8 @@ def legal_balls(inn: dict) -> int:
 
 
 def wickets(inn: dict) -> int:
-    return sum(len(d.get("wickets", [])) for ov in inn.get("overs", []) for d in ov["deliveries"])
+    return sum(w["kind"] not in ("retired hurt", "retired not out")
+               for ov in inn.get("overs", []) for d in ov["deliveries"] for w in d.get("wickets", []))
 
 
 def profile(m: dict, sched: int) -> dict | None:

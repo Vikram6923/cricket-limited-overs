@@ -20,6 +20,8 @@ From the project root, use Blender 5.2, Chrome, Playwright and the project's Pyt
 
 ```text
 blender --background --factory-startup --python-exit-code 1 --python scripts/build_tailoring.py
+blender --background --factory-startup --python-exit-code 1 --python scripts/export_anatomy.py
+python scripts/fit_anatomy.py
 python scripts/benchmark_graphics.py before --rebuild
 python scripts/benchmark_graphics.py after --rebuild
 python scripts/benchmark_graphics.py before --rebuild --action
@@ -30,5 +32,7 @@ python scripts/benchmark_graphics.py after --rebuild --paired
 python scripts/benchmark_graphics.py after --rebuild --fit
 python scripts/report_graphics.py --rebuild
 ```
+
+`build_tailoring.py` writes the unfitted mesh to `data/raw/anatomy/b3tailor.bin`. `export_anatomy.py` extracts the Studio bind surfaces and the face scan, which must be in `data/raw`, and `fit_anatomy.py` fits the mesh to them and writes the shipped `webui/b3tailor.bin`.
 
 The separate tests switch off the rebuild for the previous version. The paired test keeps both paths in a single renderer and switches which mesh is drawn between deliveries. Each preset uses ten deliveries alternating day and night. The first version in each pair alternates. JavaScript steps the simulation by 1/60 second per browser animation frame. Tests use local score responses, stop after the first 70 post-contact frames, and exclude asset loading. The report verifies the seed, stroke, contact classification, lighting and frame counts. Standalone runs and paired runs can vary with system load. Neither reproduces a full match, mobile GPU, network delay or long-term thermal behaviour.

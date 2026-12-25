@@ -117,7 +117,7 @@ function momentsHTML(c) {
 }
 /* the written report: 2 sentences, then Read more */
 function reportHTML(text, extra) {
-  const ss = String(text || '').match(/[^.!?]+[.!?]+(\s|$)/g) || [text || ''];
+  const ss = String(text || '').split(/(?<=[.!?])(?=\s)/);        // (a stop inside "18.3 overs" has no space after it)
   const head = ss.slice(0, 2).join('').trim(), rest = ss.slice(2).join('').trim();
   return `<div class="card pad report">${esc(head)}${rest ? `<span class="rest" hidden> ${esc(rest)}</span>
     <button type="button" class="more-btn" data-more>Read more</button>` : ''}${extra || ''}</div>`;

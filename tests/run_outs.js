@@ -16,7 +16,7 @@ const read = f => fs.readFileSync('webui/' + f, 'utf8');
     const fig = B.rig(); fig.g.position.set(x, 0, z);
     return {name, who: name, fig, prof: {...BP.FIELDER, thr: 27, ...prof}, home: new T.Vector3(x, 0, z), ...more};
   };
-  const rows = [];
+  const rows = [], byes = [];
   // an ordinary field: x to the off side of a right-hander, z back past the striker's stumps
   const FIELD = [['near slip', 1.8, 2.1, 1], ['point', 24, -4], ['cover', 22, -17], ['mid off', 9, -31], ['mid on', -9, -31],
     ['midwicket', -24, -15], ['deep square', -58, -4, 0, 1], ['long on', -26, -68, 0, 1], ['third man', 30, 46, 0, 1]];
@@ -40,6 +40,12 @@ const read = f => fs.readFileSync('webui/' + f, 'utf8');
       const m = p.moves.find(x => x.pickT !== undefined && x.throwT !== undefined);
       rows.push({spin, hand, a, ran, out, fallback: p.fallback || null, hold: m ? m.throwT - m.pickT : null, pick: m ? m.pickT : null});
     }
+    S.shot = {angle: 0, q: -0.6, intent: 'ground', contact: 'miss'};
+    for (const e of [{extra: 'b', extra_runs: 4, ran: 0}, {extra: 'lb', extra_runs: 4, ran: 0}, {extra: 'b', extra_runs: 1, ran: 1},
+      {extra: 'nb', extra_runs: 5, byes: 4, bye_kind: 'b', ran: 0}, {extra: 'nb', extra_runs: 3, byes: 2, bye_kind: 'lb', ran: 2}]) {
+      const p = G.plan({runs: 0, ...e});
+      byes.push({...e, label: p.label, away: Math.max(...p.path.map(x => BP.flat(x.p, S.contact.p)))});
+    }
   }
-  process.stdout.write(JSON.stringify(rows));
+  process.stdout.write(JSON.stringify({rows, byes}));
 })().catch(e => { console.error(e); process.exit(1); });

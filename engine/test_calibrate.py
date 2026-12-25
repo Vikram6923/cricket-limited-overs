@@ -43,8 +43,8 @@ FULL = {"Afghanistan", "Australia", "Bangladesh", "England", "India", "Ireland",
 BOWLER_WICKETS = {"bowled", "caught", "caught and bowled", "lbw", "stumped", "hit wicket"}
 NOT_OUT = {"retired hurt", "retired not out"}
 KINDS = ("caught", "bowled", "lbw", "run out", "stumped")
-SIM_KIND = {"caught_fielder": "caught", "caught_keeper": "caught", "caught_bowled": "caught",
-            "caught_and_bowled": "caught", "run_out": "run out", "hit_wicket": "hit wicket"}
+SIM_KIND = {"caught_fielder": "caught", "caught_keeper": "caught", "caught_bowler": "caught",
+            "run_out": "run out", "hit_wicket": "hit wicket"}
 
 # (target, how the gate is measured, tolerance): "rel" = % of the real value, "pts" = points of a percentage,
 # None = reported only. From the plan's table; where the plan gave no number the choice is noted.

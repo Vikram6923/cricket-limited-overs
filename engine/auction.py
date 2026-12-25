@@ -311,6 +311,8 @@ class Auction:
                     self.lots[pid].prev = t
         self.has_prev = any(x.prev for x in self.lots.values())
         self._replacement()
+        self.phase = "retain"
+        self.again: list[str] | None = None    # the accelerated round: the players named whose turn has not come
         self.lam0 = self.lam = self._lambda()
         self._price(self.lam0)
         for t in self.kept or {}:              # mini auction, contracts not known: expected prices, scaled down
@@ -323,7 +325,6 @@ class Auction:
         self.lot: dict | None = None
         self.prev_lot: dict | None = None    # the lot before (its bids, for the room to replay)
         self.sales: list[dict] = []
-        self.phase = "retain"
         # per user: None (asked), "set", "all": the computer bids for them; "wish": by their wishlist
         self.autos: dict[str, str | None] = {u: None for u in self.users}
         self.wishes: dict[str, dict] = {u: {} for u in self.users}    # user -> player -> {"max": lakh|None, "ask"}
@@ -454,7 +455,8 @@ class Auction:
         """Market rate (lakh per run per match): free money over the runs above replacement left for open places."""
         free = sum(max(0, self._free(t)) for t in self.teams)
         open_ = sum(self.xi_n - self._xi(self.squad[t])[1] for t in self.teams)
-        left = sorted((x.var for x in self.lots.values() if x.status == "pool"), reverse=True)[:max(open_, 1)]
+        supply = "unsold" if self.phase == "accelerated" else "pool"        # (the last round offers unsold players again)
+        left = sorted((x.var for x in self.lots.values() if x.status == supply), reverse=True)[:max(open_, 1)]
         return SPEND * free / max(sum(left), 1.0)
 
     def _rate(self, t: str) -> float:
@@ -710,8 +712,10 @@ class Auction:
         name = "Accelerated round"
         self.sets.append((name, [x.id for x in again]))
         self.set_no = len(self.sets) - 1
+        self.again = [x.id for x in again]
         for x in again:
             yield from self._sell(x.id, name)
+            self.again.remove(x.id)
         # fill up
         for t in self.teams:
             while len(self.squad[t]) < self.squad_min:
@@ -1063,14 +1067,21 @@ class Auction:
                 "waiting": [u for u in self.questions if u != me],
                 "prev_lot": {"id": self.prev_lot["id"], "log": self.prev_lot["log"]} if self.prev_lot else None,
                 "set_no": self.set_no, "sets": [{"name": n, "n": len(ids)} for n, ids in self.sets],
-                "upcoming": [i for i in (self.sets[self.set_no][1] if 0 <= self.set_no < len(self.sets) else [])
-                             if self.lots[i].status == "pool" and i != (self.lot or {}).get("id")],
+                "upcoming": [i for i in self._upcoming() if i != (self.lot or {}).get("id")],
+                "left": len(self._upcoming()),              # of the current set, with the lot being sold
                 "sales": self.sales[-12:][::-1], "n_sold": len(sold), "spent": sum(s["price"] for s in sold),
                 "news": self.news, "has_prev": self.has_prev,
                 "wish": self.wishes.get(me, {}), "pause_sets": self.pauses.get(me, True),
                 "planner": self.planner(me) if me else None,
                 "needs": {t: self.needs(t) for t in self.teams},
                 "report": self._report() if self.done else None}
+
+    def _upcoming(self) -> list[str]:
+        """The players of the current set not yet offered."""
+        if self.again is not None:
+            return self.again
+        ids = self.sets[self.set_no][1] if 0 <= self.set_no < len(self.sets) else []
+        return [i for i in ids if self.lots[i].status == "pool"]
 
     def _report(self) -> dict:
         if getattr(self, "_rep", None) is None:     # the auction is over: worked out once

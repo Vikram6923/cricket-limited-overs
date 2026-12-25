@@ -1074,7 +1074,7 @@ Featured player faces incorporate [Infinite, 3D Head Scan](https://sketchfab.com
   lashes, hair, kit and shoes from MakeHuman's CC0 system assets, packed into `webui/b3model.bin` and
   `webui/b3tex/` by `scripts/build_body.py`. The striker and bowler use a finer version of the same mesh with a
   fitted match kit (`webui/athletes.bin`, `webui/b3tailor.bin`, made in Blender by `scripts/build_athletes.py` and
-  `scripts/build_tailoring.py`), and their faces (`webui/b3tex/face_*.jpg`) are crops of the same CC0 skins.
+  `scripts/build_tailoring.py`, then fitted by `scripts/fit_anatomy.py`), and their faces (`webui/b3tex/face_*.jpg`) are crops of the same CC0 skins.
   Thanks to the MakeHuman community for releasing them free.
 - **Motion capture: [CMU Graphics Lab Motion Capture Database](http://mocap.cs.cmu.edu)**, in Bruce Hahne's BVH
   conversion ([mirror](https://github.com/meshula/cmu-mocap)), for fielding, running and celebrations: runs, stops, turns,

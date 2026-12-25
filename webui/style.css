@@ -197,7 +197,6 @@ details.how p{margin-top:8px;max-width:760px;line-height:1.6}
 .pchips span{font-size:.76rem;padding:3px 9px;border-radius:99px;background:var(--panel2);border:1px solid var(--border);color:#c3cde0}
 .pchips span.est{border-style:dashed;font-style:italic}
 .est-note{margin:2px 0 6px}
-#l-teams{display:none}.fg:has(> #l-teams){display:none}
 select.picked{display:none}
 .picker{display:grid;gap:8px}
 .picker.cards{grid-template-columns:repeat(auto-fill,minmax(200px,1fr))}
@@ -715,8 +714,6 @@ details>summary{cursor:pointer}
 .ar-ctl{display:flex;gap:8px;margin-top:6px;flex-wrap:wrap}
 .ar-ctl .btn{width:auto;padding:10px 16px}
 .ar-ctl .btn.go{flex:1;font-size:1.05rem}
-kbd{font:inherit;font-size:.66rem;border:1px solid var(--border);border-radius:4px;padding:0 5px;margin-left:8px;color:var(--muted);font-weight:500}
-.btn.go kbd{border-color:rgba(255,255,255,.5);color:#fff}
 .ar-limit{margin-top:10px;background:var(--panel2);border-radius:8px;padding:10px 12px}
 .ar-limit .row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .ar-limit .row>*{flex:0 0 auto}

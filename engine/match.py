@@ -272,8 +272,13 @@ class Innings(Scorebook):
 
     def ball_sit(self, bowler: Player) -> dict:
         """The situation's multipliers for the coming ball, before the two sides' bars."""
-        sit = self.m.sit.multipliers(1 if self.target is None else 2, self.legal + self.offset(), self.wkts, self.runs,
-                                     self.target, self.striker.balls, self.par_k()) if self.m.use_situation else {}
+        if not self.m.use_situation:
+            sit = {}
+        elif self.super_over:
+            sit = self.m.sit.super_over(self.legal, self.runs, self.target)
+        else:
+            sit = self.m.sit.multipliers(1 if self.target is None else 2, self.legal + self.offset(), self.wkts,
+                                         self.runs, self.target, self.striker.balls, self.par_k())
         if self.m.use_matchups:
             sit = self.m.sit.with_matchup(sit, self.striker.p.bat_hand, bowler.bowl_kind)
         if self.m.use_depth and sit and not self.super_over:
@@ -987,7 +992,7 @@ class Match:
                          "on_strike": c is inn.striker and not c.out,
                          "at_crease": c in (inn.striker, inn.non_striker) and not c.out}
                         for c in inn.cards],
-            "bowlers": [{"name": f.p.name, "overs": f"{f.balls // 6}.{f.balls % 6}", "maidens": f.maidens,
+            "bowlers": [{"name": f.p.name, "kind": (f.p.bowl_kind or f.p.bowl_type or "").replace("_", " "), "overs": f"{f.balls // 6}.{f.balls % 6}", "maidens": f.maidens,
                          "runs": f.runs, "wkts": f.wkts,
                          # wickets with his last balls running (2: he is on a hat-trick)
                          "streak": inn.streak.get(f.p, 0)} for f in inn.figs.values()],

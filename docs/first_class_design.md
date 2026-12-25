@@ -55,8 +55,8 @@ Results:
 
 | | County Championship | Sheffield Shield | Plunket Shield |
 |---|---|---|---|
-| Win / draw / tie | 16 / 5 (to 2019), 8 (from 2021) / 8 | 6 / 1 / 3 | 12 / 0 / 6 |
-| Bonus points | first 110 overs of each first innings: a batting point at 200, 250, 300, 350, 400 runs (from 2024: 250 to 450); a bowling point at 3, 6, 9 wickets | first 100 overs: 0.01 a run over 200; 0.1 a wicket | first 110 overs: a batting point at 200, 250, 300, 350 runs; a bowling point at 3, 5, 7, 9 wickets |
+| Win / draw / tie | 16 / 5 (to 2019, and 2023), 8 (2021-22 and from 2024) / 8 | 6 / 1 / 3 | 12 / 0 / 6 |
+| Bonus points | first 110 overs of each first innings: a batting point at 200, 250, 300, 350, 400 runs (from 2023: 250 to 450); a bowling point at 3, 6, 9 wickets | first 100 overs: 0.01 a run over 200; 0.1 a wicket | first 110 overs: a batting point at 200, 250, 300, 350 runs; a bowling point at 3, 5, 7, 9 wickets |
 | Format | two divisions (9 + 9 to 2016, 8 + 10 to 2019, 10 + 8 from 2022), 16 or 14 games a side | 10 games a side, a five-day final at the home of the side on top | 10 games a side to 2019-20, 8 since; no final |
 | After the season | the top of Division One are champions; the real number of sides go up and down | a drawn final: more first-innings bonus points in the final (from 2018-19), else the side on top | top of the table |
 
