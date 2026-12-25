@@ -152,6 +152,11 @@ on a phone too. Modes:
   through to over 12, then go."). Under More: every ball of his, his *Key moments* (the start of an innings or spell,
   after a wicket, near a milestone, the last overs), or *Only when it matters*. A No. 4 in a T20 is asked about 33, 18
   or 7 times a match. The balls you leave are played at his own rating (`engine/one_player.py`).
+- **Your own players (Teams > Your own players):** make a player: his name, one of eleven types (opener to left-arm
+  spinner), hands, how good he is, one strength, 20 points over ten skills, and his face and kit in 3D. He then heads
+  *Play as* for any side in a match, series, tournament or league season. A skill of 0 to 100 is the engine's own
+  rating written another way (50: the middle state player, about 70: the middle IPL player, 88 and up: the best in the
+  world), so a made player plays like the real one with the same numbers (`engine/growth.py`, `tests/test_growth.py`).
 - **Captain a team (every mode except Team Builder):** pick one side and make its calls in its matches while the computer
   plays everything else: the toss, the XI in batting order with the keeper (and the 5 Impact substitutes), the
   bowler for every over, the next batter at every wicket, and when to use the Impact Player. Each screen shows a

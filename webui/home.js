@@ -372,7 +372,7 @@ async function init() {
   ['t-rounds', 't-groups', 't-ko'].forEach(id => $(id).onchange = updateTournamentTotal);
   $('t-search').oninput = filterTeams;
   document.querySelectorAll('select[data-opp]').forEach(s => fillSelect(s, OPPONENTS));
-  fillConditions(); fillTeams(); initClassic(); initDraftForm(); initAuctionForm(); initCareerForm(); initLeague(); initDomestic(); initFirstClass(); initBuilder(); initCreator(); initMatchNav();
+  fillConditions(); fillTeams(); initClassic(); initDraftForm(); initAuctionForm(); initCareerForm(); initLeague(); initDomestic(); initFirstClass(); initBuilder(); initCreator(); initMaker(); initMatchNav();
   document.querySelectorAll('input[data-chips]').forEach(numChips);
   $('w-n').addEventListener('change', updateWtcTotal); $('w-home').addEventListener('change', updateWtcTotal); $('w-length').addEventListener('change', updateWtcTotal);
   presetChips($('t-preset'), 't'); presetChips($('ct-preset'), 'ct');

@@ -80,6 +80,7 @@ class OneMan(Controller):
     """One man of `team`. player: his id. sure: he is in the XI whatever the selection says (a single match chosen to
     play as him; in a career he has to be picked)."""
     captains = False
+    name: str | None = None                  # a created player's name (the ratings do not know him)
 
     def __init__(self, team: str, player: str, manual: set | None = None, sure: bool = True, **kw):
         super().__init__(team, {"ball"} if manual is None else manual, **kw)

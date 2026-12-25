@@ -7,6 +7,7 @@ from . import usage
 from engine.conditions import venue_key
 from engine.season_book import SeasonBook
 from engine.one_player import OnePlayer
+from engine import growth
 
 # ------------------------------------------------------------------------------------------------ job
 
@@ -46,7 +47,7 @@ class Job:
             d["captain"] = {"team": c.team, "manual": sorted(c.manual_kinds), "pending": c.pending,
                             "skip": (c.skip or {}).get("scope")}
             if not c.captains:                 # one man of the side, not its captain (engine/one_player.py)
-                d["captain"]["player"] = {"id": c.player, "name": player_names().get(c.player, c.player)}
+                d["captain"]["player"] = {"id": c.player, "name": c.name or player_names().get(c.player, c.player)}
             if self.status == "done":
                 d["captain"]["last"] = c.last_balls
         return d
@@ -141,11 +142,16 @@ def _run(job: Job, params: dict, v: Visitor) -> None:
         for ctl in (control or {}).values():
             ctl.book = book
         skill = AllBut(params.get("opponents") or "expert", job.controller.team) if job.controller else None
+        mine = params.get("mine")              # a player he made, in the squad of his side (created_player)
+
+        def team_spec(*args):                  # noqa: F811 - the side's squad, with him in it
+            return with_mine(core_team_spec(*args), mine, job)
         test_kw = test_options(params) if fmt == "test" else {}   # every Test's length and ball (a Test competition)
         if params["mode"] == "league":
             s = league_season(params["league"], params.get("season"))
             specs = [{"name": t["name"], "squad": t["players"], "overseas": t["overseas"],
                       "max_overseas": t["max_overseas"]} for t in s["teams"]]
+            specs = [with_mine(sp, mine, job) for sp in specs]
             homes = {t["name"]: t["home_venue"] for t in s["teams"] if t.get("home_venue")}
             if fmt == "test":
                 homes, test_kw = league_test_grounds(params["league"], s["teams"], specs), {**test_kw, "use_home": False}
@@ -669,19 +675,156 @@ def api_run():
                 return jsonify(error="You can play as one player in T20s and ODIs."), 400
             if p.get("mode") not in ("series", "tournament", "league", "domestic"):
                 return jsonify(error="You cannot play as one player in this mode."), 400
-            if one not in {x["id"] for x in side_players(p, cap, v)}:
+            if one.startswith("mine-"):        # a player he made (engine/growth.py)
+                p["mine"] = created_player(v, one)
+                if p["mine"] is None or p["mode"] == "domestic":
+                    return jsonify(error="That player of yours is not there any more." if p["mine"] is None else
+                                   "Your own player can play in a match, a series, a tournament or a league season."), 400
+            elif one not in {x["id"] for x in side_players(p, cap, v)}:
                 return jsonify(error=f"Choose a player of {cap}."), 400
-            title = title.replace(f" - you captain {cap}", f" - you are {player_names().get(one, one)} ({cap})")
+            title = title.replace(f" - you captain {cap}", f" - you are {p['mine']['name'] if p.get('mine') else player_names().get(one, one)} ({cap})")
         job = v.job = Job(title, total)
+        job.fmt = fmt
         if p.get("mode") == "career":
             job.career = _safe(p.get("career"))
         if cap:
             manual = set(p["manual"]) & set(KINDS) if isinstance(p.get("manual"), list) else set(DEFAULT_KINDS)
             job.controller = (OnePlayer(cap, one, {"ball", "result"} if total > 1 else {"ball"}) if one
                               else WaitingController(cap, manual))
+            job.controller.name = p["mine"]["name"] if one and p.get("mine") else None
             job.controller.ready_balls = True   # the 3D view shows a shot's result without waiting
         threading.Thread(target=_run, args=(job, p, v), daemon=True).start()
     return jsonify(ok=True)
+
+
+# ------------------------------------------------------------------ players he made (engine/growth.py)
+MINE_MAX = 30
+
+
+def _mine_file(v) -> Path:
+    return v._p(Path("results") / "my_players.json", "my_players.json")
+
+
+def my_players(v) -> dict:
+    """{id: {"rec": the created record, "look": his look or None}}"""
+    f = _mine_file(v)
+    try:
+        return json.loads(f.read_text(encoding="utf-8")) if f.exists() else {}
+    except ValueError:
+        return {}
+
+
+def save_mine(v, d: dict) -> None:
+    f = _mine_file(v)
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text(json.dumps(d, ensure_ascii=False, indent=1), encoding="utf-8")
+
+
+def created_player(v, pid: str) -> dict | None:
+    x = my_players(v).get(pid)
+    return {"id": pid, "name": x["rec"]["name"], **x} if x else None
+
+
+core_team_spec = team_spec
+
+
+def with_mine(spec: dict, mine: dict | None, job) -> dict:
+    """A side's spec with the person's own player in its squad."""
+    if not mine or not job.controller or spec["name"] != job.controller.team:
+        return spec
+    me = growth.engine_player(mine["rec"], job_fmt(job), pid=mine["id"], look=mine.get("look"))
+    out = {k: v for k, v in spec.items() if k != "players"}
+    return {**out, "squad": list(spec.get("squad") or spec.get("players") or []) + [me]}
+
+
+def job_fmt(job) -> str:
+    return getattr(job, "fmt", None) or "t20"
+
+
+def clean_name(s) -> str:
+    s = " ".join(str(s or "").split())
+    if not 2 <= len(s) <= 30 or not all(c.isalpha() or c in " .'-" for c in s):
+        raise ValueError("Give him a name of 2 to 30 letters.")
+    return s
+
+
+def created_record(p: dict, seed: int = 0, **kw) -> dict:
+    """The record of the player the form describes; ValueError in words when it cannot be."""
+    pts = p.get("points") if isinstance(p.get("points"), dict) else {}
+    return growth.create(clean_name(p.get("name")), str(p.get("type") or ""), str(p.get("hand") or "right"),
+                         str(p.get("arm") or "right"), p.get("strength") or None, pts, p.get("bowl_kind"), seed, face=max(0, min(10 ** 9, int(p.get("face") or 0))), **kw)
+
+
+def look_of(p: dict) -> dict | None:
+    from engine import look as L
+    return L.clean(p["look"]) or None if p.get("look") else None
+
+
+@app.get("/api/mine/options")
+def api_mine_options():
+    """What a player can be made of: types, strengths, skills and points."""
+    return jsonify(types=[{"id": k, "label": t["label"], "bowls": bool(t.get("bowls")), "bats": "bat" in t["main"],
+                           "shape": t["shape"], "main": t["main"], "kinds": list(growth.SPIN + growth.PACE_KINDS)
+                           if k in ("bat_ar", "bowl_ar") else list(growth.PACE_KINDS) if k == "fast" else [],
+                           "start": {s: round(v) for s, v in growth.create("A B", k)["skills"].items()}}
+                          for k, t in growth.TYPES.items()],
+                   strengths=[{"id": k, "label": a, "skill": b} for k, (a, b) in growth.STRENGTHS.items()],
+                   skills=[{"id": k, "label": growth.LABELS[k]} for k in growth.SKILLS], points=growth.POINTS, most=growth.MOST,
+                   levels=[[27, "a district side"], [50, "a state side"], [70, "an IPL side"], [88, "the best in the world"]])
+
+
+@app.get("/api/mine")
+def api_mine():
+    return jsonify(players=[{"id": k, "name": x["rec"]["name"], "type": growth.TYPES[x["rec"]["type"]]["label"],
+                             "level": round(growth.overall(x["rec"])), "rec": x["rec"], "look": x.get("look")}
+                            for k, x in my_players(V()).items()])
+
+
+@app.post("/api/mine")
+def api_mine_save():
+    """Make a player, or change one ({id}). level: how good he is overall (for a single match he need not be 16)."""
+    p, v = request.get_json(force=True) or {}, V()
+    try:
+        lvl = growth.clamp(float(p.get("level") or 60), 20, 90)
+        rec = created_record(p, start=lvl, ceiling=95)
+        look = look_of(p)
+    except (ValueError, TypeError) as e:
+        return jsonify(error=str(e)), 400
+    with LOCK:
+        d = my_players(v)
+        pid = str(p.get("id") or "")
+        if pid not in d:
+            if len(d) >= MINE_MAX:
+                return jsonify(error=f"You can keep {MINE_MAX} players: delete one first."), 400
+            pid = f"mine-{max([int(k.split('-')[1]) for k in d] or [0]) + 1}"
+        d[pid] = {"rec": {**rec, "form": {"level": lvl, "points": p.get("points") or {}}}, "look": look}
+        save_mine(v, d)
+    return jsonify(ok=True, id=pid)
+
+
+@app.post("/api/mine/delete")
+def api_mine_delete():
+    v = V()
+    with LOCK:
+        d = my_players(v)
+        if d.pop(str((request.get_json(force=True) or {}).get("id") or ""), None) is None:
+            return jsonify(error="That player is not there any more."), 404
+        save_mine(v, d)
+    return jsonify(ok=True)
+
+
+@app.post("/api/mine/look")
+def api_mine_look():
+    """The look the form's player would have ({name, type, hand, ..., look}): made from him, and what may be set."""
+    from engine import look as L
+    p = request.get_json(force=True) or {}
+    try:
+        rec = created_record({**p, "name": p.get("name") or "New Player"})
+        m = growth.engine_player(rec, pid="new", look=look_of(p))
+    except (ValueError, TypeError) as e:
+        return jsonify(error=str(e)), 400
+    return jsonify(id=m.id, name=m.name, team=str(p.get("team") or "India"), made=L.made(m), own=m.own_look, look=L.look(m),
+                   options=L.options(), editable=True)
 
 
 def side_players(p: dict, name: str, v=None) -> list[dict]:
@@ -704,7 +847,9 @@ def side_players(p: dict, name: str, v=None) -> list[dict]:
     names, role = player_names(), {r["id"]: r["role"] for r in players(fmt)}
     order = ["Batter", "WK", "All-rounder", "Spin", "Pace"]
     rows = [{"id": i, "name": names.get(i, i), "role": role.get(i, "")} for i in ids]
-    return sorted(rows, key=lambda r: order.index(r["role"]) if r["role"] in order else 9)
+    mine = [{"id": k, "name": x["rec"]["name"], "role": "your player"} for k, x in my_players(v).items()] \
+        if v and rows and p.get("mode") != "domestic" else []
+    return mine + sorted(rows, key=lambda r: order.index(r["role"]) if r["role"] in order else 9)
 
 
 @app.post("/api/side")

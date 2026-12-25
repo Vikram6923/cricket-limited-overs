@@ -81,6 +81,7 @@ function captainPick(id, sides) {
 const AS = {};                                 // the last list asked for, per form: a slower answer to an older one is dropped
 async function playAs(id) {
   const box = $(id + '-as-box'), sel = $(id + '-as'), cap = $(id + '-captain'), side = cap.value === '' ? '' : cap.options[cap.selectedIndex].text.replace(/ \(Plate\)$/, '');
+  if (!box) return;                              // a form without the choice (first-class: Tests)
   const test = document.body.classList.contains('fmt-test');
   const on = side && !test && ['series', 'classic', 'tournament', 'classic_t', 'league', 'domestic'].includes(MODE);
   box.style.display = on ? '' : 'none';

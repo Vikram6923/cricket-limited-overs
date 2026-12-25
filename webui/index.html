@@ -713,7 +713,7 @@
   <section class="view" id="v-builder">
     <div class="builder">
       <div>
-        <h3>Player database</h3>
+        <h3>Player database <button class="btn sec sm" id="b-mine" style="float:right">Your own players</button></h3>
         <div class="filters">
           <input type="text" id="bp-search" placeholder="Search name…">
           <select id="bp-team"></select><select id="bp-role"></select>
@@ -748,12 +748,24 @@
           <div class="seg" id="lk-view"><button data-v="body" class="on">Body</button><button data-v="head">Face</button></div>
         </div>
         <p class="muted small">Drag the picture to turn him.</p>
-        <div class="lk-act"><button class="btn go" id="lk-save">Save his look</button><button class="btn sec" id="lk-reset">Back to his made look</button></div>
+        <div class="lk-act"><button class="btn go" id="lk-save">Save his look</button><button class="btn sec" id="lk-reset">Back to his made look</button><button class="btn sec" id="lk-face" hidden>Another face</button></div>
         <div class="muted small" id="lk-msg"></div>
       </div>
       <div class="lk-form" id="lk-form"></div>
     </div>
   </section>
+
+  <!-- make a player (maker.js) -->
+  <section class="view" id="v-maker"><div class="wrap">
+    <button class="crumb" id="mk-back">‹ Teams</button>
+    <h2>Your own players</h2>
+    <div class="mk">
+      <div class="card pad"><h3 id="mk-h">Make a player</h3><div id="mk-form"></div>
+        <div class="lk-act"><button class="btn go" id="mk-save">Save him</button><button class="btn sec" id="mk-look">His look</button><button class="btn sec quiet" id="mk-new">Make another</button></div>
+        <div class="small" id="mk-msg" role="status"></div></div>
+      <div><h3>Made so far</h3><div id="mk-list"></div></div>
+    </div>
+  </div></section>
 
   <!-- error -->
   <section class="view" id="v-error"><div class="wrap err-wrap">
@@ -819,6 +831,7 @@
 <script src="/ui/stats.js"></script>
 <script src="/ui/builder.js"></script>
 <script src="/ui/creator.js"></script>
+<script src="/ui/maker.js"></script>
 <script src="/ui/app.js"></script>
 </body>
 </html>
