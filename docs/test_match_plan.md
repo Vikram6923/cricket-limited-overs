@@ -83,7 +83,7 @@ replaces each of them with a measured value before anything is tuned to it.
 ### Ratings
 - `scripts/build_ratings.py` gets `MODELS["test"]`: the same three-way alternating fit (baseline factor, batter
   index, bowler index) for runs, wickets, dots, fours, sixes, with empirical-Bayes shrinkage toward role-group
-  mean x team level. Output `data/ratings_test.json`, `ratings_test_years.json`, `.csv`.
+  mean x team level. Output `data/ratings_test.json`, `ratings_test_years.json`.
 - One overall index per player (phase `"all"`). Reason: in limited overs the phase split captures skills (death
   bowling, powerplay hitting). In Tests the corresponding effects are ball age and pitch wear, and they act on
   pace or spin as a group; they are fitted as tables in section 3. An opener's "new-ball skill" is already in his

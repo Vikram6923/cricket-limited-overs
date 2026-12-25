@@ -126,7 +126,7 @@ Constraints kept: plain Flask + vanilla JS, **works offline** (no CDN fonts or s
 Before building: a clickable **mockup** of the home page and match centre (as was done for the auction room and
 the highlights) to agree the look.
 
-Mockup (2026-11-08): `docs/mockups/ui_redesign.html`, open it straight from disk. Four screens: Home, League
+Mockup (2026-11-08; removed since, see the git history): four screens: Home, League
 setup, Live ball by ball (replays the real last over of the PBKS v RR 2026 game from results/last; Space or
 "Next ball"), Match centre (Summary / Scorecard / Ball by ball / Charts from the same match). Purple boxes are design
 notes (toggle at top right). Awaiting the user's verdict.

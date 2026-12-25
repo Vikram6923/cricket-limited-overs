@@ -4,9 +4,8 @@ Reads   data/raw/odis_male_json.zip, t20s_male_json.zip, tests_male_json.zip, le
         people.csv
 Writes  data/raw_stats/players_<fmt>.json   full records (overall, by phase, by year, positions;
                                             t20_league and first_class also have by_league)
-        data/raw_stats/players_<fmt>.csv    headline numbers, one row per player
         data/raw_stats/coverage_<fmt>.json  which official match numbers Cricsheet has / lacks
-        data/raw_stats/years_<fmt>.json     scoring by calendar year (for era adjustment later)
+        data/raw_stats/years_test.json      Test scoring by calendar year (engine/test_era.py)
 
 Pure function of the raw files, so it is safe to re-run any time:
 
@@ -385,18 +384,14 @@ def build(fmt_key: str, register: dict) -> None:
     OUT.mkdir(parents=True, exist_ok=True)
     with open(OUT / f"players_{fmt_key}.json", "w", encoding="utf-8") as f:
         json.dump(recs, f, ensure_ascii=False, separators=(",", ":"))
-    write_csv(recs, OUT / f"players_{fmt_key}.csv", fmt["phases"])
 
-    pooled: dict[str, dict] = {}
-    for years in comp_years.values():
-        for yr, y in years.items():
-            t = pooled.setdefault(yr, Counter())
-            t.update(y)
-    out_years = {"all": {yr: year_rates(dict(t)) for yr, t in sorted(pooled.items())}}
-    if fmt.get("zips"):
-        out_years.update({c: {yr: year_rates(y) for yr, y in sorted(ys.items())} for c, ys in comp_years.items()})
-    with open(OUT / f"years_{fmt_key}.json", "w", encoding="utf-8") as f:
-        json.dump(out_years if fmt.get("zips") else out_years["all"], f, indent=1)
+    if fmt_key == "test":
+        pooled: dict[str, dict] = {}
+        for years in comp_years.values():
+            for yr, y in years.items():
+                pooled.setdefault(yr, Counter()).update(y)
+        with open(OUT / "years_test.json", "w", encoding="utf-8") as f:
+            json.dump({yr: year_rates(dict(t)) for yr, t in sorted(pooled.items())}, f, indent=1)
 
     print(f"{fmt_key}: {n_matches} matches, {len(recs)} players, skipped {dict(skipped) or 'none'}")
     if fmt.get("missing_section") is not None and numbers:
@@ -456,33 +451,6 @@ def coverage(numbers: dict[int, str], missing_listed: list[dict]) -> dict:
             "note": "Afghanistan men's matches are withheld by Cricsheet and never appear here",
             "listed_missing": missing_listed,
             "missing": missing, "by_decade": dict(sorted(by_dec.items())), "by_year": by_year}
-
-
-def write_csv(recs: dict, path: Path, phases) -> None:
-    cols = ["id", "cricinfo_id", "name", "unique_name", "team", "first", "last", "matches",
-            "bat_inns", "not_outs", "runs", "balls", "hs", "bat_avg", "bat_sr", "hundreds", "fifties",
-            "fours", "sixes", "boundary_pct", "dot_pct", "usual_position",
-            "bowl_inns", "bowl_balls", "bowl_runs", "wkts", "bowl_avg", "econ", "bowl_sr", "best",
-            "four_w", "five_w", "bowl_dot_pct", "catches", "stumpings"]
-    for ph, _, _ in phases:
-        cols += [f"{ph}_bat_runs", f"{ph}_bat_balls", f"{ph}_bat_sr", f"{ph}_bowl_balls", f"{ph}_econ",
-                 f"{ph}_wkts"]
-    with open(path, "w", encoding="utf-8", newline="") as f:
-        wr = csv.writer(f)
-        wr.writerow(cols)
-        for r in sorted(recs.values(), key=lambda r: -(r["bat"]["runs"] + 20 * r["bowl"]["wkts"])):
-            b, w = r["bat"], r["bowl"]
-            row = [r["id"], r["cricinfo_id"], r["name"], r["unique_name"], r["team"], r["first"], r["last"],
-                   r["matches"], b["inns"], b["not_outs"], b["runs"], b["balls"],
-                   f"{b['hs']}{'*' if b['hs_not_out'] else ''}", b["avg"], b["sr"], b["hundreds"],
-                   b["fifties"], b["fours"], b["sixes"], b["boundary_pct"], b["dot_pct"],
-                   rnd(r["usual_position"], 1), w["inns"], w["balls"], w["runs"], w["wkts"], w["avg"],
-                   w["econ"], w["sr"], f"{w['best'][0]}/{w['best'][1]}" if w["best"] else "",
-                   w["four_w"], w["five_w"], w["dot_pct"], r["field"]["catches"], r["field"]["stumpings"]]
-            for ph, _, _ in phases:
-                bp, wp = r["bat_phase"][ph], r["bowl_phase"][ph]
-                row += [bp["runs"], bp["balls"], bp["sr"], wp["balls"], wp["econ"], wp["wkts"]]
-            wr.writerow(row)
 
 
 def main(argv: list[str] | None = None) -> int:

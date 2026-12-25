@@ -4,13 +4,13 @@
 
 **Decision** — Spend $0 first. Use the movement data already in this checkout to improve how a fielder brakes. For specialist actions, compare a real cricket performance with the existing animation before paying for a library. Keep control of the bat, ball, hands, feet and event timing in the game.
 
-[Open the offline side-by-side movement study](motion_comparison.html) · [Read the contact and timing measurements](animation_realism_review.md)
+The side-by-side movement study described below was a one-off page, removed since. [Read the contact and timing measurements](animation_realism_review.md)
 
 ## What I could test directly
 
 The [fetch manifest](../scripts/fetch_mocap.py) lists 54 local Carnegie Mellon University recordings. I converted all 54 with the project's [motion builder](../scripts/build_moves.py) in memory and checked for finite values. Only one trimmed get-up is present in the bundled animation JSON. The optional Unity bowling data is absent. Several local recordings have names involving catches, but the objects include keys, wallets and an American football. They do not establish cricket technique.
 
-The preview contains seven examples, calculated with [the actual player rig](../webui/b3body.js) and saved as projected joint animations. In each pair, the left figure follows the recorded horizontal pelvis path using the project's gait and ready stance. Speed and heading come from the path over a four-frame interval, with the ready stance below 0.3 m/s. The right figure plays the recording with the game's inverse kinematics. Both use the same limb lengths. The comparison isolates body movement. It does not include the match controller, skins, gloves, ball or bat. A clip's start and end can differ, so expect a reset when playback loops.
+The preview contained seven examples, calculated with [the actual player rig](../webui/b3body.js) and saved as projected joint animations. In each pair, the left figure follows the recorded horizontal pelvis path using the project's gait and ready stance. Speed and heading come from the path over a four-frame interval, with the ready stance below 0.3 m/s. The right figure plays the recording with the game's inverse kinematics. Both use the same limb lengths. The comparison isolates body movement. It does not include the match controller, skins, gloves, ball or bat. A clip's start and end can differ, so expect a reset when playback loops.
 
 | Preview | Evidence and recommended use |
 | --- | --- |
