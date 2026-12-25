@@ -24,8 +24,12 @@ SHAKIB = "7dc35884"
 
 def test_record_is_whole_and_fixed():
     p = player("t20", SHAKIB)
-    a, b = L.look(p), L.look(p)
+    a = L.look(p)
+    L._made.cache_clear()                                 # made again, not remembered
+    b = L.look(p)
     assert a == b                                         # the same every time
+    b["keys"]["muscle"] = b["kit"]["number"] = -1         # what a caller does to his copy stays there
+    assert L.look(p) == a
     assert a["v"] == L.VERSION and a["skin"] in L.SKINS and a["hair"].startswith("#")
     assert 1.62 <= a["height"] <= 1.98 and 0 <= a["beard"] <= 0.9 and isinstance(a["shades"], bool)
     assert set(a["gear"]) == set(L.GEAR) == {"helmet", "bat", "gloves", "pads", "arm_guard", "blade"}
