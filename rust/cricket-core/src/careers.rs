@@ -2,7 +2,7 @@
 //! the IPL alongside, or the Test nations'.
 
 use crate::auction::Auction;
-use crate::career::{Career, Start};
+use crate::career::{Career, Start, Stats};
 use crate::data::{Data, Fmt};
 use crate::state_career::{IplSeason, StateCareer};
 use crate::test_career::{TestCareer, TestStart};
@@ -52,6 +52,15 @@ impl AnyCareer {
 
     pub fn state(&self, data: &Data) -> Value {
         each!(self, c => c.state(data))
+    }
+
+    /// The players' numbers in the seasons before this one.
+    pub fn stats(&self) -> &Stats {
+        match self {
+            AnyCareer::League(c) => &c.club.stats,
+            AnyCareer::State(c) => &c.club.stats,
+            AnyCareer::Test(c) => &c.stats,
+        }
     }
 
     /// The arguments of the season's `play_tournament`, its teams included.

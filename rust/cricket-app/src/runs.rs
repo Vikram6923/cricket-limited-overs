@@ -17,6 +17,7 @@ use cricket_core::history::{SQUAD_SIZE, team_name};
 use cricket_core::judge::season_report;
 use cricket_core::leagues::LEAGUES;
 use cricket_core::render::{full_text, match_report};
+use cricket_core::season_book::SeasonBook;
 use cricket_core::state_career::IplSeason;
 use cricket_core::test_report::day_strip;
 use cricket_core::test_series::{home_grounds, nation_of};
@@ -59,6 +60,10 @@ pub struct Job {
     pending: Option<Value>,
     asked: i64,
     last_card: Option<Value>,
+    /// the balls of the last match that no question brought the captain
+    last_balls: Vec<Value>,
+    /// the players' numbers so far, for the live screen of a captained run of more than one match
+    book: Option<SeasonBook>,
     /// what the person watched of finished matches' balls: (match key, balls), for the results
     seen: Vec<(String, Value)>,
     play: Option<Play>,
@@ -75,6 +80,7 @@ pub struct Job {
 
 impl Job {
     fn new(record: Value, answers: Vec<Value>, career: Option<AnyCareer>, now: f64) -> Job {
+        let many = record["captain"].is_string() && record["total"].as_i64() > Some(1);
         Job {
             title: record["title"].as_str().unwrap_or("").into(),
             total: record["total"].as_i64().unwrap_or(0),
@@ -90,6 +96,8 @@ impl Job {
             pending: None,
             asked: 0,
             last_card: None,
+            last_balls: Vec::new(),
+            book: many.then(|| SeasonBook::new(record["mode"].as_str().unwrap_or(""))),
             seen: Vec::new(),
             play: None,
             answer: None,
@@ -113,6 +121,9 @@ impl Job {
                            "elapsed": elapsed, "error": self.error, "detail": self.detail, "mp": false});
         if let Some(t) = &self.captain {
             d["captain"] = json!({"team": t, "manual": self.manual, "pending": self.pending, "skip": self.skip});
+            if self.status == "done" {
+                d["captain"]["last"] = self.last_balls.clone().into();
+            }
         }
         d
     }
@@ -133,6 +144,9 @@ impl Job {
         let who = self.captain.as_ref();
         if let Some((manual, skip)) = who.and_then(|t| self.play.as_ref()?.captain(t)) {
             (self.manual, self.skip) = (manual, skip);
+        }
+        if let Some((t, play)) = who.zip(self.play.as_ref()).filter(|_| self.ipl.is_none()) {
+            self.last_balls = play.last_balls(t);
         }
     }
 }
@@ -689,7 +703,8 @@ impl<H: Host> App<H> {
                 Some(m) => KINDS.into_iter().filter(|k| m.iter().any(|x| x == k)).collect(),
                 None => KINDS.into_iter().filter(|k| *k != "ball").collect(),
             };
-            args["control"] = json!({c: {"manual": manual}});
+            // ready: the 3D view shows a shot's result without waiting
+            args["control"] = json!({c: {"manual": manual, "ready": true}});
             // every other side captained at the chosen level (engine/judge.py AllBut)
             if ["average", "easy"].contains(&opponents) {
                 let all = [
@@ -819,6 +834,10 @@ impl<H: Host> App<H> {
                     job.answer = Some(serde_json::from_value(a).unwrap_or_default());
                 } else {
                     q["id"] = job.asked.into();
+                    let career = job.career.as_ref().map(AnyCareer::stats);
+                    if let Some(x) = job.book.as_ref().and_then(|b| b.numbers(&q, career)) {
+                        q["so_far"] = x;
+                    }
                     q["context"] = play.context();
                     (q["seconds"], q["deadline"]) = (Value::Null, Value::Null);
                     job.pending = Some(q);
@@ -828,6 +847,9 @@ impl<H: Host> App<H> {
             Ok(Ok(Step::Played(card))) => {
                 job.done += 1;
                 if job.captain.is_some() && job.ipl.is_none() {
+                    if let Some(b) = job.book.as_mut() {
+                        b.add(&card);
+                    }
                     job.last_card = Some(card);
                 }
                 job.note_captain();

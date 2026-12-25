@@ -54,6 +54,9 @@ pub const KINDS: [&str; 11] = [
 pub struct ControlSpec {
     #[serde(default)]
     pub manual: Option<Vec<String>>,
+    /// send each ball's result for every shot with the question (`Controller.ready_balls`)
+    #[serde(default)]
+    pub ready: bool,
 }
 
 /// Play skipped ahead, to the end of the innings, the match, or everything.
@@ -69,6 +72,9 @@ struct Skip {
 struct Controller {
     manual_kinds: BTreeSet<String>,
     skip: Option<Skip>,
+    ready: bool,
+    /// the match's balls the person has not been shown, when no question followed them
+    last_balls: Vec<Value>,
 }
 
 impl Controller {
@@ -80,6 +86,8 @@ impl Controller {
         Controller {
             manual_kinds,
             skip: None,
+            ready: spec.ready,
+            last_balls: Vec::new(),
         }
     }
 
@@ -206,6 +214,17 @@ impl Desk {
             .is_some_and(|c| c.manual(kind, match_key, innings))
     }
 
+    /// Does this side get every shot's result with the ball?
+    pub(crate) fn ready(&self, team: &str) -> bool {
+        self.lock().controllers.get(team).is_some_and(|c| c.ready)
+    }
+
+    pub(crate) fn set_last_balls(&self, team: &str, balls: Vec<Value>) {
+        if let Some(c) = self.lock().controllers.get_mut(team) {
+            c.last_balls = balls;
+        }
+    }
+
     pub(crate) fn set_context(&self, context: Value) {
         self.lock().context = context;
     }
@@ -298,6 +317,12 @@ impl<'d, T> Run<'d, T> {
         let c = d.controllers.get(team)?;
         let kinds = c.manual_kinds.iter().cloned().collect();
         Some((kinds, c.skip.as_ref().map(|s| s.scope.clone())))
+    }
+
+    /// The balls of the match just finished that no question brought the captain of `team` (`Controller.last_balls`).
+    pub fn last_balls(&self, team: &str) -> Vec<Value> {
+        let d = self.desk.lock();
+        d.controllers.get(team).map_or_else(Vec::new, |c| c.last_balls.clone())
     }
 
     /// The scorecard of the match just finished, while its result waits (`Controller.last_card`).

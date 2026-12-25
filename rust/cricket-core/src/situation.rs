@@ -3,7 +3,7 @@
 //! Python passes the multipliers as a dict whose missing keys read as 1.0; `Mult` keeps which keys are present,
 //! because the depth trend multiplies only the keys a dict already has.
 
-use crate::ballmodel::{CONTACTS, FEET, HandBall};
+use crate::ballmodel::{CONTACTS, FEET, HandBall, q_step, step_q};
 use crate::data::{Data, Fmt, Player};
 use crate::py;
 use crate::pymath;
@@ -120,6 +120,34 @@ pub fn py_int(v: Option<&Value>) -> Option<i64> {
     }
 }
 
+/// What the engine makes of a shot: the parts of it that change the ball.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Stroke<'a> {
+    pub intent: &'a str,
+    /// how well it was timed and aimed, -1 to 1
+    pub q: f64,
+    pub contact: Option<&'a str>,
+    pub feet: Option<&'a str>,
+    pub lbw: Option<bool>,
+    pub wide: Option<bool>,
+}
+
+impl Stroke<'_> {
+    pub fn bars(&self) -> i64 {
+        shot_bars(self.intent).expect("a checked intent")
+    }
+
+    /// `shot_q`: the quality that moves the odds by `with_shot`'s slopes: a block off the middle, or any shot with no
+    /// contact said (a ground shot or a big hit off the middle: ballmodel.rs, `timed`).
+    pub fn quality(&self) -> f64 {
+        match self.contact {
+            None => self.q,
+            Some("middle") if self.intent == "block" => step_q(q_step(self.q)),
+            _ => 0.0,
+        }
+    }
+}
+
 /// A shot the person played, checked (`shot_of`): the record as Python keeps it, read through its fields.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Shot(pub Value);
@@ -171,19 +199,15 @@ impl Shot {
         self.0.get(k).and_then(Value::as_str)
     }
 
-    pub fn flag(&self, k: &str) -> Option<bool> {
-        self.0.get(k).and_then(Value::as_bool)
-    }
-
-    pub fn bars(&self) -> i64 {
-        self.text("intent").and_then(shot_bars).expect("a checked intent")
-    }
-
-    /// `shot_q`: the quality that moves the odds: q off the middle (or with no contact said), else 0.
-    pub fn quality(&self) -> f64 {
-        match self.text("contact") {
-            None | Some("middle") => self.0["q"].as_f64().unwrap_or(0.0),
-            _ => 0.0,
+    pub fn stroke(&self) -> Stroke<'_> {
+        let flag = |k: &str| self.0.get(k).and_then(Value::as_bool);
+        Stroke {
+            intent: self.text("intent").expect("a checked intent"),
+            q: self.0["q"].as_f64().unwrap_or(0.0),
+            contact: self.text("contact"),
+            feet: self.text("feet"),
+            lbw: flag("lbw"),
+            wide: flag("wide"),
         }
     }
 }

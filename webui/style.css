@@ -1250,7 +1250,7 @@ svg.chart .dayline{stroke:var(--muted);stroke-dasharray:2 4;stroke-width:1;opaci
 .b3-tog{border:1px solid var(--border2);border-radius:99px;padding:3px 10px;font-size:.75rem;color:var(--muted);white-space:nowrap;background:transparent}
 .b3-tog.on{border-color:var(--green);color:var(--green);background:rgba(46,232,138,.1)}
 .hl-box:has(.b3-wrap){padding:0}
-.b3-wrap{container:b3/inline-size;position:absolute;inset:0;border-radius:inherit;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none;background:#9cc9ea}
+.b3-wrap{container:b3/size;position:absolute;inset:0;border-radius:inherit;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none;background:#9cc9ea}
 .b3-canvas{width:100%;height:100%;display:block;touch-action:none;cursor:crosshair}
 .b3-top{position:absolute;top:8px;left:12px;right:12px;display:flex;justify-content:space-between;gap:8px;font-size:.8rem;font-weight:600;color:#fff;text-shadow:0 1px 3px rgba(0,0,0,.8);pointer-events:none}
 .b3-flash{position:absolute;left:50%;top:13%;transform:translateX(-50%) scale(.85);font-weight:800;font-size:clamp(1.3rem,5vw,2.2rem);letter-spacing:.05em;
@@ -1299,8 +1299,23 @@ svg.chart .dayline{stroke:var(--muted);stroke-dasharray:2 4;stroke-width:1;opaci
 .b3-wrap.b3-max{position:fixed;inset:0;z-index:1000;border-radius:0}
 .b3-wrap:fullscreen{border-radius:0}
 body.b3-maxed{overflow:hidden}
-.b3-score{display:none;font-size:.9rem;font-weight:750;margin-bottom:2px}
-.b3-max .b3-score{display:block}
+/* what opens over the view when it fills the screen: the sheets (at the side, so the ground is still seen), tips,
+   messages, and while a question is open the button that brings its sheet back */
+.b3-ctl .b3-menu{display:none}
+body.b3-maxed .b3-ctl .b3-menu{display:inline-block}
+body.b3-maxed .sheet-dim{z-index:1001;background:rgba(2,4,9,.28)}
+body.b3-maxed .bsheet{z-index:1002}
+body.b3-maxed .coach{z-index:1003}
+body.b3-maxed .toast{z-index:1004}
+body.b3-maxed.cap-ask .cl-act{position:fixed;z-index:1000;right:max(14px,env(safe-area-inset-right));bottom:calc(56px + env(safe-area-inset-bottom));height:auto;margin:0;padding:0;background:none;border:0}
+body.b3-maxed.cap-ask .cl-act .btn.sec{display:none!important}
+body.b3-maxed.cap-ask .cl-act .btn.go{flex:none;min-width:150px;border-radius:99px;box-shadow:0 6px 22px rgba(0,0,0,.5)}
+body.b3-maxed.cap-ask .b3-go,body.b3-maxed.cap-ask:has(.bsheet.on) .cl-act{display:none}
+@media (min-width:761px),(orientation:landscape){
+  body.b3-maxed .bsheet{left:auto;right:max(18px,env(safe-area-inset-right));top:50%;bottom:auto;width:min(440px,60vw);max-height:92vh;padding-bottom:18px;
+    border-radius:18px;border-bottom:1px solid var(--border2);background:linear-gradient(180deg,rgba(18,28,47,.95),rgba(10,16,28,.95));transform:translate(24px,-50%)}
+  body.b3-maxed .bsheet.on{transform:translate(0,-50%)}
+}
 .b3-ctl .b3-full.on{background:#2b3a4f;border-color:#9fb4d0}
 /* between balls: tap the view, or this, to bowl */
 .b3-go{position:absolute;left:50%;bottom:58px;transform:translateX(-50%);border:0;border-radius:99px;padding:10px 22px;font-weight:750;font-size:1rem;

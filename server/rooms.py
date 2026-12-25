@@ -727,7 +727,7 @@ def api_mp_decide():
     if r is None or i in (None, "spectator") or not _mp_running(r):
         return jsonify(error="No match is waiting for your decision."), 409
     c = r["job"].controllers[r["names"][i]]
-    if not c.answer(int(p.get("id") or 0), p.get("choice"), p.get("auto"), p.get("skip")):
+    if not r["job"].answer(c, p):
         return jsonify(error="That decision has already been made."), 409
     return jsonify(ok=True)
 

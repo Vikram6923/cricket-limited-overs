@@ -4,21 +4,22 @@
 //! XIs from squads, rain and DLS, the Impact Player and weaker computer captains are here; a person's decisions are in
 //! decisions.rs. The match is an `async fn` only so that it can wait for a person's answer (control.rs).
 
-use crate::ballmodel::{BallModel, BallTable, Hand, HandBall, Outcome, winning_delivery};
+use crate::ballmodel::{BallModel, Hand, Outcome, winning_delivery};
 use crate::captain::{self, BowlingPlan, Pid, Quota};
 use crate::conditions;
 use crate::control::{ControlSpec, Desk, Run};
 use crate::data::{BaselineRates, Data, Fmt, Mode, Player, phase_at};
-use crate::decisions::{Captaincy, Unlogged};
+use crate::decisions::Captaincy;
 use crate::impact::{self, Cx};
 use crate::judge;
 use crate::made::Made;
 use crate::py;
 use crate::pyrand::PyRandom;
 use crate::rain::{self, Dls};
+use crate::ready::{HandBalls, Unlogged};
 use crate::scorebook::{BatInns, Scorebook};
 use crate::selection;
-use crate::situation::{Mult, NORMAL_BARS, Shot, Situation, bat_quality};
+use crate::situation::{Mult, NORMAL_BARS, Shot, Situation, Stroke, bat_quality};
 use crate::tables::Reactive;
 use crate::{test_captain, test_selection};
 use indexmap::IndexMap;
@@ -230,10 +231,7 @@ pub struct Innings {
     pub(crate) unlogged: Option<Unlogged>,
     /// the over log's symbol of the last ball
     pub(crate) last_sym: String,
-    /// batter id -> the lengths of the balls bowled to him by hand
-    seen_len: IndexMap<String, Vec<usize>>,
-    /// (batter id, cell) of this over's hand-bowled balls
-    over_cells: Vec<(String, usize)>,
+    by_hand: HandBalls,
 }
 
 impl Deref for Innings {
@@ -279,8 +277,7 @@ impl Innings {
             ball_log: Vec::new(),
             unlogged: None,
             last_sym: String::new(),
-            seen_len: IndexMap::new(),
-            over_cells: Vec::new(),
+            by_hand: HandBalls::default(),
         }
     }
 
@@ -559,7 +556,8 @@ impl Innings {
         Some(planned)
     }
 
-    fn situation(&self, m: &Match, bowler: Pid) -> Mult {
+    /// `ball_sit`: the situation's multipliers for the coming ball, before the two sides' bars.
+    pub(crate) fn situation(&self, m: &Match, bowler: Pid) -> Mult {
         let inn = if self.target.is_none() { 1 } else { 2 };
         let striker = &m.pool[self.cards[self.striker].p];
         let mut sit = if m.use_situation {
@@ -586,6 +584,51 @@ impl Innings {
         sit
     }
 
+    /// The multipliers with the two sides' bars and the shot played. by_hand: the ball was bowled by hand, and is the plan
+    /// itself (rolled given where it went).
+    pub(crate) fn dialled(
+        &self,
+        m: &Match,
+        bowler: Pid,
+        ph: &str,
+        sit: &Mult,
+        shot: Option<&Stroke>,
+        by_hand: bool,
+    ) -> Mult {
+        if !m.cap.any() || sit.is_empty() {
+            return *sit;
+        }
+        let bb = shot.map_or_else(
+            || m.bars_of(self.bat, self.cards[self.striker].p, self.number),
+            Stroke::bars,
+        );
+        let wb = if by_hand {
+            NORMAL_BARS
+        } else {
+            m.bars_of(self.bowl, bowler, self.number)
+        };
+        let sit = m.sit.with_aggression(sit, ph, bb, wb);
+        shot.map_or(sit, |s| Situation::with_shot(&sit, s.quality()))
+    }
+
+    /// The coming ball's outcome, drawn from rng (`roll`; `bowl_over` does the same with the match's own stream).
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn roll(
+        &self,
+        m: &Match,
+        rng: &mut PyRandom,
+        base: &BaselineRates,
+        bowler: Pid,
+        ph: &str,
+        sit: &Mult,
+        hand: Option<&Hand>,
+    ) -> Outcome {
+        let (st, bp) = (&m.pool[self.cards[self.striker].p], &m.pool[bowler]);
+        let btype = bp.bowl_type.as_deref().filter(|t| !t.is_empty()).unwrap_or("unknown");
+        let o = m.model.delivery(rng, base, st, bp, ph, btype, sit, self.free_hit, hand);
+        self.target.map_or(o, |t| winning_delivery(o, t - self.runs))
+    }
+
     async fn bowl_over(&mut self, m: &mut Match<'_>, over: i64, bowler: Pid, ph: &'static str) {
         if m.trace.is_some() {
             let rec = json!({"t": "over", "inn": self.number, "over": over, "bowler": m.pool[bowler].id,
@@ -605,42 +648,25 @@ impl Innings {
             .filter(|t| !t.is_empty())
             .unwrap_or_else(|| "unknown".into());
         let mut seq: Vec<String> = Vec::new();
-        self.over_cells.clear();
+        self.book.over_from = Some(start_runs);
+        self.by_hand.new_over();
         while balls_in_over < 6 && !self.done {
             if m.cap.any() {
                 self.ball_turn(m, bowler, ph, &seq).await;
             }
-            let mut sit = self.situation(m, bowler);
             let striker = self.cards[self.striker].p;
             // a shot the person played, a ball the person bowled
             let shot = m.cap.shots[self.bat].take();
             let bowled = m.cap.balls[self.bowl].take();
-            if m.cap.any() && !sit.is_empty() {
-                let bb = match &shot {
-                    Some(s) => s.bars(),
-                    None => m.bars_of(self.bat, striker, self.number),
-                };
-                // bowled by hand: the ball is the plan (rolled given where it went)
-                let wb = if bowled.is_some() {
-                    NORMAL_BARS
-                } else {
-                    m.bars_of(self.bowl, bowler, self.number)
-                };
-                sit = m.sit.with_aggression(&sit, ph, bb, wb);
-                if let Some(s) = &shot {
-                    sit = Situation::with_shot(&sit, s.quality());
-                }
-            }
-            let hand = (shot.is_some() || bowled.is_some()).then(|| {
-                self.hand(
-                    m.data.ball_table(m.fmt),
-                    &m.pool,
-                    bowler,
-                    ph,
-                    shot.as_ref(),
-                    bowled.as_ref(),
-                )
+            let stroke = shot.as_ref().map(Shot::stroke);
+            let sit = self.situation(m, bowler);
+            let sit = self.dialled(m, bowler, ph, &sit, stroke.as_ref(), bowled.is_some());
+            let ball = bowled.as_ref().and_then(|b| {
+                let (bat, bowl) = (&m.pool[striker], &m.pool[bowler]);
+                let guess = shot.as_ref().and_then(|s| s.text("guess"));
+                self.by_hand.ready(m.data.ball_table(m.fmt), &b.1, bat, bowl, ph, guess)
             });
+            let hand = Hand::of(stroke.as_ref(), ball);
             let mut o = m.model.delivery(
                 &mut m.rng,
                 &base,
@@ -719,37 +745,6 @@ impl Innings {
     }
 
     // -------------------------------------------------------------------------------------- one delivery
-
-    /// What a person playing by hand said about the coming ball. A ball bowled by hand is made ready and its length
-    /// kept for the batter it was bowled to (`hand_ball`).
-    fn hand<'a>(
-        &mut self,
-        table: Option<&'a BallTable>,
-        pool: &[Player],
-        bowler: Pid,
-        ph: &str,
-        shot: Option<&'a Shot>,
-        bowled: Option<&(Value, HandBall)>,
-    ) -> Hand<'a> {
-        let text = |k: &str| shot.and_then(|s| s.text(k));
-        let mut hand = Hand {
-            contact: text("contact"),
-            wide: shot.and_then(|s| s.flag("wide")),
-            lbw: shot.and_then(|s| s.flag("lbw")),
-            feet: text("feet"),
-            ball: None,
-        };
-        if let (Some(t), Some((_, b))) = (table, bowled) {
-            let pid = &pool[self.cards[self.striker].p].id;
-            let seen = self.seen_len.entry(pid.clone()).or_default();
-            let before: Vec<usize> = self.over_cells.iter().filter(|x| x.0 == *pid).map(|x| x.1).collect();
-            let bb = t.ready(b, pool[bowler].bowl_type.as_deref(), ph, seen, &before, text("guess"));
-            seen.push(bb.len);
-            self.over_cells.push((pid.clone(), bb.cell));
-            hand.ball = Some(bb);
-        }
-        hand
-    }
 
     /// Book one delivery (`Scorebook.apply`), with who comes in after a wicket.
     async fn apply(&mut self, m: &mut Match<'_>, o: Outcome, bowler: Pid, seq: &mut Vec<String>) {

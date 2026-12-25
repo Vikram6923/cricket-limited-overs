@@ -10,6 +10,7 @@ services:
       - "127.0.0.1:5070:8080"
     environment:
       SITE_PASSWORD: ${SITE_PASSWORD:-}   # the password you give your friends (any user name); empty = none
+      STATS_PASSWORD: ${STATS_PASSWORD:-} # your own password for the usage page, /stats; empty = no page
       MAX_JOBS: ${MAX_JOBS:-6}            # simulations running at once
     volumes:
       - cricket-results:/app/results     # visitors' saved runs, teams and careers survive restarts

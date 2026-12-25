@@ -1774,3 +1774,42 @@ The rest of bat3d.js shares the one scene object and stays (9.19). Checked: run_
 by hand (the release words, the records sent, the confidence after each ball, the over's marks) and both views by
 day and night (every painted texture there), no errors, no bad state moves.
 
+### 9.34 Timing counts for more, and no wait at the bat (2026-12-22)
+
+Asked for by the user: matches felt slow just as the ball reached the bat (the nets did not), and a huge shot could
+bring one run.
+
+- **The wait.** The bat meets the ball 80 ms after the swipe, but the page waited 120 ms after sending the shot before
+  it asked for the result, so every match ball stood at the bat in slow motion: about 70 ms on the test laptop,
+  about 290 ms with 100 ms added to each request. The nets work their result out on the page, so they never waited.
+- **The ball worked out in the run-up** (`engine/match.py`: `ready_balls`). With each batting question the engine sends
+  what the coming ball will be for every shot he could play (intent, contact, feet, left or not, a wide, and the
+  timing in steps of 1/20), rolled with a copy of the match's random stream. The page looks the shot up at contact
+  (`webui/captain.js`: `b3Known`); the shot still goes to the server, where the same numbers roll it, so what is
+  shown is what is scored. The same `roll` does both. About 4 kB a question. Only for one person against the
+  computer, and only when the browser runs the match (`Controller.ready_balls`): never in a two-player match, where
+  a page could read it. A match that ends on the ball lets it finish before the results open.
+- **Where it cannot be known beforehand** (a ball he bowls himself) the page asks at once, then every 15 ms for half a
+  second, then at the usual pace.
+- **Timing** (`engine/ballmodel.py`: `TIMED`). For a ground shot or a big hit off the middle, how well it was timed now
+  tilts each outcome directly, in place of the slopes of section 8 (which stay for blocks and leaves). A typical
+  middled shot scores q 0.5, the best timing alone 0.75, a mistimed one 0.1-0.3. A T20 ball in the middle overs,
+  average players, percent:
+
+  | Shot | q | Out | Dot | 1 | 2-3 | 4 | 6 |
+  |---|---|---|---|---|---|---|---|
+  | Big hit | 0.75 | 6 | 4 | 13 | 3 | 27 | 46 |
+  | Big hit | 0.5 | 7 | 13 | 50 | 4 | 14 | 13 |
+  | Big hit | 0.1 | 11 | 20 | 56 | 3 | 6 | 4 |
+  | Ground | 0.75 | 2 | 10 | 33 | 8 | 47 | 0 |
+  | Ground | 0.5 | 2 | 21 | 47 | 7 | 23 | 0 |
+  | Ground | 0.1 | 3 | 36 | 45 | 7 | 9 | 0 |
+
+- **The balance.** The size is judgement. It is set so that a typical player (section 9.9's: three swipes in four within
+  0.7 of the window) makes of either shot what he made before, runs against wickets, in the middle overs of a T20;
+  better timing earns more and worse less. Simulated matches never say where the ball met the bat, so they are
+  unchanged (`tests/test_golden.py`).
+- **Tests.** `tests/test_ready.py` (the foretold ball is the logged ball, every field, over whole matches; it moves
+  nothing), `timing_counts` in `tests/test_shots.py`, and the page's side in `tests/live_play.js`.
+- **Not done.** The picture for a big hit that brings one run (a high ball falling short of the deep fielder) is still
+  the old one.

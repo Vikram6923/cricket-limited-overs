@@ -34,6 +34,7 @@ from server.auction import *  # noqa: F401,F403
 from server.rooms import *  # noqa: F401,F403
 from server.careers import *  # noqa: F401,F403
 from server.saved import *  # noqa: F401,F403
+from server import usage
 
 
 class _Settings(types.ModuleType):
@@ -56,6 +57,7 @@ def serve_public(host: str, port: int, password: str | None, max_jobs: int) -> N
     app.config.update(MULTI=True, PASSWORD=password or None, MAX_JOBS=max_jobs,
                       LIMITS={"teams": 100, "saved": 30, "careers": 10}, MAX_CONTENT_LENGTH=2 << 20)
     app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)   # https links and secure cookies
+    usage.start(ROOT / "results" / "usage.db", os.environ.get("STATS_PASSWORD"))
     threading.Thread(target=_reaper, daemon=True).start()
     print(f"Limited-overs simulator, public mode, on http://{host}:{port}  (Ctrl+C to stop)")
     print(f"  every visitor gets their own runs (in {VISITORS_DIR}); at most {max_jobs} simulations at once; "
@@ -79,7 +81,8 @@ def main(argv=None) -> int:
                          "anyone on the same network can use it)")
     ap.add_argument("--public", action="store_true",
                     help="run as a hosted site: each visitor gets their own runs, saved teams and careers; "
-                         "password from SITE_PASSWORD, simulation limit from MAX_JOBS (default 6)")
+                         "password from SITE_PASSWORD, simulation limit from MAX_JOBS (default 6), the usage "
+                         "page /stats with STATS_PASSWORD")
     ap.add_argument("--host", default=None,
                     help="address to listen on (--public: 0.0.0.0, e.g. in Docker; use 127.0.0.1 behind a tunnel "
                          "on the same computer)")

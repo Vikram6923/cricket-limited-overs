@@ -17,13 +17,13 @@
 'use strict';
 
 const BAT3D = (() => {
-  let T = null, FX = null, LDR = null, GEAR = null, loading = null, S = null;
+  let T = null, LDR = null, GEAR = null, loading = null, S = null;
   const OFFSET_KEY = 'bat3d.offset', LOFT_KEY = 'bat3d.loft', LEVEL_KEY = 'bat3d.level';
   // the ball, and how a shot at it is judged (b3ball.js): drawn and judged there, without the scene
   const {rng, U, pickW, clamp, lerp, angDist, D2R, LEVELS, LEAD, makeDelivery, contactAt, judge, meet, BALLS, ballsFor, aimFor, bowlBall, MISS, TOE} = B3BALL;
   // the painted textures (b3paint.js): the grass, the pitch, the skies, the crowd, the wall, the boards, the ball, the
   // kit's lettering, the bat's stickers
-  const {BATS, grassBump, canvasTex, speckle, blotches, grassTex, pitchTex, skyTex, skyNightTex, glowTex, trailTex, crowdTex, wallTex, boardTex, ballTex, kitTex, batTex} = B3PAINT;
+  const {BATS, grassBump, bladeTex, SQUARE, squareTex, canvasTex, speckle, blotches, grassTex, pitchTex, skyTex, skyNightTex, glowTex, trailTex, crowdTex, wallTex, boardTex, ballTex, kitTex, batTex} = B3PAINT;
   const levelOf = () => { try { const v = localStorage.getItem(LEVEL_KEY); return LEVELS[v] ? v : 'normal'; } catch (e) { return 'normal'; } };
   let NEXT = null;                   // bowls the next ball (captain.js: onNext), for a tap on the view between balls
   const SLOW = 0.07;                 // the time scale at contact while the engine's answer is on its way
@@ -52,41 +52,26 @@ const BAT3D = (() => {
     if (F.length >= 15 && (S.frameN = (S.frameN || 0) + 1) % 15 === 0) S.frameMs = [...F].sort((a, b) => a - b)[F.length >> 1];
   }
 
-  /* asked once, and the test context let go at once: a browser keeps about 16 WebGL contexts and drops the oldest
-     past that, which was the view's own (asked before every ball, it went blank, the wrap's blue showing) */
-  let canGL;
-  function supported() {
-    if (canGL === undefined) {
-      try {
-        const c = document.createElement('canvas'), gl = c.getContext('webgl2');
-        canGL = !!gl;
-        if (gl) { const x = gl.getExtension('WEBGL_lose_context'); if (x) x.loseContext(); }
-      } catch (e) { canGL = false; }
-    }
-    return canGL;
-  }
+  /* only whether the browser knows WebGL 2: making a context to find out held the page up for a third of a second.
+     Where it is switched off all the same, the view's own fails and the page goes on in 2D (captain.js: B3_FAILED). */
+  const supported = () => typeof WebGL2RenderingContext !== 'undefined';
   function load() {
     if (loading) return loading;
     // three.js, and the people's body (b3model.bin: research doc 9.13); without the body they are the shaped figures.
     // The motion-capture moves (b3moves.json) and bowling actions (b3bowl.json, only where the game's owner has
     // added the pack: see the README) too: without them the moves are the coded ones.
     const json = u => fetch(u).then(r => (r.ok ? r.json() : null)).catch(() => null);
-    // and three.js's post-processing passes (vendor/three/addons, for Sharp graphics: fxBuild); without them the
-    // picture is drawn straight to the screen, as with Fast
     const add = f => import('/ui/vendor/three/addons/' + f);
-    const fx = Promise.all(['postprocessing/EffectComposer.js', 'postprocessing/RenderPass.js', 'postprocessing/GTAOPass.js',
-      'postprocessing/UnrealBloomPass.js', 'postprocessing/OutputPass.js'].map(add))
-      .then(ms => Object.assign({}, ...ms)).catch(() => null);
-    // and its loaders for the real sky and the surfaces' relief (loadSurfaces)
+    // and three.js's loaders for the real sky and the surfaces' relief (loadSurfaces)
     const ldr = Promise.all(['loaders/KTX2Loader.js', 'loaders/HDRLoader.js'].map(add)).then(ms => Object.assign({}, ...ms)).catch(() => null);
     // and the gear modelled in Blender (b3gear.bin, scripts/build_gear.py: gearParts); without it the gear is the
     // shapes made here from spheres and cylinders
     const bin = u => fetch(u).then(r => (r.ok ? r.arrayBuffer() : null)).catch(() => null);
     loading = Promise.all([import('/ui/vendor/three/three.module.js'), bin('/ui/b3model.bin'),
-      json('/ui/b3moves.json'), json('/ui/b3bowl.json'), fx, ldr, bin('/ui/b3gear.bin'), bin('/ui/athletes.bin'), bin('/ui/b3tailor.bin')]).then(([m, body, mv, bw, f, l, gear, kit, tailoring]) => {
-      T = m; FX = f; LDR = l; B3BODY.init(m); B3PAINT.init(m); B3BODY.moves(mv, bw);
+      json('/ui/b3moves.json'), json('/ui/b3bowl.json'), ldr, bin('/ui/b3gear.bin'), bin('/ui/athletes.bin'), bin('/ui/b3tailor.bin'), bin('/ui/match-kit.bin')]).then(([m, body, mv, bw, l, gear, kit, tailoring, matchKit]) => {
+      T = m; LDR = l; B3BODY.init(m); B3PAINT.init(m); B3BODY.moves(mv, bw);
       try { GEAR = gear && gearParts(gear); } catch (e) { GEAR = null; }
-      try { B3PRO?.load(m,kit); } catch (err) { console.warn('Match kit unavailable', err); }
+      try { B3PRO?.load(m,kit,tailoring && matchKit); } catch (err) { console.warn('Match kit unavailable', err); }
       try { B3TAILOR?.load(m,tailoring); } catch (err) { console.warn('Close mesh unavailable',err); }
       if (body) try { return B3BODY.model(body).ready; } catch (e) { /* the shaped figures, then */ }
     }).catch(err => { loading = null; throw err; });
@@ -129,7 +114,7 @@ const BAT3D = (() => {
   /* ------------------------------------------------------------------ the scene */
   // Geometries and materials are made once and shared: the people are rebuilt for every ball, so nothing new is
   // allocated after the first few balls. Materials are physically based (MeshStandardMaterial) under ACES tone
-  // mapping; the sun casts real shadows near the pitch when graphics are Sharp (blob shadows elsewhere, and in Fast).
+  // mapping; the sun casts real shadows near the pitch when graphics are Sharp (contact shadows elsewhere, and in Fast).
   const GEO = {}, MAT = {};
   const geo = (k, f) => GEO[k] || (GEO[k] = f());
   /* the cache key of a material's options: a texture by its id, a vector or colour by its numbers. Not
@@ -139,9 +124,9 @@ const BAT3D = (() => {
   const optKey = o => Object.entries(o).map(([k, v]) => k + ':' + (v && v.isTexture ? v.uuid : v && v.toArray ? v.toArray().join(',') : String(v))).join(';');
   function mat(c, o = {}) {
     const k = c + '|' + optKey(o);
-    // cloth's sheen (the soft rim light on fabric), a helmet's clear coat and a weaker shine (GROUND) need the
+    // cloth's sheen (the soft rim light on fabric), a helmet's clear coat need the
     // physical material
-    const M = o.sheen || o.clearcoat || o.specularIntensity !== undefined ? T.MeshPhysicalMaterial : T.MeshStandardMaterial;
+    const M = o.sheen || o.clearcoat ? T.MeshPhysicalMaterial : T.MeshStandardMaterial;
     return MAT[k] || (MAT[k] = new M({color: c, roughness: 0.8, metalness: 0, ...o}));
   }
   const CLOTH = {sheen: 0.4, sheenRoughness: 0.7, sheenColor: '#ffffff'};
@@ -196,8 +181,8 @@ const BAT3D = (() => {
      from each end in a one-day game, a new one after 80 overs in a Test; a nets ball is a used one */
   function ballFor(q) {
     const st = q.state || {}, fmt = String(st.format || '').toLowerCase(), over = Math.max(0, (q.over || 1) - 1);
-    const kind = fmt === 'test' ? (S.night ? 'pink' : 'red') : 'white';
-    const ov = q.nets ? 12 : fmt === 'odi' ? over / 2 : fmt === 'test' ? over % 80 : over;
+    const kind = fmt === 'test' ? (st.day_night ? 'pink' : 'red') : 'white';
+    const ov = q.nets ? 12 : fmt === 'odi' ? over / 2 : fmt === 'test' ? st.ball_age ?? over % 80 : over;
     return {kind, wear: Math.round(8 * Math.min(1, Math.pow(ov / 40, 0.8))) / 8};
   }
   function setBall(q) {
@@ -220,46 +205,109 @@ const BAT3D = (() => {
      top that holds the lights, and frosted bails. Unlit until the wicket is broken; then the bails and the tops of
      the stumps flash red (zingStep), as the real ones do within a thousandth of a second of a bail coming off.
      Each end has its own lit material, so only the broken one flashes. */
-  const LED_TOP = 0.2, LED_OFF = '#e9e6e0', LED_ON = '#3a0606';
+  const LED_OFF = '#e2f2f1', LED_ON = '#3a0606';
+  const BAIL_Y = BP.WICKET_H - .011;
   function stumpSet(z) {
-    const g = new T.Group(), bails = [];
-    const body = mat('#26292f', {roughness: 0.35, metalness: 0.1});
-    const led = new T.MeshStandardMaterial({color: LED_OFF, roughness: 0.3, metalness: 0, emissive: '#ff1a10', emissiveIntensity: 0});
-    // the modelled ones (b3gear.bin: the tops domed, the bails a barrel between collars and spigots) stand on the
-    // ground (their y is the height); the shapes made here are centred on their middles
-    const M = GEAR && GEAR.stump;
-    const sg = M ? GEAR.stump : geo('stump', () => new T.CylinderGeometry(0.019, 0.019, BP.STUMP_H - LED_TOP, 14));
-    const tg = M ? GEAR.stump_top : geo('stumpTop', () => new T.CylinderGeometry(0.019, 0.019, LED_TOP, 14));
-    for (const x of [-0.095, 0, 0.095]) {
-      const s = new T.Mesh(sg, body); s.castShadow = true;
-      s.position.set(x, M ? 0 : (BP.STUMP_H - LED_TOP) / 2, z); g.add(s);
-      const t = new T.Mesh(tg, led); t.castShadow = true;
-      t.position.set(x, M ? 0 : BP.STUMP_H - LED_TOP / 2, z); g.add(t);
+    const g = new T.Group(), bails = [], posts = [];
+    const led = new T.MeshStandardMaterial({color: LED_OFF, roughness: .24, emissive: '#ff200d', emissiveIntensity: 0});
+    // Turned profiles in metres. UV height on the shaft follows the real
+    // surface rather than the number of rings in a bevel.
+    function turned(key,profile,segments){
+      return geo(key,()=>{
+        const shape=new T.LatheGeometry(profile.map(([r,y])=>new T.Vector2(r,y)),segments);
+        const uv=shape.attributes.uv, p=shape.attributes.position;
+        const lo=profile[0][1], span=profile[profile.length-1][1]-lo;
+        for(let i=0;i<uv.count;i++)uv.setY(i,(p.getY(i)-lo)/span);
+        return shape;
+      });
     }
-    const bg = M ? GEAR.bail : geo('bail', () => new T.CylinderGeometry(0.011, 0.011, 0.11, 10));
-    for (const x of [-0.048, 0.048]) {
-      const b = new T.Mesh(bg, led); b.castShadow = true;
-      b.rotation.z = Math.PI / 2; b.position.set(x, BP.STUMP_H + 0.012, z); g.add(b); bails.push(b);
+    const shaft=turned('postShaft',[[0,0],[.018,0],[.019,.003],[.019,.493],[.018,.496],
+      [.018,.499],[.019,.5],[.019,.529],[.018,.532],[0,.532]],20);
+    const crown=turned('postCrown',[[0,.531],[.018,.531],[.019,.534],[.019,.669],
+      [.0178,.671],[.0178,.675],[.019,.677],[.019,.704],[.017,.709],[.014,BP.STUMP_H],[0,BP.STUMP_H]],20);
+    const barrel=turned('postBail',[[0,-.047],[.004,-.047],[.0045,-.033],[.009,-.032],
+      [.011,-.029],[.011,-.026],[.009,-.025],[.009,-.023],[.011,-.022],
+      [.011,.022],[.009,.023],[.009,.025],[.011,.026],[.011,.029],[.009,.032],
+      [.0045,.033],[.004,.047],[0,.047]],16);
+    if(!MAT.postFinish){
+      const wrap=canvasTex(256,1024,(c,w,h)=>{
+        c.fillStyle='#0c2745';c.fillRect(0,0,w,h);
+        for(const y of [12,55,904,937]){
+          c.fillStyle='#d9ac56';c.fillRect(0,y,w,10);
+        }
+        for(let i=0;i<7;i++){
+          c.fillStyle=i%2?'#177381':'#19a8ae';
+          c.fillRect(0,688+26*i,w,16);
+        }
+        for(const x of [0,128,256]){
+          c.save();c.translate(x,370);c.rotate(-Math.PI/2);
+          c.fillStyle='#fff6de';c.font='bold 81px Arial';c.textAlign='center';
+          c.fillText('MERIDIAN',0,27,532);c.restore();
+        }
+      });
+      MAT.postFinish=new T.MeshStandardMaterial({map:wrap,roughness:.34,metalness:.13});
     }
+    for (const x of [-.095,0,.095]) {
+      const post=new T.Group();post.position.set(x,0,z);
+      const s=new T.Mesh(shaft,MAT.postFinish),t=new T.Mesh(crown,led);
+      s.castShadow=t.castShadow=true;
+      post.add(s,t);g.add(post);posts.push(post);
+    }
+    for (const x of [-.0475,.0475]) {
+      const b=new T.Mesh(barrel,led);b.castShadow=true;
+      b.rotation.z=Math.PI/2;b.position.set(x,BAIL_Y,z);
+      b.userData.home=b.position.clone();g.add(b);bails.push(b);
+    }
+    // While intact all eight pieces stay rigid. Batch by finish and
+    // switch back to individual objects only on the broken end.
+    const batch = parts => {
+      const mesh = merged(parts.map(o => {
+        const copy = new T.Mesh(o.geometry.clone(),o.material);
+        copy.position.copy(o.position);
+        copy.quaternion.copy(o.quaternion);
+        return copy;
+      }));
+      mesh.castShadow=true;
+      g.add(mesh);
+      return mesh;
+    };
+    const shafts=batch(posts.map(p=>new T.Mesh(shaft,MAT.postFinish).translateX(p.position.x).translateZ(z)));
+    const lamps=batch([...posts.map(p=>new T.Mesh(crown,led).translateX(p.position.x).translateZ(z)),...bails]);
+    function intact(on){
+      shafts.visible=lamps.visible=on;
+      for(const o of posts)o.visible=!on;
+      for(const o of bails)o.visible=!on;
+    }
+    intact(true);
     // a red glow round the top of the stumps while they flash (most of it seen at night)
     const glow = new T.Sprite(new T.SpriteMaterial({map: glowTex(), color: '#ff2a1a', blending: T.AdditiveBlending, depthWrite: false, fog: false, transparent: true, opacity: 0}));
     glow.scale.set(1.1, 1.1, 1); glow.position.set(0, BP.STUMP_H - 0.08, z); glow.renderOrder = 2; g.add(glow);
-    return {g, bails, led, glow, litT: null};
+    return {g, intact, fixed:[shafts,lamps], posts, bails, led, glow, litT: null};
+  }
+  function resetWickets(){
+    for(const set of [S.near,S.far]){
+      set.intact(true);
+      for(const post of set.posts)post.rotation.set(0,0,0);
+      for(const b of set.bails){
+        b.position.copy(b.userData.home);
+        b.rotation.set(0,0,Math.PI/2,'YXZ');
+        b.userData.v=null;
+      }
+    }
   }
   /* broken wickets flash: on and off three times a second, for as long as the ball's play is shown */
-  function zingStep(dt) {
+  function zingStep() {
     for (const set of [S.near, S.far]) {
       if (set.litT === null) continue;
-      set.litT += dt;
+      set.litT = Math.max(0,S.postT-set.hitTime);
       const on = Math.floor(set.litT * 6) % 2 === 0;
       set.led.color.set(on ? LED_ON : LED_OFF);              // lit, the frosted plastic is all red light
       set.led.emissiveIntensity = on ? (S.night ? 1.6 : 2.2) : 0.15;
-      if (set.led.toneMapped === on) { set.led.toneMapped = !on; set.led.needsUpdate = true; }
       set.glow.material.opacity = on ? (S.night ? 0.85 : 0.45) : 0;
     }
   }
   function zingOff() {
-    for (const set of [S.near, S.far]) { set.litT = null; set.led.color.set(LED_OFF); set.led.emissiveIntensity = 0; if (!set.led.toneMapped) { set.led.toneMapped = true; set.led.needsUpdate = true; } set.glow.material.opacity = 0; }
+    for (const set of [S.near, S.far]) { set.litT = null; set.led.color.set(LED_OFF); set.led.emissiveIntensity = 0; set.glow.material.opacity = 0; }
   }
   const SKINS = ['#f1c7a5', '#e0ac85', '#c68c63', '#a96f4a', '#8a5536', '#5e3a24'];
   /* the kit's paint on the body's shirt and trousers (b3body.js: dress), drawn per pixel from where the pixel is
@@ -296,6 +344,28 @@ const BAT3D = (() => {
           vec4 kt = texture2D(kTex, vec2(0.5 + kb.x * 0.5, kb.y));
           kc = mix(kc, kt.rgb, kt.a);
         }
+      }
+    }
+    diffuseColor.rgb = kc;`;
+  // a Test's whites: plain, a line of the side's colour round the collar and the cuffs, the badge and the number
+  const WHITES_FS = `
+    vec3 kp = vRest, kn = normalize(vRestN), kc = diffuseColor.rgb;
+    float kax = abs(kp.x);
+    bool karm = kax > 0.2 && kp.y > 1.2 && kp.y < 1.44 && 0.68 * kax - 0.73 * kp.y > -0.80;
+    if (karm) {
+      float cuff = 0.68 * kax - 0.73 * kp.y;
+      if (abs(cuff + 0.752) < 0.004) kc = kAccent;
+    } else {
+      float kcol = length(vec2(kp.x / 0.085, (kp.z - 0.015) / 0.075));
+      if (kp.y > 1.375 && kcol < 1.24 && kcol > 1.15) kc = kAccent;
+      if (kn.z < -0.3 && kp.z < -0.02 && kax < 0.16 && kp.y > 1.1 && kp.y < 1.42) {
+        vec4 kt = texture2D(kTex, vec2((0.5 - kp.x / 0.32) * 0.5, (kp.y - 1.1) / 0.32));
+        kc = mix(kc, kText, kt.a * 0.9);
+      }
+      vec2 kb = vec2((kp.x - 0.08) / 0.07 + 0.5, (kp.y - 1.345) / 0.07 + 0.5);
+      if (kn.z > 0.3 && kp.z > 0.03 && kb.x > 0.0 && kb.x < 1.0 && kb.y > 0.0 && kb.y < 1.0) {
+        vec4 kt = texture2D(kTex, vec2(0.5 + kb.x * 0.5, kb.y));
+        kc = mix(kc, kt.rgb, kt.a);
       }
     }
     diffuseColor.rgb = kc;`;
@@ -341,12 +411,17 @@ const BAT3D = (() => {
         .replace('void main() {', 'uniform sampler2D kFront; uniform vec3 kAccent, kText;\nuniform sampler2D kTex;\nvarying vec3 vRest;\nvarying vec3 vRestN;\nvoid main() {')
         .replace('#include <color_fragment>', '#include <color_fragment>\n' + fs);
     };
-    m.customProgramCacheKey = () => 'b3paint' + (U.kFront ? 'pro' : fs === SHIRT_FS ? 's' : fs === GLOVE_FS ? 'g' : fs === BEARD_FS ? 'b' : 'l');
+    m.customProgramCacheKey = () => 'b3paint' + (fs === WHITES_FS ? 'w' : U.kFront ? 'pro' : fs === SHIRT_FS ? 's' : fs === GLOVE_FS ? 'g' : fs === BEARD_FS ? 'b' : 'l');
     return (MAT[key] = m);
   }
   function shirtMat(base, K, accent) {
     const U = {kAccent: {value: new T.Color(accent)}, kText: {value: new T.Color(K.text || '#ffffff')},
       kTex: {value: kitTex(K.name || '', K.num || '', K.short || '', K.text || '#ffffff', K.badge || '#' + base.color.getHexString())}};
+    if (K.whites) {
+      const m = paintMat(base, WHITES_FS, U, 'whites|' + base.uuid + [accent, K.text, K.name, K.num, K.short, K.badge].join('|'));
+      m.userData.whites = true;
+      return m;
+    }
     if (K.pro) {
       const team = K.short || (K.pro === 'bat' ? 'COAST' : 'SUMMIT');
       const id = 'front|' + team + K.text;
@@ -357,13 +432,98 @@ const BAT3D = (() => {
   function gloveMat(base, accent) {
     return paintMat(base, GLOVE_FS, {kAccent: {value: new T.Color(accent)}, kText: {value: new T.Color()}, kTex: {value: null}}, 'glove|' + base.uuid + accent);
   }
-  function legsMat(base, accent) {
-    return paintMat(base, LEGS_FS, {kAccent: {value: new T.Color(accent)}, kText: {value: new T.Color()}, kTex: {value: null}}, 'legs|' + base.uuid + accent);
+  function legsMat(base, accent, whites) {
+    const m = paintMat(base, LEGS_FS, {kAccent: {value: new T.Color(accent)}, kText: {value: new T.Color()}, kTex: {value: null}}, 'legs|' + base.uuid + accent);
+    m.userData.whites = !!whites;                          // (b3tailor.js: how the close body is cut)
+    return m;
   }
   /* a figure with joints (b3body.js poses it): a pelvis (it turns) with the legs on hip joints (thigh; knee: shin,
      pad; ankle: shoe), a spine (it leans, twists and bends) with the shaped torso, the neck, a head (it turns to the
      ball) with a helmet, cap or hat, and the arms on shoulder joints (sleeve; elbow: forearm; hand: glove or hand).
      The sizes are b3body.js's L. Feet at the origin, facing +z, the left side towards +x. */
+  // Glove shells, palms, cuffs and bands share one skeleton, opaque
+  // finish and shadow policy. Keep the lining separate (no shadow).
+  // The keeper's two gloves share a skeleton and material. Keep contact
+  // uniforms separate from the batters, including on the distant mesh.
+  function keeperLeather(source, detail) {
+    const key='keeperLeather'+detail;
+    if (MAT[key]) return MAT[key];
+    const material=MAT[key]=source.clone();
+    const compile=source.onBeforeCompile;
+    const hit=MAT.keeperHit ||= {ball:new T.Vector4(), chest:new T.Vector4(),
+      waist:new T.Vector4(), left:new T.Vector4(), right:new T.Vector4()};
+    material.onBeforeCompile=function(sh,renderer) {
+      compile.call(this,sh,renderer);
+      for (const [name,value] of Object.entries(hit)) sh.uniforms['contact_'+name]={value};
+      sh.vertexShader=`
+        uniform vec4 contact_ball,contact_chest,contact_waist,contact_left,contact_right;
+        vec3 clearLeather(vec3 p, vec4 sphere) {
+          vec3 d=p-sphere.xyz;
+          float r2=dot(d,d);
+          if (r2>=sphere.w*sphere.w) return p;
+          return sphere.xyz+d*(sphere.w*inversesqrt(max(r2,1e-10)));
+        }
+      `+sh.vertexShader.replace('#include <project_vertex>',`
+        vec3 leather=(modelMatrix*vec4(transformed,1.)).xyz;
+        leather=clearLeather(leather,contact_waist);
+        leather=clearLeather(leather,contact_chest);
+        leather=clearLeather(leather,contact_left);
+        leather=clearLeather(leather,contact_right);
+        leather=clearLeather(leather,contact_ball);
+        leather.y=max(leather.y,.002);
+        transformed=(bindMatrixInverse*vec4(leather,1.)).xyz;
+        #include <project_vertex>
+      `);
+    };
+    material.customProgramCacheKey=()=>key;
+    return material;
+  }
+
+  function gloveBatch(f,parts) {
+    const shell=parts[0], original=shell.geometry;
+    const full=new T.BufferGeometry(), indices=[], colors=[], rough=[];
+    let offset=0;
+    for(const {geometry:g,material:m} of parts){
+      for(const i of g.index.array)indices.push(i+offset);
+      for(let i=0;i<g.attributes.position.count;i++){
+        colors.push(m.color.r,m.color.g,m.color.b);rough.push(m.roughness);
+      }
+      offset+=g.attributes.position.count;
+    }
+    for(const [key,a] of Object.entries(original.attributes)){
+      const data=new a.array.constructor(offset*a.itemSize);
+      let start=0;
+      for(const {geometry:g} of parts){
+        const src=g.attributes[key].array;
+        data.set(src,start);start+=src.length;
+      }
+      full.setAttribute(key,new T.BufferAttribute(data,a.itemSize,a.normalized));
+    }
+    full.setIndex(indices);
+    full.setAttribute('color',new T.Float32BufferAttribute(colors,3));
+    full.setAttribute('finish',new T.Float32BufferAttribute(rough,1));
+    full.userData.fitted=true;
+    if(!MAT.gloveBatch){
+      const m=MAT.gloveBatch=new T.MeshStandardMaterial({vertexColors:true});
+      m.onBeforeCompile=sh=>{
+        sh.vertexShader='attribute float finish; varying float vFinish;\n'+sh.vertexShader.replace('void main() {','void main() { vFinish=finish;');
+        sh.fragmentShader='varying float vFinish;\n'+sh.fragmentShader.replace('#include <roughnessmap_fragment>','float roughnessFactor=vFinish;');
+      };
+      m.customProgramCacheKey=()=>'matchGlove';
+    }
+    for(const part of parts.slice(1)){
+      part.removeFromParent();
+      if(part.geometry.userData.fitted)part.geometry.dispose();
+    }
+    const nearMat=f.keeperPads ? keeperLeather(MAT.gloveBatch,'full') : MAT.gloveBatch;
+    const farMat=f.keeperPads ? keeperLeather(shell.material,'far') : shell.material;
+    (f.equipment ||= []).push({o:shell,full,low:reducedGear(original),original,farMat,nearMat});
+    // registerGear uses the body proxy for all skinned accessories.
+    shell.castShadow=false;
+    shell.geometry=full;shell.material=nearMat;
+    B3BODY.cullRound(shell);
+    B3BODY.work.batches+=parts.length-1;
+  }
   function person(shirt, opt = {}) {
     const f = B3BODY.rig(), {g, pelvis, spine, head} = f;
     // his skin's tone, and his look on the body (b3body.js: look): the skin's picture tinted to the tone, the hair's
@@ -374,17 +534,21 @@ const BAT3D = (() => {
     const pro = typeof B3PRO !== 'undefined' && B3PRO?.ready && opt.pro;
     const tone = (L && L.skin) || opt.skin || SKINS[Math.floor(rng(opt.seed || shirt)() * SKINS.length)];
     const lk = B3BODY.look(rng(String(opt.seed || shirt) + ':look'), tone, {old: opt.hat ? 0.3 : undefined, rec: L});
+    const batter = pro==='bat' || pro==='ns';
+    const official = pro==='ump';
     if (pro) {
       lk.keys.matchFit = 1;
-      if (!L) lk.keys.muscle = Math.max(lk.keys.muscle || 0, pro==='bat' ? .83 : .68);
+      lk.keys.slack = opt.pads ? 0.35 : 1;       // (under the pads' straps they are held in)
+      if (!L && !official) lk.keys.muscle = Math.max(lk.keys.muscle || 0, pro==='bat' ? .83 : .68);
     }
     if (opt.helmet || opt.cap || opt.hat) lk.keys['hair-flat'] = 1;   // the hair pressed down under it
     const skin0 = lk.skin ? (MAT['skin' + tone] || (MAT['skin' + tone] = new T.MeshStandardMaterial({map: lk.skin, color: lk.tint, roughness: 0.6})))
       : mat(tone, {roughness: 0.65});
     // about half have stubble or a beard; about a third of those without a helmet wear sunglasses by day
     const rf = rng(String(opt.seed || shirt) + ':face');
-    const beard = pro && !L ? (pro==='bowl' ? .63 : .84) : L ? Math.round((+L.beard || 0) * 10) / 10 : rf() < 0.45 ? Math.round((0.35 + 0.55 * rf()) * 10) / 10 : 0;
-    const shades = (!pro || L) && !opt.helmet && !(S && S.night) && (L ? !!L.shades : rf() < 0.35);
+    const featured = pro==='bat' || pro==='bowl';
+    const beard = featured && !L ? (pro==='bowl' ? .63 : .84) : L ? Math.round((+L.beard || 0) * 10) / 10 : rf() < 0.45 ? Math.round((0.35 + 0.55 * rf()) * 10) / 10 : 0;
+    const shades = (!featured || L) && !opt.helmet && !(S && S.night) && (L ? !!L.shades : rf() < 0.35);
     // the beard in his hair's colour, a shade darker
     const bc = L && L.hair ? '#' + new T.Color(L.hair).multiplyScalar(0.8).getHexString() : '#17120e';
     const skin = beard ? paintMat(skin0, BEARD_FS, {kAccent: {value: new T.Color(bc)}, kText: {value: new T.Color(beard, 0, 0)}, kTex: {value: null}},
@@ -411,10 +575,12 @@ const BAT3D = (() => {
     const K = opt.kit ? {...opt.kit, ...(LK.number != null ? {num: LK.number} : {}), ...(LK.name != null ? {name: LK.name} : {})} : {};
     if (pro) {
       K.pro = pro;
-      if (!K.short) {
-        K.accent = pro==='bat' ? '#29bce7' : '#094636';
-        K.short = pro==='bat' ? 'COAST' : 'SUMMIT';
-        K.text = pro==='bat' ? '#f4fbff' : '#112f2d';
+      if (official) {
+        K.accent='#263443'; K.short='OFFICIAL'; K.text='#243349';
+      } else if (!K.short) {
+        K.accent = batter ? '#29bce7' : '#094636';
+        K.short = batter ? 'COAST' : 'SUMMIT';
+        K.text = batter ? '#f4fbff' : '#112f2d';
       }
     }
     const fold = B3BODY.kit();
@@ -423,11 +589,18 @@ const BAT3D = (() => {
     // two-sided: there is no body under the clothes, so where the cloth stretches open (an armpit with the arms up)
     // the inside of the far side shows, not the ground through it
     const shirtM = mat(shirt, {roughness: 0.75, ...CLOTH, ...fold, side: T.DoubleSide}), legsM = mat(legC, {roughness: 0.85, ...CLOTH, ...fold, side: T.DoubleSide});
-    const body = B3BODY.dress(f, {shirt: opt.kit ? shirtMat(shirtM, K, acc) : shirtM, trousers: opt.kit ? legsMat(legsM, acc) : legsM, skin,
+    const body = B3BODY.dress(f, {shirt: opt.kit ? shirtMat(shirtM, K, acc) : shirtM, trousers: opt.kit ? legsMat(legsM, K.whites ? legC : acc, K.whites) : legsM, skin,
       hand: gloves3 ? (MAT.hidden || (MAT.hidden = new T.MeshBasicMaterial({visible: false}))) : glove || skin}, lk);
     // his height from his record: the whole figure scaled to it from what his shape keys made (within 0.9 to 1.12,
     // so a figure's moves and reach stay in range)
-    if (body && pro) B3PRO.trim(f,'uniform',g);
+    if (body && pro) {
+      const shirtData=f.body.mesh.material[0].userData;
+      shirtData.official=official;
+      shirtData.trimColour=K.whites?new T.Color(shirt):new T.Color(acc).multiplyScalar(official?1:.52);
+      f.faceRole=pro;
+      f.actorKey=opt.actorKey || pro;
+      B3PRO.trim(f,'uniform',g);
+    }
     if (body && L && L.height) g.scale.setScalar(Math.min(1.12, Math.max(0.9, L.height / B3BODY.stature(f))));
     // painted gloves are the body's own hands in the glove's colour, a little bigger (a keeper's much bigger); the
     // modelled ones are their own size
@@ -437,13 +610,16 @@ const BAT3D = (() => {
       // (the keeper's palm and web a darker, grippy leather)
       const GM = {'': mat(opt.gloves, {roughness: pro ? 0.48 : 0.62}), _palm: mat(opt.keeper ? '#6f6a63' : '#a59d90', {roughness: 0.9}),
         _cuff: mat(cuffC, {roughness: 0.75}), _band: mat(pro && !GV.gloves ? acc : bandC, {roughness: 0.7}), _lining: mat('#2b2b2b', {roughness: 0.9})};
+      const opaque=[];
       for (const [k, m] of Object.entries(GM)) {
         if (!GEAR[gk + k]) continue;
         const sm = new T.SkinnedMesh(B3BODY.fitGear(f, GEAR[gk + k]), m);
         sm.bind(f.body.mesh.skeleton, new T.Matrix4());
         sm.castShadow = k !== '_lining'; B3BODY.cullRound(sm);
         f.g.add(sm);
+        if(sm.castShadow)opaque.push(sm);
       }
+      if(opaque.length>1)f.gloveParts=opaque;
     }
     // a batter's forearm guard (the record's gear.arm_guard: b3gear.bin, arm_guard_l/_r), on his front arm: the
     // left for a right-hander. A white moulded plate with dark straps, skinned to the body's forearm.
@@ -474,10 +650,15 @@ const BAT3D = (() => {
       if (opt.pads && GEAR && GEAR.pad) {
         // the modelled pads (b3gear.bin): rounded canes and knee rolls with thickness, lined inside, and straps
         const kp = opt.keeper ? 'kpad' : 'pad';
-        const face = put(knee, GEAR[kp], mat('#ffffff', {roughness: 0.55, ...relief('pad', 1 / 0.15, 1 / 0.15, 1.3)}), 0, 0, 0.012);
+        const mount = opt.keeper ? new T.Group() : knee;
+        if (opt.keeper) {
+          knee.add(mount);
+          (f.keeperPads ||= []).push(mount);
+        }
+        const face = put(mount, GEAR[kp], mat('#ffffff', {roughness: 0.55, ...relief('pad', 1 / 0.15, 1 / 0.15, 1.3)}), 0, 0, 0.012);
         if (pro) B3PRO.trim(f,'pad',face);
-        put(knee, GEAR[kp + '_in'], mat('#e4e0d6', {roughness: 0.85}), 0, 0, 0.012).castShadow = false;
-        put(knee, GEAR.pad_straps, mat(strapC, {roughness: 0.7}), 0, 0, 0.012);
+        put(mount, GEAR[kp + '_in'], mat('#e4e0d6', {roughness: 0.85}), 0, 0, 0.012).castShadow = false;
+        put(mount, GEAR.pad_straps, mat(strapC, {roughness: 0.7}), 0, 0, 0.012);
       } else if (opt.pads) {
         put(knee, geo(opt.keeper ? 'kpad' : 'pad', () => padGeo(!!opt.keeper)), mat('#ffffff', {roughness: 0.55, vertexColors: true, side: T.DoubleSide, ...relief('pad', 1 / 0.15, 1 / 0.15, 1.3)}), 0, 0, 0.012);
         put(knee, geo('straps', strapGeo), mat(strapC, {roughness: 0.7}), 0, 0, 0.012);
@@ -492,6 +673,7 @@ const BAT3D = (() => {
     // what is on the head, fitted to the body's skull (b3body.js: headGroup; origin at the middle of the skull,
     // +z the way the face looks); on the old round head without the body
     const hg = (body && B3BODY.headGroup(f)) || head;
+    if (pro) f.faceFrame=hg;
     const rim = (gm, m, x, y, z, rx = 0, sx = 1, sy = 1, sz = 1) => { const o = put(hg, gm, m, x, y, z); o.rotation.x = rx; o.scale.set(sx, sy, sz); return o; };
     if (opt.helmet) {
       // a batting helmet: the shell over the crown and down the back of the head, tilted so its front edge is above
@@ -571,12 +753,9 @@ const BAT3D = (() => {
       if (glove) part(f['h' + k], geo(opt.keeper ? 'kglove' : 'glove', () => opt.keeper ? new T.SphereGeometry(0.075, 12, 8) : new T.BoxGeometry(0.085, 0.11, 0.08)), glove, 0, -0.02, 0);
       else part(f['h' + k], geo('hand', () => new T.SphereGeometry(0.045, 10, 8)), skin, 0, -0.01, 0);
     }
-    const blob = new T.Mesh(geo('blob', () => new T.CircleGeometry(0.34, 20)),
-      MAT.blob || (MAT.blob = new T.MeshBasicMaterial({color: 0, transparent: true, opacity: 0.28, depthWrite: false})));
-    blob.rotation.x = -Math.PI / 2; blob.position.y = 0.006; g.add(blob);
     // at night: a long faint shadow away from each of the three towers that do not cast real ones (floodShadows)
     const flood = [0, 1, 2].map(() => { const m = new T.Mesh(geo('flood', floodGeo), floodMat()); m.visible = false; m.renderOrder = -1; g.add(m); return m; });
-    return Object.assign(f, {blob, flood});
+    return Object.assign(f, {flood});
   }
   /* a player's shadow from a floodlight 60 m up and about 120 m away: about 4 m long and half a metre wide on the
      ground, darkest at his feet and fading to nothing at the end */
@@ -600,21 +779,27 @@ const BAT3D = (() => {
       polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2}));
   }
   /* turn each player's floodlight shadows away from their towers (each frame at night: the players move and turn) */
-  /* by day, where the sun casts no real shadow (Fast graphics, and away from the pitch in Sharp: wherever a player
-     stands on his blob), the first of them is his sun shadow instead: away from the sun, as long as a 1.8 m man's
+  /* by day, where the sun casts no real shadow (Fast graphics, and away from the pitch in Sharp), the first of them is his sun shadow instead: away from the sun, as long as a 1.8 m man's
      (1.8 / tan of the sun's height: 1.5 m), a little wider; one draw with the rest (shadowBatch), so free */
   function floodShadows() {
     const on = S.night, tw = S.lit.towerXZ, sd = S.lit.sunDay;
     const sx = sd.x, sz = sd.z - BP.CENTRE_Z, sunTh = Math.atan2(sx, sz), sunLen = 1.8 * Math.hypot(sx, sz) / sd.y;
-    S.floodI.material.opacity = on ? 0.45 : 0.75;    // (the sun's one shadow is darker than three floodlights' each)
+    S.floodI.material.opacity = on ? 0.32 : 0.69;    // (the sun's one shadow is darker than three floodlights' each)
     for (const k in S.figs) {
       const f = S.figs[k];
       if (!f.flood) continue;
       const p = f.g.position, shown = f.g.visible !== false;
+      // A stationary player's shadow directions don't change when only
+      // their bones move. Keep the three original floodlight projections.
+      const old=f.lightPose ||= {};
+      if(old.on===on && old.shown===shown && old.hi===S.hi &&
+         old.x===p.x && old.z===p.z && old.yaw===f.g.rotation.y)continue;
+      old.on=on;old.shown=shown;old.hi=S.hi;
+      old.x=p.x;old.z=p.z;old.yaw=f.g.rotation.y;f.shadowNight=null;      // (shadowBatch: placed again)
       for (let i = 0; i < 3; i++) {
         const m = f.flood[i];
         if (!on) {                                    // by day: the sun's, on the first only
-          m.visible = i === 0 && shown && f.blob.visible;
+          m.visible = i === 0 && shown && !(S.hi && inShadow(p.x,p.z));
           if (m.visible) { m.rotation.y = sunTh - f.g.rotation.y; m.scale.set(1.15, 1, 1.35 * sunLen / 4); }   // (the strip fades out before its end: a third longer, to match Sharp's)
           continue;
         }
@@ -624,6 +809,7 @@ const BAT3D = (() => {
         const th = Math.atan2(p.x - tw[i][0], p.z - tw[i][1]);
         m.rotation.y = th + Math.PI - f.g.rotation.y;
       }
+      for(const m of f.flood)if(m.visible)m.updateMatrix();
     }
   }
   /* a batting pad, on the knee joint (its -y down the shin, +z forward): a shell round the front and sides of the
@@ -727,12 +913,16 @@ const BAT3D = (() => {
   // the TV camera: high behind the bowler's arm, zoomed in (the broadcast view; Cricket 07's batting camera)
   const TV_POS = [0.7, 11, -BP.PITCH_LEN - 68], TV_LOOK = [0, 0.55, -2.6];
   const HORIZON = '#d3e6f4', NIGHT_BG = '#060912', NIGHT_FOG = '#141c2e';
-  const ENV_DAY = 0.5, ENV_NIGHT = 0.5, HEMI_DAY = 0.3, HEMI_NIGHT = 0.1;   // the light all round (envMap) and its top-up
-  // grass and the pitch shine less than the default (4%): seen low down, at a grazing angle, a rough surface would
-  // reflect the bright sky as a pale haze over the whole field
-  const GROUND = {specularIntensity: 0.25};
+  const ENV_DAY = 0.43, ENV_NIGHT = 0.42, HEMI_DAY = 0.38, HEMI_NIGHT = 0.21;   // the light all round (envMap) and its top-up
   const SHADOW_BOX = 22;                          // metres each side of the middle of the pitch the sun's shadows cover
-  const inShadow = (x, z) => Math.abs(x) < SHADOW_BOX - 3 && Math.abs(z - BP.CENTRE_Z) < SHADOW_BOX - 3;
+  // Test against the rotated orthographic sun camera as the fielder moves.
+  function inShadow(x,z) {
+    const light = S.sun.position, dx = light.x, dz = light.z-BP.CENTRE_Z;
+    const h = Math.hypot(dx,dz), tilt = light.y/Math.hypot(h,light.y);
+    z -= BP.CENTRE_Z;
+    return Math.abs(x*dz-z*dx) < (SHADOW_BOX-0.5)*h &&
+           Math.abs(x*dx+z*dz)*tilt < (SHADOW_BOX-1.8)*h;
+  }
 
   /* still meshes of one material (the creases, the floodlight poles and heads, the sight screen's frame) as one mesh:
      one draw in place of up to 12, the same triangles where they were. Their geometries are indexed, with the same
@@ -752,15 +942,424 @@ const BAT3D = (() => {
     gs.forEach(g => g.dispose()); meshes.forEach(m => m.geometry.dispose());
     return new T.Mesh(out, meshes[0].material);
   }
+  /* What moves every frame (the players' contact shadows, the ball's trail, the dust) goes to the graphics card in a
+     small texture its vertex shader reads, not in a vertex buffer. Writing to a vertex buffer the card is still
+     drawing the last frame from makes the browser wait for that frame to finish: measured on the test laptop (Sharp,
+     2160 x 1350), two such draws made a frame 25 ms in place of 8. A texture's update is queued with the drawing.
+     `at` is GLSL that sets `transformed` from the texture `spots`; o's own vertex positions stay as they are. */
+  function streamed(o, width, rows, at) {
+    const m = o.material, tex = new T.DataTexture(new Float32Array(4 * width * rows), width, rows, T.RGBAFormat, T.FloatType);
+    tex.needsUpdate = true;
+    const before = m.onBeforeCompile;
+    m.onBeforeCompile = function (sh, r) {
+      before.call(this, sh, r);
+      sh.uniforms.spots = {value: tex};
+      sh.vertexShader = 'uniform highp sampler2D spots;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n' + at);
+    };
+    m.customProgramCacheKey = () => 'streamed|' + at;
+    o.frustumCulled = false;
+    o.userData.spots = tex;
+    return tex.image.data;
+  }
+  // many copies of one flat shape, each where its matrix (four texels of a row) puts it
+  function scattered(shape, m, max) {
+    const g = new T.InstancedBufferGeometry();
+    g.setIndex(shape.index);
+    for (const [k, a] of Object.entries(shape.attributes)) g.setAttribute(k, a);
+    g.instanceCount = 0;
+    const o = new T.Mesh(g, m), to = streamed(o, 4, max, `
+      mat4 spot = mat4(texelFetch(spots, ivec2(0, gl_InstanceID), 0), texelFetch(spots, ivec2(1, gl_InstanceID), 0),
+                       texelFetch(spots, ivec2(2, gl_InstanceID), 0), texelFetch(spots, ivec2(3, gl_InstanceID), 0));
+      transformed = (spot * vec4(position, 1.0)).xyz;`);
+    // sent only when something was put; with nothing to show there is no draw
+    o.put = (i, m) => { to.set(m.elements, 16 * i); o.moved = true; };
+    o.shown = n => { g.instanceCount = n; o.visible = n > 0; if (o.moved) { o.userData.spots.needsUpdate = true; o.moved = false; } };
+    return o;
+  }
+  // Patch only the match's skinned materials. Three normally fetches four
+  // matrices even for rigid vertices, then blends again for the normal.
+  // Reuse one blend for position, normal and tangent, retaining all weights.
+  const fastMaterials=new WeakSet();
+  function skinProgram(m) {
+    if (!m || fastMaterials.has(m)) return;
+    const compile=m.onBeforeCompile, key=m.customProgramCacheKey().replace(/-pose-blend/g,'');  // (a copy of a patched one compiles to the same)
+    m.onBeforeCompile=function(shader,renderer) {
+      compile.call(this,shader,renderer);
+      const src=shader.vertexShader;
+      if(!src.includes('#include <skinbase_vertex>') || !src.includes('#include <skinning_vertex>'))return;
+      // Match palettes use one RGBA row per bone, so a joint number is
+      // its texel row. Keep the standard layout for shared preview materials.
+      shader.vertexShader=src.replace('#include <skinning_pars_vertex>',`
+        #include <skinning_pars_vertex>
+        #ifdef USE_SKINNING
+          mat4 jointAt(float joint) {
+            if(textureSize(boneTexture,0).x!=4) return getBoneMatrix(joint);
+            int row=int(joint);
+            return mat4(texelFetch(boneTexture,ivec2(0,row),0),
+                        texelFetch(boneTexture,ivec2(1,row),0),
+                        texelFetch(boneTexture,ivec2(2,row),0),
+                        texelFetch(boneTexture,ivec2(3,row),0));
+          }
+        #endif
+      `).replace('#include <skinbase_vertex>',`
+        #ifdef USE_SKINNING
+          mat4 poseBlend = skinWeight.x * jointAt(skinIndex.x);
+          if(skinWeight.y != 0.0) poseBlend += skinWeight.y * jointAt(skinIndex.y);
+          if(skinWeight.z != 0.0) poseBlend += skinWeight.z * jointAt(skinIndex.z);
+          if(skinWeight.w != 0.0) poseBlend += skinWeight.w * jointAt(skinIndex.w);
+        #endif
+      `).replace('#include <skinnormal_vertex>',`
+        #ifdef USE_SKINNING
+          objectNormal = (bindMatrixInverse * (poseBlend * (bindMatrix * vec4(objectNormal,0.0)))).xyz;
+          #ifdef USE_TANGENT
+            objectTangent = (bindMatrixInverse * (poseBlend * (bindMatrix * vec4(objectTangent,0.0)))).xyz;
+          #endif
+        #endif
+      `).replace('#include <skinning_vertex>',`
+        #ifdef USE_SKINNING
+          transformed = (bindMatrixInverse * (poseBlend * (bindMatrix * vec4(transformed,1.0)))).xyz;
+          // Contact with the pitch is evaluated after skinning, including
+          // seams, sleeve helpers and the depth pass. Project along world Y
+          // in local space so a sideways player compresses the correct side.
+          vec3 upAxis=vec3(modelMatrix[0].y,modelMatrix[1].y,modelMatrix[2].y);
+          float clearance=dot(upAxis,transformed)+modelMatrix[3].y;
+          if(clearance<.001)
+            transformed+=upAxis*((.001-clearance)/max(dot(upAxis,upAxis),1e-6));
+        #endif
+      `);
+    };
+    m.customProgramCacheKey=()=>key+'-pose-blend';
+    m.needsUpdate=true;
+    fastMaterials.add(m);
+  }
+  function prepareSkin(o) {
+    if(!o?.isSkinnedMesh)return;
+    // All LODs, clothing and depth proxies share this same texture.
+    // Skeleton.update writes into the original array once per frame.
+    const sk=o.skeleton;
+    if(sk && !sk.boneTexture && sk.boneMatrices.length===sk.bones.length*16){
+      sk.boneTexture=new T.DataTexture(sk.boneMatrices,4,sk.bones.length,T.RGBAFormat,T.FloatType);
+      sk.boneTexture.needsUpdate=true;
+    }
+    if(Array.isArray(o.material))o.material.forEach(skinProgram);
+    else skinProgram(o.material);
+    if(o.castShadow && !o.customDepthMaterial){
+      S.skinDepth ||= new T.MeshDepthMaterial({depthPacking:T.RGBADepthPacking});
+      skinProgram(S.skinDepth);
+      o.customDepthMaterial=S.skinDepth;
+    }
+  }
+
+  // The five original PCF taps form a fixed disc rotated by one per-pixel
+  // noise angle. Precompute its offsets, then rotate with a single sin/cos.
+  function surfaceLighting(m, turf) {
+    const source=T.ShaderChunk.shadowmap_pars_fragment;
+    const angle='float phi = interleavedGradientNoise( gl_FragCoord.xy ) * PI2;';
+    if(!source.includes(angle))return;
+    let chunk=source.replace(angle,angle+`
+      vec2 axis=vec2(cos(phi),sin(phi));
+      mat2 turnDisc=mat2(axis,vec2(-axis.y,axis.x));`);
+    for(let i=0;i<5;i++){
+      const k=Math.sqrt((i+.5)/5), a=i*2.399963229728653;
+      const pattern='vogelDiskSample( '+i+', 5, phi )';
+      if(!chunk.includes(pattern))return;
+      chunk=chunk.replace(pattern,`(turnDisc * vec2(${(k*Math.cos(a)).toFixed(10)},${(k*Math.sin(a)).toFixed(10)}))`);
+    }
+    m.onBeforeCompile=sh=>{
+      sh.fragmentShader=sh.fragmentShader.replace('#include <shadowmap_pars_fragment>',chunk);
+      if(!turf)return;
+      // the blades close by (bladeTex), over the painted colour
+      sh.uniforms.blades={value:turf.blades}; sh.uniforms.bladeTiles={value:new T.Vector2(...turf.tiles)}; sh.uniforms.bladeMuch={value:turf.much};
+      sh.fragmentShader='uniform sampler2D blades; uniform vec2 bladeTiles; uniform float bladeMuch;\n'+sh.fragmentShader.replace('#include <map_fragment>',
+        '#include <map_fragment>\n diffuseColor.rgb *= 1.0 + bladeMuch*(2.0*texture2D(blades, vMapUv*bladeTiles).rgb - 1.0);');
+    };
+    m.customProgramCacheKey=()=> turf ? 'match-disc-5-blades' : 'match-disc-5';
+  }
+
+  // Called after world matrices have been updated, before Three draws the
+  // depth pass. A fixed directional light is independent of camera motion.
+  // Compare exact transforms, including every bone used by a shadow proxy.
+  function shadowCache(scene,sun,ball) {
+    const shadow=sun.shadow, values=[];
+    let cursor=0, changed=true, lastCount=0;
+    const cache={hits:0,misses:0,invalidate(){changed=true;}};
+    const record=x=>{
+      if(values[cursor]!==x){values[cursor]=x;changed=true;}
+      cursor++;
+    };
+    const matrix=m=>{
+      const e=m.elements;
+      for(let i=0;i<16;i++)record(e[i]);
+    };
+    const caster=o=>{
+      if(!o.castShadow || !o.isMesh || !o.layers.test(shadow.camera.layers))return;
+      record(o.id);record(o.geometry.id);matrix(o.matrixWorld);
+      if(o.isSkinnedMesh)for(const bone of o.skeleton.bones)matrix(bone.matrixWorld);
+    };
+    // An animated bowler is also sufficient to invalidate the map during
+    // the run-up. Check two representative joints before scanning the scene.
+    const lastBall=new T.Matrix4(),lastArm=new T.Matrix4(),lastHip=new T.Matrix4();
+    shadow.autoUpdate=false;
+    scene.onBeforeRender=(r,sc,cam)=>{
+      if(!r.shadowMap.enabled || !r.shadowMap.autoUpdate || !sun.castShadow)return;
+      // A moving ball already guarantees a miss. Skip the whole pose
+      // scan during flight and keep the snapshot invalid until it rests.
+      if(ball.visible && !lastBall.equals(ball.matrixWorld)){
+        lastBall.copy(ball.matrixWorld);
+        changed=shadow.needsUpdate=true;
+        cache.misses++;
+        return;
+      }
+      const actor=S.figs.bowl;
+      if(actor?.g.visible && actor.body?.proxy?.castShadow &&
+         (!lastArm.equals(actor.elR.matrixWorld) || !lastHip.equals(actor.pelvis.matrixWorld))){
+        lastArm.copy(actor.elR.matrixWorld);lastHip.copy(actor.pelvis.matrixWorld);
+        changed=shadow.needsUpdate=true;
+        cache.misses++;
+        return;
+      }
+      cursor=0;
+      record(cam.layers.mask);matrix(sun.matrixWorld);matrix(sun.target.matrixWorld);
+      matrix(shadow.camera.projectionMatrix);
+      sc.traverseVisible(caster);
+      if(changed || !shadow.map || lastCount!==cursor || shadow.needsUpdate){
+        shadow.needsUpdate=true;
+        cache.misses++;
+      }else cache.hits++;
+      changed=false;lastCount=cursor;
+    };
+    return cache;
+  }
+  // Opt-in. Read GPU samples on later frames only, never stall the match.
+  // Bake the two rigid wicket silhouettes into small, texel-aligned
+  // crops of the light camera. Stamp their depth into the moving map
+  // before PCF so overlapping shadows still get one depth comparison.
+  function wicketAtlas(renderer,scene,sun,ends) {
+    const width=128, shadow=sun.shadow, camera=shadow.camera.clone();
+    const target=new T.WebGLRenderTarget(width*2,width,{
+      depthTexture:new T.DepthTexture(width*2,width),generateMipmaps:false
+    });
+    const bake=new T.Scene(), depth=new T.MeshDepthMaterial({side:T.BackSide});
+    const mask=new T.MeshBasicMaterial({side:T.DoubleSide});
+    const geo=new T.PlaneGeometry(2,2), pos=new T.Vector3();
+    const entries=ends.map((end,i)=>{
+      const baked=new T.Group(), rect=new T.Vector4();
+      for(const src of end.fixed)baked.add(new T.Mesh(src.geometry,depth));
+      bake.add(baked);
+      const shader=new T.ShaderMaterial({
+        uniforms:{rect:{value:rect},atlas:{value:target.depthTexture}},
+        vertexShader:`uniform vec4 rect;
+          void main(){gl_Position=vec4(rect.xy+uv*rect.zw,0.,1.);}`,
+        fragmentShader:`uniform sampler2D atlas;
+          uniform vec2 origin;
+          void main(){
+            ivec2 p=ivec2(gl_FragCoord.xy-origin);
+            gl_FragDepth=texelFetch(atlas,p,0).r;
+            gl_FragColor=vec4(1.);
+          }`
+      });
+      shader.uniforms.origin={value:new T.Vector2()};
+      const stamp=new T.Mesh(geo,mask);
+      stamp.layers.set(29);stamp.frustumCulled=false;stamp.castShadow=true;
+      stamp.customDepthMaterial=shader;
+      end.g.add(stamp);
+      return {end,stamp,rect,baked,shader,i};
+    });
+    let size=0;
+    const api={
+      builds:0,enabled:true,invalidate(){size=0;},
+      update(view){
+        for(const {end,stamp} of entries){
+          stamp.visible=api.enabled && end.fixed[0].visible;
+          for(const o of end.fixed)o.castShadow=!api.enabled;
+        }
+        if(!api.enabled || size===shadow.mapSize.x)return;
+        const n=shadow.mapSize.x;
+        shadow.camera.updateProjectionMatrix();
+        shadow.updateMatrices(sun,view);
+        camera.copy(shadow.camera);
+        camera.layers.set(0);
+        const old=renderer.getRenderTarget(),au=renderer.shadowMap.autoUpdate;
+        renderer.shadowMap.autoUpdate=false;
+        try{
+          target.scissorTest=true;
+          for(const e of entries){
+            for(const other of entries)other.baked.visible=other===e;
+            pos.copy(e.end.glow.position);pos.y=.36;pos.project(shadow.camera);
+            const x=Math.floor((pos.x+1)*n/2)-width/2, y=Math.floor((pos.y+1)*n/2)-width/2;
+            e.rect.set(2*x/n-1,2*y/n-1,2*width/n,2*width/n);
+            e.shader.uniforms.origin.value.set(x-width*e.i,y);
+            camera.setViewOffset(n,n,x,n-y-width,width,width);
+            target.viewport.set(e.i*width,0,width,width);
+            target.scissor.copy(target.viewport);
+            renderer.setRenderTarget(target);
+            renderer.render(bake,camera);
+          }
+          size=n;api.builds++;
+        }finally{
+          renderer.setRenderTarget(old);renderer.shadowMap.autoUpdate=au;
+        }
+      },
+      dispose(){
+        target.dispose();geo.dispose();depth.dispose();mask.dispose();
+        for(const e of entries)e.shader.dispose();
+      }
+    };
+    return api;
+  }
+  // Bake the lit, static stands and sky from the real match camera.
+  // Keep the resolved display colours (including MSAA and fog) and a
+  // separate depth texture so live fans still sit behind rails and gates.
+  function stadiumPlate(r,scene,parts) {
+    const layer=28,view=new T.Matrix4(),projection=new T.Matrix4();
+    const objects=parts.filter(o=>o.isMesh && o.name!=='Meridian supporters');
+    for(const o of objects)o.layers.enable(layer);
+    for(const o of scene.children)if(o.isLight)o.layers.enable(layer);
+    const zMat=new T.MeshBasicMaterial({colorWrite:false,side:T.DoubleSide});
+    const shader=new T.ShaderMaterial({
+      uniforms:{litPlate:{value:null},zPlate:{value:null}},
+      vertexShader:'void main(){gl_Position=vec4(position.xy,0.,1.);}',
+      fragmentShader:`
+        uniform sampler2D litPlate, zPlate;
+        void main(){
+          ivec2 p=ivec2(gl_FragCoord.xy);
+          gl_FragColor=texelFetch(litPlate,p,0);
+          gl_FragDepth=texelFetch(zPlate,p,0).r;
+        }`,
+      toneMapped:false
+    });
+    const panel=new T.Mesh(new T.PlaneGeometry(2,2),shader);
+    panel.frustumCulled=false;panel.renderOrder=-1000;panel.visible=false;
+    scene.add(panel);
+    let colour,depth,valid=false,stable=0,made=null;
+    // With the effects on, the picture being drawn is theirs (light not yet tone mapped), and so is the plate's.
+    function bake(cam,w,h){
+      const to=S.fx ? S.fx.target : null;
+      if(!colour || depth.width!==w || depth.height!==h || made!==to){
+        colour?.dispose();depth?.dispose();made=to;
+        colour=to ? S.fx.copy() : new T.FramebufferTexture(w,h);
+        depth=new T.WebGLRenderTarget(w,h,{depthTexture:new T.DepthTexture(w,h)});
+        shader.uniforms.litPlate.value=to ? colour.texture : colour;
+        shader.uniforms.zPlate.value=depth.depthTexture;
+      }
+      const mask=cam.layers.mask,au=r.shadowMap.autoUpdate,override=scene.overrideMaterial;
+      const sky=S.lit.sky;
+      try{
+        cam.layers.set(layer);
+        r.shadowMap.autoUpdate=false;
+        r.setRenderTarget(to);
+        r.render(scene,cam);
+        if(to)S.fx.copy(colour);else r.copyFramebufferToTexture(colour);
+        scene.overrideMaterial=zMat;
+        sky.layers.disable(layer);
+        r.setRenderTarget(depth);
+        r.render(scene,cam);
+        valid=true;api.builds++;
+      }finally{
+        r.setRenderTarget(null);sky.layers.enable(layer);cam.layers.mask=mask;
+        r.shadowMap.autoUpdate=au;scene.overrideMaterial=override;
+      }
+    }
+    const api={
+      enabled:true,builds:0,hits:0,
+      behind(){return objects.map(o=>[o,zMat]);},              // what the plate's depth is drawn with (warmUnseen)
+      invalidate(){valid=false;stable=0;},
+      begin(cam){
+        if(!api.enabled || S.rain || r.getRenderTarget() || !S.warm)return;
+        const w=r.domElement.width,h=r.domElement.height;
+        if(!w || !h || w*h>4200000)return;
+        if(!view.equals(cam.matrixWorldInverse)||!projection.equals(cam.projectionMatrix)){
+          view.copy(cam.matrixWorldInverse);projection.copy(cam.projectionMatrix);
+          api.invalidate();return;
+        }
+        if(!valid || depth.width!==w || depth.height!==h || made!==(S.fx ? S.fx.target : null)){
+          if(++stable<3)return;
+          bake(cam,w,h);
+        }else api.hits++;
+        for(const o of objects)o.layers.disable(0);
+        panel.visible=true;
+      },
+      end(){
+        if(!panel.visible)return;
+        panel.visible=false;
+        for(const o of objects)o.layers.enable(0);
+      },
+      dispose(){
+        colour?.dispose();depth?.dispose();zMat.dispose();
+        panel.geometry.dispose();shader.dispose();
+      }
+    };
+    return api;
+  }
+  function pipelineTimer(renderer) {
+    const gl=renderer.getContext(), queue=[], samples=[];
+    let ext, active, phase, time;
+    const api={
+      enabled:false, simulation:0, samples, gpu:false,
+      start(){
+        if(api.enabled)return;
+        ext=gl?.getExtension('EXT_disjoint_timer_query_webgl2');
+        api.gpu=!!ext;api.enabled=true;samples.length=0;
+      },
+      stop(){
+        api.enabled=false;
+        for(const [q] of queue)gl.deleteQuery(q);
+        queue.length=0;
+      },
+      begin(){
+        if(!api.enabled)return;
+        if(ext){
+          if(gl.getParameter(ext.GPU_DISJOINT_EXT)){
+            for(const [q] of queue)gl.deleteQuery(q);
+            queue.length=0;
+          }
+          while(queue.length && gl.getQueryParameter(queue[0][0],gl.QUERY_RESULT_AVAILABLE)){
+            const [q,row]=queue.shift();
+            row.gpu=gl.getQueryParameter(q,gl.QUERY_RESULT)/1e6;
+            gl.deleteQuery(q);
+          }
+          if(queue.length<12){
+            active=gl.createQuery();
+            if(active)gl.beginQuery(ext.TIME_ELAPSED_EXT,active);
+          }
+        }
+        time=performance.now();
+      },
+      submit(){if(api.enabled)phase=performance.now();},
+      end(info){
+        if(!api.enabled)return;
+        const row={stage:S.st,simulation:api.simulation,pose:phase-time,submit:performance.now()-phase,
+          calls:info.render.calls,triangles:info.render.triangles,gpu:null};
+        api.simulation=0;
+        if(active){
+          gl.endQuery(ext.TIME_ELAPSED_EXT);queue.push([active,row]);active=null;
+        }
+        if(samples.length>=900)samples.shift();
+        samples.push(row);
+      }
+    };
+    return api;
+  }
+  function advance(dt,now){
+    const timer=S.timer;
+    if(!timer.enabled){tick(dt,now);return;}
+    const begin=performance.now();
+    tick(dt,now);
+    timer.simulation=performance.now()-begin;
+  }
   function build() {
     const wrap = document.createElement('div'); wrap.className = 'b3-wrap';
     wrap.innerHTML = `<canvas class="b3-canvas" aria-label="Batting view: swipe at the ball to play a shot"></canvas><div class="b3-vig"></div>
-      <div class="b3-top"><span><span class="b3-score"></span><span class="b3-who"></span><span class="b3-pitch"></span></span><span class="b3-speed"></span></div>
+      <div class="b3-tv" role="img"></div>
+      <div class="b3-top"><span><span class="b3-note"></span><span class="b3-who"></span><span class="b3-pitch"></span></span><span class="b3-speed"></span></div>
+      <div class="b3-strap" aria-hidden="true"></div>
+      <button class="b3-map" type="button" tabindex="-1"><canvas width="176" height="176"></canvas><small></small></button>
       <button class="b3-go" type="button" hidden>&#9654; Bowl</button>
       <div class="b3-bowl" hidden><div class="b3-kinds" role="radiogroup" aria-label="The ball"></div><div class="b3-aimw"></div></div>
       <div class="b3-rel" hidden aria-hidden="true"><i class="b3-rel-win"></i><i class="b3-rel-mid"></i><i class="b3-rel-dot"></i><span class="b3-rel-w"></span></div>
       <button class="b3-trk" type="button" hidden title="Ball tracking of the last ball (T)">&#x25CE; Tracking</button>
-      <div class="b3-flash"></div><div class="b3-fb"></div>
+      <div class="b3-flash"></div><div class="b3-fb"></div><div class="b3-up"></div>
+      <div class="b3-card" aria-hidden="true"></div><div class="b3-say" aria-live="polite"></div>
       <div class="b3-hk" hidden></div>
       <div class="b3-nets" hidden><div class="b3-nets-h"><b>Nets</b><span class="b3-nets-k" role="radiogroup" aria-label="Bowler">${Object.entries(NETS_KINDS).map(([k, v]) => `<button type="button" data-k="${k}" role="radio">${v.word}</button>`).join('')}</span><button class="b3-nets-x" type="button" title="Back to the match">Leave</button></div>
         <div class="b3-nets-ch" aria-hidden="true"><i class="b3-nets-win"></i><i class="b3-nets-mid"></i></div><div class="b3-nets-s"></div></div>
@@ -774,6 +1373,7 @@ const BAT3D = (() => {
         <button class="b3-night" type="button" aria-pressed="false" title="Night: under the floodlights (N)"></button>
         <button class="b3-snd" type="button" aria-pressed="true" title="Sound and vibration (M)"></button>
         <button class="b3-cam" type="button" title="Camera: behind the batter or the TV view (C)" aria-pressed="false">&#x1F3A5;</button>
+        <button class="b3-menu" type="button" title="Skip ahead, scorecard and settings">&#9776;</button>
         <button class="b3-full" type="button" title="Full screen (F)" aria-pressed="false">&#x26F6;</button>
         <button class="b3-help" type="button" title="How to bat">?</button></div>
       <div class="b3-cal" hidden>
@@ -811,12 +1411,15 @@ const BAT3D = (() => {
         <label class="b3-opt b3-ao"><input type="checkbox"> Ambient occlusion · Sharp or Auto</label>
         <label class="b3-opt b3-nightc"><input type="checkbox"> Night match under the floodlights</label>
         <label class="b3-opt b3-rpc"><input type="checkbox"> Replays of sixes, fours and wickets</label>
+        <label class="b3-opt b3-mapc"><input type="checkbox"> Field map: where the fielders are and where the ball goes</label>
+        <label class="b3-opt b3-shc"><input type="checkbox"> Celebration shots of fifties, hundreds, partnerships and wickets</label>
         <label class="b3-gfx">Graphics <select><option value="auto">Auto · adapt between balls</option><option value="fast">Fast · save power</option><option value="balanced">Balanced · soft shadows</option><option value="sharp">Sharp · high detail</option></select></label>
         <label class="b3-opt b3-motion"><input type="checkbox"> Reduce camera motion and celebrations</label>
         <p class="muted small">Turn it off if the ball stutters on a slow phone or laptop.</p>
         <button class="btn sec sm b3-close" type="button">Close</button></div>`;
     const canvas = wrap.querySelector('canvas');
     const renderer = new T.WebGLRenderer({canvas, antialias: true, powerPreference: 'high-performance'});
+    renderer.debug.checkShaderErrors = /[?&]debug/.test(location.search);       // (asking holds the page up for each one)
     renderer.outputColorSpace = T.SRGBColorSpace;
     renderer.toneMapping = T.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
     // PCF filtered over a disc (sun.shadow.radius): three.js r186 took PCFSoftShadowMap out, and asking for it now
@@ -827,6 +1430,7 @@ const BAT3D = (() => {
     const pmrem = new T.PMREMGenerator(renderer);
     const env = {day: pmrem.fromEquirectangular(envMap(false)).texture, night: pmrem.fromEquirectangular(envMap(true)).texture};
     pmrem.dispose();
+    scene.matrixWorldAutoUpdate = false;                  // (placeScene)
     scene.background = new T.Color(HORIZON);
     scene.fog = new T.Fog(HORIZON, 60, 430);              // a little haze: the stands sit back
     const camera = new T.PerspectiveCamera(40, 1, 0.1, 1000);
@@ -837,8 +1441,8 @@ const BAT3D = (() => {
     sun.position.set(-52, 55, BP.CENTRE_Z + 18); sun.target.position.set(0, 0, BP.CENTRE_Z); scene.add(sun, sun.target);
     Object.assign(sun.shadow.camera, {left: -SHADOW_BOX, right: SHADOW_BOX, top: SHADOW_BOX, bottom: -SHADOW_BOX, near: 20, far: 160});
     sun.shadow.camera.layers.enable(29);
-    sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.025;
-    sun.shadow.radius = 2.5;                              // texels (about 2 cm each): a soft edge, as under a real sun
+    sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.014;
+    sun.shadow.radius = 1.65;                              // texels (about 2 cm each): a soft edge, as under a real sun
 
     const skyD = skyTex(), sky = new T.Mesh(new T.SphereGeometry(600, 48, 24), new T.MeshBasicMaterial({map: skyD, side: T.BackSide, fog: false, depthWrite: false}));
     sky.position.z = BP.CENTRE_Z; scene.add(sky);
@@ -846,9 +1450,43 @@ const BAT3D = (() => {
 
     const R = BP.ROPE + 14;
     const gb = grassBump(); gb.repeat.set(2 * R / 1.5, 2 * R / 1.5);
-    const ground = new T.Mesh(new T.CircleGeometry(R, 96), mat('#ffffff', {map: grassTex(R), roughness: 0.95, bumpMap: gb, bumpScale: 0.6, ...GROUND}));
+    // Bake broad light falloff into vertex colours on the outfield only.
+    // RingGeometry keeps the circle's planar UVs. The central square stays
+    // white in both sets so it meets the separate playing strip seamlessly.
+    const turf = new T.RingGeometry(0, R, 96, 20);
+    const pGrass = turf.attributes.position;
+    const tint = night => {
+      const rgb = new Float32Array(pGrass.count*3);
+      for(let i=0;i<pGrass.count;i++){
+        const x=pGrass.getX(i)/R, z=-pGrass.getY(i)/R;
+        const d=Math.hypot(x,z);
+        // A roof shadow on the sunward boundary, and spill between
+        // the four diagonal banks of lamps under floodlights.
+        const rim=T.MathUtils.smoothstep(d, .62, 1);
+        const shade=T.MathUtils.smoothstep(d-.14*x+.05*z,.91,1.01);
+        const spill=T.MathUtils.smoothstep(d,.22,1)*(.44-.92*Math.abs(x*z));
+        const a=night?1-spill-.29*rim:1-.51*shade-.12*rim;
+        // by day the outfield away from the square is sunburnt a little yellower: in films of real grounds red is
+        // about four fifths of green, ours was two thirds
+        const sun=night?0:T.MathUtils.smoothstep(d*R,13,30);
+        rgb.set([a*(1+.27*sun), a+(night ? .025*rim:.04*shade), a*(1+.16*sun)+(night ? .105*rim:.14*shade)],3*i);
+      }
+      return new T.BufferAttribute(rgb,3);
+    };
+    const turfLight = [tint(false), tint(true)];
+    turf.setAttribute('color',turfLight[0]);
+    const ground = new T.Mesh(turf, new T.MeshLambertMaterial({vertexColors: true, map: grassTex(R), bumpMap: gb, bumpScale: 0.6}));
+    // The grass and the pitch are matt, so they take only soft light (Lambert), with the sky's light all round as
+    // everything else. They fill most of the picture: the glossy material they had, its shine turned down to a
+    // seventh so the grazing view had no pale haze, was a third of the graphics card's time for no visible difference.
     ground.rotation.x = -Math.PI / 2; ground.position.z = BP.CENTRE_Z; ground.receiveShadow = true; scene.add(ground);
-    const pitch = new T.Mesh(new T.PlaneGeometry(3.05, 24), new T.MeshPhysicalMaterial({color: '#ffffff', map: pitchTex(), roughness: 0.9, metalness: 0, bumpScale: 1.2, ...GROUND, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1}));
+    // the square, close to the camera all the time, from a finer picture (squareTex). It lies on the ground and is
+    // drawn before it, so what it covers is not worked out twice.
+    const square = new T.Mesh(new T.PlaneGeometry(...SQUARE), new T.MeshLambertMaterial({map: squareTex(ground.material.map, R), bumpMap: gb.clone(), bumpScale: 0.6, polygonOffset: true, polygonOffsetFactor: -0.5, polygonOffsetUnits: -0.5}));
+    square.material.bumpMap.repeat.set(SQUARE[0] / 1.5, SQUARE[1] / 1.5);
+    square.rotation.x = -Math.PI / 2; square.position.set(0, 0.0015, BP.CENTRE_Z); square.receiveShadow = true; square.renderOrder = -1; scene.add(square);
+    const blades = bladeTex();
+    const pitch = new T.Mesh(new T.PlaneGeometry(3.05, 24), new T.MeshLambertMaterial({map: pitchTex(), bumpScale: 1.2, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1}));
     pitch.rotation.x = -Math.PI / 2; pitch.position.set(0, 0.003, BP.CENTRE_Z); pitch.receiveShadow = true; scene.add(pitch);
     const white = mat('#f4f4f0', {roughness: 0.9, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2});
     const lines = [];
@@ -872,19 +1510,30 @@ const BAT3D = (() => {
     // (their own materials: at night the stands are darkened, the light falls on the field)
     const concrete = new T.MeshStandardMaterial({color: '#8d939c', side: T.DoubleSide, roughness: 0.9, metalness: 0});
     const ct = crowdTex();
-    const people = new T.MeshStandardMaterial({color: '#ffffff', map: ct, side: T.DoubleSide, roughness: 0.95, metalness: 0, emissive: '#ffffff', emissiveMap: ct, emissiveIntensity: 0});
+    const people = new T.MeshBasicMaterial({color: 0x213749, side:T.DoubleSide});
     const wt = wallTex(); wt.wrapS = T.RepeatWrapping; wt.repeat.set(-Math.round(2 * Math.PI * (R + 0.5) / 32), 1);   // seen from inside: mirrored back
     const wallM = new T.MeshStandardMaterial({color: '#ffffff', map: wt, side: T.DoubleSide, roughness: 0.85, metalness: 0});
     lathe([[R + 0.5, 0], [R + 0.5, 2.2], [R + 2, 2.2]], wallM, 160);
-    lathe([[R + 2, 2.2], [R + 24, 12.5]], people);
+    const tiers = [lathe([[R + 2, 2.2], [R + 24, 12.5]], people)];
     const tierM = new T.MeshStandardMaterial({color: '#5c636e', side: T.DoubleSide, roughness: 0.9, metalness: 0});
     lathe([[R + 24, 12.5], [R + 24, 15], [R + 25, 15]], tierM, 120, 0.48);
-    lathe([[R + 24.05, 13.4], [R + 24.05, 14.1]], mat('#1d6fc4', {side: T.DoubleSide, emissive: '#2a86e6', emissiveIntensity: 0.7}), 120, 0.48);  // a light ribbon
-    lathe([[R + 25, 15], [R + 44, 25]], people, 120, 0.48);
+    // Mount the LED fascia just in front of the concrete, facing inwards.
+    const ribbon=canvasTex(2048,128,(c,w,h)=>{
+      c.fillStyle='#102539';c.fillRect(0,0,w,h);
+      c.fillStyle='#007980';c.fillRect(0,0,1024,h);
+      c.font='bold 81px Arial';c.fillStyle='#fff5df';c.textAlign='center';
+      c.fillText('MERIDIAN   PARK',512,94);
+      c.fillText('CRICKET    CLUB',1536,94);
+      c.fillStyle='#d8a855';
+      for(const x of [30,875,1054,1899])for(let i=0;i<3;i++)c.fillRect(x,38+i*23,112,8);
+    },{repeat:[-20,1]});
+    lathe([[R+23.91,12.84],[R+23.91,14.53]],new T.MeshBasicMaterial({map:ribbon,side:T.DoubleSide}),120,.48);
+    tiers.push(lathe([[R + 25, 15], [R + 44, 25]], people, 120, 0.48));
+    scene.remove(...tiers); scene.add(merged(tiers));
     lathe([[R + 44, 25], [R + 44, 27]], concrete, 120, 0.48);
-    const roofM = new T.MeshStandardMaterial({color: '#e9ecef', side: T.DoubleSide, roughness: 0.5, metalness: 0.2});
+    const roofM = new T.MeshBasicMaterial({color:'#b5c9d2',side:T.DoubleSide});
     lathe([[R + 36, 30], [R + 50, 33]], roofM, 120, 0.48);
-    const pavilion = B3VENUE.build(T, scene, R, BP.CENTRE_Z, canvasTex);
+    const pavilion = B3VENUE.build(T, scene, R, BP.CENTRE_Z, canvasTex, ct);
     const steel = mat('#bfc5cc', {roughness: 0.4, metalness: 0.6});
     const lamp = new T.MeshStandardMaterial({color: '#fffbe8', roughness: 0.8, metalness: 0, emissive: '#fff6d0', emissiveIntensity: 1.3});
     // at night each tower is a light: the one behind the bowler's left casts the shadows (the sun's light, moved),
@@ -908,19 +1557,27 @@ const BAT3D = (() => {
     scene.add(merged(poles), merged(heads));
     // white ball: a dark sight screen, of ten hinged panels (seams, a faint sheen higher up) in a steel frame on
     // legs, so it reads as a structure and not as a hole in the stand
-    const screenTex = canvasTex(512, 224, (c, w, h) => {
+    // (a red ball: the same panels in white)
+    const screenTex = white => canvasTex(512, 224, (c, w, h) => {
       const gr = c.createLinearGradient(0, 0, 0, h);
-      gr.addColorStop(0, '#4a525e'); gr.addColorStop(0.55, '#363c46'); gr.addColorStop(1, '#2b3038');
+      gr.addColorStop(0, white ? '#f4f5f2' : '#4a525e'); gr.addColorStop(0.55, white ? '#eceeea' : '#363c46'); gr.addColorStop(1, white ? '#dcded9' : '#2b3038');
       c.fillStyle = gr; c.fillRect(0, 0, w, h);
-      for (let i = 1; i < 10; i++) { const x = Math.round(i * w / 10); c.fillStyle = 'rgba(0,0,0,0.55)'; c.fillRect(x - 1, 0, 2, h); c.fillStyle = 'rgba(255,255,255,0.06)'; c.fillRect(x + 1, 0, 1, h); }
+      for (let i = 1; i < 10; i++) { const x = Math.round(i * w / 10); c.fillStyle = white ? 'rgba(0,0,0,0.2)' : 'rgba(0,0,0,0.55)'; c.fillRect(x - 1, 0, 2, h); c.fillStyle = 'rgba(255,255,255,0.06)'; c.fillRect(x + 1, 0, 1, h); }
       c.fillStyle = 'rgba(255,255,255,0.05)'; c.fillRect(0, Math.round(h * 0.5), w, 2);
     });
     const SZ = SCREEN.z, scrSteel = mat('#b9bfc8', {roughness: 0.45, metalness: 0.5});
-    const screenM = new T.Mesh(new T.BoxGeometry(15, 6.5, 0.3), [scrSteel, scrSteel, scrSteel, scrSteel, mat('#ffffff', {roughness: 0.9, map: screenTex}), scrSteel]);
-    screenM.position.set(0, 3.5, SZ); scene.add(screenM);
-    scene.add(merged([[15.6, 0.35, 0, 6.85], [15.6, 0.3, 0, 0.2], [0.35, 7, -7.65, 3.5], [0.35, 7, 7.65, 3.5]].map(([w, hgt, x, y]) => {
-      const m = new T.Mesh(new T.BoxGeometry(w, hgt, 0.35), scrSteel); m.position.set(x, y, SZ); return m;
+    const screenF = new T.MeshStandardMaterial({color: '#ffffff', roughness: 0.9, map: screenTex(false)});
+    screenF.userData.paint = white => {
+      if (!!screenF.userData.white === white) return;
+      const old = screenF.map; screenF.map = screenTex(white); screenF.userData.white = white; old.dispose();
+    };
+    // its face, and all the steel (its back too) in one piece
+    const screenM = new T.Mesh(new T.PlaneGeometry(15, 6.5), screenF);
+    screenM.position.set(0, 3.5, SZ + 0.15); scene.add(screenM);
+    scene.add(merged([[15, 6.5, 0, 3.5, 0.29], [15.6, 0.35, 0, 6.85], [15.6, 0.3, 0, 0.2], [0.35, 7, -7.65, 3.5], [0.35, 7, 7.65, 3.5]].map(([w, hgt, x, y, d = 0.35]) => {
+      const m = new T.Mesh(new T.BoxGeometry(w, hgt, d), scrSteel); m.position.set(x, y, SZ); return m;
     })));
+    const stands=[sky,...scene.children.slice(scene.children.indexOf(rope))];
     const near = stumpSet(0), far = stumpSet(-BP.PITCH_LEN); scene.add(near.g, far.g);
 
     const ballM = new T.Mesh(new T.SphereGeometry(BP.RADIUS * 1.9, 32, 20), new T.MeshStandardMaterial({color: '#ffffff', roughness: 0.35, emissive: '#2a2a2a'}));
@@ -932,7 +1589,7 @@ const BAT3D = (() => {
     // dust kicked up where the ball lands (a few specks thrown up and out), and the marks it leaves for the over
     const dustG = new T.BufferGeometry(); dustG.setAttribute('position', new T.BufferAttribute(new Float32Array(3 * 18), 3));
     const dust = new T.Points(dustG, new T.PointsMaterial({color: '#d9c79a', size: 0.045, transparent: true, opacity: 0, depthWrite: false}));
-    dust.frustumCulled = false; scene.add(dust);
+    dust.userData.at = streamed(dust, 18, 1, 'transformed = texelFetch(spots, ivec2(gl_VertexID, 0), 0).xyz;'); scene.add(dust);
     // the learning aid: a ring where the ball will pitch (off unless chosen)
     // (seen from behind the batter the pitch is very foreshortened, so it is a filled spot with a bold rim)
     const aidM = o => new T.MeshBasicMaterial({color: '#ffe14a', transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4, ...o});
@@ -960,19 +1617,31 @@ const BAT3D = (() => {
     // however far the ball is, fading behind it
     const trG = new T.BufferGeometry(), trIdx = [];
     trG.setAttribute('position', new T.BufferAttribute(new Float32Array(TRAIL_N * 6), 3));
-    trG.setAttribute('color', new T.BufferAttribute(new Float32Array(TRAIL_N * 8), 4));
     for (let i = 0; i < TRAIL_N - 1; i++) trIdx.push(2 * i, 2 * i + 1, 2 * i + 2, 2 * i + 1, 2 * i + 3, 2 * i + 2);
     trG.setIndex(trIdx);
     const trUV = new Float32Array(TRAIL_N * 4);
     for (let i = 0; i < TRAIL_N; i++) { trUV[4 * i] = trUV[4 * i + 2] = i / (TRAIL_N - 1); trUV[4 * i + 1] = 0; trUV[4 * i + 3] = 1; }
     trG.setAttribute('uv', new T.BufferAttribute(trUV, 2));
-    const trail = new T.Mesh(trG, new T.MeshBasicMaterial({map: trailTex(), vertexColors: true, transparent: true, depthWrite: false, fog: false, side: T.DoubleSide, toneMapped: false}));
-    trail.frustumCulled = false; trail.visible = false; trail.renderOrder = 2; scene.add(trail);
-    // every player's blob shadow and floodlight shadows, drawn as two batches (shadowBatch)
-    const blobI = new T.InstancedMesh(geo('blob', () => new T.CircleGeometry(0.34, 20)),
-      MAT.blob || (MAT.blob = new T.MeshBasicMaterial({color: 0, transparent: true, opacity: 0.28, depthWrite: false})), SHADOW_MAX);
-    const floodI = new T.InstancedMesh(geo('flood', floodGeo), floodMat(), 3 * SHADOW_MAX);
-    for (const o of [blobI, floodI]) { o.count = 0; o.frustumCulled = false; scene.add(o); }
+    const trail = new T.Mesh(trG, new T.MeshBasicMaterial({map: trailTex(), transparent: true, depthWrite: false, fog: false, side: T.DoubleSide, toneMapped: false}));
+    // (each corner's place, and in w how much of it is left)
+    trail.material.onBeforeCompile = sh => {
+      sh.vertexShader = 'varying float vLeft;\n' + sh.vertexShader;
+      sh.fragmentShader = 'varying float vLeft;\n' + sh.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.a *= vLeft;');
+    };
+    trail.userData.at = streamed(trail, TRAIL_N * 2, 1, 'vec4 spot = texelFetch(spots, ivec2(gl_VertexID, 0), 0); transformed = spot.xyz; vLeft = spot.w;');
+    trail.visible = false; trail.renderOrder = 2; scene.add(trail);
+    // every player's boot contacts and floodlight shadows, drawn as two batches (shadowBatch)
+    const contact = canvasTex(64,64,g=>{
+      const fade=g.createRadialGradient(32,32,0,32,32,32);
+      fade.addColorStop(0,'#120e09bd'); fade.addColorStop(.48,'#120e0954'); fade.addColorStop(1,'#120e0900');
+      g.fillStyle=fade; g.fillRect(0,0,64,64);
+    });
+    const blobI = scattered(new T.PlaneGeometry(1,1).rotateX(-Math.PI/2),
+      new T.MeshBasicMaterial({map:contact,transparent:true,depthWrite:false,
+        polygonOffset:true,polygonOffsetFactor:-3,polygonOffsetUnits:-3}), 2*SHADOW_MAX);
+    blobI.userData.stamp = new T.Matrix4();
+    const floodI = scattered(geo('flood', floodGeo), floodMat().clone(), 3 * SHADOW_MAX);
+    for (const o of [blobI, floodI]) { o.shown(0); scene.add(o); }
     floodI.renderOrder = -1;
     // the ball-tracking replay after an lbw (hkStart): the ball's path and where it would have gone, the line of the
     // stumps down the pitch, marks where it pitched and hit him, the wicket zone
@@ -992,15 +1661,25 @@ const BAT3D = (() => {
     hkG.add(lane, zone, zoneEdge, pitchMk, impMk, hkBall);
     const hkObj = {g: hkG, lane, zone, zoneEdge, pitchMk, impMk, ball: hkBall, pathM, predM, path: null, pred: null};
 
-    const lit = {pavilion, env, hemi, sky, skyD, stars, ground, boardM, lamp, stands: [[people, '#c1c9cf', '#475872'], [wallM, '#ffffff', '#6a7280'], [concrete, '#8d939c', '#3e434d'], [tierM, '#5c636e', '#2b2f37'], [roofM, '#e9ecef', '#4a505c']], glows, fills, sunDay: sun.position.clone(), flood: towers[3], towerXZ: towers.map(t => [t.x, t.z])};
-    S = {wrap, canvas, renderer, scene, camera, sun, lit, hkObj, blobI, floodI, night: lsGetN(NIGHT_KEY, 1) === 1, near, far, ballM, ballSh, puff, dust, aid, aimM, overG, trail, trailPts: [], pitchM: pitch, scuffs: [], figs: {}, bat: null, raf: 0, last: 0, st: 'idle',
+    const lit = {turf: turfLight, pavilion, env, hemi, sky, skyD, stars, ground, square, boardM, lamp, stands: [[people, '#20364a', '#111f31'], [wallM, '#ffffff', '#6a7280'], [concrete, '#8d939c', '#3e434d'], [tierM, '#5c636e', '#2b2f37'], [roofM, '#82959e', '#27394e']], glows, fills, sunDay: sun.position.clone(), flood: towers[3], towerXZ: towers.map(t => [t.x, t.z])};
+    S = {wrap, canvas, renderer, scene, camera, sun, lit, hkObj, blobI, floodI, night: lsGetN(NIGHT_KEY, 1) === 1, near, far, ballM, ballSh, puff, dust, aid, aimM, overG, trail, trailPts: [], pitchM: pitch, screenF, scuffs: [], figs: {}, bat: null, raf: 0, last: 0, st: 'idle',
       look: new T.Vector3(0, 0.8, -14), camPos: new T.Vector3(0, 2.3, 5.8), loft: lsGetN(LOFT_KEY, 0) === 1, hi: lsGetN(GFX_KEY, PHONE ? 0 : 1) === 1,
-      aidOn: lsGetN(AID_KEY, 0) === 1, fxQ: lsGetN(FXQ_KEY, 3), replayOn: lsGetN(REPLAY_KEY, 1) === 1, tv: lsGetN(CAM_KEY, 0) === 1,
+      aidOn: lsGetN(AID_KEY, 0) === 1, fxQ: lsGetN(FXQ_KEY, PHONE ? 0 : 3), replayOn: lsGetN(REPLAY_KEY, 1) === 1, tv: lsGetN(CAM_KEY, 0) === 1,
       mode: 'bat', overBalls: [], aims: {}};
     S.flow = B3FLOW.machine(S);                       // S.st's moves, checked against one table (b3flow.js)
     const owner = S;
+    B3BODY.startPoses();
     S.events = new AbortController();
-    S.auto = lsGetN('bat3d.auto', S.hi ? 1 : 0) === 1;
+    S.plate=stadiumPlate(renderer,scene,stands);
+    S.atlas=wicketAtlas(renderer,scene,sun,[near,far]);
+    S.timer=pipelineTimer(renderer);
+    S.depthCache=shadowCache(scene,sun,ballM);
+    surfaceLighting(ground.material, {blades, tiles: [2 * R / 2.1, 2 * R / 2.1], much: 0.62});
+    surfaceLighting(square.material, {blades, tiles: [SQUARE[0] / 1.7, SQUARE[1] / 1.7], much: 0.5});
+    surfaceLighting(pitch.material);
+    surfaceLighting(creases.material);
+    // Auto until he picks a level: a phone starts on Balanced and moves up or down from there, a computer starts on Sharp
+    S.auto = lsGetN('bat3d.auto', S.hi || lsGetN(GFX_KEY, -1) < 0 ? 1 : 0) === 1;
     if (S.auto) S.hi = S.fxQ >= 0;
     else S.fxQ = S.hi && !lsGetN('bat3d.balanced', 0) ? 3 : 0;
     S.ro = new ResizeObserver(() => { if (S === owner && wrap.isConnected) resize(); });
@@ -1022,89 +1701,32 @@ const BAT3D = (() => {
     applyNight();
     S.surf = loadSurfaces(renderer).then(o => { if (S === owner) applySurfaces(o); });
   }
-  /* Sharp: shadows from the sun, the post-processing (fxBuild) and, at its top level only, the screen's full pixel
-     density (up to 2x); Fast: blob shadows, 1x, drawn straight to the screen */
+  /* Sharp: shadows from the sun, the optional effects (b3fx.js) and, at its top level only, the screen's full pixel
+     density (up to 2x); Fast: contact shadows, 1x, drawn straight to the screen */
   function applyGfx() {
     // With both extras off use hardware MSAA and direct ACES output.
-    const post = S.hi && FX && ((S.fxQ >= 1 && S.bloom) || (S.fxQ >= 2 && S.ao));
-    if (post && !S.fx) S.fx = fxBuild();
-    if (!post && S.fx) {
-      for (const p of S.fx.composer.passes) p.dispose?.();
-      S.fx.composer.dispose();
-      S.fx = null;
-    }
+    S.plate.invalidate();
+    S.atlas.invalidate();
+    S.depthCache.invalidate();
+    const glow = S.hi && S.fxQ >= 1 && S.bloom, shade = S.hi && S.fxQ >= 2 && S.ao;
+    if (glow || shade) {
+      if (!S.fx) { S.fx = B3FX.build(T, S.renderer); S.fx.night(S.night); }
+      S.fx.glow = glow; S.fx.shade = shade;
+    } else if (S.fx) { S.fx.dispose(); S.fx = null; }
     const shadow = S.sun.shadow, size = S.fxQ >= 2 ? 2048 : 1024;
     if (shadow.mapSize.x !== size) {
       shadow.map?.dispose(); shadow.map = null;
       shadow.mapSize.set(size, size);
     }
-    S.renderer.setPixelRatio(S.hi && S.fxQ >= 3 ? Math.min(devicePixelRatio || 1, PHONE ? 1.25 : 1.5) : 1);
+    updateDensity(S.wrap.clientWidth,S.wrap.clientHeight);
     S.renderer.shadowMap.enabled = S.hi; S.sun.castShadow = S.hi;
-    if (S.fx) { S.fx.composer.setPixelRatio(S.renderer.getPixelRatio()); S.fx.ao.enabled = S.ao && S.fxQ >= 2; S.fx.bloom.enabled = S.bloom; }
-    S.scene.traverse(o => { if (o.material) o.material.needsUpdate = true; });
-    blobs();
+    // Changing pixel density or filtering alone does not change shader
+    // defines. Only invalidate materials when enabling/disabling shadows.
+    if (S.hadShadows !== S.hi) {
+      S.scene.traverse(o => { if (o.material) o.material.needsUpdate = true; });
+      S.hadShadows=S.hi;
+    }
     resize();
-  }
-  /* ------------------------------------------------------------------ post-processing (Sharp graphics)
-     The picture is drawn into a multisampled floating-point buffer (4x MSAA: smooth edges; the light kept above 1
-     for the glow), then: ambient occlusion (GTAO, worked out at half resolution: the soft shade where things meet,
-     under a player's feet and arms, in the folds of his kit, along the stands), bloom (light above the threshold
-     spreads: the floodlights, the lit stumps, the low sun on white kit), the tone mapping and sRGB of the renderer's
-     own settings (OutputPass), and a colour grade in place of a LUT (a gentle S-curve, a little more colour, warm
-     light and cool shade by day, cooler at night). A temporal AA would blur and smear here: three.js's WebGL one
-     only averages a picture that stays still, and this view is always moving. */
-  /* the grade, added to the end of OutputPass's shader (one full-screen pass the fewer), in display colours */
-  const GRADE_FS = `
-    {
-      vec3 c = clamp(gl_FragColor.rgb, 0.0, 1.0);
-      float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
-      c = mix(vec3(l), c, gSat);
-      c = mix(c, c * c * (3.0 - 2.0 * c), gCurve);
-      c += gWarm * (vec3(0.025, 0.008, -0.02) * smoothstep(0.45, 1.0, l) + vec3(-0.012, 0.0, 0.02) * (1.0 - smoothstep(0.0, 0.4, l)));
-      gl_FragColor.rgb = clamp(c, 0.0, 1.0);
-    }`;
-  const AO_NEAR = 25;                                  // metres: the players further off are left out of the shade
-  function fxBuild() {
-    const r = S.renderer, w = S.wrap.clientWidth || 300, h = S.wrap.clientHeight || 300;
-    const rt = new T.WebGLRenderTarget(w, h, {type: T.HalfFloatType, samples: 4});
-    const composer = new FX.EffectComposer(r, rt);
-    composer.addPass(new FX.RenderPass(S.scene, S.camera));
-    const ao = new FX.GTAOPass(S.scene, S.camera, w, h);
-    ao.updateGtaoMaterial({radius: 0.45, distanceExponent: 1.2, thickness: 1.5, scale: 1, samples: 12});
-    ao.updatePdMaterial({lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 12});
-    ao.blendIntensity = 0.8;
-    // its normals and depth (the scene drawn a second time) only for what is solid (not the see-through shadows,
-    // trail, lanes and glows), and of the players only those near the camera (their bodies are most of the
-    // drawing; at 25 m the shade under a fielder's arms is a pixel); and not the sun's shadows again (the
-    // scene's own pass has just drawn them)
-    const hide = ao._overrideVisibility.bind(ao), show = ao._restoreVisibility.bind(ao), wp = new T.Vector3();
-    ao._overrideVisibility = function () {
-      hide();
-      const cam = this.camera.position;
-      this.scene.traverse(o => {
-        if (!o.visible || !o.material) return;
-        if (o.material.transparent || o.material.depthWrite === false || (o.isSkinnedMesh && o.getWorldPosition(wp).distanceTo(cam) > AO_NEAR)) {
-          o.visible = false; this._visibilityCache.push(o);
-        }
-      });
-    };
-    ao._restoreVisibility = function () { show(); };
-    const aoRender = ao.render.bind(ao);
-    ao.render = (rr, wb, rb) => { const au = rr.shadowMap.autoUpdate; rr.shadowMap.autoUpdate = false; aoRender(rr, wb, rb); rr.shadowMap.autoUpdate = au; };
-    composer.addPass(ao);
-    const bloom = new FX.UnrealBloomPass(new T.Vector2(w, h), 0.2, 0.4, 1.4);
-    composer.addPass(bloom);
-    const out = new FX.OutputPass();
-    Object.assign(out.uniforms, {gCurve: {value: 0.22}, gSat: {value: 1.08}, gWarm: {value: 1}});
-    out.material.fragmentShader = out.material.fragmentShader
-      .replace('varying vec2 vUv;', 'uniform float gCurve, gSat, gWarm;\nvarying vec2 vUv;')
-      .replace(/}\s*$/, GRADE_FS + '\n}');
-    composer.addPass(out);
-    const fx = {composer, ao, bloom, grade: out};
-    S.fx = fx;
-    fxSize(w, h);
-    fxNight(S.night);
-    return fx;
   }
   // -1 Fast, 0 shadow only, 1 bloom, 2 ambient occlusion, 3 high density.
   function qualityBoundary() {
@@ -1118,10 +1740,12 @@ const BAT3D = (() => {
       waitMs: S.responseMs, releaseFrameMs: S.releaseFrameMs, planMs:S.planMs,
       fielding: {...S.planStats}, fallback:S.post?.fallback || null, adjusted:!!S.post?.adjusted};
     S.fxT = [];
-    if (!S.auto || !FX || S.nextLevel != null) return;
-    const q = B3FLOW.quality(S.hi ? S.fxQ : -1, S.smooth || 0, stats);
+    // Automatic scaling also works when optional effects failed to load.
+    if (!S.auto || S.nextLevel != null) return;
+    const level = S.hi ? S.fxQ : -1, q = B3FLOW.quality(level, S.smooth || 0, stats, level + 1 < (S.tooMuch ?? 9) ? 5 : 18);
     S.smooth = q.good;
-    if (q.level !== (S.hi ? S.fxQ : -1)) S.nextLevel = q.level;
+    if (q.level < level) S.tooMuch = level;
+    if (q.level !== level) S.nextLevel = q.level;
   }
   function applyTier(level) {
     S.hi = level >= 0;
@@ -1130,40 +1754,29 @@ const BAT3D = (() => {
     if (S.auto) lsPut(FXQ_KEY, level);
     applyGfx();
   }
-  /* the buffers' sizes. At 2x pixel density the picture is already drawn at four pixels a screen pixel, so the
-     edges need less help and the soft shading less resolution: 2x MSAA in place of 4x, and the shading at a quarter
-     of the drawn size (still half the screen's own) in place of half. Measured in a phone's view at 2x: 11.1 ms a
-     frame became 8.6 ms on the test laptop's GPU, the pictures side by side alike. At 1x, as before. */
-  function fxSize(w, h) {
-    const fx = S.fx, pr = S.renderer.getPixelRatio(), dense = pr >= 1.5, n = dense ? 2 : 4;
-    for (const rt of [fx.composer.renderTarget1, fx.composer.renderTarget2]) if (rt.samples !== n) { rt.samples = n; rt.dispose(); }
-    fx.composer.setPixelRatio(pr);
-    fx.composer.setSize(w, h);
-    const k = dense ? 4 : 2;
-    fx.ao.setSize(Math.max(1, Math.round(w * pr / k)), Math.max(1, Math.round(h * pr / k)));
-  }
-  function fxNight(n) {
-    const {bloom, grade} = S.fx;
-    bloom.strength = n ? 0.32 : 0.2; bloom.radius = n ? 0.5 : 0.4; bloom.threshold = n ? 1.3 : 1.4;
-    grade.uniforms.gCurve.value = n ? 0.18 : 0.22; grade.uniforms.gSat.value = n ? 1.02 : 1.08; grade.uniforms.gWarm.value = n ? -0.6 : 1;
-  }
   /* before the first ball: every material's shader compiled (in parallel where the browser can) for everything in
      the ground, the hidden parts too (the night's glows and stars, the ball, the replay's marks), as drawn into the
-     post-processing's buffer, so the first delivery does not stutter while the GPU builds them */
+     effects' picture, so the first delivery does not stutter while the GPU builds them */
   /* the real sky and the surfaces' fine relief (scripts/build_surfaces.py: webui/b3tex/): KTX2 pictures, which stay
      compressed on the graphics card (the decoder picks the card's own format), and a small HDR sky for the light
      all round. Loaded once, after the first renderer exists; anything missing leaves the drawn sky and the canvas
      grain as before. */
   let SURF = null;
-  const SURF_NAMES = ['sky_day', 'grass_n', 'grass_r', 'pitch_n', 'pitch_r', 'pad_n', 'pad_r', 'willow_n', 'willow_r'];
+  const SURF_NAMES = ['grass_n', 'pitch_n', 'pad_n', 'pad_r', 'willow_n', 'willow_r'];
   function loadSurfaces(renderer) {
     if (SURF) return SURF;
     if (!LDR) return (SURF = Promise.resolve(null));
     const k2 = new LDR.KTX2Loader().setTranscoderPath('/ui/vendor/three/addons/libs/basis/').detectSupport(renderer);
     const tex = n => k2.loadAsync('/ui/b3tex/' + n + '.ktx2').then(t => { t.wrapS = t.wrapT = T.RepeatWrapping; t.anisotropy = B3PAINT.aniso(); return t; }).catch(() => null);
     const env = new LDR.HDRLoader().setDataType(T.FloatType).loadAsync('/ui/b3tex/sky_env.hdr').catch(() => null);
-    return (SURF = Promise.all([...SURF_NAMES.map(tex), env]).then(r => {
-      const o = {env: r[SURF_NAMES.length]};
+    // the sky above the horizon only, as a plain picture: a graphics card's own compression made blocks of its smooth
+    // blue and hard steps in the clouds, and it is always drawn many times its size, so it needs no smaller copies
+    const sky = new T.TextureLoader().loadAsync('/ui/b3tex/sky_day.jpg').then(t => {
+      t.colorSpace = T.SRGBColorSpace; t.wrapS = T.RepeatWrapping; t.generateMipmaps = false; t.minFilter = T.LinearFilter;
+      t.repeat.set(-1, 2); t.offset.set(0, -1); return t;
+    }).catch(() => null);
+    return (SURF = Promise.all([...SURF_NAMES.map(tex), env, sky]).then(r => {
+      const o = {env: r[SURF_NAMES.length], sky_day: r[SURF_NAMES.length + 1]};
       SURF_NAMES.forEach((n, i) => { o[n] = r[i]; });
       return o;
     }).finally(() => k2.dispose()));
@@ -1186,15 +1799,23 @@ const BAT3D = (() => {
     const L = S.lit;
     // the outfield: the grass's blades every 1.5 m in place of the canvas bump; the pitch's fine cracks every metre
     const R = BP.ROPE + 14, gm = L.ground.material;
-    Object.assign(gm, relief('grass', 2 * R / 1.5, 2 * R / 1.5, 0.8), {bumpMap: null, roughness: 1});
+    const matt = o => { const {normalMap, normalScale} = o; return normalMap ? {normalMap, normalScale} : {}; };      // (no shine, so no map of it)
+    Object.assign(gm, matt(relief('grass', 2 * R / 1.5, 2 * R / 1.5, 0.8)), {bumpMap: null});
+    // The colour map carries the precise markings. The tiled relief is
+    // high frequency and needs fewer taps at a grazing camera angle.
+    for (const map of [gm.normalMap]) if(map) map.anisotropy=Math.min(map.anisotropy,2);
     gm.needsUpdate = true;
+    const sm = L.square.material;
+    Object.assign(sm, matt(relief('grass', SQUARE[0] / 1.5, SQUARE[1] / 1.5, 0.8)), {bumpMap: null});
+    if (sm.normalMap) sm.normalMap.anisotropy = Math.min(sm.normalMap.anisotropy, 2);
+    sm.needsUpdate = true;
     const pm = S.pitchM.material;
-    Object.assign(pm, relief('pitch', 3.05, 24, 1.4), {bumpMap: null, roughness: 1});
+    Object.assign(pm, matt(relief('pitch', 3.05, 24, 1.4)), {bumpMap: null});
+    for (const map of [pm.normalMap]) if(map) map.anisotropy=Math.min(map.anisotropy,4);
     pm.needsUpdate = true;
     // the day sky: the real one behind the stands (turned to the view's sun by the build; a sphere seen from inside
-    // reads its picture mirrored and, the picture being compressed, upside down: both undone here), and in the
-    // light all round
-    if (o.sky_day) { const t = o.sky_day; t.repeat.set(-1, -1); t.anisotropy = 1; L.skyD = t; }
+    // reads its picture mirrored: undone in loadSurfaces), and in the light all round
+    if (o.sky_day) L.skyD = o.sky_day;
     if (o.env) {
       const pmrem = new T.PMREMGenerator(S.renderer);
       L.env.day.dispose(); L.env.day = pmrem.fromEquirectangular(envMap(false, o.env)).texture;
@@ -1202,73 +1823,232 @@ const BAT3D = (() => {
     }
     applyNight();
   }
-  async function warmUp() {
+  /* The shaders three.js does not find by going through the scene: everyone's shadow, the depth behind the stadium's
+     kept picture, and the kit put on far away. Each was made when it was first drawn, the page standing still for
+     about 2 s in the first over. They are made from stand-ins: the same mesh with the other material on. */
+  function warmUnseen(made) {
+    const r = S.renderer, rt = r.getRenderTarget(), as = (o, m) => Object.create(o, {material: {value: m}, customDepthMaterial: {value: undefined}});
+    const flip = {[T.FrontSide]: T.BackSide, [T.BackSide]: T.FrontSide, [T.DoubleSide]: T.DoubleSide};
+    const make = (each, to) => made.push(r.compileAsync({traverse: each, traverseVisible() {}}, S.camera, to));
+    make(cb => {
+      for (const k in S.figs) for (const e of S.figs[k].equipment || []) for (const m of [e.farMat, e.nearMat]) if (m) { if (e.o.isSkinnedMesh) skinProgram(m); cb(as(e.o, m)); }
+    }, S.scene);
+    // the plate's depth and the shadows go into pictures of their own; shadows are drawn with no fog or sky
+    r.setRenderTarget(S.shadeTo ||= new T.WebGLRenderTarget(1, 1));
+    make(cb => { for (const [o, m] of S.plate.behind()) cb(as(o, m)); }, S.scene);
+    S.shade ||= new T.MeshDepthMaterial();
+    make(cb => S.scene.traverse(o => {
+      if (!o.castShadow || !o.isMesh) return;
+      for (const m of [].concat(o.material)) {
+        const d = o.customDepthMaterial || S.shade;                    // (as three.js sets it for each: WebGLShadowMap)
+        d.side = m.shadowSide ?? flip[m.side]; d.alphaMap = m.alphaMap || null; d.alphaTest = m.alphaTest; d.map = m.map || null;
+        cb(as(o, d));
+      }
+    }), {traverseVisible: cb => S.scene.traverseVisible(cb)});
+    r.setRenderTarget(rt);
+  }
+  /* when the graphics card has done all it was given: asked now and then, the page going on, where the next thing sent
+     would have made the page stand still until it had */
+  async function cardDone(owner) {
+    const gl = S.renderer.getContext(), f = gl.fenceSync && gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+    if (!f) return;
+    gl.flush();
+    for (let i = 0; i < 1000 && S === owner; i++) {
+      await new Promise(go => setTimeout(go, 4));
+      if (gl.isContextLost() || gl.getSyncParameter(f, gl.SYNC_STATUS) === gl.SIGNALED) break;
+    }
+    gl.deleteSync(f);
+  }
+  /* every picture sent to the graphics card, one at a time with the page going on in between (and while the shaders are
+     being made): all in the first frame, they held it for over a second */
+  async function sendPictures(owner) {
+    const all = new Set(), take = t => { if (t && t.isTexture && !t.isRenderTargetTexture && !t.isDepthTexture && !t.isFramebufferTexture && (t.image || t.source?.data)) all.add(t); };
+    S.scene.traverse(o => {
+      for (const m of [].concat(o.material || [])) {
+        for (const k in m) take(m[k]);
+        const own = m.uniforms || S.renderer.properties.get(m).uniforms || {};     // (the ones a shader of ours adds, once made)
+        for (const k in own) take(own[k]?.value);
+      }
+    });
+    let sent = 0;
+    for (const t of all) {
+      if (S !== owner) return;
+      const p = S.renderer.properties.get(t);
+      if (p.__version === t.version || !t.version) continue;
+      S.renderer.initTexture(t);
+      if (++sent % 4 === 0) await cardDone(owner);
+    }
+  }
+  /* The graphics driver does the last of its work on a shader when something is first drawn with it. So everything is
+     drawn once here, a few things at a time, in one pixel of the corner, with the page going on in between. */
+  async function firstDraws(owner) {
+    const r = S.renderer, auto = r.shadowMap.autoUpdate, culled = [], parts = [];
+    // (a group's own parts each on their own: the stadium is one group)
+    for (const o of S.scene.children) if (o.visible && !o.isLight) parts.push(...(o.isGroup && !o.children.some(c => c.isBone || c.isSkinnedMesh) ? o.children.filter(c => c.visible) : [o]));
+    S.scene.traverse(o => { if (o.frustumCulled) { culled.push(o); o.frustumCulled = false; } });
+    const one = new T.Vector4(), test = r.getScissorTest(); r.getScissor(one);
+    for (const o of parts) o.visible = false;
+    for (let i = 0, t = performance.now(); i < parts.length; i++) {
+      parts[i].visible = true;
+      r.setScissorTest(true); r.setScissor(0, 0, 1, 1); r.shadowMap.autoUpdate = false;
+      if (S.fx) r.setRenderTarget(S.fx.target);
+      r.render(S.scene, S.camera);
+      r.setRenderTarget(null); r.shadowMap.autoUpdate = auto; r.setScissor(one); r.setScissorTest(test);
+      parts[i].visible = false;
+      if (performance.now() - t > 6) { await cardDone(owner); t = performance.now(); }
+      if (S !== owner) break;
+    }
+    for (const o of parts) o.visible = true;
+    for (const o of culled) o.frustumCulled = true;
+  }
+  async function warmUp(gently) {
     const owner = S;
     const hint = S.wrap.querySelector('.b3-hint'), was = hint.textContent;
-    hint.textContent = 'Getting the ground ready…';
-    // one figure's far bodies made now, so their shaders are compiled with the rest (not on the first far player)
-    for (const k in S.figs) { for (const lv of [2, 1, 0]) B3BODY.detail(S.figs[k], lv); break; }
+    hint.textContent = S.lit.made ? 'Changing the lights…' : 'Getting the ground ready…';
+    // the bodies of everyone in the middle, near and far (skins, hair and beards differ): made in the first run-up, as the
+    // bowler came nearer, they held it up for most of a second
+    for (const k in S.figs) if (S.figs[k].body) for (const lv of [2, 1, 0]) B3BODY.detail(S.figs[k], lv);
     const hidden = [];
-    S.scene.traverse(o => { if (!o.visible) { hidden.push(o); o.visible = true; } });
+    S.scene.traverse(prepareSkin);
+    S.scene.traverse(o => { if (!o.visible && !o.isLight) { hidden.push(o); o.visible = true; } });
     const r = S.renderer, rt = r.getRenderTarget();
+    S.scene.updateMatrixWorld();
     try {
-      if (S.hi && S.fx && S.fxQ > 0) r.setRenderTarget(S.fx.composer.renderTarget1);
-      if (r.compileAsync) await r.compileAsync(S.scene, S.camera);
-      else r.compile(S.scene, S.camera);
+      if (S.fx) r.setRenderTarget(S.fx.target);
+      if (r.compileAsync) {
+        // gently: a figure a frame, the page going on meanwhile
+        const made = [];
+        if (gently) for (const o of [...S.scene.children]) {
+          made.push(r.compileAsync(o, S.camera, S.scene));
+          if (o.children.length) await new Promise(go => setTimeout(go));
+          if (S !== owner) return;
+          if (S.fx) r.setRenderTarget(S.fx.target);
+        }
+        if (!gently) made.push(r.compileAsync(S.scene, S.camera));
+        warmUnseen(made);
+        await sendPictures(owner);
+        await Promise.all(made);
+        // and every one of them linked: drawing with one that is not holds the page until it is
+        for (let i = 0; i < 400 && S === owner && !r.info.programs.every(p => p.isReady()); i++) await new Promise(go => setTimeout(go, 20));
+      } else r.compile(S.scene, S.camera);
     } catch (e) { /* drawn as it comes, then */ }
     if (S !== owner) return;
+    await sendPictures(owner);                               // (those that had not loaded the first time)
     r.setRenderTarget(rt);
+    await firstDraws(owner);
+    if (S !== owner) return;
     for (const o of hidden) o.visible = false;
-    if (S.hi && S.fx && S.fxQ > 0) S.fx.composer.render();    // and the passes' own shaders
+    (S.lit.made ||= new Set()).add(S.night);
     S.warm = true;
     hint.textContent = was;
+  }
+  /* the shaders of the people about to be seen close (a celebration), a figure a frame while the ball is still being
+     fielded, so the first close shot of a fielder doesn't stand still while they are made */
+  function warmCast() {
+    const near = S.field.map(x => x.fig).filter(Boolean).sort((a, b) => Math.hypot(a.g.position.x, a.g.position.z + 10) - Math.hypot(b.g.position.x, b.g.position.z + 10));
+    S.warmQ = [S.figs.bat, S.figs.ns, S.figs.bowl, ...near.slice(0, 5)].filter(f => f && f.body && !f.body.warm);
+  }
+  function warmNext() {
+    const f = S.warmQ.shift(), r = S.renderer, rt = r.getRenderTarget(), lv = f.body.level || 0;
+    f.body.warm = true;
+    if (!S.warm || !f.body) return;
+    B3BODY.detail(f, 0, 29, f.body.compact || 0);
+    f.g.traverse(prepareSkin);
+    if (S.fx) r.setRenderTarget(S.fx.target);
+    try { if (r.compileAsync) r.compileAsync(f.g, S.camera, S.scene).catch(() => {}); } catch (e) { /* made as it is drawn, then */ }
+    r.setRenderTarget(rt);
+    B3BODY.detail(f, lv, 29, f.body.compact || 0);
   }
   /* day, or a night match under the floodlights: a dark sky with stars, the four towers lit (a glow each) and
      lighting the ground from all round, the boards brighter; the trail adds light at night (it glows), by day it
      is laid over the sky */
-  function applyNight() {
-    const n = S.night, L = S.lit, sc = S.scene;
+  function applyLighting(n) {
+    const L = S.lit, sc = S.scene;
     L.pavilion(n);
+    L.ground.geometry.setAttribute('color',L.turf[+n]);
+    S.sun.shadow.radius = n ? 2.8 : 1.65;
     sc.background.set(n ? NIGHT_BG : HORIZON);
     sc.fog.color.set(n ? NIGHT_FOG : HORIZON); sc.fog.near = n ? 90 : 60; sc.fog.far = n ? 540 : 495;
     L.sky.material.map = n ? (L.skyN || (L.skyN = skyNightTex())) : L.skyD; L.sky.material.needsUpdate = true;
     // the light all round now comes from the environment map; the hemisphere light only tops it up a little
     sc.environment = n ? L.env.night : L.env.day; sc.environmentIntensity = n ? ENV_NIGHT : ENV_DAY;
-    L.hemi.color.set(n ? '#7f8fb3' : '#dceeff'); L.hemi.groundColor.set(n ? '#1f3320' : '#47703a'); L.hemi.intensity = n ? HEMI_NIGHT : HEMI_DAY;
-    S.sun.color.set(n ? '#e5f1ff' : '#ffeaca'); S.sun.intensity = n ? 2.15 : 2.65; S.sun.position.copy(n ? L.flood : L.sunDay);
-    for (const f of L.fills) f.intensity = n ? 0.97 : 0;
+    L.hemi.color.set(n ? '#93aeea' : '#c4dcff'); L.hemi.groundColor.set(n ? '#434f42' : '#81734e'); L.hemi.intensity = n ? HEMI_NIGHT : HEMI_DAY;
+    S.sun.color.set(n ? '#e0ecff' : '#ffe4bb'); S.sun.intensity = n ? 3.05 : 2.85; S.sun.position.copy(n ? L.flood : L.sunDay);
+    // The other three towers only by night: at no strength they were still worked out for every surface, by day too.
+    // So day and night have shaders of their own, made when they are first wanted (relight).
+    for (const f of L.fills) {
+      f.visible=n;
+      f.intensity=n ? (f===L.fills[1]?1.3:.86) : 0;
+    }
+    S.plate.invalidate();
+    S.atlas.invalidate();
+    S.depthCache.invalidate();
     L.lamp.emissiveIntensity = n ? 4 : 1.3; L.boardM.emissiveIntensity = n ? 0.85 : 0.25;
-    // the crowd under lights: the towers face the field, but the spill lights the stands a little. Lit only by the
-    // night's sky the people were a black band (a white shirt read 72 of 255): their own colours, a fifth as bright
-    L.stands[0][0].emissiveIntensity = n ? 0.13 : 0;
     for (const g of L.glows) g.visible = n;
     L.stars.visible = n;
     for (const [m, day, nt] of L.stands) m.color.set(n ? nt : day);
     S.trail.material.blending = n ? T.AdditiveBlending : T.NormalBlending; S.trail.material.needsUpdate = true;
-    S.renderer.toneMappingExposure = n ? 1.1 : 1.05;
-    if (S.fx) fxNight(n);
+    S.renderer.toneMappingExposure = n ? 1.1 : 1.01;
+    S.fx?.night(n);
+  }
+  function applyNight() {
+    const n = S.night;
+    applyLighting(n);
     const b = S.wrap.querySelector('.b3-night');
     b.textContent = n ? '\u{1F319}' : '\u{2600}\u{FE0F}'; b.classList.toggle('on', n); b.setAttribute('aria-pressed', n ? 'true' : 'false');
     S.wrap.querySelector('.b3-nightc input').checked = n;
-    if (S.st === 'idle' || S.st === 'ready') render();
+    if (S.lit.made && !S.lit.made.has(n)) relight();
+    else if (S.st === 'idle' || S.st === 'ready') render();
   }
-  function setNight(on) { S.night = on; lsPut(NIGHT_KEY, on ? 1 : 0); applyNight(); }
-  function blobs() {
-    for (const k in S.figs) { const f = S.figs[k], p = f.g.position; f.blob.visible = !(S.hi && inShadow(p.x, p.z)); }
+  /* the first time under these lights: their shaders are made beside the page, the last picture standing meanwhile */
+  function relight() {
+    const owner = S;
+    S.warm = false;
+    (S.warming ||= warmUp(true).finally(() => { owner.warming = null; })).then(() => { if (S === owner && (S.st === 'idle' || S.st === 'ready')) render(); });
   }
-
+  /* a Test is played by day (a day-night one goes under the lights for its last session), with the red ball in front
+     of a white sight screen; the rest under the lights or not as he has it. Once a session, so the button still works. */
+  function testLight(q) {
+    const st = q.state || {}, test = st.format === 'test', key = test ? `${q.match_key}|${st.day}|${st.session}` : '';
+    if (S.lightKey === key) return;
+    if (key || S.lightKey) {
+      const n = test ? !!st.day_night && st.session === 3 : lsGetN(NIGHT_KEY, 1) === 1;
+      if (n !== S.night) { S.night = n; applyNight(); }
+    }
+    S.lightKey = key;
+    S.screenF.userData.paint(test && !st.day_night);
+  }
+  function setNight(on) {
+    lsPut(NIGHT_KEY, on ? 1 : 0);
+    // not in the middle of a ball, the first time: the lights change once it is over
+    S.nightNext = null;
+    if (on !== S.night && S.lit.made && !S.lit.made.has(on) && !S.flow.is('idle', 'ready')) { S.nightNext = on; flashHint(on ? 'Lights on after this ball' : 'Daylight after this ball'); return; }
+    S.night = on; applyNight();
+  }
+  // Keep native UI and input coordinates. Only Auto can undersample the
+  // canvas and only between deliveries. Preserve at least 540 short-edge
+  // pixels where available, particularly on narrow phones.
+  function updateDensity(w,h) {
+    let ratio = S.hi && S.fxQ >= 3 ? Math.min(devicePixelRatio || 1, PHONE ? 1.25 : 1.5) : 1;
+    if(S.auto && S.fxQ<2 && w && h){
+      const target=!S.hi ? .75 : S.fxQ===0 ? .84 : .92;
+      ratio=Math.min(1,Math.max(target,540/Math.min(w,h)));
+    }
+    if(S.renderer.getPixelRatio()!==ratio)S.renderer.setPixelRatio(ratio);
+  }
   function resize() {
     if (!S) return;
     const w = S.wrap.clientWidth || 300, h = S.wrap.clientHeight || 300;
+    updateDensity(w,h);
     S.renderer.setSize(w, h, false);
-    if (S.fx) fxSize(w, h);
+    S.fx?.size(S.canvas.width, S.canvas.height, S.renderer.getPixelRatio() >= 1.5);
     S.camera.aspect = w / h; S.camera.fov = camFov();
     S.camera.updateProjectionMatrix();
     if (S.st === 'idle' || S.st === 'ready') render();
   }
   function camFov() {
     const a = S.camera.aspect || 1;
-    if (S.mode === 'bowl' && !S.tv) return a < 0.9 ? 25 : 16.5;
+    if (S.mode === 'bowl' && !S.tv) return runFov() * (S.reduced ? 1 : 0.72);
     return S.tv ? (a < 0.9 ? 12 : 8.5) : (a < 0.9 ? 52 : 40);
   }
   function setCam(tv) {
@@ -1288,11 +2068,9 @@ const BAT3D = (() => {
     S.camera.fov = camFov(); S.camera.updateProjectionMatrix();
     S.camera.position.copy(S.camPos); S.camera.lookAt(S.look);
   }
-  /* the crowd's roar, and the stands on their feet: the crowd picture hops (its rows move up and down a little, a
-     few times a second) while the roar lasts, fading out */
   function crowdUp(level, dur) {
     SND.crowd(level, dur);
-    if (!S.reduced && !S.rp) S.cheer = {t0: performance.now(), dur: dur * 1000, a: 0.014 * Math.min(1, level)};
+    if (!S.reduced && !S.rp) S.cheer = {t0: performance.now(), dur: dur * 1000, a: Math.min(1, level)};
   }
   /* rain (engine/rain.py decides when and how much play it costs; the page says so): a shower over the ground when
      a break has just happened, the light going grey under it, for RAIN_S seconds, then it clears for play. Drops
@@ -1331,11 +2109,12 @@ const BAT3D = (() => {
     S.renderer.toneMappingExposure = R.exp * (1 - 0.3 * Math.max(0, k));    // the grey under the cloud
   }
   function crowdStep() {
-    const c = S.cheer, m = S.lit.stands[0][0].map;
-    if (!c) return;
-    const k = (performance.now() - c.t0) / c.dur;
-    if (k >= 1) { m.offset.y = 0; S.cheer = null; return; }
-    m.offset.y = c.a * (1 - k) * Math.abs(Math.sin((performance.now() - c.t0) / 1000 * 2 * Math.PI * 2.6));
+    const now=performance.now(), c=S.cheer;
+    if(c && now-c.t0>=c.dur)S.cheer=null;
+    const cheering=S.cheer && !S.reduced && !S.rp;
+    const seconds=cheering?(now-c.t0)/1000:now/1000;
+    const strength=cheering?c.a*Math.min(1,(c.dur-now+c.t0)/600):-1;
+    S.lit.pavilion.react(seconds,strength,S.reduced?0:1);
   }
   /* how much of a body is drawn, by how tall (drawn pixels) he is on the screen (B3BODY.detail): all of it over
      110 px, the far body under it, the far body in one piece under 45 px (where a part's picture is a few pixels:
@@ -1343,27 +2122,33 @@ const BAT3D = (() => {
      flicker between the two. */
   // One shared index per mould. Retain the original UVs, weights and normals by
   // selecting an existing vertex per cell instead of moving the skinned surface.
-  const reduced = new WeakMap();
-  function reducedGear(g) {
+  const reducedTo = [new WeakMap(), new WeakMap()];
+  function reducedGear(g, mid) {
+    const reduced = reducedTo[+!!mid];
     if (reduced.has(g)) return reduced.get(g);
-    const step = g.name.startsWith('bat_') ? 0.012 : 0.019;
-    const p = g.attributes.position.array, idx = g.index.array, cells = new Map();
+    if (!g.index) return g;
+    // gear fitted to one man's shape takes the same triangles as the mould it came from
+    const mould = g.userData.of && reducedGear(g.userData.of, mid);
+    const step = mid ? 0.0085 : g.name.startsWith('bat_') ? 0.012 : 0.019;
+    // a hat's brim is thinner than a cell: its top and its underside are gathered apart
+    const up = g.name === 'hat' ? g.attributes.normal : null;
+    const p = g.attributes.position.array, idx = g.index.array, cells = new Map(), n = mould ? 0 : idx.length;
     const remap = new Uint16Array(p.length / 3), out = [], seen = new Set();
-    for (let i = 0; i < remap.length; i++) {
-      const key = Math.round(p[3*i]/step) + 512*Math.round(p[3*i+1]/step) + 262144*Math.round(p[3*i+2]/step);
+    for (let i = 0; n && i < remap.length; i++) {
+      const key = Math.round(p[3*i]/step) + 512*Math.round(p[3*i+1]/step) + 262144*Math.round(p[3*i+2]/step) + (up && up.getY(i) < 0 ? 0.5 : 0);
       if (!cells.has(key)) cells.set(key, i);
       remap[i] = cells.get(key);
     }
-    for (let i = 0; i < idx.length; i += 3) {
+    for (let i = 0; i < n; i += 3) {
       const a = remap[idx[i]], b = remap[idx[i+1]], c = remap[idx[i+2]];
       if (a === b || b === c || a === c) continue;
       const key = (a*65536 + b)*65536 + c;
       if (!seen.has(key)) { out.push(a,b,c); seen.add(key); }
     }
-    if (!out.length) return g;
+    if (mould ? mould === g.userData.of : !out.length || out.length > 0.85 * n) { reduced.set(g, g); return g; }
     const low = new T.BufferGeometry();
     for (const [k, v] of Object.entries(g.attributes)) low.setAttribute(k, v);
-    low.setIndex(out);
+    low.setIndex(mould ? mould.index : out);
     low.boundingSphere = g.boundingSphere;
     reduced.set(g, low);
     g.addEventListener('dispose', () => { low.dispose(); reduced.delete(g); });
@@ -1378,74 +2163,224 @@ const BAT3D = (() => {
     for (const o of parts) {
       const full = o.geometry, name = full.name;
       const trim = /(_in|_lining|_straps?|_band|_palm|_cuff|_grille|helmet_pad)$/.test(name);
-      const low = trim ? null : reducedGear(full);
+      const low = name==='hat_band' ? full : trim ? null : reducedGear(full);
       if (o.castShadow && low && !o.isSkinnedMesh) {
         const proxy = new T.Mesh(low, o.material);
         proxy.layers.set(29); proxy.castShadow = true;
         o.add(proxy);
+        if (!/^(helmet|cap|hat|bat_)/.test(name)) (f.gearShade ||= []).push(proxy);
       }
       o.castShadow = false;
-      f.equipment.push({o, full, low});
+      f.equipment.push({o, full, low, mid: name.startsWith('hat') ? full : reducedGear(full, true)});      // (a hat's brim is too thin to gather)
     }
   }
-  function gearLevel(f, far) {
-    if (f.gearFar === far) return;
-    f.gearFar = far;
-    for (const o of f.trim || []) o.visible = !far;
-    for (const {o, full, low} of f.equipment || []) {
-      if (low) o.geometry = far ? low : full;
-      else o.layers.set(far ? 31 : 0);
+  // (A batter's two pads were once drawn as pairs of instances, nine draws fewer: writing the two places into the
+  // instance buffer each frame made the browser wait for the card, 17 ms to send a frame instead of 8.)
+  // level: 0 all of it, 1 fewer triangles, 2 the silhouette without its trimmings
+  function gearLevel(f, level) {
+    if (f.gearFar === level) return;
+    f.gearFar = level;
+    const far = level === 2;
+    // from there his body's own shadow is the shape of him: his pads' would not show in it
+    for (const o of f.gearShade || []) o.visible = !far;
+    for (const o of f.trim || []) {
+      o.visible = !far;
+      const full = o.userData.full ||= o.geometry;
+      if (!far) o.geometry = level ? reducedGear(full, true) : full;
+    }
+    for (const {o, full, low, mid, farMat,nearMat} of f.equipment || []) {
+      if(farMat){
+        o.material=far?farMat:nearMat;
+        if(far)skinProgram(farMat);
+      }
+      if (low || !far) o.geometry = far ? low : level && mid ? mid : full;
+      if (!low) o.layers.set(far ? 31 : 0);
     }
   }
   const LEVEL_PX = [110, 62];
+  // over 110 px, the close body: whole from 560, with fewer triangles from 330, fewer again under that (B3TAILOR)
+  const NEAR_PX = [560, 330];
+  // Evaluate the pad shell in the shin frame, independent of the previous
+  // frame's correction. Lining, straps and trim travel with the rigid shell.
+  function fitPad(mount, position) {
+    const m=mount.parent.matrixWorld.elements;
+    const x=m[1], y=m[5], z=m[9], base=m[13]+z*.012;
+    let low=Infinity;
+    const p=position.array;
+    for(let i=0;i<p.length;i+=3)
+      low=Math.min(low,base+x*p[i]+y*p[i+1]+z*p[i+2]);
+    const push=Math.max(0,.003-low)/Math.max(1e-6,x*x+y*y+z*z);
+    mount.position.set(x*push,y*push,z*push);
+    mount.updateMatrixWorld(true);
+  }
+
+  function keeperContacts(f) {
+    if (!f?.keeperPads) return;
+    for(const mount of f.keeperPads) fitPad(mount,GEAR.kpad.attributes.position);
+    const hit=MAT.keeperHit;
+    if (!hit) return;
+    const k=f.g.scale.y;
+    const volume=(out,joint,y,z,r)=>{
+      const a=joint.matrixWorld.elements;
+      out.set(a[12]+a[4]*y+a[8]*z,a[13]+a[5]*y+a[9]*z,a[14]+a[6]*y+a[10]*z,r*k);
+    };
+    volume(hit.chest,f.spine,.35,.01,.148);
+    volume(hit.waist,f.spine,.14,0,.125);
+    volume(hit.left,f.keeperPads[0],0,.04,.091);
+    volume(hit.right,f.keeperPads[1],0,.04,.091);
+    const b=S.ballM;
+    hit.ball.set(b.position.x,b.position.y,b.position.z,b.visible ? BP.RADIUS*1.9*b.scale.x+.001 : 0);
+  }
+  /* from behind him his eyes, brows and lashes are the far side of his head: three draws for nothing, and the batting
+     view is behind the striker. Past 40 degrees from straight behind they are drawn, long before they can be seen. */
+  function faceAway(f, eye) {
+    const bd = f.body, h = f.faceFrame;
+    if (!h) return;
+    const e = h.matrixWorld.elements, x = eye.x - e[12], y = eye.y - e[13], z = eye.z - e[14];
+    const away = (x * e[8] + y * e[9] + z * e[10]) / (Math.hypot(x, y, z) * Math.hypot(e[8], e[9], e[10])) < -0.77;
+    if (away === !!bd.away) return;
+    bd.away = away;
+    if (!bd.faceMats || bd.faceMats[0].some((m, i) => m !== bd.close.material[i] && bd.close.material[i] !== MAT.unseen)) {
+      const none = MAT.unseen ||= new T.MeshBasicMaterial({visible: false}), all = bd.close.material;
+      bd.faceMats = [all, all.map((m, i) => B3BODY.facial(i) ? none : m)];
+    }
+    bd.close.material = bd.faceMats[+away];
+  }
   function details() {
-    const cam = S.camera, k = S.canvas.height / (2 * Math.tan(cam.fov * D2R / 2)), cp = cam.position;
+    const cam = S.camera, k = (S.canvas.height / Math.min(1,S.renderer.getPixelRatio())) / (2 * Math.tan(cam.fov * D2R / 2)), cp = cam.position;
     for (const n in S.figs) {
       const f = S.figs[n];
-      if (!f.body) continue;
+      if (!f.body || !f.g.visible) continue;
       const px = 1.8 * f.g.scale.y * k / Math.max(0.1, cp.distanceTo(f.g.position)), was = f.body.level || 0;
       let lv = 0;
       for (const lim of LEVEL_PX) if (px < lim * (lv < was ? 1.2 : 1)) lv++;
       // Preserve the bowler's authored jersey at the end of the run-up.
       if (n === 'bowl' && lv === 2 && px > 32) lv = 1;
-      B3BODY.detail(f, lv, 29, px < (f.body.compact ? 395 : 350));
-      gearLevel(f, lv > 0);
+      if ((n==='ns' || n==='ump' || n==='keep') && lv===2 && px>42) lv=1;
+      const had = f.body.compact || 0, tier = px >= NEAR_PX[0] * (had > 0 ? 1.12 : 1) ? 0 : px >= NEAR_PX[1] * (had > 1 ? 1.12 : 1) ? 1 : 2;
+      B3BODY.detail(f, lv, 29, tier);
+      const bd=f.body;
+      if (bd.skinLevel!==lv || bd.skinSource!==bd.mesh.material || bd.skinFlat!==bd.flat) {
+        prepareSkin(bd.proxy);prepareSkin(bd.lo);prepareSkin(bd.flat);prepareSkin(bd.close);
+        bd.skinLevel=lv;bd.skinSource=bd.mesh.material;bd.skinFlat=bd.flat;
+      }
+      gearLevel(f, lv > 0 ? 2 : tier === 2 ? 1 : 0);
+      if (lv === 0 && bd.close) faceAway(f, cp);
+      if (lv<2 && f.faceRole && typeof B3TAILOR !== 'undefined') B3TAILOR?.update?.(f,S);
     }
   }
-  /* The players' blob shadows and floodlight shadows (three each at night) were a mesh each, 4 draws a player, 56
+  /* The players' contact shadows and floodlight shadows (three each at night) were a mesh each, 4 draws a player, 56
      in all for 112 triangles: the browser's cost of a draw, not the drawing, was what they cost. Each player keeps
-     his own (placed, turned and shown as before: blobs, floodShadows), out of the cameras' sight, and they are
+     his own (placed, turned and shown as before: floodShadows), out of the cameras' sight, and they are
      drawn here as two batches of instances, the same picture in two draws. */
   const SHADOW_MAX = 24, SHADOW_HIDE = 31;
   function shadowBatch() {
     const B = S.blobI, F = S.floodI;
     let nb = 0, nf = 0;
+    const slots = F.userData.slots ||= [];
     for (const k in S.figs) {
       const f = S.figs[k];
       if (f.g.visible === false) continue;
-      if (f.blob && f.blob.visible && nb < SHADOW_MAX) { f.blob.updateWorldMatrix(false, false); B.setMatrixAt(nb++, f.blob.matrixWorld); }
-      for (const m of f.flood || []) if (m.visible && nf < 3 * SHADOW_MAX) { m.updateWorldMatrix(false, false); F.setMatrixAt(nf++, m.matrixWorld); }
+      // wear() has just updated the ankle matrices. Fade contact by
+      // shrinking its footprint as each boot lifts off the wicket.
+      for(let side=0;side<2;side++){
+        const foot=side ? f.ankleR : f.ankleL;
+        if(!foot || nb>=2*SHADOW_MAX) continue;
+        const e=foot.matrixWorld.elements, weight=1-T.MathUtils.smoothstep(e[13],.09,.31);
+        if(weight<=0) continue;
+        const stamp=B.userData.stamp;
+        stamp.makeScale(.52*weight,1,.52*weight).setPosition(e[12],.009,e[14]);
+        B.put(nb++,stamp);
+      }
+      // A change of pose doesn't move a projected floodlight strip. Reuse
+      // all three matrices until the root moves or the lights switch.
+      const cache=f.shadowRoot ||= new T.Matrix4();
+      const moved=!cache.equals(f.g.matrixWorld) || f.shadowNight!==S.night;
+      if(moved){cache.copy(f.g.matrixWorld);f.shadowNight=S.night;}
+      for (const m of f.flood || []) if (m.visible && nf < 3 * SHADOW_MAX) {
+        if(moved)m.matrixWorld.multiplyMatrices(f.g.matrixWorld,m.matrix);
+        if(moved || slots[nf]!==m){F.put(nf,m.matrixWorld);slots[nf]=m;}
+        nf++;
+      }
     }
-    B.count = nb; F.count = nf;
-    B.instanceMatrix.needsUpdate = F.instanceMatrix.needsUpdate = true;
+    B.shown(nb); F.shown(nf);
+  }
+  // Shadow maps normally process players even behind the match camera.
+  // Keep an actor when either the body or its projected shadow can enter
+  // the shot. Restore visibility immediately for replay and inspection.
+  function outsideView(){
+    const cam=S.camera;
+    cam.updateMatrixWorld();
+    const c=S.cull ||= {view:new T.Frustum(),clip:new T.Matrix4(),bounds:new T.Sphere(),hidden:[]};
+    const {view,clip,bounds,hidden}=c;
+    view.setFromProjectionMatrix(clip.multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse),
+                                  cam.coordinateSystem,cam.reversedDepth);
+    const sun=S.sun.position, dx=sun.x/sun.y, dz=(sun.z-BP.CENTRE_Z)/sun.y;
+    const stretch=Math.hypot(dx,dz);
+    for(const key in S.figs){
+      const g=S.figs[key].g;
+      if(!g.visible)continue;
+      const radius=3.35*Math.max(1,g.scale.y);
+      bounds.center.copy(g.position);bounds.center.y+=1;
+      bounds.radius=radius;
+      if(view.intersectsSphere(bounds))continue;
+      if(S.hi){
+        bounds.center.set(g.position.x-dx,0,g.position.z-dz);
+        bounds.radius=radius*Math.hypot(1,stretch)+.2;
+        if(view.intersectsSphere(bounds))continue;
+      }
+      hidden.push(g);g.visible=false;
+    }
+    return hidden;
+  }
+  /* where everything is, before it is drawn. three.js would work out all of it again on every draw of the scene; the
+     players' joints have just been done (wear), those out of the shot aren't drawn, so of a player only the rest. */
+  function placeScene() {
+    const men = S.placed ||= new Map();
+    men.clear();
+    for (const k in S.figs) men.set(S.figs[k].g, S.figs[k]);
+    for (const o of S.scene.children) {
+      const f = men.get(o);
+      if (!f || !f.body) o.updateMatrixWorld();
+      else if (o.visible) for (const c of o.children) if (c !== f.pelvis) c.updateMatrixWorld(true);
+    }
   }
   const render = () => {
+    // nothing is drawn before the warm-up: a first look at the empty ground made its shaders one by one, the page
+    // standing still, where warmUp has the driver make them all at once beside it
+    if (!S.warm) return;
     // the footwork pad only while it can be used (from between balls to the shot), out of the way of what follows
     const fo = S.flow.is('ready', 'runup', 'flight') && !S.shot && S.mode !== 'bowl';
     // bowling: the balls, the marker and the over's marks only while he aims (not over the last ball's result)
     const ai = S.mode === 'bowl' && S.st === 'ready' && !S.shot;
     if (ai !== S.aimOn) { S.aimOn = ai; S.wrap.querySelector('.b3-bowl').hidden = !ai; S.aimM.visible = S.overG.visible = ai; }
     if (fo !== S.feetOn) { S.feetOn = fo; S.wrap.classList.toggle('b3-nofeet', !fo); }
+    mapDraw(performance.now());
+    S.timer.begin();
     crowdStep();
     rainStep();
     floodShadows();
-    details();
-    for (const k in S.figs) B3BODY.wear(S.figs[k]);          // the bodies onto the posed joints
-    shadowBatch();
     const info = S.renderer.info;
     info.reset();
-    if (S.hi && S.fx && S.fxQ > 0) S.fx.composer.render();
-    else S.renderer.render(S.scene, S.camera);
+    const hidden=outsideView();                               // (nothing more is worked out for those out of the shot)
+    try {
+      details();
+      for (const k in S.figs) if (S.figs[k].g.visible) B3BODY.wear(S.figs[k]);          // the bodies onto the posed joints
+      if (S.figs.keep?.g.visible) keeperContacts(S.figs.keep);
+      shadowBatch();
+      S.dust.visible = S.dust.material.opacity > 0; S.puff.visible = S.puff.material.opacity > 0;
+      placeScene();
+      if(S.hi)S.atlas.update(S.camera);
+      S.timer.submit();
+      S.plate.begin(S.camera);
+      if (S.fx) S.fx.render(S.scene, S.camera);
+      else S.renderer.render(S.scene, S.camera);
+    } finally {
+      S.plate.end();
+      S.timer.end(info);
+      for(const g of hidden)g.visible=true;
+      hidden.length=0;
+    }
     if (S.counters) {
       S.counters.calls = Math.max(S.counters.calls, info.render.calls);
       S.counters.triangles = Math.max(S.counters.triangles, info.render.triangles);
@@ -1455,17 +2390,68 @@ const BAT3D = (() => {
   };
 
   /* the people for this ball: batter (from the question), bowler, non-striker, keeper, fielders from the field the
-     2D view would show (HL.plan: phase and the bowler's plan), converted to metres. The last ball's people and bat
-     are taken out first. */
+     2D view would show (HL.plan: phase and the bowler's plan), converted to metres. Retire only changed roles. */
   function cast(q, d) {
-    for (const k in S.figs) { S.scene.remove(S.figs[k].g); B3BODY.undress(S.figs[k]); }   // its bone texture, its fitted gear
-    if (S.bat) S.scene.remove(S.bat);
-    if (S.nsBat) S.scene.remove(S.nsBat);
+    // Keep only the previous delivery's active roster. A role can reuse
+    // its rig only when all inputs to person() and bat fitting still match.
+    const old=new Map();
+    for(const f of Object.values(S.figs)){
+      old.set(f.slot,f);
+    }
+    const stats=S.roster={built:0,reused:0,retired:0};
+    const player=(shirt,opt)=>{
+      const slot=opt.actorKey || opt.pro;
+      const record=slot==='bat'?q.striker:slot==='ns'?q.non_striker:null;
+      const signature=JSON.stringify([shirt,opt,record?.look?.gear,!!S.tex]);
+      const prev=old.get(slot);
+      if(prev?.appearance===signature){
+        old.delete(slot);
+        stats.reused++;
+        prev.g.visible=true;
+        prev.g.scale.copy(prev.homeScale);
+        prev.g.rotation.set(0,0,0);
+        if (prev.fieldGrip) { B3BODY.grip(prev,0.5,0.4); prev.fieldGrip=false; }
+        prev.ph=0;prev.moving=false;prev.ftStart=false;
+        prev.gearFar=undefined;
+        prev.lookState?.set(0,0,0,0);
+        for(const [joint,p,r] of prev.restJoints){
+          joint.position.copy(p);
+          joint.quaternion.copy(r);
+        }
+        // Reset the distance hysteresis for a new camera and invalidate
+        // the last pose, but keep all the fitted geometry and GPU buffers.
+        if(prev.body){
+          prev.body.level=undefined;prev.body.compact=0;
+          prev.body.w.last?.fill(NaN);
+        }
+        return prev;
+      }
+      const f=person(shirt,opt);
+      f.slot=slot;f.appearance=signature;
+      f.homeScale=f.g.scale.clone();
+      f.restJoints=[];
+      f.pelvis.traverse(o=>{
+        if(o.isGroup)f.restJoints.push([o,o.position.clone(),o.quaternion.clone()]);
+      });
+      stats.built++;
+      return f;
+    };
     S.figs = {};
     const add = (k, f, x, z, face) => {
-      f.g.position.set(x, 0, z); f.g.rotation.y = face; S.scene.add(f.g); S.figs[k] = f;
+      f.g.position.set(x, 0, z); f.g.rotation.y = face;
+      if(f.g.parent!==S.scene)S.scene.add(f.g);
+      S.figs[k] = f;
+      if(f.equipped)return f;
+      f.equipped=true;
+      if(f.gloveParts)gloveBatch(f,f.gloveParts);
+      f.gloveParts=null;
       registerGear(f, f.g);
-      for (const o of [f.blob, ...(f.flood || [])]) if (o) o.layers.set(SHADOW_HIDE);   // drawn by shadowBatch
+      f.g.traverse(prepareSkin);
+      for (const o of f.flood || []) if (o) {
+        // The instanced shadow pass is the sole consumer of these transforms.
+        o.removeFromParent();
+        o.layers.set(SHADOW_HIDE);
+      }   // drawn by shadowBatch
       return f;
     };
     const h = d.hand;
@@ -1473,14 +2459,17 @@ const BAT3D = (() => {
     const mine = q.team, other = (typeof CAP !== 'undefined' && (CAP.teams || []).find(t => t && t !== q.team)) || '';
     // (by the question's side, not the view's: the nets opened while bowling bat the match's striker, the other side's)
     const fielding = q.side === 'bowl', batTeam = fielding ? other : mine, opp = fielding ? mine : other;
-    const batCol = (typeof tcol === 'function' && batTeam && tcol(batTeam).c) || '#1868ce';
-    const bowlCol = (typeof tcol === 'function' && opp && tcol(opp).c) || '#efac2a';
+    // a Test: both sides in white, the side's colour on the trims, the writing, the caps and the helmets
+    const whites = String((q.state || {}).format || '') === 'test' ? '#f3f0e7' : null, whiteLegs = whites ? '#f1eee4' : undefined;
+    const batCol = whites || (typeof tcol === 'function' && batTeam && tcol(batTeam).c) || '#1868ce';
+    const bowlCol = whites || (typeof tcol === 'function' && opp && tcol(opp).c) || '#efac2a';
     // each side's kit: the team's colour, its accent on the trims, its own colour for the writing; the players'
     // names and numbers on their backs (a number from the name; the fielders get one each)
     const TC = t => (typeof tcol === 'function' && t ? tcol(t) : null);
     const sideKit = (t, name, seed) => {
       const c = TC(t), sur = name ? String(name).trim().split(/\s+/).pop() : '';
       const acc = c && c.a && c.a[0] === '#' ? c.a : null;
+      if (whites && c) return {whites: true, accent: helmetOf(t), text: helmetOf(t), short: c.short, badge: c.c, name: sur, num: 1 + Math.floor(rng('num|' + (name || seed) + t)() * 98)};
       return {accent: acc || (t ? undefined : (seed === 'bowler' ? '#005653' : '#58d8ee')), text: (c && c.f) || '#ffffff', short: c ? c.short : '', badge: c ? c.c : undefined,
         name: sur, num: 1 + Math.floor(rng('num|' + (name || seed) + t)() * 98)};
     };
@@ -1492,19 +2481,29 @@ const BAT3D = (() => {
       const col = new T.Color(c.c), lum = 0.2126 * col.r + 0.7152 * col.g + 0.0722 * col.b;
       return lum > 0.35 && c.a && c.a[0] === '#' ? c.a : '#' + col.multiplyScalar(0.42).getHexString();
     };
-    add('bat', person(batCol, kit(q.striker.name, {pro:'bat', look: q.striker.look, pads: true, gloves: '#f4f4f4', helmet: helmetOf(batTeam), legs: batCol})), -0.42 * h, -1.05, h * Math.PI / 2);
+    const capCol = whites ? helmetOf(opp) : bowlCol;
+    add('bat', player(batCol, kit(q.striker.name, {pro:'bat', look: q.striker.look, pads: true, gloves: '#f4f4f4', helmet: helmetOf(batTeam), legs: whiteLegs || batCol})), -0.42 * h, -1.05, h * Math.PI / 2);
     S.bat0 = S.figs.bat.g.position.clone();                 // where he takes guard (his footwork moves him from it)
     const batId = p => p && p.look && p.look.gear && p.look.gear.bat, bladeOf = p => p && p.look && p.look.gear && p.look.gear.blade;
-    S.bat = makeBat(batId(q.striker), bladeOf(q.striker), !!S.figs.bat.trim); S.scene.add(S.bat);
+    const matchBat=(f,record)=>{
+      if(!f.matchBat){
+        f.matchBat=makeBat(batId(record),bladeOf(record),!!f.trim);
+        registerGear(f,f.matchBat);
+      }
+      f.matchBat.visible=true;
+      if(f.matchBat.parent!==S.scene)S.scene.add(f.matchBat);
+      return f.matchBat;
+    };
+    S.bat=matchBat(S.figs.bat,q.striker);
 
-    // the non-striker backs up as the bowler runs in (from 0.5 m to 1.6 m out of his ground), bat in hand
-    add('ns', person(batCol, kit(q.non_striker && q.non_striker.name, {look: q.non_striker && q.non_striker.look, pads: true, gloves: '#f4f4f4', helmet: helmetOf(batTeam), legs: batCol})), -(Math.sign(d.relX) || 1) * 1.1, -BP.PITCH_LEN + 1.6, 0);   // the far side from the bowler's run-in
-    S.nsBat = makeBat(batId(q.non_striker), bladeOf(q.non_striker)); S.scene.add(S.nsBat);
-    registerGear(S.figs.bat, S.bat); registerGear(S.figs.ns, S.nsBat);
+    // the non-striker backs up as the ball is bowled (from 0.5 m to 1.6 m from his stumps), bat in hand
+    add('ns', player(batCol, kit(q.non_striker && q.non_striker.name, {pro:'ns', look: q.non_striker && q.non_striker.look, pads: true, gloves: '#f4f4f4', helmet: helmetOf(batTeam), legs: whiteLegs || batCol})), -(Math.sign(d.relX) || 1) * 1.1, -BP.PITCH_LEN + 1.6, 0);   // the far side from the bowler's run-in
+    S.nsBat=matchBat(S.figs.ns,q.non_striker);
+    S.figs.ns.running=S.figs.bat.running=null;
     // the umpire stands a little to the other side from where the bowler runs past him
-    add('ump', person('#f2f2f2', {seed: 'ump' + q.over, hat: '#f2f2f2', legs: '#23262b'}), -(Math.sign(d.relX) || 1) * 0.32, -BP.PITCH_LEN - 2.3, 0);
+    add('ump', player('#f2f2f2', {pro:'ump', kit:{}, seed: 'ump' + q.over, hat: '#f2f2f2', legs: '#23262b'}), -(Math.sign(d.relX) || 1) * 0.32, -BP.PITCH_LEN - 2.3, 0);
     // the bowler: sized and placed so that his hand is at the release point at the release (b3body.js)
-    add('bowl', person(bowlCol, {pro:'bowl', seed: q.bowler && q.bowler.name, look: q.bowler && q.bowler.look, cap: bowlCol, grip: 0.65, kit: sideKit(opp, q.bowler && q.bowler.name, 'bowler')}), d.relX, -BP.PITCH_LEN - 14, 0);
+    add('bowl', player(bowlCol, {pro:'bowl', seed: q.bowler && q.bowler.name, look: q.bowler && q.bowler.look, cap: capCol, legs: whiteLegs, grip: 0.65, kit: sideKit(opp, q.bowler && q.bowler.name, 'bowler')}), d.relX, -BP.PITCH_LEN - 14, 0);
     S.bowlD = {rel: new T.Vector3(...d.path[0].p), arm: d.arm, spin: d.spin, wrist: d.wrist, fast: d.fast, crease: -BP.PITCH_LEN + BP.CREASE};
     B3BODY.fitBowler(S.figs.bowl, S.bowlD);
     // the keeper: well back for pace (behind the camera), up at the stumps for spin, crouched and wide of the
@@ -1513,24 +2512,44 @@ const BAT3D = (() => {
     // the fielding side as themselves when the game sends its XI (q.field: names and appearance records), the
     // keeper its keeper and the others in the fielding positions in turn; else made-up fielders by position
     const XI = (q.field || []).filter(Boolean), kp = XI.find(p => p.keeper), others = XI.filter(p => !p.keeper);
-    add('keep', person(bowlCol, {seed: kp ? kp.name : 'keeper' + opp, look: kp && kp.look, kit: sideKit(opp, kp ? kp.name : '', 'keeper'), pads: true, keeper: true, gloves: '#f0f0f0', helmet: d.spin ? helmetOf(opp) : null, cap: d.spin ? null : bowlCol}), kx, kz, Math.PI);
+    add('keep', player(bowlCol, {pro:'keep', seed: kp ? kp.name : 'keeper' + opp, look: kp && kp.look, kit: sideKit(opp, kp ? kp.name : '', 'keeper'), pads: true, keeper: true, gloves: '#f0f0f0', helmet: d.spin ? helmetOf(opp) : null, cap: d.spin ? null : capCol, legs: whiteLegs}), kx, kz, Math.PI);
     S.keeper = new T.Vector3(kx, 0.6, kz - 0.3);
-    const e = {innings: 0, over: q.over, ball: q.ball, n: 0, batter_id: q.striker.id, phase: q.phase,
-      plan: (q.bowler && q.bowler.bars) || 5, hand: h < 0 ? 'left' : 'right', bowl_type: d.spin ? 'spin' : 'pace', runs: 0};
+    const e = {innings: (q.state || {}).innings || 0, over: q.over, ball: q.ball, n: 0, batter_id: q.striker.id, phase: q.phase,
+      plan: (q.side === 'bowl' && S.plan) || (q.bowler && q.bowler.bars) || fieldMood(q), fmt: (q.state || {}).format || undefined, bowler: q.bowler && q.bowler.name, fresh: (q.striker.balls || 0) < 6, hand: h < 0 ? 'left' : 'right', bowl_type: d.spin ? 'spin' : 'pace', runs: 0};
     const K = 65 / 150;
-    S.field = HL.plan(e).field.map(f => {
+    // each keeps his place in the field from over to over; the one who bowls gives his to the one who has just bowled
+    const was = (S.spots && S.spots.match === q.match_key && S.spots.side === opp && S.spots.who) || [], still = was.map(n => others.find(p => p.name === n));
+    for (const p of still) if (p) others.splice(others.indexOf(p), 1);
+    const spots = Array.from({length: 9}, (_, i) => still[i] || others.shift());
+    S.spots = {match: q.match_key, side: opp, who: spots.map(p => p && p.name)};
+    S.field = HL.plan(e).field.map((f,fieldIndex) => {
       const x = (f.p.x - 160) * K, z = -1.05 + (f.p.y - 192) * K;
-      const pl = others.shift();
-      const fg = add('f_' + f.name, person(bowlCol, {seed: pl ? pl.name : f.name + opp, look: pl && pl.look, cap: bowlCol, kit: sideKit(opp, pl ? pl.name : '', f.name)}), x, z, Math.atan2(-x, -1.05 - z));
+      const pl = spots[fieldIndex], bat = /short leg|silly/.test(f.name);     // under the batter's nose: helmet and pads
+      const fg = add('f_' + f.name, player(bowlCol, {pro:'field', actorKey:'field'+fieldIndex, seed: pl ? pl.name : f.name + opp, look: pl && pl.look, cap: bat ? null : capCol, legs: whiteLegs, ...(bat ? {helmet: helmetOf(opp), pads: true} : {}), kit: sideKit(opp, pl ? pl.name : '', 'field' + fieldIndex)}), x, z, Math.atan2(-x, -1.05 - z));
       if (!pl) fg.g.scale.setScalar(0.94 + 0.12 * rng('h' + f.name + opp)());   // not all one height: 1.65 to 1.86 m
       // in front of square they walk in with the bowler, 1.5 m (the ring) or 2.5 m (the deep), and are set at the release
       const home = new T.Vector3(x, 0, z), inn = new T.Vector3(-x, 0, -1.05 - z).normalize().multiplyScalar(z < -2 ? (f.deep ? 2.5 : 1.5) : 0);
-      return {name: f.name, deep: f.deep, a: f.a, home, walk: home.clone().sub(inn), fig: fg, prof: athlete(f.name + opp, f.deep)};
+      return {name: f.name, who: pl && pl.name, close: Math.hypot(x, z + 1.05) < 6, deep: f.deep, a: f.a, home, walk: home.clone().sub(inn), fig: fg, prof: athlete(f.name + opp, f.deep)};
     });
+    for(const f of old.values()){
+      f.g.removeFromParent();
+      f.matchBat?.removeFromParent();
+      B3BODY.undress(f);stats.retired++;
+    }
     // the bowler and the keeper field too (and take the returns at their ends)
     S.bowlerF = {name: 'bowler', fig: S.figs.bowl, prof: {...athlete('bowler' + (q.bowler && q.bowler.name), false), react: 0.3}};
     S.keeperF = {name: 'keeper', fig: S.figs.keep, prof: {...athlete('keeper' + opp, false), react: 0.2, dive: 2.3}};
-    blobs();
+  }
+  /* the field a computer captain has out, on the bars' scale (3 in and saving runs, 5 usual, 7 after wickets): men round
+     the bat with the new ball and just after a wicket, on the ropes for a long stand or when the batters must hit */
+  function fieldMood(q) {
+    const s = q.state || {}, ps = s.partnership || {}, on = q.striker || {}, off = q.non_striker || {};
+    if (q.nets || s.runs === undefined) return 5;
+    const lb = s.balls_left, need = s.target && lb > 0 ? 6 * (s.target - s.runs) / lb : null;
+    if (need !== null && need < 4 && lb > 30) return 7;                  // only wickets can win it
+    if (need !== null && need > 11) return 3;
+    if (q.over <= 2 || (s.wkts && (ps.balls || 0) < 9 && q.phase !== 'death')) return 7;
+    return (ps.runs || 0) >= 50 || Math.min(on.balls || 0, off.balls || 0) > 20 && (ps.runs || 0) >= 35 ? 3 : 5;
   }
   /* a fielder's legs and arm (ballphys.js: FIELDER): reaction 0.18-0.25 s in the ring (walking in), 0.24-0.3 s in
      the deep, top speed 6.9-7.9 m/s, a dive of 1.8-2.2 m, and a throw of 24-31 m/s (elite cricketers throw about
@@ -1662,7 +2681,14 @@ const BAT3D = (() => {
     });
   }
   /* on to the end of the ball: past the replay, or on from the ball's play to the next */
-  function skip() { if (S.flow.is('replay')) rpStop(true); else finish(); }
+  function skip() {
+    if (S.show) showNext();
+    else if (S.flow.is('replay')) rpStop(true);
+    else if (S.flow.is('post') && S.post && (S.post.show || []).some(c => c.kind !== 'over')) {     // his score is seen, however quick the tap
+      flash(S.post.label, S.post.color); if (!S.said) { S.said = true; tvLand(S.res || {}); }
+      S.flow.go('hold'); S.holdT = 0; showStart();
+    } else finish();
+  }
   /* the finger's streak (as swipe games show it): drawn while the finger moves, fading once it lifts */
   function swipeDraw(ev, start) {
     const r = S.canvas.getBoundingClientRect(), x = ev.clientX - r.left, y = ev.clientY - r.top;
@@ -1741,14 +2767,24 @@ const BAT3D = (() => {
   // the umpire and the non-striker small in front, not a wall, and the whole pitch in sight for aiming. A little
   // to the other side from where he runs in: standing at his mark 10 m in front, he is at the edge of the picture,
   // not in front of the pitch
-  const BOWL_POS = [0.6, 4.6, -BP.PITCH_LEN - 24], BOWL_LOOK = [0, 0.2, -9.5];
+  // the bowler's view: a long lens high behind his arm, as the television has it, so the umpire and the bowler are below
+  // the length he bowls. Closer on the batter's end while he aims; it eases out as he runs in (bowlLens: k 0 to 1)
+  const BOWL_POS = [1.2, 7.8, -BP.PITCH_LEN - 27], BOWL_LOOK = [0, 0.7, -3.4], RUN_LOOK = [0, 0.6, -6.4];
   // the release meter's timings, the confidence, the scatter's k and what the engine is told: b3ball.js
   const {REL_LEAD, REL_W, REL_SPAN, relErr, relWord} = B3BALL;
   const LEN_COL = {yorker: '#ff8a5c', full: '#ffd84a', good: '#2ee88a', short: '#4aa8ff', 'full toss': '#ff5d5d'};
   const bowlSide = () => -(Math.sign(S.d.relX) || 1);
   function bowlCam() {
-    S.camPos.set(BOWL_POS[0] * bowlSide(), BOWL_POS[1], BOWL_POS[2]); S.look.set(...BOWL_LOOK);
+    S.camPos.set(BOWL_POS[0] * bowlSide(), BOWL_POS[1], BOWL_POS[2]); S.look.set(...(S.reduced ? RUN_LOOK : BOWL_LOOK));
   }
+  function bowlLens(k) {
+    if (S.tv || S.reduced) return;
+    k = clamp(k, 0, 1); k = k * k * (3 - 2 * k);
+    S.look.set(...BOWL_LOOK).lerp(new T.Vector3(...RUN_LOOK), k);
+    S.camera.fov = lerp(0.72, 1, k) * runFov(); S.camera.updateProjectionMatrix();
+    S.camera.position.copy(S.camPos); S.camera.lookAt(S.look);
+  }
+  const runFov = () => (S.camera.aspect < 0.9 ? 18 : 14);
   /* his balls, his aim (kept for him from ball to ball and over to over), the over's marks */
   function bowlUI(q) {
     const on = S.mode === 'bowl';
@@ -1954,20 +2990,26 @@ const BAT3D = (() => {
   }
   /* full screen: the view fills the screen (the Fullscreen API where there is one, landscape on a phone that allows
      it; else the page's own full-window mode, as on an iPhone, where only video goes full screen) */
-  function setFull(on) {
+  /* It is the page that goes full screen, with the view over all of it, not the view alone: who bowls, who is in next,
+     the innings break and the end of the match are the page's own sheets, and they open over the view (style.css:
+     b3-maxed). FULL is what he asked for, so it lasts while the view comes and goes: over balls played in 2D and
+     from match to match, until he turns it off or leaves the match (leave). */
+  let FULL = false;
+  if (typeof document !== 'undefined') document.addEventListener('fullscreenchange', () => { if (FULL && !document.fullscreenElement) { if (S) setFull(false); else FULL = false; } });
+  function fillPage(on) {
     S.full = on;
-    const w = S.wrap, api = !!(w.requestFullscreen && document.fullscreenEnabled);
+    S.wrap.classList.toggle('b3-max', on);
+    document.body.classList.toggle('b3-maxed', on);
+  }
+  function setFull(on) {
+    FULL = on;
+    const w = S.wrap, page = document.documentElement;
+    fillPage(on);
     if (on) {
-      w.classList.add('b3-max');
-      document.body.classList.add('b3-maxed');
-      if (api && !document.fullscreenElement) w.requestFullscreen({navigationUI: 'hide'}).then(() => {
+      if (page.requestFullscreen && document.fullscreenEnabled && !document.fullscreenElement) page.requestFullscreen({navigationUI: 'hide'}).then(() => {
         try { const o = screen.orientation; if (o && o.lock && matchMedia('(pointer: coarse)').matches) o.lock('landscape').catch(() => {}); } catch (e) { /* not on this device */ }
       }).catch(() => {});
-    } else {
-      w.classList.remove('b3-max');
-      document.body.classList.remove('b3-maxed');
-      if (document.fullscreenElement === w) document.exitFullscreen().catch(() => {});
-    }
+    } else if (document.fullscreenElement === page) document.exitFullscreen().catch(() => {});
     const b = w.querySelector('.b3-full'); b.classList.toggle('on', on); b.setAttribute('aria-pressed', on ? 'true' : 'false');
     resize();
   }
@@ -2044,6 +3086,7 @@ const BAT3D = (() => {
     S.wrap.querySelector('.b3-snd').onclick = () => setSound(!SND.isOn());
     S.wrap.querySelector('.b3-night').onclick = () => setNight(!S.night);
     S.wrap.querySelector('.b3-full').onclick = () => setFull(!S.full);
+    S.wrap.querySelector('.b3-menu').onclick = ev => { ev.stopPropagation(); document.getElementById('cap-more-btn')?.click(); };
     S.wrap.querySelector('.b3-cam').onclick = () => setCam(!S.tv);
     setCam(S.tv);
     S.wrap.querySelector('.b3-go').onclick = ev => { ev.stopPropagation(); goNext(); };
@@ -2056,12 +3099,16 @@ const BAT3D = (() => {
     S.wrap.querySelector('.b3-nets-x').onclick = ev => { ev.stopPropagation(); netsEnd(false); };
     for (const b of S.wrap.querySelectorAll('.b3-nets-k button')) b.onclick = ev => { ev.stopPropagation(); netsSetKind(b.dataset.k); };
     setLevel(levelOf());
-    // leaving the browser's full screen (Esc, the back gesture) leaves the view's too
-    document.addEventListener('fullscreenchange', () => { if (S && S.full && !document.fullscreenElement) setFull(false); }, {signal:S.events.signal});
     pn.querySelector('.b3-nightc input').onchange = ev => setNight(ev.target.checked);
     const rp = pn.querySelector('.b3-rpc input');
     rp.checked = S.replayOn;
     rp.onchange = () => { S.replayOn = rp.checked; lsPut(REPLAY_KEY, S.replayOn ? 1 : 0); };
+    const mp = pn.querySelector('.b3-mapc input');
+    const mapOn = () => { S.wrap.classList.toggle('b3-nomap', !mp.checked); lsPut('bat3d.map', +mp.checked); };
+    mp.checked = !!lsGetN('bat3d.map', 1); mapOn(); mp.onchange = mapOn;
+    const shots = pn.querySelector('.b3-shc input');
+    S.shotsOn = shots.checked = !!lsGetN('bat3d.shots', 1);
+    shots.onchange = () => { S.shotsOn = shots.checked; lsPut('bat3d.shots', +S.shotsOn); };
     pn.querySelector('.b3-cal-go').onclick = () => { pn.hidden = true; calibrate(v => { rg.value = v; lsPut(OFFSET_KEY, v); show(); }); };
     setLoft(S.loft);
     setSound(SND.isOn());
@@ -2196,6 +3243,7 @@ const BAT3D = (() => {
     shot.stroke = B3SHOT.choose(S.d, shot);               // the cricket shot for this ball and swipe (b3shots.js)
     const j = judge(S.d, shot, S.q);
     shot.q = j.q; shot.err = j.err; shot.W = j.W; shot.dirOk = j.dirOk;
+    shot.press = S.ptrT;
     S.shot = shot;
     // the bat meets the ball when the swing arrives: a little early or late moves the contact (not past the stumps);
     // a leave lets it go on from where it is
@@ -2246,14 +3294,16 @@ const BAT3D = (() => {
       S.events.abort();
       S.ro.disconnect();
       for (const f of Object.values(S.figs)) B3BODY.undress(f);
-      if (S.fx) {
-        for (const pass of S.fx.composer.passes) pass.dispose?.();
-        S.fx.composer.dispose();
-      }
+      S.fx?.dispose();
+      S.plate.dispose();
+      S.atlas.dispose();
+      S.timer.stop();
+      S.skinDepth?.dispose();
       S.wrap.remove(); S.renderer.dispose(); S = null;
     }
     if (!S) build();
     if (S.wrap.parentNode !== box) { box.innerHTML = ''; box.appendChild(S.wrap); }
+    if (FULL && !S.full) fillPage(true);
     resize();
     // a phone on its side: the header and the scoreboard push the view's bottom, where its buttons are, below the
     // fold, so bring all of it into sight (only when it is partly on screen: someone who scrolled right away from
@@ -2269,13 +3319,143 @@ const BAT3D = (() => {
   function hud(q, d, speed) {
     const sur = n => String(n || '').trim().split(/\s+/).pop();
     S.wrap.querySelector('.b3-who').textContent = `${sur(q.bowler.name)} to ${sur(q.striker.name)}${d.round ? ', round the wicket' : ''}`;
-    // the score (shown in full screen, where the page's scoreboard is out of sight)
-    const st = q.state || {};
-    S.wrap.querySelector('.b3-score').textContent = st.runs === undefined || q.nets ? ''
-      : `${st.batting ? `${String(st.batting).split(/\s+/)[0]} ` : ''}${st.runs}/${st.wkts} (${st.overs_done})${st.need > 0 ? ` · need ${st.need} off ${st.balls_left}` : ''}`;
     S.wrap.querySelector('.b3-speed').textContent = speed ? `${Math.round(B3FLOW.speedKmh(d))} km/h` : '';
     const G = d.ground;
-    S.wrap.querySelector('.b3-pitch').textContent = `Pitch: ${G.word}${d.wear >= 0.3 ? ', wearing' : ''}${G.outfield !== 'average' ? ` · ${G.outfield} outfield` : ''}`;
+    S.wrap.querySelector('.b3-pitch').textContent = `${d.round ? 'Round the wicket · ' : ''}Pitch: ${G.word}${d.wear >= 0.3 ? ', wearing' : ''}${G.outfield !== 'average' ? ` · ${G.outfield} outfield` : ''}`;
+  }
+  /* the score bar and the line before the ball (b3show.js), from the question; the bar moves on when the ball's result
+     is on the screen (tvLand), never before */
+  function tvReady(q) {
+    showEnd();
+    S.tvm = q.nets ? null : B3SHOW.model(q);
+    tvBar(S.tvm);
+    S.wrap.querySelector('.b3-note').textContent = (S.sofar && performance.now() - S.sofar.at < 2500 && S.sofar.text) || B3SHOW.note(q);
+    S.wrap.querySelector('.b3-up').textContent = '';
+    // a panel between balls (b3show.js: panel), each once; a line about this very ball comes before it
+    const p = B3SHOW.panel(q), el = S.wrap.querySelector('.b3-strap'), key = p && `${q.match_key}|${p.key}`;
+    const show = p && S.panelKey !== key && (p.kind === 'new' || !B3SHOW.note(q)) && !(S.sofar && performance.now() - S.sofar.at < 2500);
+    el.innerHTML = show ? B3SHOW.panelHTML(p) : '';
+    if (show) { S.panelKey = key; S.wrap.querySelector('.b3-note').textContent = ''; }
+  }
+  /* in full screen the view stays while balls are played on without it (captain.js: capReplay): the score as it now is
+     and a card for what happened, over the ground */
+  function meanwhile(prev, q, evs, gap) {
+    const c = B3SHOW.meanwhile(prev, q, evs, gap), el = S.wrap.querySelector('.b3-card');
+    if (S.flow.can('untrack')) trkStop();
+    if (S.hk) hkStop();
+    showEnd(); flash('');
+    NEXT = null; S.wrap.querySelector('.b3-go').hidden = true;
+    S.sofar = {at: performance.now(), text: gap};
+    S.tvm = B3SHOW.standing(q); tvBar(S.tvm, true);
+    if (c) { el.innerHTML = B3SHOW.card(c); el.classList.add('on'); S.wrap.classList.add('b3-showing'); S.wrap.querySelector('.b3-say').textContent = B3SHOW.cardText(c); }
+  }
+  function tvBar(m, bump) {
+    const el = S.wrap.querySelector('.b3-tv');
+    el.hidden = !m;
+    el.innerHTML = B3SHOW.bar(m);
+    el.setAttribute('aria-label', B3SHOW.barText(m));
+    el.classList.toggle('bump', !!bump);
+  }
+  /* the field from above, small, at the side: the rope, the ring, the pitch, the men where they are and the ball with
+     its track, the way up the picture has it (the bowler at the top when batting, at the bottom when bowling). Drawn
+     about 12 times a second in play, once between balls. */
+  function mapDraw(now) {
+    if (!S.field || S.wrap.classList.contains('b3-nomap')) return;
+    const live = S.flow.is('runup', 'flight', 'wait', 'post', 'hold'), key = `${S.st}|${S.mapQ === S.q}`;
+    if (S.mapKey === key && !(live && now - S.mapT > 80)) return;
+    S.mapKey = `${S.st}|true`; S.mapT = now; S.mapQ = S.q;
+    const cv = S.mapC ||= S.wrap.querySelector('.b3-map canvas'), g = cv.getContext('2d'), M = cv.width / 2, k = (M - 5) / BP.ROPE, f = S.mode === 'bowl' ? -1 : 1;
+    const X = x => M + f * k * x, Y = z => M + f * k * (z - BP.CENTRE_Z);
+    const disc = (x, z, r, c) => { g.fillStyle = c; g.beginPath(); g.arc(X(x), Y(z), r, 0, 7); g.fill(); };
+    g.clearRect(0, 0, 2 * M, 2 * M);
+    g.fillStyle = 'rgba(14,52,33,.8)'; g.strokeStyle = 'rgba(255,255,255,.75)'; g.lineWidth = 3;
+    g.beginPath(); g.arc(M, M, M - 4, 0, 7); g.fill(); g.stroke();
+    g.strokeStyle = 'rgba(255,255,255,.3)'; g.lineWidth = 2; g.setLineDash([5, 5]);
+    g.beginPath(); g.arc(M, M, 27.4 * k, 0, 7); g.stroke(); g.setLineDash([]);
+    g.fillStyle = '#c8ab78'; g.fillRect(M - 3.5, M - BP.PITCH_LEN * k / 2 - 2, 7, BP.PITCH_LEN * k + 4);
+    const P = S.post && S.post.path;
+    if (P && S.flow.is('post', 'hold')) {
+      g.strokeStyle = '#ffb14a'; g.lineWidth = 3; g.beginPath(); g.moveTo(X(P[0].p[0]), Y(P[0].p[2]));
+      for (let i = 6; i < P.length && P[i].t <= S.postT; i += 6) g.lineTo(X(P[i].p[0]), Y(P[i].p[2]));
+      g.stroke();
+    }
+    const at = o => o.g.position, F = S.figs;
+    for (const x of S.field) disc(at(x.fig).x, at(x.fig).z, 5, '#ffe08a');
+    disc(at(F.keep).x, at(F.keep).z, 5, '#ffe08a');
+    disc(at(F.bowl).x, at(F.bowl).z, 5, '#ffe08a');
+    disc(at(F.bat).x, at(F.bat).z, 5, '#7fd0ff'); disc(at(F.ns).x, at(F.ns).z, 5, '#7fd0ff');
+    if (S.ballM.visible && live) disc(S.ballM.position.x, S.ballM.position.z, 4.5, '#fff');
+  }
+  /* bowling: the map is the field's own button too: men in, usual, men out (the bowler's plan on the page: captain.js,
+     setBars), which is otherwise out of reach in full screen. setField: the plan has changed, here or there. */
+  let ONFIELD = null;
+  const PLANS = [[3, 'Defend'], [5, 'Normal'], [7, 'Attack']], planOf = v => (v <= 3 ? 0 : v >= 7 ? 2 : 1);
+  function mapLabel() {
+    const el = S.wrap.querySelector('.b3-map'), on = S.mode === 'bowl' && !!ONFIELD, v = S.plan || 5;
+    el.disabled = !on; el.tabIndex = on ? 0 : -1;
+    el.querySelector('small').textContent = on ? `Field: ${PLANS[planOf(v)][1]}` : '';
+    if (on) { el.setAttribute('aria-label', `Field: ${PLANS[planOf(v)][1]}. Press to change`); el.removeAttribute('aria-hidden'); }
+    else { el.removeAttribute('aria-label'); el.setAttribute('aria-hidden', 'true'); }
+    el.onclick = () => { el.blur(); if (S.flow.is('ready')) ONFIELD(PLANS[(planOf(S.plan || 5) + 1) % 3][0]); };
+  }
+  function setField(v) {
+    if (!S || S.mode !== 'bowl' || S.st !== 'ready' || !S.d) { if (S) S.plan = v; return; }
+    const same = planOf(v) === planOf(S.plan || 5);
+    S.plan = v; mapLabel();
+    if (same) return;
+    cast(S.q, S.d); people(0, -S.runup); pose(0);
+    S.mapQ = null; render();
+  }
+  function tvLand(e) {
+    if (!S.tvm || S.q.nets) return;
+    tvBar(B3SHOW.after(S.tvm, e), true);
+    S.wrap.querySelector('.b3-up').textContent = B3SHOW.teamMark(S.tvm, e);
+  }
+  /* what the ball was worth, once it is over and seen again (P.show: b3show.js, moments): a card for each, one after
+     the other, and with it the shot of the people it is about (b3scene.js) unless he has those off, has asked for
+     less motion, or someone is waiting for him to bowl (two players). A tap goes on to the next card, or the next ball. */
+  const scenes = () => S.scenes ||= B3SCENE.make({T, S: () => S, B3BODY, placeBat, runBat, placeBall, reduced: () => S.reduced,
+    room: () => { const h = S.wrap.clientHeight || 1, part = k => S.wrap.querySelector(k).offsetHeight / h; return {top: part('.b3-tv'), bottom: part('.b3-card') + 0.04}; }});
+  const CHEER = {mark: 0.95, stand: 0.6, five: 1, hat: 1, win: 1, innings: 0.5};
+  function showStart() {
+    const list = S.post.show || [];
+    if (!list.length) return false;
+    S.show = {list, i: -1, t: 0, dur: 0};
+    showNext();
+    return true;
+  }
+  function showNext() {
+    const W = S.show, c = W.list[++W.i];
+    if (!c) { finish(); return; }
+    const full = S.shotsOn && !S.reduced && !S.waitNote;
+    W.t = 0; W.dur = full ? c.dur : Math.min(c.dur * 0.7, 2.2);
+    if (S.hk) hkStop();
+    if (full && S.tracked === undefined) S.tracked = S.shot && S.d ? trackAll(S.d) : null;     // while he is still at the crease (finish)
+    if (c.kind !== 'over') flash('');
+    S.wrap.querySelector('.b3-fb').innerHTML = '';
+    S.wrap.classList.add('b3-showing');
+    const el = S.wrap.querySelector('.b3-card');
+    el.innerHTML = B3SHOW.card(c);
+    el.classList.remove('on'); void el.offsetWidth; el.classList.add('on');
+    W.shot = full && scenes().start(c);                       // (after the card is in: the shot is framed above it)
+    if (!W.shot && S.scenes) S.scenes.end();
+    S.wrap.querySelector('.b3-say').textContent = B3SHOW.cardText(c);
+    if (CHEER[c.kind]) crowdUp(c.kind === 'mark' && c.mark === 50 ? 0.8 : CHEER[c.kind], Math.min(4, W.dur * 0.7));
+  }
+  function showStep(dt) {
+    const W = S.show;
+    W.t += dt;
+    if (W.shot) S.scenes.step(dt); else followCam(dt);
+    if (W.t >= W.dur) showNext();
+  }
+  /* the card and the shot put away (the next ball, the view closed). Until then the last one stays, so whoever picks
+     the next batter still sees who is out and for how many. */
+  function showEnd() {
+    S.show = null;
+    if (S.scenes) S.scenes.end();
+    S.wrap.classList.remove('b3-showing');
+    const el = S.wrap.querySelector('.b3-card');
+    el.classList.remove('on'); el.innerHTML = '';
   }
   /* the pitch's look for this match (and its wear, in steps) */
   function dressPitch(d) {
@@ -2299,23 +3479,23 @@ const BAT3D = (() => {
   function clearScuffs() { for (const o of S.scuffs) S.scene.remove(o); S.scuffs = []; }
   /* dust thrown up where the ball lands */
   function dustBurst(p, v, power) {
-    const a = S.dust.geometry.attributes.position, r = rng(`dust|${p[0]}|${p[2]}`), n = a.count, sp = Math.hypot(v[0], v[2]);
+    const a = S.dust.userData.at, r = rng(`dust|${p[0]}|${p[2]}`), n = a.length / 4, sp = Math.hypot(v[0], v[2]);
     S.dustV = [];
     for (let i = 0; i < n; i++) {
-      a.setXYZ(i, p[0], 0.02, p[2]);
+      a.set([p[0], 0.02, p[2]], 4 * i);
       S.dustV.push([(v[0] / sp) * U(r, 0.5, 1.6) * power + U(r, -0.6, 0.6), U(r, 0.4, 1.4) * power, (v[2] / sp) * U(r, 0.5, 1.6) * power + U(r, -0.5, 0.5)]);
     }
-    a.needsUpdate = true; S.dustT = 0; S.dust.material.opacity = 0.8;
+    S.dust.userData.spots.needsUpdate = true; S.dustT = 0; S.dust.material.opacity = 0.8;
   }
   function dustStep(dt) {
     if (S.dustT === undefined || S.dustT > 0.7) return;
     S.dustT += dt;
-    const a = S.dust.geometry.attributes.position;
-    for (let i = 0; i < a.count; i++) {
+    const a = S.dust.userData.at;
+    for (let i = 0, o = 0; o < a.length; i++, o += 4) {
       const v = S.dustV[i]; v[1] -= 3 * dt;
-      a.setXYZ(i, a.getX(i) + v[0] * dt, Math.max(0.01, a.getY(i) + v[1] * dt), a.getZ(i) + v[2] * dt);
+      a[o] += v[0] * dt; a[o + 1] = Math.max(0.01, a[o + 1] + v[1] * dt); a[o + 2] += v[2] * dt;
     }
-    a.needsUpdate = true; S.dust.material.opacity = 0.8 * Math.max(0, 1 - S.dustT / 0.7);
+    S.dust.userData.spots.needsUpdate = true; S.dust.material.opacity = 0.8 * Math.max(0, 1 - S.dustT / 0.7);
   }
   /* the scene for the coming ball, nothing moving (between balls) */
   async function ready(box, q) {
@@ -2349,6 +3529,11 @@ const BAT3D = (() => {
     if (!S.tex) await Promise.race([S.surf, new Promise(r => setTimeout(r, 5000))]);
     if (id !== requestId) return;
     dressPitch(d);
+    if (S.nightNext != null) { S.night = S.nightNext; S.nightNext = null; applyNight(); }
+    testLight(q);
+    tvReady(q);
+    if (q.side === 'bowl') S.plan = (q.bowler && q.bowler.bars) || 5;
+    mapLabel();
     cast(q, d);
     setBall(q);                                             // its colour from the match, worn with the overs
     S.runup = S.bowlD.runup = B3BODY.runupTime(S.bowlD);     // he stands at his mark between balls
@@ -2370,6 +3555,7 @@ const BAT3D = (() => {
     go.textContent = S.mode === 'bowl' ? 'Start run-up' : 'Face ball';
     bowlUI(q);
     S.wrap.querySelector('.b3-trk').hidden = !S.lastHk;
+    S.relax = 0;
     S.idleT = 0; people(0, -S.runup);
     S.breath = 0;
     pose(0);
@@ -2398,8 +3584,7 @@ const BAT3D = (() => {
     S.raf = requestAnimationFrame(frame);
   }
   function resetScene() {
-    for (const b of [...S.near.bails, ...S.far.bails]) { b.position.y = BP.STUMP_H + 0.012; b.rotation.set(0, 0, Math.PI / 2); b.userData.v = null; b.position.z = b.parent === S.near.g ? 0 : -BP.PITCH_LEN; }
-    S.near.bails[0].position.x = S.far.bails[0].position.x = -0.048; S.near.bails[1].position.x = S.far.bails[1].position.x = 0.048;
+    resetWickets();
     S.puff.material.opacity = 0;
     if (S.tv) { S.camPos.set(TV_POS[0] * S.d.hand, TV_POS[1], TV_POS[2]); S.look.set(...TV_LOOK); }
     else batCam();
@@ -2437,10 +3622,10 @@ const BAT3D = (() => {
     const n = pts.length, tr = S.trail;
     tr.visible = S.trailOn > 0 && n >= 2;
     if (!tr.visible) return;
-    const P = tr.geometry.attributes.position, C = tr.geometry.attributes.color, cam = S.camera.position;
+    const P = tr.userData.at, cam = S.camera.position;
     const perPx = 2 * Math.tan(S.camera.fov * D2R / 2) / Math.max(1, S.canvas.clientHeight);
     const tan = new T.Vector3(), view = new T.Vector3(), side = new T.Vector3();
-    const night = S.night;
+    if (S.night) tr.material.color.setRGB(1, 1, 1); else tr.material.color.setRGB(1, 0.42, 0.08);
     for (let i = 0; i < n; i++) {
       const p = pts[i].p, life = Math.max(0, 1 - pts[i].age / TRAIL_LIFE), k = i / (n - 1);
       tan.subVectors(pts[Math.min(n - 1, i + 1)].p, pts[Math.max(0, i - 1)].p);
@@ -2449,12 +3634,11 @@ const BAT3D = (() => {
       if (side.lengthSq() < 1e-12) side.set(1, 0, 0);
       const fade = Math.pow(life, 1.3) * Math.sqrt(k);              // older and further back: thinner and fainter
       side.normalize().multiplyScalar(view.length() * perPx * 7 * (0.15 + 0.85 * fade));
-      P.setXYZ(2 * i, p.x + side.x, p.y + side.y, p.z + side.z);
-      P.setXYZ(2 * i + 1, p.x - side.x, p.y - side.y, p.z - side.z);
-      const g = night ? 1 : 0.42, bl = night ? 1 : 0.08, a = Math.min(1, 1.15 * fade);
-      C.setXYZW(2 * i, 1, g, bl, a); C.setXYZW(2 * i + 1, 1, g, bl, a);
+      const a = Math.min(1, 1.15 * fade), o = 8 * i;
+      P[o] = p.x + side.x; P[o + 1] = p.y + side.y; P[o + 2] = p.z + side.z; P[o + 3] = a;
+      P[o + 4] = p.x - side.x; P[o + 5] = p.y - side.y; P[o + 6] = p.z - side.z; P[o + 7] = a;
     }
-    P.needsUpdate = C.needsUpdate = true;
+    tr.userData.spots.needsUpdate = true;
     tr.geometry.setDrawRange(0, (n - 1) * 6);
   }
   /* bowl it: the run-up, release, flight; `onShot(shot)` as soon as the person plays (or leaves it) */
@@ -2472,6 +3656,7 @@ const BAT3D = (() => {
     S.releaseMs = S.releaseFrameMs = S.sentAt = S.responseMs = null;
     S.wrap.querySelector('.b3-coach').hidden = true;
     S.runStart = performance.now();
+    S.wrap.querySelector('.b3-strap').innerHTML = '';
     S.flow.go('runup'); S.realT = 0; S.simT = 0; S.scale = 1; S.waitFrom = 0;
     S.wrap.querySelector('.b3-go').hidden = true; S.wrap.querySelector('.b3-trk').hidden = true;
     S.wrap.querySelector('.b3-hint').textContent = '';
@@ -2495,7 +3680,7 @@ const BAT3D = (() => {
     cancelAnimationFrame(S.raf);
     qualityBoundary();
     if (S.mode === 'bowl') { confNote(S.res); overNote(S.res); }
-    const tr = S.shot && S.d && trackAll(S.d);
+    const tr = S.tracked !== undefined ? S.tracked : S.shot && S.d && trackAll(S.d);
     const sh = S.shot, e = S.res;
     const timing = S.mode === 'bowl' ? (levelOf() === 'easy' ? '' : relWord(S.relTap))
       : sh && sh.intent !== 'leave' && Number.isFinite(sh.err)
@@ -2550,7 +3735,7 @@ const BAT3D = (() => {
       if (S.st === 'flight' && S.simT === 0) S.releaseFrameMs = ms;
       noteFrame(now);                                  // (the play loop only: between balls the view draws at 24 a second on purpose)
       const dt = Math.min(0.05, (now - S.last) / 1000); S.last = now;
-      tick(dt, now);
+      advance(dt, now);
       render();
       if (S.st !== 'ready' && S.st !== 'idle') S.raf = requestAnimationFrame(frame);
     };
@@ -2559,12 +3744,13 @@ const BAT3D = (() => {
 
   function tick(dt, now) {
     const d = S.d;
+    if (S.warmQ && S.warmQ.length) warmNext();
     if (S.st === 'runup') {
       S.realT = Math.max(0, (now - S.runStart) / 1000);
       const k = Math.min(1, S.realT / S.runup);
       people(dt, Math.min(0, S.realT - S.runup));
       batPose();
-      if (S.mode === 'bowl') relStep();
+      if (S.mode === 'bowl') { relStep(); bowlLens(S.realT / (0.6 * S.runup)); }
       if (k >= 1 && S.mode === 'bowl' && !S.bowled) letGo();
       if (k >= 1) {
         S.flow.go('flight'); S.simT = 0; S.t0 = now; S.ballM.visible = S.ballSh.visible = true;
@@ -2611,6 +3797,7 @@ const BAT3D = (() => {
     }
     if (S.st === 'replay') { rpStep(dt); return; }
     if (S.st === 'track') { S.postT += dt; hkStep(); if (S.postT >= S.hk.end) trkStop(); return; }
+    if (S.st === 'hold' && S.show) { showStep(dt); return; }
     if (S.st === 'post' || S.st === 'hold') {
       dustStep(dt);
       if (S.stopT > 0) { S.stopT -= dt; followCam(dt); return; }        // the hit stop: a beat held at contact
@@ -2620,8 +3807,8 @@ const BAT3D = (() => {
       if (P.path) { const s = BP.at(P.path, S.postT); placeBall(s.p); }
       keeperGather(P);
       for (const ev of P.events) if (!ev.done && S.postT >= ev.t) { ev.done = true; ev.fn(); }
-      if (!S.said && S.postT >= P.sayT) { S.said = true; flash(P.label, P.color); if (P.onSay) P.onSay(); }
-      const busyF = new Set(P.moves.filter(m => S.postT >= m.t0).map(m => m.f));
+      if (!S.said && S.postT >= P.sayT) { S.said = true; flash(P.label, P.color); tvLand(S.res || {}); if (P.onSay) P.onSay(); }
+      const busyF = new Set(P.moves.filter(m => S.postT >= setsOff(m)).map(m => m.f));
       people(dt * S.scale, S.tcEff + S.postT, busyF);
       for (const m of P.moves) move(m, dt * S.scale);
       ballInHand(P);
@@ -2629,19 +3816,19 @@ const BAT3D = (() => {
       if (P.wk && S.postT >= (P.sayT ?? P.end)) wicketCheer(P, S.postT - (P.sayT ?? P.end));
       else if (P.appealT !== undefined && S.postT >= P.appealT) appeal(S.postT - P.appealT);
       placeNsBat();
-      flyBails(dt);
-      zingStep(dt);
+      flyBails();
+      zingStep();
       batPose();
       if (S.hk) hkStep(); else followCam(dt);
       if (!S.hk && !P.still) trailStep(dt * S.scale);
       if (S.st === 'post' && S.postT >= P.end) {
         if (P.replay && !S.reduced && S.replayOn && !S.rpDone) { rpStart(); return; }
         S.flow.go('hold'); S.holdT = 0;
+        if (showStart()) return;
       }
       if (S.st === 'hold') {
         S.holdT += dt;
-        if (P.cel) celebrate(P, S.holdT);
-        if (S.holdT > (P.cel ? 3.0 : 1.1)) finish();          // (a fifty, a hundred or the win: a longer pause)
+        if (S.holdT > 1.1) finish();
       }
     }
   }
@@ -2687,6 +3874,147 @@ const BAT3D = (() => {
     for (const [k, p] of [['bfc', 0.55], ['ffc', 1]])
       if (!F[k] && tau >= ev[k] && tau - ev[k] < 0.2) { F[k] = true; SND.step(p * (S.bowlD.spin ? 0.6 : 1)); }
   }
+  // Both the normal delivery and replay sample this pose at ball time.
+  // Local +x is the keeper's left. His gloves close around a world point.
+  function gloves(f, point, close, w) {
+    for (const side of ['L','R']) {
+      const sign = side === 'L' ? 1 : -1;
+      const gap = lerp(0.145,0.074,close);
+      const aim = new T.Vector3(sign*gap,0,0).applyQuaternion(f.g.quaternion).add(point);
+      const hand = f['h'+side].getWorldPosition(new T.Vector3()).lerp(aim,w);
+      const pole = new T.Vector3(sign,-0.65,-0.55).applyQuaternion(f.g.quaternion);
+      B3BODY.ik2(f['sh'+side],f['el'+side],hand,pole,B3BODY.L.upper,B3BODY.L.fore);
+    }
+  }
+
+  function pocket(f) {
+    return f.hL.getWorldPosition(new T.Vector3()).lerp(f.hR.getWorldPosition(new T.Vector3()),0.5);
+  }
+
+  // A side landing needs a support knee before the hips can rise. Solve
+  // from absolute time and fixed contacts, including when replay skips ahead.
+  function recoverKeeper(f, sign, u, smooth) {
+    const g=f.g, hip=f.pelvis;
+    const fold=smooth((u-.29)/.53), seat=smooth((u-.37)/.55);
+    const plant=smooth((u-.66)/.53), rise=smooth((u-1.02)/.53);
+    const settle=smooth((u-1.34)/.30);
+    const contacts=[];
+    for (const side of ['L','R']) {
+      const ankle=f['ankle'+side];
+      contacts.push({side,start:g.worldToLocal(ankle.getWorldPosition(new T.Vector3())),
+        rotation:ankle.getWorldQuaternion(new T.Quaternion())});
+    }
+    hip.rotation.z=sign*1.52*(1-seat);
+    hip.position.set(sign*(.14*fold-.14*rise),.225+.25*seat+.36*rise, -.054+.009*seat);
+    f.spine.rotation.set(lerp(f.spine.rotation.x,.11+.38*seat-.30*rise,fold),sign*.28*seat*(1-rise),
+      -sign*.17*seat*(1-rise),'YXZ');
+    for (const {side,start,rotation} of contacts) {
+      const s=side==='L'?1:-1, lower=s!==sign;
+      const foot=new T.Vector3(s*(lower?.15:.36),.07,lower?-.32:.13);
+      // Plant the upper boot, then step the tucked foot underneath the hips.
+      const move=lower?plant:settle;
+      foot.lerp(new T.Vector3(s*.22,.07,0),move);
+      if (lower) foot.z-=.23*Math.sin(Math.PI*fold);
+      foot.y+=.085*Math.sin(Math.PI*move);
+      const aim=g.localToWorld(start.lerp(foot,fold));
+      const knee=f['knee'+side], root=f['hip'+side];
+      const pole=new T.Vector3(s*.38,0,1).applyQuaternion(g.quaternion);
+      const old=knee.getWorldPosition(new T.Vector3()).sub(root.getWorldPosition(new T.Vector3()));
+      B3BODY.ik2(root,knee,aim,old.lerp(pole,fold).addScaledVector(new T.Vector3(sign,0.65,0),lower?1.3*Math.sin(Math.PI*fold):0),B3BODY.L.thigh,B3BODY.L.shin);
+      const flat=g.quaternion.clone().multiply(new T.Quaternion().setFromAxisAngle(new T.Vector3(0,1,0),s*.2));
+      f['ankle'+side].quaternion.copy(knee.getWorldQuaternion(new T.Quaternion()).invert()
+        .multiply(rotation.slerp(flat,fold)));
+    }
+  }
+
+  function keeperPose(f, P, look) {
+    const a = P.gloves, u = S.postT-a.t, g = f.g;
+    const smooth = x => { x=clamp(x,0,1); return x*x*(3-2*x); };
+    const prep = smooth(1+u/0.25), give = smooth(u/0.25);
+    const meet = new T.Vector3(...a.p);
+    const sign = Math.sign(meet.x-a.start) || 1;
+    const dive = a.dive ? smooth(1+u/0.32) : 0;
+    const drop = dive*smooth(u/0.22);
+    const sweep = P.breakT === undefined ? 0 : smooth(u/(P.breakT-a.t));
+    const show = P.snapThrow ? smooth((S.postT-P.breakT)/0.36)
+      : P.wk ? smooth((u-(a.dive ? 1.48 : 0.34))/0.36) : 0;
+    const atX = meet.x-sign*0.76*(a.dive ? 1 : 0);
+    g.position.x = lerp(a.start,atX,smooth(1+u/a.travel)) + sign*0.19*drop;
+    g.position.z = S.keeper.z+0.3;
+    if (P.breakT !== undefined && !P.snapThrow) {
+      g.position.x = lerp(g.position.x,0.16*sign,sweep);
+      g.position.z = lerp(g.position.z,0.60,sweep);
+    }
+    const point = meet.clone();
+    point.y = lerp(point.y,Math.max(0.78,point.y),give);
+    point.z += 0.09*give;
+    if (a.dive) {
+      point.x += sign*0.14*drop;
+      point.y = lerp(point.y,0.24,drop);
+      const cradle = smooth((u-.24)/.66);
+      point.x = lerp(point.x,g.position.x-sign*.10,cradle) + sign*.10*smooth((u-1)/.5);
+      point.y += .45*cradle+.42*smooth((u-1)/.53);
+      point.z -= .23*cradle-.12*smooth((u-1)/.53);
+    }
+    if (P.breakT !== undefined && !P.snapThrow) point.lerp(new T.Vector3(0,0.71,0.025),sweep);
+    if (P.snapThrow) {
+      const k = S.postT-P.snapThrow.release;
+      point.lerp(P.snapThrow.from,smooth(1+k/0.18));
+      point.z -= 0.12*smooth(k/0.12);
+    }
+    point.lerp(new T.Vector3(g.position.x,1.52,g.position.z-0.34),show);
+    const low = clamp((1.15-point.y)/1.1,0,1);
+    const set = 0.24+0.84*low;
+    const step = Math.sin(Math.PI*smooth(1+u/a.travel));
+    // Open a channel between the knee rolls for a low take. The shins
+    // follow the toes instead of passing straight through the forearms.
+    const squat = smooth((.8-point.y)/.54)*prep*(1-dive);
+    B3BODY.stand(f,{hands:'keeper',look:u<0?look:point, spread:0.245+0.09*step+.115*squat,
+      toeOut:.18+.58*squat,
+      crouch:lerp(S.d.spin?0.85:0.52,set,prep), lean:0.18+1.25*low*prep,
+      roll:sign*0.17*step, stagger:0.09*step});
+    if (dive) {
+      // Drive sideways, land on the outside hip, then draw the knees in.
+      const hip = f.pelvis;
+      hip.position.y = lerp(hip.position.y,lerp(0.49,0.225,drop),dive);
+      hip.rotation.z = sign*dive*(1.19+0.33*drop);
+      f.spine.rotation.x *= 1-0.84*dive;
+      for (const side of ['L','R']) {
+        f['hip'+side].quaternion.slerp(new T.Quaternion(),dive);
+        const trailing = (side === 'R') === (sign > 0);
+        f['knee'+side].rotation.x = lerp(f['knee'+side].rotation.x,trailing?0.62:0.27,dive);
+        // Release the squat's counter-rotation as the legs leave the pitch.
+        const boot = new T.Quaternion().setFromAxisAngle(new T.Vector3(1,0,0),0.42);
+        f['ankle'+side].quaternion.slerp(boot,dive);
+        // Keep the trailing boot above ground through launch and recovery.
+        const ankle = f['ankle'+side].getWorldPosition(new T.Vector3());
+        if (ankle.y < 0.07*g.scale.y) {
+          ankle.y = 0.07*g.scale.y;
+          B3BODY.ik2(f['hip'+side],f['knee'+side],ankle,new T.Vector3(0,0,-1),
+            B3BODY.L.thigh,B3BODY.L.shin);
+        }
+      }
+    }
+    if (a.dive && u > .29) recoverKeeper(f,sign,u,smooth);
+    // Keep the eyes down through the gather. Changing from the incoming
+    // ball to the held ball in a single tick can reverse the neck yaw.
+    if (a.dive) {
+      const gaze = smooth(1+u/.21);
+      f.head.rotation.set(lerp(f.head.rotation.x,.24,gaze),
+        lerp(f.head.rotation.y,-sign*.14,gaze),-sign*.25*drop*(1-smooth((u-.3)/.55)),'YXZ');
+    }
+    if (P.lob) {
+      const push = smooth((u-0.76)/0.29);
+      point.y += 0.32*push;
+      point.z -= 0.23*push;
+    }
+    const release = P.lob ? u-1 : P.snapThrow ? S.postT-P.snapThrow.release : -1;
+    const reach = prep*(1-smooth(release/.29));
+    const close = smooth((u+.055)/.14)*(1-smooth((release+.04)/.12));
+    gloves(f,point,close,reach);
+    B3BODY.keeperHands(f,reach,close,point.y);
+  }
+
   function people(dt, tau, skip = new Set()) {
     const d = S.d, F = S.figs, ball = S.ballM.visible && tau >= 0 ? S.ballM.position : null;
     const look = ball || new T.Vector3(S.bowlD.rel.x, 1.9, F.bowl.g.position.z + 0.5);
@@ -2701,29 +4029,35 @@ const BAT3D = (() => {
     // between balls (idle): nobody is a statue; each sways his weight from foot to foot at his own pace
     const it = S.st === 'ready' ? S.idleT : null, sway = (i, a) => it == null ? 0 : a * Math.sin(2 * Math.PI * (0.13 + 0.03 * (i % 3)) * it + 1.7 * i);
     B3BODY.stand(F.ump, {hands: 'front', crouch: tau > -0.3 && tau < d.tc + 0.4 ? 0.14 : 0.02, look, hx: sway(7, 0.02)});
-    if (!skip.has(F.ns)) {                     // backs up in the last 0.9 s before the release
-      const ns = F.ns, z1 = -BP.PITCH_LEN + 1.6, k = clamp((tau + 0.9) / 0.9, 0, 1);
+    if (!skip.has(F.ns)) {                     // in his ground until the ball is let go, then backing up as it travels
+      F.ns.running=null;
+      const ns = F.ns, z1 = -BP.PITCH_LEN + 1.6, tw = Math.max(0.35, Math.min(d.tc, S.tcEff || d.tc) - 0.02), k = clamp((tau + 0.06) / (tw + 0.06), 0, 1);
       // no run: back into his ground, a short backpedal from 0.9 s after the ball reaches the bat
       const kb = (S.st === 'post' || S.st === 'hold') && S.tcEff ? clamp((tau - S.tcEff - 0.9) / 1.0, 0, 1) : 0;
       ns.g.position.z = z1 - 1.1 * (1 - k) - 1.1 * kb; ns.moving = (k > 0 && k < 1) || (kb > 0 && kb < 1);
-      if (ns.moving) B3BODY.gait(ns, dt, kb > 0 ? -1.1 : 1.1 / 0.9, {carry: d.hand > 0 ? 'R' : 'L', look});
-      else B3BODY.stand(ns, {crouch: 0.08, look});
+      changesTo(ns, ns.moving ? 'walk' : 'stand', dt);
+      if (ns.moving) B3BODY.gait(ns, dt, kb > 0 ? -1.1 : 1.1 / (tw + 0.06), {carry: runnerHand(ns) > 0 ? 'R' : 'L', look});
+      else B3BODY.stand(ns, {crouch: k < 1 ? 0.08 : 0.16, look});       // (down the pitch, ready to go or to get back)
+      changing(ns);
       placeNsBat();
     }
-    if (!skip.has(F.keep)) {                   // up for the take as the ball comes past the bat; gloves to it
+    if (!skip.has(F.keep) && S.st === 'post' && S.post?.gloves) {
+      keeperPose(F.keep,S.post,look);
+    } else if (!skip.has(F.keep)) {                   // up for the take as the ball comes past the bat; gloves to it
       const kf = F.keep, kp = kf.g.position;
+      B3BODY.keeperHands(kf,0,0,0);
       // across to the line: in the last half second before it reaches him he moves over to where the ball will
       // come (up to 1.4 m either way); after a hit he stops where he was (not when it goes through to him)
       const kl = keepLine();
       if (kl) {
-        const tt = S.st === 'post' && S.post && !S.post.still ? Math.min(tau, S.tcEff) : tau, k = clamp((tt - kl.t + 0.5) / 0.4, 0, 1);
+        const tt = (S.st === 'post' || S.st === 'hold') && S.post && !S.post.still ? Math.min(tau, S.tcEff) : tau, k = clamp((tt - kl.t + 0.5) / 0.4, 0, 1);
         kp.x = lerp(S.keeper.x, kl.x, k * k * (3 - 2 * k));
       }
-      const rise =d.spin ? (d.bounce && tau > d.bounce.t ? 1 : 0) : tau > d.tc - 0.12 ? 1 : 0;
+      const rise = clamp((tau-(d.spin ? d.bounce?.t ?? d.tc : d.tc-0.16))/0.18,0,1);
       const near = ball && S.st !== 'runup' && Math.abs(ball.z - kp.z) < 3.5 && ball.z < kp.z + 0.6
         && !(S.post && S.post.tossT !== undefined && S.postT > S.post.tossT + 0.12);   // tossed on: his hands follow it a moment
-      const down = d.spin ? 0.95 : 0.55, sink = S.st === 'runup' ? clamp((tau + S.runup) / 0.7, 0, 1) : 1;   // stands between balls, sinks as the bowler runs in
-      let crouch = S.st === 'ready' ? (d.spin ? 0.5 : 0.06) : S.st === 'post' || S.st === 'hold' ? 0.2 : rise ? (d.spin ? 0.45 : 0.3) : lerp(d.spin ? 0.5 : 0.08, down, sink * sink * (3 - 2 * sink));
+      const down = d.spin ? 0.95 : 0.78, sink = S.st === 'runup' ? clamp((tau + S.runup) / 0.7, 0, 1) : 1;   // stands between balls, sinks as the bowler runs in
+      let crouch = S.st === 'ready' ? (d.spin ? 0.5 : 0.06) : S.st === 'post' || S.st === 'hold' ? 0.2 : lerp(lerp(d.spin ? 0.5 : 0.08, down, sink * sink * (3 - 2 * sink)),d.spin ? 0.45 : 0.3,rise*rise*(3-2*rise));
       // a ball coming through low: he stays down for it (risen, his gloves stop at about knee height)
       if (near) crouch = Math.max(crouch, 0.2 + 0.65 * clamp((0.8 - ball.y) / 0.6, 0, 1));
       B3BODY.stand(kf, {crouch, look, hands: S.st === 'ready' && !d.spin ? 'kfront' : 'keeper', hx: sway(5, 0.02), ...(near ? {handL: ball.clone().add(new T.Vector3(-0.06, 0, 0.05)), handR: ball.clone().add(new T.Vector3(0.06, 0, 0.05))} : {})});
@@ -2732,24 +4066,42 @@ const BAT3D = (() => {
       const fg = fl.fig;
       if (skip.has(fg)) continue;
       if (it != null) {                        // waiting: hands on the hips, behind the back or loose, weight shifting
+        // where his walk in with the bowler starts (he waited where it ends, and was 1.5 m further back in one frame)
+        fg.g.position.copy(fl.walk);
+        changesTo(fg, 'wait', dt);
         B3BODY.stand(fg, {look, hands: ['hips', 'behind', undefined, 'hips', 'front'][i % 5], spread: 0.15, hx: sway(i, 0.03),
           roll: sway(i, 0.04), lean: 0.03});
+        changing(fg);
         continue;
       }
       const k = clamp(1 + tau / S.runup, 0, 1), walking = k > 0 && k < 1 && fl.walk.distanceToSquared(fl.home) > 0.01;
       if (tau <= 0) fg.g.position.copy(fl.walk.clone().lerp(fl.home, k));
+      changesTo(fg, walking ? 'walk' : tau < 0 && k < 0.85 ? 'still' : 'set', dt);
       if (walking) B3BODY.gait(fg, dt, fl.walk.distanceTo(fl.home) / S.runup, {look});
-      else if (tau < 0 && k < 0.85) B3BODY.stand(fg, {look});
+      else if (tau < 0 && k < 0.85) B3BODY.fieldStand(fg,0,look);
       else if (/slip|gully|short leg|silly/.test(fl.name)) {   // the close catchers go right down, hands cupped low, as the keeper does
         const dn = S.st === 'runup' ? clamp((k - 0.85) / 0.15, 0, 1) : S.st === 'flight' ? 1 : 0.5;
-        B3BODY.stand(fg, {crouch: lerp(0.28, 0.62, dn), hands: dn > 0.5 ? 'keeper' : 'ready', look});
-      } else B3BODY.stand(fg, {crouch: 0.28, hands: 'ready', look});
+        if(dn===1) B3BODY.fieldStand(fg,2,look);
+        else B3BODY.stand(fg, {crouch: lerp(0.28, 0.62, dn), hands: dn > 0.5 ? 'keeper' : 'ready', look});
+      } else B3BODY.fieldStand(fg,1,look);
+      changing(fg);
     }
+  }
+  /* A man changing from one thing to another (waiting, walking in, set for the ball) does it over a quarter of a second,
+     from the pose he was in, not between one frame and the next. changesTo() before he is posed, changing() after. */
+  function changesTo(f, what, dt) {
+    if (f.doing !== what) { f.doing = what; f.since = dt ? 0 : 1; if (dt) f.didFrom = B3BODY.keepPose(f, f.didFrom); }
+    f.since += dt / 0.25;
+  }
+  function changing(f) {
+    if (f.didFrom && f.since < 1) B3BODY.easePose(f, f.didFrom, f.since * f.since * (3 - 2 * f.since));
   }
   /* the non-striker's bat: grounded in front of him, or carried as he runs */
   function placeNsBat() {
-    const f = S.figs.ns, hk = S.d.hand > 0 ? 'R' : 'L', hand = f['h' + hk].getWorldPosition(new T.Vector3());
-    placeBat(S.nsBat, hand, carryClear(f, hand, runBat(f, hand, f.moving ? runEnd(f) : 1)));
+    const f = S.figs.ns, hk = runnerHand(f) > 0 ? 'R' : 'L', hand = f['h' + hk].getWorldPosition(new T.Vector3());
+    const shaft=runBat(f,hand);
+    placeBat(S.nsBat,hand,shaft);
+    B3BODY.batHands(f,shaft,runnerHand(f),0,0,1,true);
   }
   /* a carried bat kept off the runner's legs: his arm swings it into his thigh and shin as he runs, so where the blade
      would go into a leg it is turned out about the hand, away from it (up to 35 degrees) */
@@ -2759,22 +4111,27 @@ const BAT3D = (() => {
     const ang = dn.angleTo(c.dir), lim = 0.6;
     return ang > lim ? dn.clone().applyQuaternion(new T.Quaternion().slerp(new T.Quaternion().setFromUnitVectors(dn, c.dir), lim / ang)) : c.dir;
   }
-  /* a batter's bat as he runs: carried, or (k 1) reached out ahead with its toe on the turf, as he slides it over
-     the crease at the end of a run (and as the non-striker grounds it, standing) */
-  function runBat(f, hand, k) {
-    const fw = new T.Vector3(Math.sin(f.g.rotation.y), 0, Math.cos(f.g.rotation.y));
-    const dy = lerp(-0.86, clamp(-(hand.y - 0.03) / 0.76, -1, -0.45), k);
-    return fw.multiplyScalar(Math.sqrt(1 - dy * dy)).setY(dy);
+  function runnerHand(f) {
+    const h=f===S.figs.ns ? S.q?.non_striker?.hand : null;
+    return f===S.figs.ns ? (h==='left'?-1:1) : S.d.hand;
   }
-  /* how near a running batter is to the end of the run he is on: 0 until the last 1.8 m, 1 at the crease */
-  function runEnd(f) {
-    let r = 0;
-    for (const m of (S.post && S.post.moves) || []) {
-      if (m.f !== f || !m.prof || S.postT < m.t0) continue;
-      const L = Math.hypot(m.to.x - m.from.x, m.to.z - m.from.z), s = BP.runDist(S.postT - m.t0, m.prof);
-      if (s < L) r = clamp(1 - (L - s) / 1.8, 0, 1);
+  function runBat(f,hand) {
+    const r=f.running, reach=r ? r.reach : f.moving?0:1;
+    const yaw=f.g.rotation.y-runnerHand(f)*(.24-.15*reach);
+    const ground=clamp((.018-hand.y)/.754,-1,0);
+    const y=lerp(-.79+.09*(r?.swing??0),ground,reach);
+    const xz=Math.sqrt(1-y*y);
+    const dir=carryClear(f,hand,new T.Vector3(Math.sin(yaw)*xz,y,Math.cos(yaw)*xz));
+    if(r && r.launch<1) {
+      const rotation=new T.Quaternion().setFromUnitVectors(r.blade,dir);
+      return r.blade.clone().applyQuaternion(new T.Quaternion().slerp(rotation,r.launch));
     }
-    return r * r;
+    // Keep the toe at turf height after thigh avoidance has turned it.
+    if (reach>0) {
+      const dy=lerp(dir.y,ground,reach);
+      dir.setY(0).setLength(Math.sqrt(1-dy*dy)).y=dy;
+    }
+    return dir;
   }
 
   /* one person moving after the hit: along a line, with his own legs (a run profile: ballphys.js) or in a set time,
@@ -2799,7 +4156,150 @@ const BAT3D = (() => {
     const elapsed = Math.max(0, t - start - (brake ? stop * stop / (2 * brake) : 0));
     return Math.min(length, BP.runDist(elapsed * rate + (m.prof.react || 0), m.prof));
   }
+  // Solve the last part of a receive against the planned intercept. The
+  // rendered ball follows these hands after contact, never the reverse.
+  function receive(m, u, ease) {
+    const f = m.f, g = f.g, target = m.target || S.ballM.position;
+    const high = target.y > 1.55 * g.scale.y, time = u + 13 / 30;
+    const prep = ease((u + 0.5) / 0.3) * (1 - ease((u - 0.18) / 0.28));
+    if (prep && !m.low && B3BODY.hasMove('fieldReceive')) {
+      m.base = B3BODY.grab(f, m.base);
+      B3BODY.play(f, 'fieldReceive', time, null, B3BODY.moveRoot('fieldReceive', time));
+      B3BODY.blend(f, m.base, prep);
+    }
+    const w = ease((u + 0.29) / 0.26);
+    if (!w) return;
+    const give = ease(u / 0.24);
+    const pocket = g.localToWorld(new T.Vector3(0, 1.19, 0.34));
+    const centre = target.clone().lerp(pocket, give);
+    centre.y += (high ? 0.04 : 0.09) * (1 - ease((u + 0.14) / 0.14));
+    // Keep sight of the descending ball even when the source actor
+    // was looking straight ahead at the passer.
+    const gaze = f.spine.worldToLocal(centre.clone()).sub(f.head.position);
+    const nod = clamp(Math.atan2(-gaze.y, Math.hypot(gaze.x,gaze.z)), -0.62, 0.75);
+    f.head.rotation.x = lerp(f.head.rotation.x,nod,w);
+    for (const sign of [1,-1]) {
+      const side = sign > 0 ? 'L' : 'R';
+      const offset = sign * (0.043 + 0.08 * (1 - ease((u + 0.17) / 0.2)));
+      const aim = new T.Vector3(offset,0,0).applyQuaternion(g.quaternion).add(centre);
+      const hand = f['h'+side].getWorldPosition(new T.Vector3()).lerp(aim,w);
+      const pole = new T.Vector3(sign * (high ? 1 : 0.45), -1, high ? 0.18 : -0.4).applyQuaternion(g.quaternion);
+      B3BODY.ik2(f['sh'+side],f['el'+side],hand,pole,B3BODY.L.upper,B3BODY.L.fore);
+    }
+  }
+
+  function groundGather(m, u, ease) {
+    const f = m.f, g = f.g, b = m.target || S.ballM.position;
+    const barrier = m.barrier && m.pickLow, two = m.both || barrier, left = (m.throwT ?? Infinity) - m.pickT;
+    const rise = u - (two ? 0.05 : 0.02);
+    const w = ease(1 + u / (barrier ? 0.5 : two ? 0.46 : 0.32)) *
+      (1 - ease(rise / Math.min(barrier ? 0.55 : two ? 0.5 : 0.3, left - 0.08)));
+    if (!w) { if (two && u > 0) carry(m, u, ease); return; }
+    m.base = B3BODY.grab(f,m.base);
+    const fromR = f.hR.getWorldPosition(new T.Vector3()), fromL = f.hL.getWorldPosition(new T.Vector3());
+    const handR = b.clone().setY(Math.max(0.045,b.y));
+    if (barrier) {
+      // Fold the trailing leg across the ball line behind the hands.
+      const lean = bend(f, 0.46, -0.025, handR, 0.2);
+      B3BODY.solve(f, {hip:new T.Vector3(0,0.46,-0.025), lean,
+        footL:new T.Vector3(0.25,0.07,0.15), footR:new T.Vector3(-0.41,0.07,-0.21),
+        fyawR:1.42, fyawL:0.4, handR, look:b,
+        handL:handR.clone().add(new T.Vector3(0.095,0,0).applyQuaternion(g.quaternion))});
+    } else if (two) {
+      // down to it: feet astride, the knees bent and the seat low, both hands out in front, his eyes over the ball
+      const low = clamp((1.1 - b.y) / 1.05, 0, 1), hipY = lerp(0.86, 0.46, low), side = new T.Vector3(0.05,0,0).applyQuaternion(g.quaternion);
+      const L = B3BODY.L.ankle;
+      B3BODY.solve(f, {hip:new T.Vector3(0,hipY,-0.17*low), lean:bend(f,hipY,-0.17*low,handR,0.16),
+        footL:new T.Vector3(0.27,L,0.1), footR:new T.Vector3(-0.27,L,-0.06), fyawL:0.38, fyawR:-0.38, look:b,
+        handR:handR.clone().sub(side), handL:handR.clone().add(side)});
+    } else {
+      // on the move, one hand: the other arm out behind him for balance
+      const low = clamp((1.25 - b.y) / 1.2, 0, 1), crouch = 0.24 + 0.86*low, hipY = B3BODY.L.hipY - 0.01 - 0.42*crouch;
+      B3BODY.stand(f, {crouch, lean:lerp(0.22,bend(f,hipY,-0.05*crouch,handR,0.13),low),
+        spread:0.2, stagger:0.21, hx:0.08*low, look:b, handR,
+        handL:g.localToWorld(new T.Vector3(0.44,0.66,-0.16))});
+    }
+    // Blending opposed shoulder rotations can flip through 180 degrees.
+    // Interpolate the palm positions instead, with a consistent elbow pole.
+    fromR.lerp(f.hR.getWorldPosition(new T.Vector3()),w);
+    fromL.lerp(f.hL.getWorldPosition(new T.Vector3()),w);
+    B3BODY.blend(f,m.base,w);
+    for (const [side, hand] of [['R',fromR],['L',fromL]]) {
+      const pole = new T.Vector3(side==='L'?1:-1,-0.4,-0.7).applyQuaternion(g.quaternion);
+      B3BODY.ik2(f['sh'+side],f['el'+side],hand,pole,B3BODY.L.upper,B3BODY.L.fore);
+    }
+    if (two && u > 0) carry(m, u, ease);
+  }
+  /* how far the back must lean for a hand to get down to a point with the hips there (dx: the hand inside its
+     shoulder), and no further */
+  function bend(f, hipY, hipZ, point, dx) {
+    const p = f.g.worldToLocal(point.clone()), z = clamp(p.z, 0.3, 0.75);
+    let lo = 0.2, hi = 1.4;
+    for (let i = 0; i < 10; i++) {
+      const a = (lo + hi) / 2;
+      if (Math.hypot(dx, hipY + B3BODY.L.shY * Math.cos(a) - p.y, hipZ + B3BODY.L.shY * Math.sin(a) - z) > 0.535) lo = a; else hi = a;
+    }
+    return hi;
+  }
+  /* the ball brought up in both hands from where it was picked up into his stomach, and held there */
+  function carry(m, u, ease) {
+    const f = m.f, k = ease(u / 0.42), b = m.target;
+    const at = b.clone().setY(Math.max(0.045, b.y)).lerp(f.spine.localToWorld(new T.Vector3(0, 0.13, 0.27)), k);
+    const side = new T.Vector3(0.05, 0, 0).applyQuaternion(f.g.quaternion);
+    for (const [s, sign] of [['R', -1], ['L', 1]]) {
+      const pole = new T.Vector3(sign, -0.5, -0.6).applyQuaternion(f.g.quaternion);
+      B3BODY.ik2(f['sh'+s], f['el'+s], at.clone().addScaledVector(side, sign), pole, B3BODY.L.upper, B3BODY.L.fore);
+    }
+  }
+
+  // Use the same gather budget when selecting a route and playing it.
+  // Plant first, then let the captured throwing stride take over.
+  function diveTiming(from, target, aim) {
+    const dx=target.x-from.x, dz=target.z-from.z;
+    const ax=aim.x-target.x, az=aim.z-target.z;
+    const turn=Math.atan2(Math.abs(dx*az-dz*ax),dx*ax+dz*az)/Math.PI;
+    const rise=1.03+.22*turn;
+    // Match move()'s throw distance from the planted feet, which can
+    // be 1.7 m behind the pickup and across the long-throw threshold.
+    const back=Math.min(1,1.7/(Math.hypot(dx,dz)||1));
+    const lead=Math.hypot(ax+dx*back,aim.y,az+dz*back)>=27 ? .52 : .37;
+    return {rise,delay:rise+lead+.035};
+  }
+  /* The bowler, once the ball is hit, has somewhere to go (the ball, or his stumps for a throw), but he is in the
+     middle of his follow-through at 5 m/s. He finishes the step he is in until he has seen where the ball went, then
+     turns, still carried forward by his speed, and is on his way. (He used to be there at once: turned round, bolt
+     upright and 1.4 m away between one frame and the next.) */
+  const happens = m => Math.min(m.dive?.t ?? Infinity, m.pickT ?? Infinity, m.catchT ?? Infinity, m.takeT ?? Infinity);
+  function setsOff(m) {
+    if (m.f !== S.figs.bowl || !m.prof) return m.t0;
+    const seen = m.t0 + (m.prof.react || 0);
+    return happens(m) - seen > 0.7 ? seen : m.t0;
+  }
   function move(m, dt) {
+    const t = S.postT, f = m.f, g = f.g;
+    if (f !== S.figs.bowl || !m.prof) return moveOn(m, dt);
+    if (t < setsOff(m)) {
+      const l = m.last;
+      m.carry = null;
+      m.last = {x: g.position.x, z: g.position.z, t, v: l && t > l.t + 1e-4 ? [(g.position.x - l.x) / (t - l.t), (g.position.z - l.z) / (t - l.t)] : l ? l.v : null};
+      return;
+    }
+    const c = m.carry ||= {t, x: g.position.x, z: g.position.z, yaw: g.rotation.y, v: m.last?.v || [0, 0], pose: B3BODY.keepPose(f),
+      over: clamp(Math.min(0.75 * (happens(m) - t), happens(m) - t - 0.15), 0.12, 2.4)};
+    moveOn(m, dt);
+    const u = (t - c.t) / c.over;
+    if (u >= 1) return;
+    if (c.dx === undefined) { c.dx = c.x - g.position.x; c.dz = c.z - g.position.z; }
+    // from where he was and as fast as he was going, onto his way
+    const a = (1 + 2 * u) * (1 - u) ** 2, b = u * (1 - u) ** 2 * c.over;
+    g.position.x += c.dx * a + c.v[0] * b; g.position.z += c.dz * a + c.v[1] * b;
+    const e = clamp((t - c.t) / Math.min(0.45, c.over), 0, 1), w = e * e * (3 - 2 * e);
+    const turn = g.rotation.y - c.yaw;
+    g.rotation.y = c.yaw + Math.atan2(Math.sin(turn), Math.cos(turn)) * w;
+    B3BODY.easePose(f, c.pose, w);
+    if (e >= 1) g.updateMatrixWorld(true);
+  }
+  function moveOn(m, dt) {
     const t = S.postT;
     if (t < m.t0) return;
     const f = m.f, g = f.g, L = Math.hypot(m.to.x - m.from.x, m.to.z - m.from.z);
@@ -2807,84 +4307,126 @@ const BAT3D = (() => {
     const dist = tt => field ? fieldTravel(m, L, tt) : m.prof ? Math.min(L, BP.runDist(Math.max(0, tt - m.t0), m.prof)) : L * clamp((tt - m.t0) / ((m.t1 - m.t0) || 1), 0, 1);
     const s = dist(t), k = L > 1e-6 ? s / L : 1, v = (s - dist(t - 0.05)) / 0.05;
     const bat = f === S.figs.bat || f === S.figs.ns, look = S.ballM.position;
+    if (bat && m.prof===BP.BATTER && L>.01) {
+      if (!m.turn || t<m.turn.t+m.turn.d) runLeg(m,t-m.t0,L,s,v,look);
+      return;
+    }
     if (f === S.figs.bat) S.batRun = true;
     g.position.set(lerp(m.from.x, m.to.x, k), 0, lerp(m.from.z, m.to.z, k));
     g.rotation.set(0, g.rotation.y, 0);
     f.moving = k < 1 && v > 0.3;
-    if (m.turn && t >= m.turn.t - REACH && t < m.turn.t + m.turn.d) { turnAt(m, f, t, dt, v, look); return; }
     const ease = u => { u = clamp(u, 0, 1); return u * u * (3 - 2 * u); };
     const elapsed = field ? t - m.travel.start : 0, left = field ? m.travel.end - t : 0;
     const event = m.pickT ?? m.catchT ?? m.takeT ?? Infinity;
     const capture = field && elapsed > 0 && left > -0.18 && t < (m.dive ? m.dive.t : event);
     const heading = Math.atan2(m.to.x - m.from.x, m.to.z - m.from.z);
+    const delta = heading - (m.yaw0 ?? heading);
+    const turn = Math.atan2(Math.sin(delta),Math.cos(delta));
+    const pivot = field ? ease((elapsed + Math.min(0.16,m.prof.react || 0)) / 0.36) : 1;
+    const facingRun = heading - turn * (1 - pivot);
     const weight = capture ? ease(elapsed / 0.16) * ease((left + 0.18) / 0.21)
       * ease(((m.dive ? m.dive.t : event) - t) / 0.22) : 0;
     if (f.moving && !capture && !(m.dive && t >= m.dive.t)) {
       g.rotation.y = Math.atan2(m.to.x - m.from.x, m.to.z - m.from.z);
-      B3BODY.gait(f, dt, v, {look, carry: bat ? (S.d.hand > 0 ? 'R' : 'L') : undefined, reach: bat ? runEnd(f) : 0});
+      B3BODY.gait(f, dt, v, {look, carry: bat ? (S.d.hand > 0 ? 'R' : 'L') : undefined});
     } else {
       const at = t >= (m.pickT ?? -Infinity) && t >= (m.throwT ?? Infinity) - 0.5 && m.aim ? m.aim : m.look === 'ball' ? look : null;
-      if (field && t <= event) g.rotation.y = heading;
-      if (at && Math.hypot(at.x - g.position.x, at.z - g.position.z) > 0.3) g.rotation.y = Math.atan2(at.x - g.position.x, at.z - g.position.z);
-      if (field && m.aim && t >= m.pickT) {
+      if (field && t <= event) g.rotation.y = facingRun;
+      if (at && (!field || !Number.isFinite(event) || m.takeT !== undefined) && Math.hypot(at.x - g.position.x, at.z - g.position.z) > 0.3) g.rotation.y = Math.atan2(at.x - g.position.x, at.z - g.position.z);
+      if (m.aim && t >= m.pickT) {
         const turn = Math.atan2(m.aim.x - g.position.x, m.aim.z - g.position.z) - heading;
-        g.rotation.y = heading + Math.atan2(Math.sin(turn), Math.cos(turn)) * ease((t - m.pickT) / (m.throwT - m.pickT - 0.08));
+        const planted = m.dive && m.throwT-m.pickT>1 ? m.dive.up+.35 : m.throwT-.08;
+        g.rotation.y = heading + Math.atan2(Math.sin(turn), Math.cos(turn)) * ease((t-m.pickT)/(planted-m.pickT));
       }
-      const ct = m.catchT ?? m.takeT, catching = ct !== undefined && t > ct - 0.7 && t < ct + (m.takeT !== undefined ? 0.15 : 0.5);
+      if (m.takeT !== undefined && m.target) {
+        const yaw = Math.atan2(m.target.x-g.position.x,m.target.z-g.position.z);
+        const delta = yaw-heading;
+        g.rotation.y = heading+Math.atan2(Math.sin(delta),Math.cos(delta))*ease(1+(t-m.takeT)/0.38);
+      }
+      const catching = m.takeT !== undefined && !m.target && t > m.takeT - 0.7 && t < m.takeT + 0.15;
       const reach = catching && look.distanceTo(g.position.clone().setY(1.3)) < 1.6;
-      B3BODY.stand(f, {crouch: bat ? 0.05 : catching ? 0.08 : 0.25, hands: bat ? undefined : catching ? 'up' : 'ready', look,
+      const load = field ? Math.sin(Math.PI*pivot) : 0;
+      // a catcher round the bat stays down until he has it, then comes up with it
+      if (m.low) B3BODY.stand(f, {crouch: lerp(lerp(0.62, 0.36, clamp((m.target.y - 0.5) / 0.7, 0, 1)), 0.1, ease((t - m.catchT - 0.1) / 0.5)), hands: 'keeper', look});
+      else B3BODY.stand(f, {crouch: bat ? 0.05 : catching ? 0.08 : 0.25 + 0.22*load,
+        spread: m.both && t > m.pickT - 0.35 ? lerp(0.175, 0.27, ease((t - m.pickT + 0.35) / 0.3)) : undefined,
+        roll:-0.15*Math.sin(turn/2)*load, hands: bat ? undefined : catching ? 'up' : 'ready', look,
         ...(reach ? {handL: look.clone().add(new T.Vector3(0.06, 0, 0)), handR: look.clone().add(new T.Vector3(-0.06, 0, 0))} : {})});
-    }
-    // a ground ball: he gets down to it, the throwing hand to the ball, and has it in that hand until he throws
-    if (m.pickT !== undefined && !m.dive) {
-      const u = t - m.pickT;
-      if (m.pickLow && u > -0.3 && u < 0.25) {
-        const phase = clamp(1 - Math.abs(u + 0.02) / 0.28, 0, 1);
-        const k = phase * phase * (3 - 2 * phase), b = S.ballM.position;
-        B3BODY.stand(f, {crouch: 0.25 + 0.81 * k, lean: 0.25 + 1.23 * k, spread: 0.26, look: b, hands: 'ready',
-          ...(k > 0.2 ? {handR: b.clone().setY(Math.max(0.045, b.y))} : {})});
-      }
     }
     if (weight > 0) {
       const facing = g.rotation.y;
       if (weight < 1) m.readyPose = B3BODY.grab(f, m.readyPose);
-      g.rotation.y = heading;
-      if (B3BODY.fieldRun(f, elapsed, s, left, !m.dive)) {
+      g.rotation.y = facingRun;
+      const bank = Math.sin(turn/2) * (1 - ease(elapsed/0.45));
+      if (B3BODY.fieldRun(f, elapsed, s, left, !m.dive, L < 7, bank)) {
         if (weight < 1) B3BODY.blend(f, m.readyPose, weight);
       } else {
         g.rotation.y = facing;
         if (f.moving) B3BODY.gait(f, dt, v, {look});
       }
     }
+    if (field && pivot < 1 && Math.abs(turn) > 0.1 && t < event - 0.35)
+      B3BODY.fieldPlant(f,m.from,m.yaw0,Math.sign(turn),1-ease(elapsed/0.18));
+    if (m.pickT !== undefined && !m.dive) groundGather(m,t-m.pickT,ease);
+    if (m.catchT !== undefined && !m.dive) receive(m,t-m.catchT,ease);
+    if (m.pickT !== undefined || m.catchT !== undefined) {
+      const u = t - event, close = ease((u+0.035)/0.12);
+      const open = 0.5 - 0.39*ease((u+0.36)/0.25);
+      const hold = 1 - ease((t-(m.throwT ?? Infinity)+0.045)/0.11);
+      for (const side of ['L','R']) {
+        const primary = side === (m.single || 'R');
+        const support = !m.single && (m.catchT !== undefined || m.barrier || m.both);
+        const curl = primary ? lerp(0.36,0.81,hold) : support ? 0.64 : 0.35;
+        B3BODY.grip(f,lerp(open,curl,close),lerp(open,curl*0.9,close),side);
+      }
+      f.fieldGrip=true;
+    }
     // (and the keeper or bowler who takes the throw has it from then on)
-    m.holding = (m.pickT !== undefined && t >= m.pickT && t < (m.throwT ?? -1)) || (m.takeT !== undefined && t >= m.takeT);
-    if (m.throwT !== undefined && t > m.throwT - 0.3 && t < m.throwT + 0.45) B3BODY.throwArm(f, t - m.throwT, 'R');
+    m.holding = (m.pickT !== undefined && t >= m.pickT && t < (m.throwT ?? Infinity)) || (m.takeT !== undefined && t >= m.takeT);
+    if (m.throwT !== undefined && m.aim) {
+      const k = t-m.throwT, distance = m.to.distanceTo(m.aim);
+      const lead = Math.min(distance >= 27 ? 0.52 : 0.37,m.throwT-m.pickT-0.035);
+      const w = ease((k+lead)/(lead*0.77))*(1-ease((k-0.28)/0.31));
+      if (w > 0) {
+        // Opposing shoulder quaternions can flip during a turn. Blend the
+        // occupied palm in world space, preserving the sampled release.
+        const hand = w < 1 && k < 0 ? f.hR.getWorldPosition(new T.Vector3()) : null;
+        if (w < 1) m.beforeThrow = B3BODY.grab(f,m.beforeThrow);
+        B3BODY.fieldThrow(f,distance,k,lead);
+        if (hand) hand.lerp(f.hR.getWorldPosition(new T.Vector3()),w);
+        if (w < 1) B3BODY.blend(f,m.beforeThrow,w);
+        if (hand) {
+          const pole = f.elR.getWorldPosition(new T.Vector3()).sub(f.shR.getWorldPosition(new T.Vector3()));
+          B3BODY.ik2(f.shR,f.elR,hand,pole,B3BODY.L.upper,B3BODY.L.fore);
+        }
+      }
+    }
+    if (f === S.figs.keep && m.takeT !== undefined && t <= m.takeT-.23)
+      B3BODY.keeperHands(f,0,0,0);
+    if (m.takeT !== undefined && m.target) {
+      const u = t-m.takeT, w = ease((u+0.23)/0.22);
+      if (w) {
+        const point = m.target.clone().lerp(g.localToWorld(new T.Vector3(0,1.05,0.34)),ease(u/0.23));
+        const close = ease((u+.055)/.14);
+        gloves(f,point,close,w);
+        if (f === S.figs.keep) B3BODY.keeperHands(f,w,close,point.y);
+      }
+    }
     if (m.dive && t >= m.dive.t) {
-      // laid out towards the ball in 0.22 s; then, with the motion capture, he gets up off his front as a real
-      // player does (CMU's face-down get-up, sped up to the time he has: from landing to dive.up + 0.35 s), his
-      // pelvis where the dive put it; without it the figure is tipped back up. He lands from the dive into the
-      // get-up's first pose over LAND s (the pose he landed in, kept at the last frame of the dive, blended into
-      // it: b3body.js blend), lying there for HOLD s before he pushes up, so the switch is not a jump
-      const LAND = 0.2, HOLD = 0.15;
-      const gather = m.catchT ?? m.pickT ?? m.dive.t + 0.22;
-      const tl = gather + (m.catchT !== undefined ? 0.19 : 0.025), te = m.dive.up + 0.35;
+      // Reconstruct the prone pose at the exact landing time, even when
+      // replay skips over the contact frame. Ease onto the recorded get-up.
+      const fullRise = m.pickT !== undefined && m.throwT-m.pickT>1;
+      const LAND = 0.24, HOLD = fullRise ? .15 : m.pickT !== undefined ? 0.085 : 0.14;
+      const gather = m.catchT ?? m.pickT ?? m.dive.by ?? m.dive.t + 0.22;     // (by: a dive in vain, as the ball goes past)
+      const tl = gather + (m.catchT !== undefined ? 0.26 : 0.055), te = m.dive.up + 0.35;
       const mocap = B3BODY.hasMove('getup') && te - tl > 0.3 + HOLD;
       const down = ease((t - m.dive.t) / Math.max(0.01, gather - m.dive.t));
       const up = ease((t - m.dive.up) / 0.35), k3 = down * (1 - up);
       g.rotation.order = 'YXZ';
-      if (mocap && t >= tl && t < te) {
-        // Give the throwing arm its wind-up as the get-up finishes.
-        const wind = ease((t - te + 0.23) / 0.23);
-        if (wind > 0) m.wind = B3BODY.grab(f, m.wind);
-        g.position.copy(m.to).add(new T.Vector3(Math.sin(heading), 0, Math.cos(heading)).multiplyScalar(0.93));
-        g.rotation.set(0, heading, 0);
-        B3BODY.play(f, 'getup', Math.max(0, t - tl - HOLD) / (te - tl - HOLD) * B3BODY.moveTime('getup'));
-        if (m.lay) { const k = clamp((t - tl) / LAND, 0, 1); B3BODY.blend(f, m.lay, k * k * (3 - 2 * k)); }
-        if (wind > 0) B3BODY.blend(f, m.wind, 1 - wind);
-      } else if (!mocap || t < tl) {
+      const airborne = (fall,k3) => {
         // Intercept a high chance in the air, then land. A ground stop
         // reaches along the turf. Keep both hands free to meet the ball.
-        const high = m.catchT !== undefined, fall = ease((t - gather) / (tl - gather));
+        const high = m.catchT !== undefined;
         const target = m.target || look;
         // g is the ankle-plane pivot. With a horizontal body the pelvis
         // and face still need their thickness above the ground.
@@ -2893,51 +4435,232 @@ const BAT3D = (() => {
         const pitch = high ? lerp(0.99, Math.PI / 2, fall) : Math.PI / 2;
         g.rotation.set(k3 * pitch, heading, 0);
         g.position.y = k3 * lift + 0.1 * Math.sin(Math.PI * down) * (1 - up);
-        B3BODY.stand(f, {hands: 'up', look, lean: 0.03, spread: 0.1});
+        B3BODY.stand(f, {hands: 'up', look:target, lean: 0.03, spread: 0.12});
+        f.kneeL.rotateX(0.48*k3);
+        f.kneeR.rotateX(0.18*k3);
         if (m.catchT !== undefined || m.pickT !== undefined) {
-          const w = high ? k3 * (1 - fall) : k3, L = B3BODY.L;
+          const w = k3, L = B3BODY.L;
           for (const side of ['L', 'R']) {
             const sign = side === 'L' ? 1 : -1;
-            const spread = high ? 0.055 * sign : side === 'R' ? 0 : 0.11;
+            const spread = high ? (m.single ? (side === m.single ? 0 : 0.34*sign) : 0.045 * sign) : side === 'R' ? 0 : 0.11;
             const aim = target.clone().add(new T.Vector3(spread, 0, 0).applyQuaternion(g.quaternion));
+            if (high && fall) {
+              // Absorb the catch alongside the shoulder as the chest lands.
+              const carry = g.localToWorld(new T.Vector3(0.23*sign,1.65,-0.04));
+              aim.lerp(carry,fall);
+            }
             const hand = f['h' + side].getWorldPosition(new T.Vector3()).lerp(aim, w);
             B3BODY.ik2(f['sh' + side], f['el' + side], hand,
               new T.Vector3(sign, -0.6, 0).applyQuaternion(g.quaternion), L.upper, L.fore);
           }
         }
-        if (mocap) m.lay = B3BODY.grab(f, m.lay);
-      } else { g.rotation.x = 0; g.position.y = 0; }
+      };
+      if (mocap && t >= tl && t < te) {
+        // Give the throwing arm its wind-up as the get-up finishes.
+        const duration = fullRise ? .42 : m.pickT !== undefined ? .30 : .27;
+        const wind = ease((t-te+duration)/duration);
+        const steps = wind > 0 ? ['L','R'].map(side=>({
+          side, foot:f['ankle'+side].getWorldPosition(new T.Vector3()),
+          knee:f['knee'+side].getWorldPosition(new T.Vector3()),
+          rot:f['ankle'+side].getWorldQuaternion(new T.Quaternion())
+        })) : null;
+        if (wind > 0) m.wind = B3BODY.grab(f, m.wind);
+        const windingHand = wind > 0 && m.pickT !== undefined ? f.hR.getWorldPosition(new T.Vector3()) : null;
+        if (t < tl + LAND) {
+          g.position.copy(m.to);
+          airborne(1,1);
+          m.lay = B3BODY.grab(f,m.lay);
+        }
+        g.position.copy(m.to).add(new T.Vector3(Math.sin(heading), 0, Math.cos(heading)).multiplyScalar(0.93));
+        g.rotation.set(0, heading, 0);
+        B3BODY.play(f, 'getup', Math.max(0, t - tl - HOLD) / (te - tl - HOLD) * B3BODY.moveTime('getup'));
+        if (t < tl + LAND) { const k = clamp((t - tl) / LAND, 0, 1); B3BODY.blend(f, m.lay, k * k * (3 - 2 * k)); }
+        if (windingHand) windingHand.lerp(f.hR.getWorldPosition(new T.Vector3()),1-wind);
+        // Keep the feet on continuous paths even on a 180 degree turn.
+        // Blending the two hip rotations alone can flip a shin in one frame.
+        if (steps) {
+          for (const step of steps) {
+            const ankle=f['ankle'+step.side];
+            step.foot.lerp(ankle.getWorldPosition(new T.Vector3()),1-wind);
+            step.knee.lerp(f['knee'+step.side].getWorldPosition(new T.Vector3()),1-wind);
+            step.rot.slerp(ankle.getWorldQuaternion(new T.Quaternion()),1-wind);
+          }
+          B3BODY.blend(f,m.wind,1-wind);
+          for (const {side,foot,knee,rot} of steps) {
+            const hip=f['hip'+side], mid=f['knee'+side];
+            const pole=knee.sub(hip.getWorldPosition(new T.Vector3()).lerp(foot,.5));
+            const toward = m.aim ? Math.atan2(m.aim.x-m.to.x,m.aim.z-m.to.z) : heading;
+            const angle = Math.atan2(Math.sin(toward-heading),Math.cos(toward-heading));
+            const bend = heading + angle*wind;
+            pole.addScaledVector(new T.Vector3(Math.sin(bend),.16,Math.cos(bend)),
+              .28*Math.sin(Math.PI*wind)*Math.abs(Math.sin(angle/2)));
+            B3BODY.ik2(hip,mid,foot,pole,B3BODY.L.thigh,B3BODY.L.shin);
+            f['ankle'+side].quaternion.copy(mid.getWorldQuaternion(new T.Quaternion()).invert().multiply(rot));
+          }
+        }
+        // The prone clip starts below the padded player's ground plane.
+        // Lift the root by the lowest support joint's deficit before bracing.
+        const height = joint => joint.getWorldPosition(new T.Vector3()).y/g.scale.y;
+        const lift = Math.max(0,.15-height(f.pelvis),.052-Math.min(height(f.kneeL),height(f.kneeR)),
+          .065-Math.min(height(f.ankleL),height(f.ankleR)));
+        f.pelvis.position.y += lift*ease((t-tl)/.085)*(1-wind);
+        // The source actor pushes up on both palms. Keep the occupied
+        // hand clear of the turf and let the free arm support the rise.
+        if (m.catchT !== undefined || m.pickT !== undefined) {
+          const side = m.single || 'R', sign = side === 'L' ? 1 : -1;
+          const elbowPole = (arm,goal,bias) => {
+            const mid=f['sh'+arm].getWorldPosition(new T.Vector3()).lerp(goal,.5);
+            const pole=f['el'+arm].getWorldPosition(new T.Vector3()).sub(mid);
+            const brace = new T.Vector3(bias,.35,-.5).applyQuaternion(g.quaternion);
+            const release = arm===side ? ease((wind-.32)/.68) : ease((t-tl-.21)/.19);
+            return pole.lerp(brace,.55*ease((t-tl)/.12)*(1-release));
+          };
+          const free = side==='L'?'R':'L';
+          const support=f['h'+free].getWorldPosition(new T.Vector3());
+          const push=ease((t-tl)/.095)*(1-wind);
+          const bracePoint=g.localToWorld(new T.Vector3(-sign*.31,.052,.32));
+          support.lerp(bracePoint,push*ease((.42-support.y)/.32));
+          support.y=Math.max(.04,support.y);
+          B3BODY.ik2(f['sh'+free],f['el'+free],support,
+            elbowPole(free,support,-sign),B3BODY.L.upper,B3BODY.L.fore);
+          const hand = windingHand || f['h'+side].getWorldPosition(new T.Vector3());
+          const brace = ease((0.42-hand.y)/0.32) * ease((t-tl)/0.19);
+          hand.y = Math.max(hand.y,0.04 + 0.065*brace);
+          hand.addScaledVector(new T.Vector3(0.06*sign,0,0.26).applyQuaternion(g.quaternion),brace);
+          B3BODY.ik2(f['sh'+side],f['el'+side],hand,
+            elbowPole(side,hand,sign),B3BODY.L.upper,B3BODY.L.fore);
+        }
+      } else if (!mocap || t < tl) {
+        if (down < 1) m.launch = B3BODY.grab(f,m.launch);
+        airborne(ease((t-gather)/(tl-gather)),k3);
+        if (down < 1) B3BODY.blend(f,m.launch,ease(down/0.52));
+      }
     }
   }
-  /* a batter turning for another run: over the last REACH s he gets low and reaches the bat out for the crease,
-     still running (the run's own timing, so when the run is made does not change); then in the turn's time he
-     grounds the bat over the line and pivots round, crouched, to face the side the ball went (to see it), and is
-     facing back down the pitch as the next run starts. The bat stays on the ground while he is not running
-     (batPose, placeNsBat). */
-  const REACH = 0.15;
-  function turnAt(m, f, t, dt, v, look) {
-    const g = f.g, hk = S.d.hand > 0 ? 'R' : 'L', side = hk === 'L' ? 1 : -1, L = B3BODY.L;
-    const head = Math.atan2(m.to.x - m.from.x, m.to.z - m.from.z);
-    if (m.turn.sign === undefined) {                    // towards the ball: its side of him as he arrives
-      const lat = (look.x - g.position.x) * Math.cos(head) - (look.z - g.position.z) * Math.sin(head);
-      m.turn.sign = lat >= 0 ? 1 : -1;
+  // The match owns the leg time. The incoming and outgoing legs sample
+  // one continuous pivot, including when a replay skips the actual turn.
+  function runLeg(m, elapsed, length, distance, speed, look) {
+    const f=m.f, g=f.g, striker=f===S.figs.bat, hand=runnerHand(f);
+    const side=hand>0?'R':'L', sign=-hand, L=B3BODY.L;
+    const ease=x=>{x=clamp(x,0,1);return x*x*(3-2*x);};
+    const heading=Math.atan2(m.to.x-m.from.x,m.to.z-m.from.z);
+    const time=m.duration ??= BP.runTime(length,m.prof);
+    const left=time-elapsed, pivot=m.returning && elapsed<.48 ? m.returning : m.turn;
+    const outgoing=pivot && pivot===m.returning;
+    const atTurn=pivot ? S.postT-pivot.t : Infinity;
+    const launch=m.returning ? 1 : ease(elapsed/.32);
+    if (!m.returning && !m.launch) {
+      m.launch=B3BODY.grab(f);
+      m.launchYaw=g.rotation.y;
+      m.facingPose={p:m.launch.p,q:{}};
+      const bat=striker?S.bat:S.nsBat;
+      m.blade=new T.Vector3(0,-1,0).applyQuaternion(bat.quaternion);
     }
-    f.moving = false;
-    if (t < m.turn.t) {
-      const w = (t - (m.turn.t - REACH)) / REACH;
-      g.rotation.y = head;
-      B3BODY.gait(f, dt, Math.max(v, 3), {look, carry: hk, lean: 0.45 * w});
-      const hand = g.localToWorld(new T.Vector3(side * 0.26, lerp(0.8, 0.5, w), lerp(0.2, 0.62, w)));
-      B3BODY.ik2(f['sh' + hk], f['el' + hk], hand, new T.Vector3(side * 0.5, -0.2, -1).applyQuaternion(g.quaternion), L.upper, L.fore);
-      g.updateMatrixWorld(true);
-      return;
+    const dive=m.runOut!==undefined && length-BP.runDist(m.runOut-m.t0,m.prof)<3.5;
+    const breakTime=dive ? S.postT-m.runOut : -Infinity;
+    const slide=ease((breakTime+.34)/.48);
+    const plant=ease((.41-left)/.39);
+    let yaw=heading, reach=plant, depth=plant, path=distance;
+    if (launch<1) {
+      const delta=m.launchYaw-heading;
+      yaw+=Math.atan2(Math.sin(delta),Math.cos(delta))*(1-launch);
     }
-    const u = clamp((t - m.turn.t) / m.turn.d, 0, 1), s = u * u * (3 - 2 * u);
-    g.rotation.y = head + m.turn.sign * Math.PI * s;
+    if (pivot && atTurn>-.44) {
+      const incoming=outgoing?heading+Math.PI:heading;
+      const turn=ease((atTurn+.13)/(pivot.d+.45));
+      yaw=incoming+(pivot.sign??sign)*Math.PI*turn;
+      reach=ease((atTurn+.41)/.39)*(1-ease((atTurn-.04)/.34));
+      depth=ease((atTurn+.41)/.41)*(1-ease((atTurn-pivot.d)/.40));
+      // Decelerate in the last strides instead of stopping at full speed.
+      // Both legs meet just short of the crease with the blade extended.
+      if (outgoing) path+=.44*(1-ease(elapsed/.48));
+      else path-=.44*clamp(1-left/.20,0,1)**2;
+    } else if (!m.turn && !dive) {
+      const coast=clamp(-left,0,.36);
+      path+=m.prof.vmax*(coast-coast*coast/.72)*.53;
+      if(left>0)path-=.27*clamp(1-left/.18,0,1)**2;
+      else path-=.27;
+      depth*=1-ease((-left-.04)/.46);
+    }
+    if (dive) {
+      // Keep the bat short of the line when the bails come off. Friction
+      // then carries the chest and the outstretched bat past the wicket.
+      const line=m.to.z< -10 ? -BP.PITCH_LEN+BP.CREASE : -BP.CREASE;
+      const limit=Math.abs(line-m.from.z)-1.98;
+      const atBreak=Math.min(limit,BP.runDist(m.runOut-m.t0,m.prof));
+      const u=clamp(breakTime,0,.57);
+      path=breakTime<0 ? path-(BP.runDist(m.runOut-m.t0,m.prof)-atBreak)*ease((breakTime+.55)/.55)
+        : atBreak+5.1*u*(1-u/1.14);
+      reach=Math.max(reach,ease((breakTime+.39)/.33));
+    }
+    g.position.lerpVectors(m.from,m.to,path/length);g.position.y=0;
+    g.rotation.set(0,yaw,0);
+    f.moving=left>-.35 && breakTime<.56;
+    const brake=outgoing?0:ease((.59-left)/.34);
+    if (!B3BODY.fieldRun(f,elapsed,distance,left,false,false,0,true)) {
+      f.ph=.8*elapsed+.185*distance;
+      B3BODY.gait(f,0,speed,{look});
+    }
+    if(brake && B3BODY.hasMove('fieldBrake')){
+      f.approachRun=B3BODY.grab(f,f.approachRun);
+      const t=clamp(.61-left,0,1.15);
+      B3BODY.play(f,'fieldBrake',t,null,B3BODY.moveRoot('fieldBrake',t));
+      B3BODY.blend(f,f.approachRun,brake);
+    }
+    const settle=m.turn||outgoing?depth:dive?0:ease((.28-left)/.42);
+    if(settle>0){
+      f.stride=B3BODY.grab(f,f.stride);
+      B3BODY.stand(f,{crouch:.08+.52*depth,lean:.09+.63*depth,
+        stagger:.21*sign*depth,spread:.16+.06*depth,twist:-sign*.19*depth,look});
+      B3BODY.blend(f,f.stride,settle);
+    }
+    if(slide>0){
+      f.stride=B3BODY.grab(f,f.stride);
+      // A chest slide. Keep the trailing ankles raised and brace on
+      // the free hand, leaving the carrying arm free to extend.
+      const brace=g.localToWorld(new T.Vector3(-sign*.32,.09,.67));
+      B3BODY.solve(f,{hip:new T.Vector3(0,.22,0),lean:1.48,look,
+        footL:new T.Vector3(.19,.18,-.82),footR:new T.Vector3(-.19,.25,-.81),
+        [hand>0?'handL':'handR']:brace});
+      B3BODY.blend(f,f.stride,slide);
+    }
+    // A quick glance to the partner on setting off and before coming back.
+    const glance=ease(elapsed/.13)*(1-ease((elapsed-.22)/.32));
+    const partner=striker?S.figs.ns:S.figs.bat;
+    const towards=partner ? Math.sign((partner.g.position.x-g.position.x)*Math.cos(heading)) : sign*(striker?1:-1);
+    f.head.rotateY(towards*.42*glance);
+    f.head.rotateX(-.14*glance);
+    // The free arm gives a short forward acknowledgement as the pair
+    // sets off. Its swing resumes once the glance has passed.
+    const signal=partner?glance*(1-depth)*.48:0;
+    if(signal>0){
+      const free=hand>0?'L':'R';
+      const shoulder=f['sh'+free],elbow=f['el'+free];
+      const armPose=shoulder.quaternion.clone(),elbowPose=elbow.quaternion.clone();
+      const target=g.localToWorld(new T.Vector3(-sign*.38,1.16,.42));
+      B3BODY.ik2(shoulder,elbow,target,
+        new T.Vector3(-sign*.7,-.2,-1).applyQuaternion(g.quaternion),L.upper,L.fore);
+      shoulder.quaternion.slerp(armPose,1-signal);
+      elbow.quaternion.slerp(elbowPose,1-signal);
+    }
+    const swing=Math.sin(distance*2*Math.PI/3.45)*(1-depth);
+    const hold=new T.Vector3(sign*(.35+.05*reach),.94+.065*swing,.18+.18*swing);
+    hold.lerp(new T.Vector3(sign*.33,.43,.72),reach);
+    if(dive)hold.lerp(new T.Vector3(sign*.29,.09,1.02),slide);
+    B3BODY.ik2(f['sh'+side],f['el'+side],g.localToWorld(hold),
+      new T.Vector3(sign*.7,-.22,-1).applyQuaternion(g.quaternion),L.upper,L.fore);
     g.updateMatrixWorld(true);
-    // the bat hand stays down on the crease he reached for while he turns about it
-    if (!m.turn.at) m.turn.at = g.localToWorld(new T.Vector3(side * 0.26, 0.5, 0.62));
-    B3BODY.stand(f, {crouch: lerp(0.5, 0.2, s), lean: lerp(0.6, 0.15, s), spread: 0.24, look, ['hand' + hk]: m.turn.at.clone().lerp(g.localToWorld(new T.Vector3(side * 0.2, 0.75, 0.25)), s)});
+    if(launch<1) {
+      // Turn the stored shot with the runner before interpolating limbs.
+      // Otherwise a nearly half-turn can change the shortest quaternion
+      // path from one frame to the next, flipping both knees.
+      const turn=new T.Quaternion().setFromAxisAngle(new T.Vector3(0,1,0),yaw-m.launchYaw);
+      for(const key in m.launch.q)
+        (m.facingPose.q[key]??=new T.Quaternion()).multiplyQuaternions(turn,m.launch.q[key]);
+      B3BODY.blend(f,m.facingPose,launch);
+    }
+    f.running={reach,launch,blade:m.blade,swing};
+    if(striker)S.batRun=true;
   }
   /* the umpire's signal once the word is up: the finger raised for an out he gives (not for bowled or hit
      wicket, which need none), both arms up for a six, an arm waved across his body for a four, both arms out for a
@@ -2983,6 +4706,8 @@ const BAT3D = (() => {
     const F = S.figs, who = [F.bowl, F.keep];
     for (const m of P.moves) if (m.catchT !== undefined && S.postT > m.catchT + 0.1 &&
       (!m.dive || S.postT >= m.dive.up + 0.35)) who.push(m.f);
+    const catcher = P.moves.find(m => m.catchT !== undefined);
+    if (catcher) P.holder=catcher.f;
     const bounce = S.reduced ? 0 : 0.12 * Math.abs(Math.sin(2 * Math.PI * 1.5 * t)) * Math.max(0, 1 - t / 2.2);
     // the one with the ball in his hands (a catch) takes it up with him
     if (!P.holder) {
@@ -2990,7 +4715,13 @@ const BAT3D = (() => {
       P.holder = who.find(f => f && f.hR.getWorldPosition(new T.Vector3()).distanceTo(b) < 0.45) || null;
     }
     for (const f of new Set(who)) {
-      if (!f || f.moving) continue;
+      if (!f || f.moving || (P.gloves && f === F.keep)) continue;
+      if (catcher && f === catcher.f) {
+        const start = catcher.dive ? catcher.dive.up + 0.35 : catcher.catchT + 0.34;
+        const w = clamp((S.postT-start)/0.45,0,1);
+        if (w) easeIn(f,w*w*(3-2*w),()=>B3BODY.stand(f,{hands:'cheer',crouch:0.06+bounce,look:F.bat.g.position}));
+        continue;
+      }
       const k = Math.min(1, t / 0.25);
       easeIn(f, Math.min(1, t / 0.3), () => B3BODY.stand(f, {hands: k > 0.5 ? 'cheer' : 'up', crouch: 0.04 + bounce, lean: -0.06, spread: 0.16, look: F.bat.g.position.clone().setY(1.4)}));
     }
@@ -3002,7 +4733,8 @@ const BAT3D = (() => {
       const u = t - 0.2 - dd / 40;
       B3BODY.stand(f, {hands: u > 0.3 ? 'cheer' : 'up', crouch: 0.04 + 0.6 * bounce, lean: -0.04, spread: 0.16, look: F.bat.g.position.clone().setY(1.4)});
     }
-    if (P.holder) { const h = P.holder.hR.getWorldPosition(new T.Vector3()); placeBall([h.x, h.y + 0.04, h.z]); }
+    if (catcher || P.gloves) ballInHand(P);
+    else if (P.holder) { const h = P.holder.hR.getWorldPosition(new T.Vector3()); placeBall([h.x, h.y + 0.04, h.z]); }
     // the batter who is out drops his head: what he looks at sinks to the turf a step in front of him (not on a
     // run out, which may be the other one)
     if (!/RUN OUT/.test(P.label)) {
@@ -3028,19 +4760,24 @@ const BAT3D = (() => {
      ball in people(), and he rises with it); one he cannot reach stays where it stopped. Before people(). */
   function keeperGather(P) {
     const kl = P.path && P.still && P.path.length ? keepLine() : null, L = kl && P.path[P.path.length - 1];
-    if (!L || Math.abs(L.p[0] - kl.x) > 0.6 || Math.abs(L.p[2] - S.keeper.z) > 0.6) return;
-    const k = clamp((S.postT - L.t) / 0.35, 0, 1), e = k * k * (3 - 2 * k);
-    const held = [L.p[0], lerp(L.p[1], Math.max(L.p[1], 0.75), e), L.p[2] + 0.12 * e];
+    if (!L || Math.abs(L.p[2]-S.keeper.z)>0.6) return;
+    const across = Math.abs(L.p[0]-kl.x);
+    if (!P.keeperEdge && P.breakT === undefined && across > 1.65) return;
+    P.gloves ||= {p:L.p,t:L.t,start:kl.x,travel:Math.max(0.06,Math.min(L.t,0.44)),
+      dive:across>0.97 && !S.d.spin && L.t>0.26};
+    if (P.tossT !== undefined && S.postT <= L.t+1) delete P.tossT;
+    const held = [L.p[0], Math.max(L.p[1],0.78)+0.295, L.p[2]-0.122];
     // a second later he lobs it to the nearest close fielder (not at a wicket or an appeal), who keeps it in hand
-    const tt = S.postT - L.t - 1.0, to = tt > 0 && !P.wk && P.appealT === undefined ? tossTo(held) : null;
-    if (to) {
+    const tt = S.postT - L.t - 1.0;
+    const to = !P.wk && P.appealT === undefined && !P.gloves.dive ? tossTo(held) : null;
+    P.lob = !!to;
+    if (to && tt > 0) {
       P.tossT = S.postT - tt;                               // the keeper's hands let it go (people: near)
       const hp = to.hR.getWorldPosition(new T.Vector3()), u = Math.min(1, tt / 0.7);
       if (u < 1) placeBall([lerp(held[0], hp.x, u), lerp(held[1], hp.y, u) + 4 * 1.2 * u * (1 - u), lerp(held[2], hp.z, u)]);
       else placeBall([hp.x, hp.y, hp.z]);
       return;
     }
-    if (k > 0) placeBall(held);
   }
   /* who the keeper tosses the ball to: the nearest slip, gully, point or short leg within 20 m (cached per ball) */
   function tossTo(from) {
@@ -3055,22 +4792,47 @@ const BAT3D = (() => {
   }
   /* the ball in the hand of whoever has it (a fielder who picked it up, the one who took the throw). After move(). */
   function ballInHand(P) {
+    // Fade the flight visibility enlargement out before contact. A full
+    // sized marker inside a regulation grip would force the fingers apart.
+    let contact=0;
+    const holdSize=(take,release=Infinity)=>{
+      if (take===undefined) return;
+      const w=clamp(1+Math.min(S.postT-take,release-S.postT)/.16,0,1);
+      contact=Math.max(contact,w*w*(3-2*w));
+    };
+    if(P.gloves)holdSize(P.gloves.t,P.snapThrow?.release ?? (P.lob ? P.gloves.t+1 : Infinity));
+    if (P.snapThrow && S.postT >= P.snapThrow.release) {
+      const {from,release,tt} = P.snapThrow;
+      const u = clamp((S.postT-release)/tt,0,1);
+      const p = from.clone().lerp(new T.Vector3(0,0.54,0),u);
+      p.y += 4.905*tt*tt*u*(1-u);
+      placeBall(p.toArray());
+    } else if (P.gloves && S.postT >= P.gloves.t && P.tossT === undefined)
+      placeBall(pocket(S.figs.keep).toArray());
     for (const m of P.moves) {
+      holdSize(m.pickT ?? m.catchT ?? m.takeT,m.throwT);
       if (m.catchT !== undefined && S.postT >= m.catchT) {
-        const hp = m.f.hR.getWorldPosition(new T.Vector3()).lerp(m.f.hL.getWorldPosition(new T.Vector3()), 0.5);
+        const hp = m.f['h'+(m.single || 'R')].getWorldPosition(new T.Vector3());
+        if (!m.single) {
+          const u = clamp((S.postT-m.catchT)/(m.dive ? 0.08 : 0.25),0,1);
+          hp.lerp(m.f.hL.getWorldPosition(new T.Vector3()),0.5*(1-u*u*(3-2*u)));
+        }
         placeBall(hp.toArray());
-      } else if (m.holding) placeBall(m.f.hR.getWorldPosition(new T.Vector3()).toArray());
+      } else if (m.holding) placeBall((m.takeT !== undefined && m.target ? pocket(m.f) : m.f.hR.getWorldPosition(new T.Vector3())).toArray());
     }
+    if (S.ballM.scale && (P.gloves || P.moves.length))
+      S.ballM.scale.setScalar(lerp(1,1/1.9,contact));
   }
   // Sample the same ready stance and release pose used by move(), without
   // disturbing the live player. Preserve the already planned arrival time.
-  function throwOrigin(to, aim, scale) {
+  function throwOrigin(to, aim, scale, player) {
     const f = S.throwRig ||= B3BODY.rig();
     f.g.scale.copy(scale);
     f.g.position.copy(to);
     f.g.rotation.y = Math.atan2(aim.x - to.x, aim.z - to.z);
     B3BODY.stand(f, {crouch: 0.25, hands: 'ready'});
-    B3BODY.throwArm(f, 0);
+    f.shR.position.x = player?.shR.position.x ?? -B3BODY.L.shW;
+    B3BODY.fieldThrow(f,to.distanceTo(aim),0,0.35);
     return f.hR.getWorldPosition(new T.Vector3());
   }
   // Integrate constant angular velocity between impulses. Absolute flight time
@@ -3135,6 +4897,180 @@ const BAT3D = (() => {
     const q = new T.Quaternion().setFromUnitVectors(a, b);
     return a.clone().applyQuaternion(new T.Quaternion().slerp(q, w)).normalize();
   }
+  // The player's address is stable across balls. Only after release may
+  // the delivery influence the pickup. Never consult the eventual stroke here.
+  const pickupEase = x => { x=clamp(x,0,1); return x*x*(3-2*x); };
+  // Seconds relative to impact in each take, followed by the rate at
+  // which to leave the top of the lift. Clip selection is independent
+  // of the batter's preferred address.
+  const pickups = new Map([
+    ['cover',  [-.35, -.235, 1]],
+    ['fwdDef', [-.54, -.29, 1]],
+    ['pull',   [-.50, -.16, .82]],
+    ['cut',    [-.47, -.31, 1.25]],
+    ['straight',[-.46, -.24, 1.10]],
+    ['square', [-.50, -.32, 1.18]],
+    ['glance', [-.32, -.22, 1.05]],
+    ['hook',   [-.46, -.21, .90]]
+  ]);
+  // Roll around the shaft (radians) as the wrists release. The same
+  // source can produce very different faces on a glide and a reverse.
+  const wristRelease = {
+    cover:-.17, fwdDef:0, pull:-.54, cut:-.34,
+    straight:-.11, square:.20, glance:-.39, hook:-.62,
+    backDef:.04, onDrive:-.31, flick:-.63, glide:.40, punch:-.12,
+    sweep:-.48, slogSweep:-.67, loftDrive:.13, loftCover:.28, slog:-.58,
+    upper:.56, scoop:.63, ramp:.54, paddle:-.25, reverse:.72,
+    insideOut:.32, helicopter:-.88
+  };
+  const strokeTrack = key => B3CAPTURE[motionSource[key] || key];
+  const trainedStroke = sh => captures() && !!sh && !!strokeTrack(sh.stroke);
+  function followRoll(key,dt) {
+    const duration = key==='helicopter' ? .24 : key==='flick' ? .11 : .14;
+    return S.d.hand * wristRelease[key] * pickupEase(dt/duration) * (1-S.relax);
+  }
+  // Source for the early wrist track, tilt at release, lateral component
+  // and grip rise in metres. Use one profile per striker across deliveries.
+  const guards = [
+    ['cut', .70, .55, .13], ['fwdDef', 1.20, .44, .17],
+    ['pull', 1.43, .52, .19], ['cover', .87, .61, .15],
+    ['straight',1.09,.46,.17], ['square',.83,.63,.15],
+    ['glance',.78,.55,.14], ['hook',1.33,.51,.19]
+  ];
+  function addressStyle() {
+    const striker = S.q?.striker;
+    const key = striker?.id ?? striker?.name ?? '';
+    let hash = 0;
+    for (const ch of String(key)) hash = (hash*31 + ch.charCodeAt(0)) >>> 0;
+    return guards[hash % guards.length];
+  }
+  function pickupGuard(style,u) {
+    const [name,tilt,side,height]=style;
+    const clip=B3CAPTURE[name] || B3CAPTURE.cover;
+    const track=clip.guard;
+    const k=u*(track ? track.length-1 : 0), i=Math.floor(k);
+    const lift=track ? lerp(track[i],track[Math.ceil(k)],k-i) : 0;
+    // The recordings give wrist height, not an observable face angle
+    // through the pads. Keep a little clearance while tapping the pitch.
+    const rise=Math.max(.075*u,height*u+lift);
+    return {angle:tilt*u+lift*1.5, side, rise};
+  }
+  function address(lift) {
+    const style = addressStyle(), h = S.d.hand;
+    const u = clamp(lift / .4, 0, 1);
+    // The standard blade extends 0.754 m from the grip to the toe.
+    const start = rest().add(new T.Vector3(-.02*h,.754+.003-1,0));
+    const g = pickupGuard(style,u);
+    const d = new T.Vector3(Math.sin(g.angle)*h*g.side,-Math.cos(g.angle),
+      Math.sin(g.angle)*Math.sqrt(1-g.side*g.side));
+    const p = start.add(new T.Vector3(h*.034*u,g.rise,.065*u));
+    return {p,d,roll:h*.18*u};
+  }
+  function readBall(t) {
+    const d=S.d, h=d.hand, line=d.contact.p[0]*h, short=d.len==='short';
+    const wide=pickupEase((line-.19)/.23);
+    // Read the delivery before a swipe. A high short ball loads higher
+    // than a pull, and a leg-side line keeps the elbows closer to the body.
+    const key=short ? (wide>.5 ? 'cut' : d.contact.p[1]>1.16 ? 'hook' : 'pull')
+      : wide>.75 ? (d.contact.p[1]>.48 ? 'cut' : 'square')
+      : line<-.15 ? 'glance' : d.len==='full' || line<.06 ? 'fwdDef'
+      : line<.14 ? 'straight' : 'cover';
+    const clip=B3CAPTURE[key] || B3CAPTURE.cover;
+    const g=address(.4), until=d.tc-t;
+    const read=pickupEase((t-.065)/Math.max(.12,d.tc-.27));
+    // Use the visible part of the shaft track. A negative clock is time
+    // before impact. Don't rush through the lift on slower deliveries.
+    const across=key==='pull'||key==='hook'||key==='cut';
+    const [load,top,rate]=pickups.get(key);
+    const clock=lerp(load,top,read)+Math.max(0,.215-until)*rate;
+    const frame=captureFrame(clip,clock);
+    const pos=rest().add(new T.Vector3(h*clamp(.08+.38*(frame.grip.x*h-.2),.035,.23),
+      clamp(frame.grip.y-.91+(across ? .18 : .04),-.07,.32),clamp(.48*frame.grip.z+.09,-.36,.24)));
+    const dir=frame.d;
+    if (key==='pull' || key==='hook') {
+      // Keep the high backlift away from the grille.
+      dir.x=h*Math.max(dir.x*h,.43);
+      dir.normalize();
+      pos.y-=.085;
+      pos.z+=.08;
+    }
+    // The grip leads the blade into the downswing. An initial press
+    // commits to movement but carries no knowledge of the final swipe.
+    const press=S.ptrT==null?0:pickupEase((t-S.ptrT)/.11);
+    const drive=pickupEase((.19-until)/.17)*(.72+.28*press);
+    const target=new T.Vector3(...d.contact.p);
+    const plane=across ? new T.Vector3(h,.02,.24).normalize() :
+      new T.Vector3(.1*h,-.9,.44).normalize();
+    target.addScaledVector(plane,-.59);
+    target.y=clamp(target.y,.81,1.38);
+    // Keep the hands outside the front pad until the swing clears it.
+    target.x=h*Math.max(target.x*h,rest().x*h+.16);
+    pos.lerp(target,drive*(across ? .36 : .64));
+    const axis=captureTurn(dir,plane,drive*.60);
+    if (short) {
+      // Without a committed downswing leave space for the back-foot
+      // defence and ramps, which start from a raised lateral guard.
+      const side=clamp((line-.14)/.16,0,1);
+      const w=pickupEase((.34-until)/.245)*(1-.65*press);
+      axis.copy(captureTurn(axis,new T.Vector3(.76*h,.42,.49).normalize(),w));
+      pos.lerp(rest().add(new T.Vector3((-.1+.34*side)*h,.14,.25)),w);
+    }
+    if (d.spin && d.lineAtBat>.20) {
+      const w=pickupEase((.33-until)/.22)*(1-.2*press);
+      axis.copy(captureTurn(axis,new T.Vector3(.98*h,-.14,-.12).normalize(),w));
+    }
+    const roll=h*lerp(.18,across ? .48 : .36,read)*(1-drive);
+    const amount=.57*read*(1-drive);
+    return {p:g.p.lerp(pos,read),d:captureTurn(g.d,axis,read),roll,row:frame.row,amount};
+  }
+  function present(g) {
+    setBat(g.p,g.d,{advance:0,pad:0,release:0,...g});
+  }
+  function bladeRotation(dir,roll=0) {
+    const q=new T.Quaternion().setFromUnitVectors(new T.Vector3(0,-1,0),dir);
+    if(roll)q.multiply(new T.Quaternion().setFromAxisAngle(new T.Vector3(0,1,0),-roll));
+    return q;
+  }
+  function faceRoll(normal,dir) {
+    const local=normal.clone().applyQuaternion(bladeRotation(dir).invert());
+    return Math.atan2(local.x,-local.z);
+  }
+  function rampEntry(pre,hit,w) {
+    // Interpolate the whole blade. Turning the shaft and twist separately
+    // can spin the face past the ball on a short, high ramp.
+    const full=bladeRotation(pre.d,pre.roll).slerp(bladeRotation(hit.dir,hit.roll),w);
+    const dir=new T.Vector3(0,-1,0).applyQuaternion(full);
+    const twist=bladeRotation(dir).invert().multiply(full);
+    return {dir,bladeRoll:-2*Math.atan2(twist.y,twist.w)};
+  }
+  // Continue the movement already in progress when input arrives. Match
+  // the grip and the shaft to the computed collision, leaving timing and
+  // the physics result unchanged. Sample the contact-relative clip for
+  // curvature instead of stopping the bat while the shot is chosen.
+  function committedSwing(sh, t, hit, clip) {
+    const end=S.tcEff, start=Math.max(sh.t,end-.24);
+    if (t<start) { present(readBall(t)); return; }
+    const win=Math.max(.001,end-start), u=clamp((t-start)/win,0,1);
+    const a=readBall(start), b=readBall(start-.012);
+    const s=u*(.82+.18*u), bow=u*(1-u), h=S.d.hand;
+    const path=clip || strokeTrack(sh.stroke);
+    const frame=captureFrame(path,t-end);
+    const first=captureFrame(path,start-end), last=captureFrame(path,0);
+    const offset=frame.grip.clone().sub(first.grip.clone().lerp(last.grip,u)).clampLength(0,.12);
+    const delta=a.p.clone().sub(b.p).multiplyScalar(win/.012).clampLength(0,.45);
+    const p=a.p.clone().lerp(hit.at,s).addScaledVector(delta,bow*(1-u))
+      .addScaledVector(offset,1.4*bow);
+    const across=sh.stroke==='pull'||sh.stroke==='hook', cut=sh.stroke==='cut';
+    p.x+=h*(across ? .08 : .24)*bow;
+    const axis=captureTurn(a.d,hit.dir,s);
+    const entry=sh.stroke==='ramp' ? rampEntry(a,hit,u) : null;
+    const dir=entry?.dir ?? captureTurn(axis,frame.d,.56*bow);
+    const w=pickupEase(u);
+    const advance=!clip || across || (cut && !fwdOf(S.d)) ? 0 : w;
+    const pad=(sh.padFix ? h*sh.padFix.front.x : 0)+((cut || sh.stroke==='square') ? .32 : sh.stroke==='fwdDef' ? .18 : .155);
+    present({p,d:dir,roll:a.roll*(1-w),bladeRoll:entry?.bladeRoll,row:frame.row,amount:a.amount*(1-w),
+      advance,pad,across:across&&clip?w:0});
+  }
   function liftAt(lift) {
     if (captures()) {
       const u = clamp((lift - 0.4) / 0.6, 0, 1);
@@ -3154,19 +5090,8 @@ const BAT3D = (() => {
      (a downswing of about 0.15 s live, not 0.08). Not in a replay, which plays the whole stroke. */
   const PRE = [[0, 0.26, 1.0], [-0.85, 0.4, -0.1]];
   function preAt(t) {
+    if (captures() && (!S.rp || !S.shot || trainedStroke(S.shot))) return readBall(t);
     const g = liftAt(liftT(t)), tp = S.ptrT;
-    if (captures() && B3CAPTURE.pull && S.d && !S.rp && S.d.len === 'short') {
-      const k = clamp((t - S.d.tc + .32) / .23, 0, 1);
-      const u = k*k*(3-2*k);
-      g.d.copy(captureTurn(g.d, new T.Vector3(.76*S.d.hand,.42,.49).normalize(),u));
-      const wide = clamp((S.d.contact.p[0]*S.d.hand-.14)/.16,0,1);
-      g.p.lerp(rest().add(new T.Vector3((-.1+.34*wide)*S.d.hand,.14,.25)),u);
-    } else if (captures() && S.d && !S.rp && t > S.d.tc - 0.16) {
-      const u = clamp((t - S.d.tc + 0.16) / 0.16, 0, 1);
-      const load = captureFrame(B3CAPTURE.cover, -0.16 + 0.12 * u);
-      g.d.copy(load.d);
-      g.p.z -= 0.22 * u * u;
-    }
     if (captures() && S.d && S.d.spin && S.d.lineAtBat > .20) {
       const u=clamp((t-S.d.tc+.33)/.22,0,1);
       g.d.copy(captureTurn(g.d,new T.Vector3(.98*S.d.hand,-.14,-.12).normalize(),u*u*(3-2*u)));
@@ -3178,6 +5103,7 @@ const BAT3D = (() => {
     return {p: g.p.lerp(S.figs.bat.g.position.clone().setY(0).add(batL2W(PRE[0])), w), d: g.d.lerp(batL2W(PRE[1]).normalize(), w).normalize()};
   }
   function pose(lift) {
+    if (captures()) { present(address(lift)); return; }
     const l = liftAt(lift);
     setBat(l.p, l.d);
   }
@@ -3185,10 +5111,26 @@ const BAT3D = (() => {
     obj.position.copy(pos);
     obj.quaternion.setFromUnitVectors(new T.Vector3(0, -1, 0), dirv.clone().normalize());
   }
+  // Seconds from contact to the bottom glove opening, then time to let
+  // that arm swing down. Leave the helicopter two-handed through its loop.
+  const handRelease = {
+    cover:[.49,.52], straight:[.49,.52], square:[.46,.50], onDrive:[.49,.54],
+    loftDrive:[.42,.62], loftCover:[.42,.62], insideOut:[.43,.61],
+    pull:[.42,.57], hook:[.48,.60], cut:[.43,.49], upper:[.39,.52],
+    slog:[.42,.58], slogSweep:[.53,.56], helicopter:[.79,.59]
+  };
+  function freeHand() {
+    if ((S.st!=='post' && S.st!=='hold') || S.batRun || S.shot?.contact!=='middle') return 0;
+    const timing=handRelease[S.shot.stroke];
+    if (!timing || S.postT<=timing[0] || S.post?.moves?.some(m=>m.f===S.figs.bat)) return 0;
+    return pickupEase((S.postT-timing[0])/timing[1]);
+  }
   /* the batter relaxes once the stroke is over and he is not running: the bat comes down in front of him, toe to the
      turf, and he stands up out of his stride (S.relax, 0 to 1, set by batPose) */
   function setBat(pos, dirv, capture) {
     const feet = batFeet();
+    if (feet.up) { pos = pos.clone(); pos.y += 0.09 * feet.up; pos.z -= 0.11 * feet.up; }      // up out of a drive his hands go up with him
+    const free=freeHand();
     if (capture) {
       if (capture.rear) feet.backFoot.addScaledVector(capture.rear,capture.step);
       // Leave space for the blade just outside the front pad.
@@ -3210,24 +5152,40 @@ const BAT3D = (() => {
       // in front of where his feet are (from where he stood at the crease, a long stride put it in his hips), the
       // hands coming round in front of him, not across through him
       const base = feet.frontFoot.clone().lerp(feet.backFoot, 0.5).setY(0), mid = base.clone();
-      pos = pos.clone().lerp(base.add(new T.Vector3(0.24 * h, 0.84, -0.3)), w);
-      if (capture && capture.transfer) {
-        pos.x += .16*h*w;
-        if (capture.low) pos.z -= .26*Math.sin(Math.PI*w);
+      // The hands start to fold while the blade is still carrying through.
+      // Use absolute progress so a replay seek produces the same pose.
+      const recovering = capture && S.shot && S.shot.intent !== 'leave';
+      const arc = w*(1-w);
+      const hands = recovering ? w + .42*arc : w;
+      const blade = recovering ? w - .46*arc : w;
+      const rest = recovering ? new T.Vector3(.27*h,.93,-.285) : new T.Vector3(.24*h,.84,-.3);
+      // The top hand carries the weight beside the lead pad.
+      rest.x+=.055*h*free;
+      rest.y-=.068*free;
+      rest.z-=.105*free;
+      pos = pos.clone().lerp(base.add(rest), hands);
+      if (recovering) {
+        const reach = S.shot.stroke==='reverse' ? .25 : capture.low ? .73 : .18;
+        pos.z -= reach*arc;
+        pos.y += .11*arc;
+        capture.recovery = w;
       }
       const r = new T.Vector3(pos.x - mid.x, 0, pos.z - mid.z), rl = r.length(), rmin = 0.36 * Math.min(1, 3 * w);
       if (rl < rmin && rl > 1e-4) { pos.x = mid.x + r.x * rmin / rl; pos.z = mid.z + r.z * rmin / rl; }
-      const lowered = new T.Vector3(0.08 * h, -1, -0.2).normalize();
-      if(capture && capture.low){
+      const lowered = new T.Vector3((.08+.10*free)*h,-1,-.2-.24*free).normalize();
+      // (a scoop ends with the bat straight up: straight from there to straight down has no one shortest way, and the
+      // blade whipped half round, and his body after it, in three frames; it comes over in front of him)
+      if(capture && capture.low || S.shot && S.shot.stroke==='scoop'){
         const mid=new T.Vector3(.24*h,0,-1).normalize();
-        dirv=captureTurn(captureTurn(dirv,mid,w),captureTurn(mid,lowered,w),w);
-      } else dirv = capture ? captureTurn(dirv.clone().normalize(),lowered,w) :
+        dirv=captureTurn(captureTurn(dirv,mid,blade),captureTurn(mid,lowered,blade),blade);
+      } else dirv = capture ? captureTurn(dirv.clone().normalize(),lowered,blade) :
         dirv.clone().normalize().lerp(lowered,w).normalize();
     }
     let dn = dirv.clone().normalize();
     const look = S.outLook || (S.ballM.visible ? S.ballM.position : S.figs.bowl.g.position.clone().setY(1.9));
-    const body = (p, d, room) => B3BODY.batter(S.figs.bat, {top: p.clone().addScaledVector(d, -0.03), bot: p.clone().addScaledVector(d, 0.09), dir: d,
-      front: S.d.hand > 0 ? 'L' : 'R', look, room, capture, ...feet});
+    let last = null;
+    const body = (p, d, room, clear) => (last = [p.clone(), d.clone(), room], B3BODY.batter)(S.figs.bat, {clear, top: p.clone().addScaledVector(d, -0.03), bot: p.clone().addScaledVector(d, 0.09), dir: d,
+      front: S.d.hand > 0 ? 'L' : 'R', look, room, capture, free, ...feet});
     // the blade kept out of his body: posed, the blade is checked against his legs (padded), hips and trunk, and where
     // it would pass through them it is turned about the hands just far enough to clear (it grows and goes smoothly,
     // so the bat brushes past the pad instead of through it). Then he is posed again round the turned bat.
@@ -3273,15 +5231,16 @@ const BAT3D = (() => {
         body(c.pos, c.dn, lerp(S.roomW, hit.room, w));
       }
     }
-    if (capture && capture.amount > 0 && (!hit || capture.transfer || Math.abs(now-S.tcEff) > .095)) {
-      // Keep both gloves on one rigid handle at full extension.
+    if ((capture?.finish || capture?.amount > 0 || capture?.recovery > 0) && (!hit || capture.transfer || Math.abs(now-S.tcEff) > .095)) {
+      // Once the lower glove opens only the top arm limits the reach.
       const f=S.figs.bat, front=S.d.hand>0?'L':'R';
-      for (let i=0;i<(capture.transfer?12:6);i++) {
+      for (let i=0;i<(capture?.transfer?12:6);i++) {
         let changed=false;
         for (const side of ['L','R']) {
+          if (side!==front && free===1) continue;
           const delta=f['sh'+side].getWorldPosition(new T.Vector3()).sub(c.pos)
             .addScaledVector(c.dn,side===front?.03:-.09);
-          const reach=B3BODY.L.upper+B3BODY.L.fore-.002;
+          const reach=B3BODY.L.upper+B3BODY.L.fore-.002+(side===front ? 0 : free*.75);
           if (delta.length()>reach) {
             c.pos.addScaledVector(delta,1-reach/delta.length());
             changed=true;
@@ -3291,8 +5250,31 @@ const BAT3D = (() => {
         body(c.pos,c.dn,S.roomW);
       }
     }
+    // last of all, his arms out of his own chest and helmet, carrying on from the last frame's way out (over contact
+    // too, where the clock goes back a hair: started afresh there, his chest jumped 40 degrees the other way)
+    const arms = S.batArms && now >= 0 && S.batArms.at >= 0 && now >= S.batArms.at - 0.05 && now < S.batArms.at + 0.12 ? S.batArms : {v: null};
+    if (arms.at >= 0 && !arms.v) arms.v = new Float64Array(7);
+    arms.dt = dt; arms.at = now;
+    body(...last, S.batArms = arms);
     S.batPen = c.pen; S.batTurn = c.turn;
     placeBat(S.bat, c.pos, c.dn);
+    // The contact solve includes the twist of the striking face. Ease
+    // into that same orientation and let it unwind after impact.
+    let roll=capture?.roll ?? (trainedStroke(S.shot) && now>=S.tcEff
+      ? followRoll(S.shot.stroke,now-S.tcEff) : 0);
+    if (hit?.roll) {
+      const dt=now-S.tcEff;
+      const span=dt<0 ? Math.max(.001,S.tcEff-S.shot.t) : .32;
+      roll+=hit.roll*pickupEase(1-Math.abs(dt)/span);
+    }
+    // The swing quaternion can take the short way around a vertical
+    // shaft. Keep that change of basis out of the glove joints.
+    const bladeRoll=capture?.bladeRoll ?? roll;
+    if (bladeRoll) S.bat.rotateY(-bladeRoll);
+    const contactTime=S.shot ? S.tcEff : S.d.tc;
+    const pressure=now>=0 && Number.isFinite(contactTime)
+      ? pickupEase(1-Math.abs(now-contactTime)/.32) : 0;
+    B3BODY.batHands(S.figs.bat,c.dn,S.d.hand,roll,free,pressure);
   }
   /* the clearance (setBat): the bat turned and the hands slid out of him, limited, and body() posing him round it */
   function clearPose(pos, dn, body) {
@@ -3320,7 +5302,7 @@ const BAT3D = (() => {
   const BLADE_HALF = 0.032, CLEAR_TURN = 0.35, CLEAR_SLIDE = 0.08;
   function bladeClear(pos, dn, f = S.figs.bat, caps = CLEAR_CAPS, slideBelow = 0.4, measureOnly = false) {
     const J = {};
-    f.g.updateMatrixWorld(true);
+    B3BODY.joints(f);
     for (const k of ['pelvis', 'head', 'shL', 'shR', 'hipL', 'hipR', 'kneeL', 'kneeR', 'ankleL', 'ankleR']) J[k] = f[k].getWorldPosition(new T.Vector3());
     J.neck = J.shL.clone().add(J.shR).multiplyScalar(0.5);   // the trunk up to between the shoulders (the spine bone sits on the pelvis)
     const ab = new T.Vector3(), q = new T.Vector3(), push = new T.Vector3();
@@ -3393,26 +5375,37 @@ const BAT3D = (() => {
     const trig = sm((t - 0.05) / 0.2);
     back.x += 0.08 * h * trig; back.z += 0.03 * trig;
     let yawFront = 0.45 * h, yawBack = 0, weight = 0.45, crouch = 0.06 + (S.st === 'ready' ? S.breath || 0 : 0);
+    // (in a replay the stroke is known from the start, and its footwork comes in with the stride)
+    const early = S.shot && S.rp && !trainedStroke(S.shot);
+    const tF = early ? Math.min(S.shot.t, S.tcEff - 0.42) : S.shot && S.shot.t;
+    const rF = Math.max(0.012, Math.min(early ? 0.3 : 0.15, S.tcEff - tF));
     if (t > 0) {
       // the stride goes to where the bat will meet the ball: once he has played, that is where it is when his swing
       // arrives (an early shot meets it further down the pitch, and he reaches it with his front foot, not by
       // stretching his arms), and the foot is down just before then
       const sh = S.shot && S.shot.intent !== 'leave' && S.contact && (S.shot.contact === 'middle' || S.shot.contact === 'edge') ? S.shot : null;   // (a miss keeps its stride: lbw reads the legs)
-      const tcm = sh ? Math.min(d.tc, S.tcEff) : d.tc, cp = sh ? S.contact.p : d.contact.p;
+      // (from the swipe on, over the same time as the stroke's own footwork: at once, the foot jumped 40 cm in a frame)
+      const known = sh ? sm((t - tF) / rF) : 0, was = d.contact.p;
+      const tcm = sh ? lerp(d.tc, Math.min(d.tc, S.tcEff), known) : d.tc;
+      // where a stride can end, from where the bat will meet it (x, z)
+      const along = z => clamp(z + 0.08, -2.15 - az, -1.4 - az), stride = x => clamp((x - FRONT_IN * h) * h, -0.55, 0.35) * h;
+      const tx = sh ? lerp(stride(was[0]), stride(S.contact.p[0]), known) : stride(was[0]), tz = sh ? lerp(along(d.zc), along(S.contact.p[2]), known) : along(d.zc);
+      const cp = [sh ? lerp(was[0], S.contact.p[0], known) : was[0]];
       // forward, it starts 0.5 s before contact and the front foot is down 0.13 s before; back, it takes a quarter of
       // a second and is done 0.2 s before (docs/batting_strokes.md)
       const fwd = fwdOf(d), ts = Math.max(0.15, tcm - (fwd ? 0.5 : 0.46)), te = Math.max(ts + 0.1, tcm - (fwd ? 0.13 : 0.2));
       const k = clamp((t - ts) / (te - ts), 0, 1), e = sm(k);
-      const lift = 0.07 * Math.sin(Math.PI * k), cx = cp[0], leave = S.shot && S.shot.intent === 'leave';
+      const lift = 0.07 * Math.sin(Math.PI * k), cx = cp[0], leave = S.shot && S.shot.intent === 'leave' ? sm((t - S.shot.t) / 0.32) : 0;
       if (fwd) {
-        const to = new T.Vector3(clamp((cx - FRONT_IN * h) * h, -0.55, 0.35) * h, A, clamp((sh ? cp[2] : d.zc) + 0.08, -2.15 - az, -1.4 - az));
-        if (leave) to.lerp(front, 0.55);
+        const to = new T.Vector3(tx, A, tz);
+        if (leave) to.lerp(front, 0.55 * leave);
         front.lerp(to, e); front.y += lift;
+        if (known > 0 && known < 1) front.y = Math.max(front.y, A + 0.3 * Math.min(0.2, Math.abs(along(S.contact.p[2]) - along(d.zc))) * Math.sin(Math.PI * known));   // a quick step, not a slide
         back.lerp(new T.Vector3(back.x + 0.04 * h, A, back.z - 0.14), e);     // the back foot is pulled after it
         yawFront = lerp(0.45, 0.8, e) * h; weight = lerp(0.45, 0.72, e);
       } else {
         const to = new T.Vector3(clamp((cx - 0.36 * h) * h, -0.6, 0.4) * h, A, -0.68);
-        if (leave) to.lerp(back, 0.5);
+        if (leave) to.lerp(back, 0.5 * leave);
         back.lerp(to, e); back.y += lift;
         front.lerp(front.clone().add(new T.Vector3(0.06 * h, 0, 0.12)), 0.7 * e);
         yawBack = -0.2 * h * e; weight = lerp(0.45, 0.28, e);
@@ -3423,14 +5416,20 @@ const BAT3D = (() => {
     // a sweep goes down on one knee
     let kneel = 0, lean = 0;
     const sh = S.shot, st = sh && B3SHOT.S[sh.stroke];
-    // (in a replay the stroke is known from the start, and its footwork comes in with the stride)
-    const tF = sh && S.rp ? Math.min(sh.t, S.tcEff - 0.42) : sh && sh.t;
-    const rF = Math.max(0.012, Math.min(S.rp ? 0.3 : 0.15, S.tcEff - tF));
     if (st && t > tF) {
       const fk = sm((t - tF) / rF), off = v => new T.Vector3(v[1] * h, 0, -v[0]).multiplyScalar(fk);
       if (st.feet && st.feet.front) front.add(off(st.feet.front));
       if (st.feet && st.feet.back) back.add(off(st.feet.back));
-      if (st.kneel) { kneel = sm((t - tF) / (rF * 0.7)); weight = lerp(weight, 0.62, kneel); }   // he drops quickly
+      if (st.kneel) {
+        // A late swipe can leave only 80 ms to impact. Plant the front foot
+        // on time, but let the hips and trailing knee settle through impact.
+        // The scoop starts from a wider stance and needs an earlier hip bend
+        // while the back foot comes in, then a soft landing on the pad.
+        if (sh.stroke === 'scoop') kneel = 1 - (1 - clamp((t - tF) / 0.46, 0, 1)) ** 2;
+        else if (sh.stroke === 'reverse') kneel = sm((t - tF) / 0.235);
+        else kneel = sm((t - tF) / (rF * 0.7));
+        weight = lerp(weight, 0.62, kneel);
+      }
       // the pull and the hook swivel: the back foot pivots open and the weight goes from it to the front foot
       if (sh.stroke === 'pull' || sh.stroke === 'hook') {
         const w = sm((t - (S.tcEff - 0.2)) / 0.35);
@@ -3447,6 +5446,14 @@ const BAT3D = (() => {
         front.addScaledVector(fx.front, w); back.addScaledVector(fx.back, w);
       }
     }
+    // the ball gone, a drive carries him up onto a straighter front leg, the back foot dragged up after it on its toe
+    // (seen in club films: he is up within a third of a second of hitting it; ours stayed down in the lunge). Not a slog, which wraps round him
+    let tipBack = 0, up = 0;
+    if (st && st.foot !== 'back' && !st.kneel && (sh.contact === 'middle' || sh.contact === 'edge') && sh.intent !== 'block' && sh.stroke !== 'slog' && fwdOf(d) && (S.st === 'post' || S.st === 'hold')) {
+      const w = sm((S.postT - 0.06) / 0.36), left = 1 - S.relax;
+      back.lerp(front, 0.48 * w); back.y = A + 0.065 * w * left;
+      tipBack = 0.6 * w * left; up = w * left; crouch = lerp(crouch, 0.045, w); weight = lerp(weight, 0.82, w); lean *= 1 - 0.7 * w;
+    }
     if (S.relax > 0) {                                         // up out of the stride: the back foot steps up, off the knee
       const w = S.relax;
       const mid = front.clone().lerp(back, 0.35);              // the front foot comes back a little, the back one up to it
@@ -3455,7 +5462,7 @@ const BAT3D = (() => {
       weight = lerp(weight, 0.5, w); kneel *= 1 - w; lean *= 1 - w; crouch = lerp(crouch, 0.02, w);
       yawBack = lerp(yawBack, 0.2 * h, w);
     }
-    return {frontFoot: front, backFoot: back, yawFront, yawBack, weight, crouch, kneel, lean};
+    return {frontFoot: front, backFoot: back, yawFront, yawBack, weight, crouch, kneel, lean, tipBack, up};
   }
   // The data contains right-handed grip, torso and elbow tracks. Keep the
   // actual delivery's solved strike, pad placement and movement of the crease
@@ -3534,7 +5541,7 @@ const BAT3D = (() => {
     // withdrawal before and after that event, relative to the ball clock.
     const dt = t - S.d.tc, start = S.rp ? -.58 : -.08;
     const from = preAt(Math.min(t, S.d.tc + start));
-    if (dt <= start) { setBat(from.p, from.d); return; }
+    if (dt <= start) { present(from); return; }
     const clip = B3CAPTURE.leave, frame = captureFrame(clip, dt);
     const u = clamp((dt-start)/(S.rp ? .32 : .12),0,1), w = u*u*(3-2*u);
     const p = rest().add(new T.Vector3(-.06*S.d.hand, .27, .08));
@@ -3548,43 +5555,13 @@ const BAT3D = (() => {
   function capturedStroke(clip, t, hit) {
     const dt = t - S.tcEff, sh = S.shot;
     const smooth = x => { x = clamp(x, 0, 1); return x*x*(3-2*x); };
-    const start = S.rp ? S.tcEff - 0.68 : sh.t;
-    const pre = preAt(Math.min(t, start));
-    if (t < start) { setBat(pre.p, pre.d); return; }
     const frame = captureFrame(clip, dt), at = captureFrame(clip, 0);
     const across = sh.stroke === 'pull' || sh.stroke === 'hook';
     const cutting = sh.stroke === 'cut';
     const base = S.figs.bat.g.position.clone().setY(0), h = S.d.hand;
-    // Keep the observed follow-through relative to the moving hips. The
-    // camera sees little depth in the compact defence and the glance.
-    const grip = g => {
-      const p = g.grip.clone();
-      p.x = h * clamp(0.26 + 0.58 * p.x * h, 0.29, 0.64);
-      p.y = clamp(p.y + 0.065, 0.88, 1.86);
-      p.z = clamp(p.z, -0.88, 0.06);
-      return p.add(base);
-    };
-    const lock = 1 - smooth(Math.abs(dt) / (dt < 0 ? 0.165 : 0.22));
-    const p = grip(frame);
-    if (dt < 0 && ['cover','straight','square','onDrive','loftCover','loftDrive','insideOut'].includes(sh.stroke)) {
-      p.x += h * .15;
-      p.z = sh.stroke==='straight' ? Math.min(p.z + .16, base.z - .13) : p.z + .16;
-      p.y -= .05;
-      if(sh.stroke==='square') p.y -= .10;
-    }
-    if (across) {
-      p.z = base.z + clamp(frame.grip.z+.10,.06,.16);
-      p.x += h*.06;
-      p.y = clamp(frame.grip.y + .16,1.08,1.24);
-    }
-    // Follow a wide stride with the hands on the off side. Otherwise the
-    // backlift can brush the torso before the strike correction takes over.
-    if (dt < 0) p.x += h * clamp((h * S.contact.p[0] - .12) * .55, 0, .15);
-    p.lerp(hit.at, lock);
-    const dir = captureTurn(frame.d, hit.dir, 1 - smooth(Math.abs(dt) / (sh.stroke==='hook' ? .19 : .11)));
-    const progress = clamp((t - start) / Math.max(0.001, Math.min(0.22, S.tcEff - start)),0,1);
-    const enter = (across || cutting) && !S.rp ? progress : smooth(progress);
-    const weight = dt >= 0 ? 1 : enter;
+    const lock = 1 - smooth(dt / .22);
+    const p = hit.at.clone();
+    const dir = captureTurn(frame.d, hit.dir, 1 - smooth(dt / (sh.stroke==='hook' ? .19 : .11)));
     if (dt > 0) {
       // Retarget the release of the hands relative to the planted lead boot.
       // A camera-space grip can otherwise pass through the face on a long
@@ -3627,13 +5604,11 @@ const BAT3D = (() => {
     const pad = (sh.padFix ? h * sh.padFix.front.x : 0) +
       (cutting ? .32 : sh.stroke==='square' ? .32 : block ? 0.18 : 0.155);
     const release = block ? 0 : smooth(dt / 0.14) * (1 - S.relax);
-    const step = S.rp ? Math.min(sh.t, S.tcEff - 0.42) : sh.t;
-    const advance = across || (cutting && !fwdOf(S.d)) ? 0 :
-      smooth((t - step) / Math.max(0.04, S.tcEff-step)) * (1 - S.relax);
-    const amount = weight * (1 - lock) * (1 - S.relax);
-    if ((across || cutting) && dt<0 && !S.rp) dir.copy(hit.dir);
-    setBat(pre.p.lerp(p, weight), captureTurn(pre.d, dir, weight),
-      {row, amount, release, pad, advance, across:across ? (1-smooth((Math.abs(dt)-.03)/.095))*weight : 0});
+    const advance = across || (cutting && !fwdOf(S.d)) ? 0 : 1-S.relax;
+    const amount = (1-lock)*(1-S.relax);
+    const squareFold = sh.stroke==='square' ? smooth((dt-.16)/.21)*(1-S.relax) : 0;
+    setBat(p,dir,{row, amount, release, pad, advance, squareFold,
+      across:across ? 1-smooth((dt-.03)/.095) : 0});
   }
   // Retarget the measured grip excursion around the actual strike. The
   // finish is expressed relative to the contact, in the batter's frame.
@@ -3643,56 +5618,78 @@ const BAT3D = (() => {
     glide:     [[.08,-.08,.04], [.93,-.28,.20], .28],
     punch:     [[.06,-.06,-.23], [.5,-.6,-.6], .28],
     upper:     [[.12,.27,-.04], [.52,.81,.3], .32],
-    ramp:      [[.06,.18,.05], [.72,.66,-.19], .26],
+    ramp:      [[.09,.14,.02], [.83,.48,-.24], .29],
     sweep:     [[-.12,.16,-.14], [-.94,.15,-.32], .35],
     slogSweep: [[-.12,.42,-.14], [-.81,.58,-.1], .38],
     slog:      [[-.12,.28,-.08], [-.8,.58,-.1], .38],
-    reverse:   [[.12,.25,-.12], [.96,.2,-.25], .34],
+    reverse:   [[.16,.04,-.12], [.97,.03,-.25], .23],
     paddle:    [[-.08,.02,-.08], [-.33,-.65,-.68], .26],
-    scoop:     [[.02,.4,-.04], [.18,.86,-.48], .32],
+    scoop:     [[.02,.34,-.08], [.32,.78,-.56], .35],
     insideOut: [[.12,.46,-.02], [.3,.94,-.2], .38],
-    helicopter:[[.04,.21,-.1], [-.56,.82,-.25], .44]
+    helicopter:[[.04,.21,-.1], [-.82,.47,-.23], .48]
   };
   const plantOffsets = {
     insideOut:[-.26,0,.04], helicopter:[-.59,0,.05],
     reverse:[-.39,0,.20], scoop:[-.36,0,-.14]
   };
+  function helicopterFinish(p,dir,dt,h) {
+    // Keep an unwrapped angle. A shortest-arc interpolation between
+    // the start and end of a complete revolution would skip the loop.
+    const lift=pickupEase((dt-.095)/.19);
+    const loop=pickupEase((dt-.24)/.52);
+    const a=-1.25-2*Math.PI*loop;
+    const overhead=new T.Vector3(h*Math.cos(a),.85-.26*Math.cos(2*Math.PI*loop),Math.sin(a)).normalize();
+    dir.copy(captureTurn(dir,overhead,lift));
+    p.y=lerp(p.y,1.72,lift);
+    p.z+=.085*lift;
+  }
   function transferStroke(clip,t,hit) {
     const key=S.shot.stroke, h=S.d.hand, dt=t-S.tcEff;
     const [offset,axis,duration]=finishes[key];
     const v=([x,y,z])=>new T.Vector3(h*x,y,z);
     const smooth=x=>{x=clamp(x,0,1);return x*x*(3-2*x)};
-    const start=S.rp ? S.tcEff-.55 : S.shot.t;
+    const start=Math.max(S.shot.t,S.tcEff-.24);
     batPlace(t);
-    const pre=preAt(Math.min(t,start));
-    if(t<start){setBat(pre.p,pre.d);return}
+    const pre=readBall(Math.min(t,start));
+    if(t<start){present(pre);return}
     const short=!fwdOf(S.d), kneel=B3SHOT.S[key].kneel;
-    const enter=clamp((t-start)/Math.max(.01,S.tcEff-start),0,1);
-    const w=(1-S.relax)*(S.rp?smooth((t-start)/.22):smooth(enter));
+    const enter=dt>=0 ? 1 : clamp((t-start)/Math.max(.001,S.tcEff-start),0,1);
+    const w=(1-S.relax)*smooth(enter);
     const rise=key==='paddle'?w*.85:
       key==='scoop'?w*smooth(dt/.15):key==='slogSweep'?w*smooth((dt+.22)/.2):0;
-    if(key==='reverse' && S.rp){
-      const load=smooth((t-start)/.26);
-      pre.d.copy(captureTurn(pre.d,v([.98,-.14,-.12]).normalize(),load));
-    }
-    if(short && S.rp){
-      const load=smooth((t-start)/.26);
-      pre.p.lerp(rest().add(v([.25,.14,.25])),load);
-      pre.d.copy(captureTurn(pre.d,v([.76,.42,.49]).normalize(),load));
-    }
     const frame=captureFrame(clip,dt<0?dt:.4*dt/duration);
     const delta=frame.grip.sub(captureFrame(clip,0).grip).clampLength(0,.48);
-    const swing=S.rp ? smooth(1+dt/.26) : enter;
-    const follow=smooth(dt/duration);
-    const p=pre.p.lerp(hit.at,swing);
-    let dir=captureTurn(pre.d,hit.dir,swing);
+    // Keep a moving entry into the short, contact-anchored swing.
+    const swing=key==='reverse'||key==='ramp' ? enter : enter*(.9+.1*enter);
+    const u=clamp(dt/duration,0,1);
+    const whip=key==='helicopter'||key==='reverse'||key==='scoop'||key==='ramp';
+    const follow=smooth(whip ? u+.52*u*(1-u) : u);
+    const p=pre.p.clone().lerp(hit.at,swing);
+    if (dt<0) {
+      const velocity=pre.p.sub(readBall(start-.012).p)
+        .multiplyScalar((S.tcEff-start)/.012).clampLength(0,.35);
+      p.addScaledVector(velocity,enter*(1-enter)*(1-enter));
+    }
+    let dir=captureTurn(pre.d,hit.dir,swing), bladeRoll;
+    if(dt<0 && key==='ramp'){
+      ({dir,bladeRoll}=rampEntry(pre,hit,swing));
+      p.z-=.05*Math.sin(Math.PI*swing);
+    }
     if(dt<0 && key==='reverse'){
-      const mid=v([.35,-.3,-1]).normalize();
-      dir=captureTurn(captureTurn(pre.d,mid,swing),captureTurn(mid,hit.dir,swing),swing);
+      const mid=v([.55,-.8,-1]).normalize();
+      // Spread the wrist turn away from its mid-swing peak as the hips
+      // lower. Both the picked-up bat and the strike stay anchored.
+      const turn=swing+.1*(swing-smooth(swing));
+      dir=captureTurn(captureTurn(pre.d,mid,turn),captureTurn(mid,hit.dir,turn),turn);
     }
     const wrap=['sweep','slogSweep','slog','reverse','helicopter','scoop','insideOut'].includes(key);
     if(dt>0){
       p.addScaledVector(v(offset),follow);
+      if(key==='helicopter'){
+        // Lead with the handle before the toe circles the shoulder.
+        p.y+=.105*Math.sin(Math.PI*follow);
+        p.x+=h*.075*Math.sin(2*Math.PI*follow);
+      }
       if(axis){
         const mid=v(key==='helicopter'?[.72,.12,-1.2]:[0,key==='scoop'?.25:0,-1]).normalize();
         dir=wrap ? captureTurn(captureTurn(hit.dir,mid,follow),captureTurn(mid,v(axis).normalize(),follow),follow)
@@ -3705,7 +5702,7 @@ const BAT3D = (() => {
     // measured in metres from the solved strike, mirrored by v().
     const placement = plantOffsets[key] || (kneel && [-.26,0,-.14]);
     const plant = placement ? hit.at.clone().add(v(placement)) : null;
-    const step = S.rp ? smooth((dt+.42)/.35) : smooth(enter);
+    const step = smooth(enter);
     const low=kneel||key==='slog'||key==='helicopter';
     if(low && dt>0){
       const out=smooth(dt/.18);
@@ -3719,15 +5716,31 @@ const BAT3D = (() => {
     if (dt < 0) {
       if (kneel) {
         const width = key==='scoop' ? .5 : key==='slogSweep' ? .39 :
-          key==='reverse' ? (S.rp ? .49 : 0) : .32;
+          key==='reverse' ? 0 : .32;
         p.x += width*h*amount;
       }
-      if (key==='helicopter') p.x += .22*h*Math.sin(Math.PI*swing);
-      if (key==='reverse') p.y -= .19*amount;
+      const arc=Math.sin(Math.PI*swing);
+      if (key==='helicopter') p.x += .22*h*arc;
+      if (key==='paddle') p.x += .05*h*arc;
+      if (key==='reverse') {
+        // Pass below the grille as the wrists turn through the reverse.
+        p.x -= .1*h*arc;
+        p.y -= .19*amount + .04*arc;
+      }
+      if (key==='reverse'||key==='scoop') p.z-=(key==='reverse' ? .06 : .095)*arc;
+    }
+    if(key==='helicopter' && dt>0) helicopterFinish(p,dir,dt,h);
+    if(key==='reverse' && dt>0){
+      // Sweep and Reverse Shot, Mr. ZR Zia, 91.44–92.71 s. The wrists
+      // finish low beyond the front pad before the bat comes back up.
+      const lift=smooth((dt-.32)/.65);
+      p.y+=.23*lift;
+      p.z-=.085*lift;
+      p.x-=.065*h*lift;
+      dir=captureTurn(dir,v([.54,.72,-.44]).normalize(),lift);
     }
     if(key==='reverse'||key==='scoop'){
       p.y=Math.max(p.y,.04-.75*dir.y);
-      p.z-=(key==='reverse'?.16:.12)*Math.sin(Math.PI*swing);
     }
     // The ramp needs space on the off side. Replace the generic pad
     // correction, which can change sides as the timing offset changes.
@@ -3735,27 +5748,50 @@ const BAT3D = (() => {
     let back = short ? w : 0;
     if (key==='ramp') back *= .36+.53*smooth(dt/.08);
     if (key==='glide') back *= .83-.21*smooth(1-Math.abs(dt)/.04);
-    setBat(p,dir,{row:frame.row,amount,advance:0,pad:0,release:0,
+    // Carry the preparation through the change of source, then let
+    // the hands turn over after the solved collision.
+    const blend=dt<0 ? pre.amount*(1-smooth(enter)) : 0;
+    const row=blend ? frame.row.map((n,i)=>lerp(pre.row[i],n,smooth(enter))) : frame.row;
+    const roll=dt<0 ? pre.roll*(1-smooth(enter)) : followRoll(key,dt);
+    const punchFold = key==='punch' ? smooth((dt-.055)/.15)*(1-S.relax) : 0;
+    setBat(p,dir,{row,amount:amount+blend,roll,bladeRoll,advance:0,pad:0,release:0,punchFold,
       rear,back,plant,step,low,rise,transfer:true});
   }
   function batPose() {
+    const sh=S.shot;
+    if (!trainedStroke(sh)) return batMotion();
+    const t=batT(), press=S.ptrT;
+    // Reconstruct only the information that had arrived at this instant.
+    // This also covers CPU shots queued before the bowler has released.
+    try {
+      if ('press' in sh) S.ptrT=sh.press;
+      if (t<sh.t && t<S.tcEff) S.shot=null;
+      batMotion();
+    } finally {
+      S.shot=sh;
+      S.ptrT=press;
+    }
+  }
+  function batMotion() {
     const d = S.d, sh = S.shot;
     S.relax = 0;
     if (!S.batRun) batPlace(batT());
     if (S.batRun) {                                              // running: the bat carried in the bottom hand
       const f = S.figs.bat, hand = f[d.hand > 0 ? 'hR' : 'hL'].getWorldPosition(new T.Vector3());
-      placeBat(S.bat, hand, carryClear(f, hand, runBat(f, hand, f.moving ? runEnd(f) : 1)));   // grounded while he stands or turns
+      const shaft=runBat(f,hand);
+      placeBat(S.bat,hand,shaft);
+      B3BODY.batHands(f,shaft,d.hand,0,0,1,true);
       return;
     }
-    if (!sh && S.st === 'runup') {                             // tapping the bat as the bowler runs in, then picking it up
-      const tau = S.realT - S.runup, u = S.realT % 1.3, k = clamp((tau + 0.9) / 0.9, 0, 1);
+    if (!sh && (S.st === 'runup' || (S.st === 'flight' && S.simT<0))) {
+      const tau = batT(), u = (tau+S.runup) % 1.3, k = clamp((tau + 0.9) / 0.9, 0, 1);
       const tap = u < 0.5 ? Math.max(0, Math.sin(Math.PI * u / 0.25)) : 0;
       pose(lerp(0.1 * tap, 0.4, k * k * (3 - 2 * k)));
       return;
     }
     if (!sh && S.st === 'flight') {
-      if (S.ptrT == null && canWithdraw()) { capturedLeave(S.simT); return; }
-      const g = preAt(S.simT); setBat(g.p, g.d); return;
+      if ((S.ptrT == null || S.simT<S.ptrT) && canWithdraw() && S.simT>S.d.tc-.08) { capturedLeave(S.simT); return; }
+      present(preAt(S.simT)); return;
     }
     if (!sh) { pose(0.4); return; }
     const u = BP.dir(sh.angle, d.hand), h = d.hand;
@@ -3765,7 +5801,12 @@ const BAT3D = (() => {
     if (sh.intent === 'leave') {
       relaxFrom(0.5);
       if (canWithdraw()) capturedLeave(t);
-      else setBat(rest().add(new T.Vector3(0, 0.25, 0.05)), new T.Vector3(0, 0.9, 0.35));
+      else {
+        // from wherever he had the bat when he let it go, up out of the way in a third of a second (not at once)
+        const g = preAt(Math.min(t, sh.t)), w = pickupEase((t - sh.t) / 0.32);
+        const p = g.p.clone().lerp(rest().add(new T.Vector3(0, 0.25, 0.05)), w), dir = captureTurn(g.d.clone().normalize(), new T.Vector3(0, 0.9, 0.35).normalize(), w);
+        setBat(p, dir, g.row ? {advance: 0, pad: 0, release: 0, row: g.row, amount: (g.amount || 0) * (1 - w), roll: (g.roll || 0) * (1 - w)} : undefined);
+      }
       return;
     }
     // the stroke (b3shots.js): the blade's direction at contact, then its follow-through, in the batter's frame
@@ -3776,12 +5817,25 @@ const BAT3D = (() => {
       dir0 = L2W(st.hit).normalize();
       if (st.hit[2] < -0.85 && sh.intent !== 'block') dir0.add(new T.Vector3(u[0] * 0.15, 0, u[2] * 0.15));   // a straight bat leans to the aim
     } else dir0 = sh.intent === 'block' ? new T.Vector3(0, -1, -0.25) : new T.Vector3(u[0] * 0.25, -1, u[2] * 0.25);
+    // Shaft inclination and face opening are independent. Give the
+    // ramp enough loft to glance over slip and present a flatter blade
+    // across the line on the reverse sweep.
+    if (sh.stroke==='ramp') dir0.set(.50*h,.35,-.72).normalize();
+    if (sh.stroke==='reverse') dir0.set(-.28*h,-.18,-.945).normalize();
     const hit = strike(sh, dir0);
     if (st && !sh.padFix) sh.padFix = padFix(sh, hit.at, hit.dir);
     const at = hit.at, down = hit.dir, tc = S.tcEff;
     const clip = captureFor(sh);
+    if (trainedStroke(sh) && t<tc && !(clip && finishes[sh.stroke])) {
+      committedSwing(sh,t,hit,clip);
+      return;
+    }
     if (clip) {
-      relaxFrom(0.53);
+      // Compact deflections settle sooner than a full wrap. Start the
+      // return while the finish is decelerating, before the clip clamps.
+      const start=sh.stroke==='helicopter' ? .78 : sh.stroke==='reverse' ? .91 :
+        (finishes[sh.stroke]?.[2] ?? .46)-.045;
+      if(after) S.relax=pickupEase((S.postT-start)/(.76+.42*Math.min(start,.5)));
       if (finishes[sh.stroke]) transferStroke(clip, t, hit);
       else capturedStroke(clip, t, hit);
       return;
@@ -3839,7 +5893,35 @@ const BAT3D = (() => {
     while (i < keys.length - 2 && kk > keys[i + 1][0]) i++;
     const [t0, p0, d0] = keys[i], [t1, p1, d1] = keys[i + 1];
     const e = clamp((kk - t0) / (t1 - t0), 0, 1), sm = i === 0 ? 1 - (1 - e) * (1 - e) : e * e * (3 - 2 * e);
-    setBat(p0.clone().lerp(p1, sm), d0.clone().lerp(d1, sm).normalize());
+    const p=p0.clone().lerp(p1, sm), dir=d0.clone().lerp(d1, sm).normalize();
+    if ((sh.stroke==='flick' || sh.stroke==='glance') && kk>0) {
+      // The keys are written for where he stands at the crease. After a stride across to the line the same place is
+      // behind his hips, and he bent backwards over his own hands: they finish in front of where he is, his chest
+      // opened to the bowler, however far he went across.
+      const feet=batFeet(), mid=feet.frontFoot.clone().lerp(feet.backFoot,.5), w=pickupEase(kk/.08);     // (arms out to the bowler: hands near his chest had the handle along his forearms)
+      const along=mid.z-p.z, off=h*(p.x-mid.x), side=Math.max(off,-.04-.5*Math.max(0,kk-.2));
+      const wide=Math.max(side,-.16);
+      const out=Math.max(along,Math.sqrt(Math.max(0,.29-wide*wide)));
+      p.x+=h*(wide-off)*w; p.z-=(out-along)*w;
+    }
+    if (handRelease[sh.stroke] && kk>0) {
+      const feet=batFeet(), front=feet.frontFoot, back=feet.backFoot;
+      const across=sh.stroke==='pull'||sh.stroke==='hook'||sh.stroke==='slog'||sh.stroke==='slogSweep';
+      const high=sh.intent==='loft' || sh.stroke==='pull';
+      const w=pickupEase((kk-.055)/.23);
+      // Outside the capture window the final key is relative to the
+      // crease. Recover in front of the actual stride to avoid turning
+      // the torso through the back of the stance.
+      const target=front.clone().lerp(back,.18)
+        .add(new T.Vector3((across?.18:.34)*h,0,-.50));
+      target.y=sh.stroke==='slogSweep'?.87:high?1.33:1.15;
+      p.lerp(target,w);
+      const heli=sh.stroke==='helicopter' && sh.contact==='middle';
+      if (heli) helicopterFinish(p,dir,kk,h);
+      else if(high && sh.stroke!=='upper') dir.copy(captureTurn(dir,new T.Vector3((across?-.78:-.34)*h,.72,-.44).normalize(),w));
+      S.relax=pickupEase((kk-(heli?.78:.46))/.94);
+      setBat(p,dir,{amount:0,advance:0,pad:0,release:0,low:across||heli,transfer:true,finish:true});
+    } else setBat(p,dir);
   }
 
   /* the batter's feet moved for this ball so that at contact his legs are clear of the bat: a ball on his pads has the
@@ -3853,11 +5935,16 @@ const BAT3D = (() => {
     const f = S.figs.bat, fk = S.d.hand > 0 ? 'L' : 'R', look = S.contact ? new T.Vector3(...S.contact.p) : S.ballM.position;
     const ab = new T.Vector3(), q = new T.Vector3(), push = new T.Vector3();
     const hit = sh.hit;
+    const initialRoll=hit.roll;
+    const rampFace=hit.rampFace;
     let best = null, bestPen = Infinity;
     // Search once per shot. Vary the stance and swing plane around the
     // actual impact, scoring both the clearance and the reach of the hands.
     const tryPose = (feet, dir, room) => {
-      const pos = anchoredGrip(look, hit.local, dir);
+      // Reproject the original face into the candidate blade plane.
+      // A fixed twist would turn a steep ramp back towards leg.
+      const roll=rampFace && dir!==dn ? faceRoll(rampFace,dir) : initialRoll;
+      const pos = anchoredGrip(look, hit.local, dir, roll);
       const top = pos.clone().addScaledVector(dir, -0.03), bot = pos.clone().addScaledVector(dir, 0.09);
       B3BODY.batter(f, {top, bot, dir, front: fk, look, room, ...feet});
       const reach = Math.max(f['h' + fk].getWorldPosition(q).distanceTo(top),
@@ -3866,7 +5953,7 @@ const BAT3D = (() => {
         + room * 0.002 + 0.035 * (fix.front.length() + fix.back.length());
       if (score < bestPen) {
         bestPen = score; best = {front: fix.front.clone(), back: fix.back.clone()};
-        hit.at = pos; hit.dir = dir; hit.room = room;
+        hit.at = pos; hit.dir = dir; hit.room = room; hit.roll=roll;
       }
     };
     for (let it = 0; it < 7; it++) {
@@ -3937,9 +6024,8 @@ const BAT3D = (() => {
     }
     return best;
   }
-  function anchoredGrip(ball, local, dir) {
-    const turn = new T.Quaternion().setFromUnitVectors(new T.Vector3(0, -1, 0), dir);
-    return ball.clone().sub(local.clone().applyQuaternion(turn));
+  function anchoredGrip(ball, local, dir, roll) {
+    return ball.clone().sub(local.clone().applyQuaternion(bladeRotation(dir,roll)));
   }
   /* the hands and the blade's direction at contact, so that the ball meets the blade where meet() says: the
      sweet spot is 0.59 m down the blade from the hands, the ball u across and v along from it (a miss passes
@@ -3948,6 +6034,9 @@ const BAT3D = (() => {
     if (sh.hit) return sh.hit;
     const h = S.d.hand, m = sh.meet || {u: 0, v: 0}, ball = new T.Vector3(...S.contact.p);
     let dir = dir0.clone().normalize();
+    let roll = h*(sh.stroke==='ramp' ? 1.72 : sh.stroke==='reverse' ? 1.07 : 0);
+    const rampFace=sh.stroke==='ramp' ? new T.Vector3(0,0,-1)
+      .applyQuaternion(bladeRotation(dir,roll)) : null;
     // a miss is shown plainly missed: from behind the batter a bat 9 cm off the ball looks like a hit, so it passes
     // at least 17 cm beside it (or, kept low, a hand's width over it)
     const miss = m.cls === 'miss';
@@ -3964,7 +6053,10 @@ const BAT3D = (() => {
     let at = spot.clone().addScaledVector(dir, -0.59);
     if (at.y > 1.45) {
       const dy = spot.y - 1.45, flat = Math.sqrt(Math.max(0, 0.59 * 0.59 - dy * dy));
-      dir = new T.Vector3(h * flat * 0.95, dy, -flat * 0.3).normalize();
+      if (rampFace) {
+        dir.setY(0).setLength(Math.max(.01,flat)).setY(dy).normalize();
+        roll=faceRoll(rampFace,dir);
+      } else dir = new T.Vector3(h * flat * 0.95, dy, -flat * 0.3).normalize();
       at = spot.clone().addScaledVector(dir, -0.59);
     }
     let local;
@@ -3974,25 +6066,54 @@ const BAT3D = (() => {
       const edge = sh.contact === 'edge' && m.edge !== 'top';
       const x = edge ? Math.sign(su || 1) * 0.057 : clamp(su / 1000, -0.04, 0.04);
       local = new T.Vector3(x * h, clamp(sv / 1000 - 0.59, -0.733, -0.253), -BP.RADIUS - 0.018);
-      at = anchoredGrip(ball, local, dir);
+      at = anchoredGrip(ball, local, dir, roll);
     }
-    sh.hit = {at, dir, local, room: 0};
+    sh.hit = {at, dir, local, roll, rampFace, room: 0};
     return sh.hit;
   }
 
-  function flyBails(dt) {
-    for (const b of [...S.near.bails, ...S.far.bails]) {
-      const v = b.userData.v;
-      if (!v) continue;
-      v[1] -= 9.81 * dt;
-      b.position.x += v[0] * dt; b.position.y += v[1] * dt; b.position.z += v[2] * dt;
-      b.rotation.x += dt * 14; b.rotation.y += dt * 9;
-      if (b.position.y < 0.012) { b.position.y = 0.012; b.userData.v = null; }
+  // Evaluate at elapsed simulation time, including any fraction of the
+  // frame after contact. Replay and live shots share the same trajectories.
+  function flyBails() {
+    for(const set of [S.near,S.far]){
+      if(set.litT===null)continue;
+      const t=Math.max(0,S.postT-set.hitTime);
+      const kick=Math.sin(35*t)*Math.exp(-7*t);
+      set.posts.forEach((post,i)=>{
+        const weight=i===set.struck?1:.17;
+        post.rotation.x=set.dir*set.power*weight*(.12*kick+.018*(1-Math.exp(-20*t)));
+        post.rotation.z=(1-set.struck)*weight*.045*kick;
+      });
+      for(const b of set.bails){
+        const {home,v}=b.userData;
+        const air=(v.y+Math.sqrt(v.y*v.y+19.62*(BAIL_Y-.011)))/9.81;
+        const rise=(9.81*air-v.y)*.29;
+        const hop=2*rise/9.81, u=clamp(t-air,0,hop);
+        const slide=clamp(t-air-hop,0,.36);
+        const travel=Math.min(t,air)+.57*u+.32*slide*(1-slide/.72);
+        const spin=v.spin*travel;
+        const rest=Math.round(v.spin*(air+.57*hop)/Math.PI)*Math.PI;
+        const settle=1-T.MathUtils.smoothstep(t,air-.07,air+hop);
+        b.rotation.set(0,spin*.72,Math.PI/2+rest+(spin-rest)*settle,'YXZ');
+        const height=t<air?BAIL_Y+v.y*t-4.905*t*t:.011+rise*u-4.905*u*u;
+        const clearance=.011+.037*Math.abs(Math.cos(b.rotation.z));
+        b.position.set(home.x+v.x*travel,Math.max(clearance,height),home.z+v.z*travel);
+      }
     }
   }
-  const knock = (set, power = 1) => Object.assign(() => knockNow(set, power), {knock: true});
-  const knockNow = (set, power) => {
-    for (const [i, b] of set.bails.entries()) b.userData.v = [(i ? 1.2 : -1.2) * power, 3 * power, (set === S.near ? 2 : -2) * power];
+  const knock = (set,power=1) => Object.assign(()=>knockNow(set,power),{knock:true});
+  const knockNow = (set,power) => {
+    set.intact(false);
+    set.hitTime=S.post.events.find(ev=>ev.fn.knock)?.t ?? S.postT;
+    const x=S.post.path?.length?BP.at(S.post.path,set.hitTime).p[0]:S.ballM.position.x;
+    set.struck=clamp(Math.round(x/.095)+1,0,2);
+    set.dir=set===S.near?1:-1;set.power=power;
+    for(const [i,b] of set.bails.entries()){
+      const side=i?1:-1, direct=set.struck===1?i===0:set.struck===2*i;
+      b.userData.v={x:power*(side*(direct ? .97:.79)+clamp(x,-.1,.1)*2),
+        y:power*(direct?2.95:2.16),z:set.dir*power*(direct?2.37:1.54),
+        spin:side*(direct?16:10)*power};
+    }
     set.litT = 0;
     if (S.st === 'replay') { SND.stumps(); return; }
     SND.stumps(); crowdUp(1, 2.4);
@@ -4013,9 +6134,10 @@ const BAT3D = (() => {
     if (S.mode === 'bowl' && !S.tv) {
       // from behind the bowler: up and back as the ball goes, turning to it (the TV's way, nearer)
       if (!(S.post && S.post.still) && far > 4) {
-        const h = S.d.hand;
-        S.camPos.lerp(new T.Vector3(BOWL_POS[0] * h + b.x * 0.2, BOWL_POS[1] + far * 0.16, BOWL_POS[2] - far * 0.08), k);
+        S.camPos.lerp(new T.Vector3(BOWL_POS[0] * bowlSide() + b.x * 0.2, BOWL_POS[1] + far * 0.14, BOWL_POS[2]), k);
         S.look.lerp(new T.Vector3(b.x, b.y * 0.8, b.z), kl);
+        const want = clamp(runFov() + far * 0.3, runFov(), 40);
+        S.camera.fov += (want - S.camera.fov) * k; S.camera.updateProjectionMatrix();
       }
     } else if (S.tv) {
       if (!(S.post && S.post.still) && far > 4) {
@@ -4034,10 +6156,6 @@ const BAT3D = (() => {
         const w = clamp((far - 1.5) / 4.5, 0, 1);
         S.look.lerp(new T.Vector3(b.x * 0.5, 0.8, Math.min(-6, b.z - 6)).lerp(at, w), 1 - Math.exp(-dt * lerp(2.2, lookRate(b), w)));
       }
-    }
-    if (S.st === 'hold' && S.post && S.post.cel && !S.rp) {
-      const c = S.post.cel, f = c.win === 'bowl' ? S.figs.bowl : S.figs.bat, p = f.g.position;
-      S.look.lerp(new T.Vector3(p.x, 1.3, p.z), 1 - Math.exp(-dt * 3));
     }
     S.camera.position.copy(S.camPos);
     const sk = !S.reduced && S.shake;                                   // a short nudge: a six, the stumps flying
@@ -4062,53 +6180,8 @@ const BAT3D = (() => {
     C.lookAt(S.look);
   }
 
-  /* what this ball is worth celebrating, from the question's state before it and the result: the win (the chase
-     reaching its target, the last wicket, or the last ball bowled short of it), or the striker's fifty, hundred,
-     150 or 200 (not if he was out on the ball). null for none. */
-  function celebOf(e) {
-    const q = S.q, st = (q && q.state) || {};
-    if (!q || !e) return null;
-    const team = n => String(n || '').replace(/\s+(T20|ODI|Test)?\s*\d{4}(-\d+)?$/i, '').toUpperCase();
-    const total = (e.runs || 0) + (e.extra_runs || 0), legal = e.extra !== 'w' && e.extra !== 'nb';
-    if (st.target && st.need != null) {
-      if (total >= st.need) return {win: 'bat', text: `${team(st.batting)} WIN`};
-      if (total < st.need - 1 && ((e.wicket && (st.wkts || 0) + 1 >= 10) || (legal && st.balls_left === 1)))
-        return {win: 'bowl', text: `${team(st.bowling)} WIN`};
-    }
-    if (!q.striker || (e.wicket && e.out === q.striker.name)) return null;
-    const b = q.striker.runs || 0, a = b + (e.runs || 0), mark = [200, 150, 100, 50].find(m => b < m && a >= m);
-    if (!mark) return null;
-    const who = String(q.striker.name).split(' ').pop().toUpperCase();
-    return {mark, text: `${mark === 50 ? 'FIFTY' : mark === 100 ? 'HUNDRED' : mark} · ${who}`};
-  }
-  /* the pause after a ball worth it (P.cel, t s into the pause): the word in gold and the crowd up; a milestone or
-     the winning runs, the striker raises his bat to them (and the other batter cheers a win); the fielding side's
-     win, they all go up as for a wicket */
-  function celebrate(P, t) {
-    const c = P.cel, F = S.figs;
-    if (!P.celSaid) { P.celSaid = true; flash(c.text, '#ffd166', c.win ? 'win' : 'milestone'); crowdUp(c.win ? 1 : 0.85, c.win ? 3 : 2.2); }
-    const bounce = S.reduced ? 0 : 0.12 * Math.abs(Math.sin(2 * Math.PI * 1.5 * t)) * Math.max(0, 1 - t / 2.6), k = Math.min(1, t / 0.45);
-    const e3 = k * k * (3 - 2 * k), look = F.bowl.g.position.clone().setY(1.6);
-    if ((c.mark || c.win === 'bat') && F.bat && !F.bat.moving) {
-      const g = F.bat.g.position, h = S.d.hand, up = new T.Vector3(0.08 * h, 1, 0.25);
-      const now = new T.Vector3(0, -1, 0).applyQuaternion(S.bat.quaternion);
-      if (S.batRun) {
-        // he ran: the bat in his bottom hand, so the body goes up first and the bat with the hand
-        easeIn(F.bat, k, () => B3BODY.stand(F.bat, {hands: 'up', lean: -0.05, spread: 0.16, look}));
-        const hand = F.bat[h > 0 ? 'hR' : 'hL'].getWorldPosition(new T.Vector3());
-        placeBat(S.bat, hand, now.lerp(up, e3));
-      } else {                   // at the crease: the bat goes up and his hands, which hold it, with it
-        S.relax = 0;
-        setBat(S.bat.position.clone().lerp(new T.Vector3(g.x + 0.12 * h, 1.95, g.z - 0.1), e3), now.lerp(up, e3));
-      }
-    }
-    const cheer = f => { if (f && !f.moving) easeIn(f, Math.min(1, t / 0.3), () => B3BODY.stand(f, {hands: t > 0.25 ? 'cheer' : 'up', crouch: 0.04 + bounce, lean: -0.06, spread: 0.16, look})); };
-    if (c.win === 'bat') cheer(F.ns);
-    if (c.win === 'bowl' && !P.wk) [F.bowl, F.keep, ...S.field.map(x => x.fig)].forEach(cheer);
-  }
-  function flash(text, color, celebration = '') {
+  function flash(text, color) {
     const f = S.wrap.querySelector('.b3-flash');
-    f.dataset.celebration = celebration;
     f.textContent = text; f.style.color = color || '#fff'; f.classList.toggle('on', !!text);
   }
   function feedback() {
@@ -4281,16 +6354,16 @@ const BAT3D = (() => {
   function rpStart() {
     const d = S.d, P = S.post;
     S.flow.go('replay');
-    for (const [f, p, r] of S.at0 || []) { f.g.position.copy(p); f.g.rotation.copy(r); f.ph = 0; f.moving = false; }
-    for (const b of [...S.near.bails, ...S.far.bails]) { b.position.y = BP.STUMP_H + 0.012; b.rotation.set(0, 0, Math.PI / 2); b.userData.v = null; }
-    S.near.bails[0].position.x = S.far.bails[0].position.x = -0.048; S.near.bails[1].position.x = S.far.bails[1].position.x = 0.048;
+    for (const [f, p, r] of S.at0 || []) { f.g.position.copy(p); f.g.rotation.copy(r); f.ph = 0; f.moving = false; f.running = null; }
+    resetWickets();
     zingOff();
     for (const ev of P.events) ev.rp = false;
     S.trailPts = []; S.trailOn = 0; S.trailPrev = null; S.trail.visible = false;
     S.batRun = false; S.lastBall = null; S.ballM.visible = S.ballSh.visible = true; S.outLook = null;   // he watches the ball again in the replay
     const t0 = Math.max(-0.35, S.tcEff - 0.95);
     // the end: the result settled (over the rope, in the hands, the stumps broken), and a beat
-    const tEnd = S.tcEff + Math.min(P.end, (P.sayT ?? P.end) + 0.5, 6);
+    const running = P.moves.some(m => m.prof === BP.BATTER);
+    const tEnd = S.tcEff + Math.min(P.end, (P.sayT ?? P.end) + 0.5, running ? Infinity : 6);
     S.rp = {T: t0, t0, tEnd, slow0: S.tcEff - 0.35, slow1: S.tcEff + 0.55, far: !!P.path && P.path.some(x => Math.hypot(x.p[0], x.p[2] + 1) > 25)};
     flash('');
     const label = S.wrap.querySelector('.b3-rp');
@@ -4349,13 +6422,13 @@ const BAT3D = (() => {
       if (P.path) placeBall(BP.at(P.path, S.postT).p);
       keeperGather(P);
       for (const ev of P.events) if (ev.fn.knock && !ev.rp && S.postT >= ev.t) { ev.rp = true; S.flow.asIf('replay', ev.fn); }
-      const busyF = new Set(P.moves.filter(m => S.postT >= m.t0).map(m => m.f));
+      const busyF = new Set(P.moves.filter(m => S.postT >= setsOff(m)).map(m => m.f));
       people(step, T0, busyF);
       for (const m of P.moves) move(m, step);
       ballInHand(P);
       placeNsBat();
-      flyBails(step);
-      zingStep(step);
+      flyBails();
+      zingStep();
       batPose();
       trailStep(step);
     });
@@ -4369,8 +6442,8 @@ const BAT3D = (() => {
     S.camera.fov = camFov(); S.camera.updateProjectionMatrix();
     const P = S.post;
     flash(P.label, P.color);
-    if (skip) { finish(); return; }
     S.flow.go('hold'); S.holdT = 0.4;
+    if (!showStart() && skip) finish();
   }
 
   /* ------------------------------------------------------------------ the ball-tracking replay (lbw) */
@@ -4474,6 +6547,7 @@ const BAT3D = (() => {
   function trkStart() {
     if (!S || !S.flow.can('track') || !S.lastHk) return;
     cancelAnimationFrame(S.raf);
+    showEnd();
     S.flow.go('track'); S.postT = 0;
     S.wrap.querySelector('.b3-go').hidden = true;
     S.wrap.querySelector('.b3-trk').hidden = true;
@@ -4554,7 +6628,7 @@ const BAT3D = (() => {
     S.rpDone = false;
     P.sayT = Math.max(0, P.sayT ?? P.end - 0.3);
     P.end = Math.max(P.end, P.sayT + 0.7);
-    S.said = false;
+    S.said = false; S.tracked = undefined;
     flash(P.nb ? 'NO BALL' : '', '#f0b44a');
     feedback();
     // the contact (step 6): the sound of what the bat did, and a beat held on a ball off the middle
@@ -4626,13 +6700,24 @@ const BAT3D = (() => {
       return BP.fly(C, [dx / tt, (to[1] - C[1]) / tt + 0.5 * 9.81 * tt, dz / tt], {roll: false, drag: false, stop: s => s.t >= tt, maxT: tt + 0.01});
     };
     const fieldAngle = p => Math.atan2(p.x * h, -(p.z + 1.05)) / D2R;
-    const byAngle = (a, deep) => S.field.filter(f => deep === undefined || f.deep === deep)
+    // the ones round the bat (short leg, slip to a spinner) take what comes to hand; they do not run after a stroke
+    const away = S.field.filter(f => !f.close), byAngle = (a, deep) => away.filter(f => deep === undefined || f.deep === deep)
       .reduce((m, f) => (!m || angDist(fieldAngle(f.home), a) < angDist(fieldAngle(m.home), a) ? f : m), null);
-    const nearestTo = (p, deep) => S.field.filter(f => deep === undefined || f.deep === deep)
+    const nearestTo = (p, deep) => away.filter(f => deep === undefined || f.deep === deep)
       .reduce((m, f) => (!m || f.home.distanceTo(p) < m.home.distanceTo(p) ? f : m), null);
+    /* the man the scorecard names is the one who takes it: he and whoever stands there change places as the ball is hit
+       (they are 20 m off or more and in the same kit; not with a man in a helmet) */
+    const named = f => {
+      const x = e.fielder && f && f.who !== e.fielder && S.field.find(y => y.who === e.fielder);
+      if (!x || /short leg|silly/.test(x.name + f.name)) return f;
+      const a = f.fig.g, b = x.fig.g, p = a.position.clone(), r = a.rotation.y;
+      a.position.copy(b.position); a.rotation.y = b.rotation.y; b.position.copy(p); b.rotation.y = r;
+      [f.fig, x.fig] = [x.fig, f.fig]; [f.who, x.who] = [x.who, f.who];
+      return f;
+    };
     const run = (f, to, t0, t1) => P.moves.push({f: f.fig, from: f.fig.g.position.clone(), to, t0, t1});
     // a fielder (or batter) running with his own legs (ballphys.js: runDist), facing the ball when he gets there
-    const chase = (f, to, o = {}) => P.moves.push({f: f.fig, from: f.fig.g.position.clone(), to: to.clone().setY(0), t0: 0, prof: f.prof, look: 'ball', ...o});
+    const chase = (f, to, o = {}) => P.moves.push({f: f.fig, yaw0: f.fig.g.rotation.y, from: f.fig.g.position.clone(), to: to.clone().setY(0), t0: 0, prof: f.prof, look: 'ball', ...o});
     const cheer = (t, level, dur) => P.events.push({t, fn: () => crowdUp(level, dur)});
     // off an edge the ball goes where the edge sends it, not where he aimed: an outside edge fine on the off side
     // (a thin one to the keeper and slips, a thick one squarer, to gully and third man), an inside edge fine on
@@ -4645,14 +6730,15 @@ const BAT3D = (() => {
     const w = e.wicket;
     const nb = e.extra === 'nb';
     P.nb = nb;
-    P.cel = celebOf(e);
+    P.show = S.q.nets ? [] : B3SHOW.moments(S.tvm, e);
+    if (P.show.length && S.shotsOn && !S.reduced) warmCast();
     const say = (l, c, t) => { P.label = (nb ? 'NO BALL · ' : '') + l; P.color = nb ? '#f0b44a' : c; P.wk = c === '#ff5d5d'; if (t !== undefined) P.sayT = t; };
     const endT = () => P.path[P.path.length - 1].t;
 
     // ---- the field: who gets to a ball hit along the ground, and when his throw comes back
     const fielders = keeper => [...S.field, S.bowlerF, ...(keeper ? [S.keeperF] : [])]
       .map(f => ({...f.prof, x: f.fig.g.position.x, z: f.fig.g.position.z, f}));
-    const rolls = {};
+    const rolls = {}, tries = {};
     // a ball hit at speed s and elevation el (degrees: 4 along the ground, 14-16 chipped over the ring), straight
     // ahead (+z) from the bat: one path per speed and elevation, turned to each angle (the ground is flat, so only
     // the direction changes). tb: when it first lands.
@@ -4665,6 +6751,8 @@ const BAT3D = (() => {
       }
       return rolls[k];
     };
+    // the same, every eighth point of it: enough to see who gets to it, and an eighth of the work, for the search
+    const trial = (s, el) => tries[`${s}|${el}`] ||= BP.fly([0, C[1], 0], [0, s * Math.sin(el * D2R), s * Math.cos(el * D2R)], {e: 0.4, mu: 0.4, maxT: 12, every: 8, ...dec});
     const aim = (path, a, every = 1) => {
       const u = BP.dir(a, h), out = [];
       const put = s => out.push({t: s.t, p: [C[0] + u[0] * s.p[2], s.p[1], C[2] + u[2] * s.p[2]], v: [u[0] * s.v[2], s.v[1], u[2] * s.v[2]], ev: s.ev});
@@ -4685,12 +6773,13 @@ const BAT3D = (() => {
     // thrown to the stumps at end z; a short one is lobbed, a long one is a distance throw (slower than his best)
     const backTo = (x, hit, endZ, direct) => {
       const v = hit.v || [0, 0, 0], away = (hit.p[0] - x.x) * v[0] + (hit.p[2] - x.z) * v[2] > 0 && Math.hypot(v[0], v[2]) > 2;
-      const tG = hit.t + (hit.dive ? 0.85 : away ? 1.0 : 0.35);
       const from = [hit.p[0], 1.5, hit.p[2]];
       const to = direct ? [0, 0.4, endZ] : [0, 0.9, endZ === 0 ? 0.6 : endZ - 0.6];
+      const recovery = hit.dive && diveTiming(x,{x:hit.p[0],z:hit.p[2]},{x:to[0],y:to[1],z:to[2]});
+      const tG = hit.t + (recovery ? recovery.delay : away ? 1.0 : 0.35);
       const dist = Math.hypot(to[0] - from[0], to[2] - from[2]);
       const tt = Math.max(0.2, dist / (x.thr * (dist < 12 ? 0.55 : dist < 25 ? 0.8 : dist > 40 ? 0.85 : 1)));
-      return {tG, from, to, tt, tR: tG + tt};
+      return {tG, from, to, tt, tR: tG + tt, recovery};
     };
     const angles = (a0, span) => { const out = [a0]; for (let k = 4; k <= span; k += 4) out.push(a0 + k, a0 - k); return out; };
     // a chip someone could take in the air (between knee and a jump, before it lands) would be a catch: not this
@@ -4706,7 +6795,7 @@ const BAT3D = (() => {
         let best = null;
         for (const [j, el] of elsUse.entries()) {
           for (const s of speeds) {
-            const raw = roll(s, el), pth = aim(raw, a, 8), c = {a, s, el, pth, got: firstTo(pth, Fs)};
+            const raw = trial(s, el), pth = aim(raw, a), c = {a, s, el, pth, got: firstTo(pth, Fs)};
             let sc = ok(c);
             if (sc === null || (el > 6 && catchable(pth, raw.tb, Fs))) continue;
             sc += 0.3 * j;
@@ -4718,23 +6807,27 @@ const BAT3D = (() => {
       return null;
     };
     // show a ball fielded: the path to the fielder, held, thrown; he runs (or dives) to it and throws; the
-    // keeper or the bowler comes to the stumps to take it
-    const fieldIt = (best, endZ, direct) => {
-      const full = aim(roll(best.s, best.el), best.a), {x, hit} = best.got;
+    // keeper or the bowler comes to the stumps to take it. spare: how much longer than a rushed pick-up and throw he
+    // can take over it (s)
+    const fieldIt = (best, endZ, direct, spare = () => 0) => {
+      const full = best.path || aim(roll(best.s, best.el), best.a), {x, hit} = best.got;
       const cut = full.findIndex(q => q.t >= hit.t);
-      const r = backTo(x, hit, endZ, direct);
+      const r = backTo(x, hit, endZ, direct), more = hit.dive ? 0 : clamp(spare(r), 0, 0.5);
+      r.tG += more; r.tR += more;
       const home = new T.Vector3(x.x, 0, x.z), bp = new T.Vector3(hit.p[0], 0, hit.p[2]), gap = home.distanceTo(bp);
       const to = gap > 1e-3 ? home.clone().lerp(bp, Math.max(0, gap - (hit.dive ? 1.7 : 0.5)) / gap) : home;
       const aimPoint = new T.Vector3(...r.to);
-      r.from = throwOrigin(to, aimPoint, x.f.fig.g.scale).toArray();
+      r.from = throwOrigin(to, aimPoint, x.f.fig.g.scale,x.f.fig).toArray();
       const hold = {p: r.from, v: [0, 0, 0], ev: null};
       const thr = BP.fly(r.from, [(r.to[0] - r.from[0]) / r.tt, (r.to[1] - r.from[1]) / r.tt + 0.5 * 9.81 * r.tt, (r.to[2] - r.from[2]) / r.tt],
         {roll: false, drag: false, stop: q => q.t >= r.tt, maxT: r.tt + 0.01});
       P.path = full.slice(0, cut < 0 ? full.length : cut + 1).concat([{...hold, t: hit.t + 0.08}, {...hold, t: r.tG}], thr.slice(1).map(q => ({...q, t: q.t + r.tG})));
-      chase(x.f, to, {dive: hit.dive ? {t: hit.t - 0.22, up: r.tG - 0.4} : null, throwT: r.tG, aim: aimPoint,
-        target: new T.Vector3(...hit.p), pickT: hit.t, pickLow: hit.p[1] < 0.6});
+      chase(x.f, to, {dive: hit.dive ? {t: Math.min(hit.t - 0.22, Math.max(0.1, hit.t - 0.36)), up: hit.t+r.recovery.rise-.35} : null, throwT: r.tG, aim: aimPoint,
+        barrier: !hit.dive && hit.p[1] < 0.18 && hit.t > 0.6 && !!hit.v &&
+          (bp.x-home.x)*hit.v[0] + (bp.z-home.z)*hit.v[2] < -0.65*gap*Math.hypot(hit.v[0],hit.v[2]),
+        both: !hit.dive && r.tG - hit.t > 0.6, target: new T.Vector3(...hit.p), pickT: hit.t, pickLow: hit.p[1] < 0.6});
       const taker = endZ === 0 ? S.keeperF : S.bowlerF;
-      if (taker !== x.f) chase(taker, new T.Vector3(endZ === 0 ? 0.3 * h : -0.35 * h, 0, endZ === 0 ? 0.85 : endZ - 0.85), {t0: 0.1, takeT: r.tG + r.tt});
+      if (!direct && taker !== x.f) chase(taker, new T.Vector3(endZ === 0 ? 0.3 * h : -0.35 * h, 0, endZ === 0 ? 0.85 : endZ - 0.85), {t0: 0.1, takeT: r.tG + r.tt, target:aimPoint});
       return r;
     };
     // a ball that beats the field: whoever came closest chases it, and dives if it was near
@@ -4752,20 +6845,25 @@ const BAT3D = (() => {
       if (!best || best.miss > 12) return;
       const {x, s} = best, home = new T.Vector3(x.x, 0, x.z), bp = new T.Vector3(s.p[0], 0, s.p[2]);
       const dive = best.miss < x.dive + 1.2;
-      chase(x.f, dive ? home.clone().lerp(bp, Math.max(0, home.distanceTo(bp) - 1.6) / home.distanceTo(bp)) : bp,
-        {dive: dive ? {t: s.t - 0.2, up: s.t + 1.2} : null});
+      // (a dive ends where his run had got him: sent all the way to the ball, he was put the last 0.7 m in one frame)
+      chase(x.f, dive ? home.clone().lerp(bp, Math.max(0, home.distanceTo(bp) - Math.max(1.6, best.miss + 0.1)) / home.distanceTo(bp)) : bp,
+        {dive: dive ? {t: Math.min(s.t - 0.2, Math.max(0.1, s.t - 0.36)), by: s.t, up: s.t + 1.2} : null});
     };
     // the batters' running: each run 17.5 m (ballphys.js: BATTER), turning 0.2 s at the end; they start ts after
     // the hit. Returns when the last run is made.
     const bt = S.figs.bat.g, ns = S.figs.ns.g, RUN = Math.abs(ns.position.z - bt.position.z), TURN = 0.2;
     const leg = BP.runTime(RUN, BP.BATTER), madeBy = (k, ts) => ts + k * leg + Math.max(0, k - 1) * TURN;
-    const runBetween = (n, ts = 0.3) => {
+    const runBetween = (n, ts = 0.3, wicketTime) => {
       const z0 = bt.position.z, z1 = ns.position.z;
       for (let i = 0; i < n; i++) {
         const a = i % 2 ? z1 : z0, b = i % 2 ? z0 : z1, t0 = ts + i * (leg + TURN);
-        const turn = i < n - 1 ? {t: t0 + leg, d: TURN} : undefined;            // another run after this one
-        P.moves.push({f: S.figs.bat, from: new T.Vector3(bt.position.x, 0, a), to: new T.Vector3(bt.position.x, 0, b), t0, prof: BP.BATTER, turn});
-        P.moves.push({f: S.figs.ns, from: new T.Vector3(ns.position.x, 0, b), to: new T.Vector3(ns.position.x, 0, a), t0, prof: BP.BATTER, turn: turn && {...turn}});
+        for (const [f,x,from,to] of [[S.figs.bat,bt.position.x,a,b],[S.figs.ns,ns.position.x,b,a]]) {
+          const previousLeg=i ? P.moves[P.moves.length-2] : null;
+          const turn=i<n-1 ? {t:t0+leg,d:TURN,sign:(x<0?-1:1)*Math.sign(to-from)} : null;
+          const out=i===n-1 && wicketTime!=null && (e.out_end==='striker')===(f===S.figs.bat);
+          P.moves.push({f,from:new T.Vector3(x,0,from),to:new T.Vector3(x,0,to),
+            t0,prof:BP.BATTER,duration:leg,turn,returning:previousLeg?.turn,runOut:out?wicketTime:undefined});
+        }
       }
       return n ? madeBy(n, ts) : 0;
     };
@@ -4778,8 +6876,15 @@ const BAT3D = (() => {
       if (missed && d.hits) P.path = through(0.02);
       else if (missed) P.path = toward([clamp(d.stumpsAt ? d.stumpsAt.p[0] : 0, -0.09, 0.09), 0.45, 0.01], Math.hypot(...vIn) * 0.9);   // it did a little more
       else P.path = toward([0, 0.35, 0.01], 9);               // an inside edge onto the stumps, or played on
-      P.events.push({t: P.path[P.path.length - 1].t, fn: knock(S.near, 1.2)});
-      say('BOWLED', '#ff5d5d', endT()); P.end = 2.2; return P;
+      const impact=P.path[P.path.length-1];
+      P.events.push({t:impact.t,fn:knock(S.near,1.2)});
+      say('BOWLED','#ff5d5d',impact.t);
+      // The delivery outcome is already decided. Carry the ball away
+      // from the post using the game's bounce and rolling resistance.
+      const side=impact.p[0]<0?-1:1;
+      const rebound=BP.fly(impact.p,[side*1.45,.92,2.55],{roll:true,maxT:2.2});
+      P.path=P.path.concat(rebound.slice(1).map(s=>({...s,t:s.t+impact.t})));
+      P.end=2.2; return P;
     }
     if (w === 'hit_wicket') {
       P.path = through(); P.still = true; P.events.push({t: 0.05, fn: knock(S.near, 0.6)}); say('HIT WICKET', '#ff5d5d', 0.1); return P;
@@ -4814,14 +6919,43 @@ const BAT3D = (() => {
     if (w === 'stumped') {
       P.path = through(S.keeper.z); P.still = true;
       run({fig: S.figs.bat}, new T.Vector3(S.figs.bat.g.position.x, 0, -2.9), 0, 0.3);
-      P.events.push({t: P.path[P.path.length - 1].t + 0.15, fn: knock(S.near, 0.8)});
-      say('STUMPED', '#ff5d5d', endT() + 0.15); return P;
+      P.breakT = endT() + 0.19;
+      if (S.keeper.z > 1.5) {
+        // Standing back, the keeper must return the ball to the wicket.
+        // Keep the delivery endpoint for the gather, independently of the
+        // subsequent flight and the keeper's celebration.
+        const last = P.path[P.path.length-1], release = last.t+0.31;
+        const from = new T.Vector3(last.p[0],1.03,last.p[2]-0.13);
+        const tt = S.keeper.z/22;
+        P.snapThrow = {release,from,tt};
+        P.breakT = release+tt;
+        P.end = P.breakT+0.8;
+      }
+      P.events.push({t:P.breakT,fn:knock(S.near,0.8)});
+      say('STUMPED','#ff5d5d',P.breakT); return P;
     }
     if (w === 'caught_keeper') {
-      const k = e.fielder_role === 'keeper' ? S.keeper.toArray() : (byAngle(150) || {home: S.keeper}).home.toArray().map((v, i) => i === 1 ? 0.9 : v);
+      const k = S.keeper.toArray();
+      if (e.fielder_role === 'fielder') {
+        const cordon = S.field.filter(f => /slip|gully/.test(f.name) && f.name !== 'leg slip');
+        const slip = named(cordon.find(f => f.who && f.who === e.fielder) || cordon[0] || byAngle(150, false));
+        // in front of him, a little to one side, anywhere from his shins to his chest
+        const at = slip && slip.fig.g.position, u = at && new T.Vector3(C[0] - at.x, 0, C[2] - at.z).normalize(), side = 0.7 * rd - 0.35;
+        if (slip) {
+          k[0] = at.x + 0.34 * u.x + side * u.z; k[1] = 0.55 + 0.7 * ((rd * 7.3) % 1); k[2] = at.z + 0.34 * u.z - side * u.x;
+          P.path = toward(k, Math.hypot(...vIn) * 0.75);
+          chase(slip, at, {catchT: endT(), low: /slip|gully/.test(slip.name), target: new T.Vector3(...P.path[P.path.length - 1].p)});
+        }
+      } else {
+        P.keeperEdge = true;
+        const side = sh.err < 0 ? -h : h;
+        const wide = !d.spin && Math.abs(sh.angle || 0) > 45;
+        k[0] = (keepLine()?.x ?? k[0]) + side*(wide ? 1.46 : 0.28);
+        k[1] = wide ? 0.68 : d.spin ? 0.62 : 1.06;
+      }
       P.path = toward(k, Math.hypot(...vIn) * 0.75); P.still = true;
       cheer(P.path[P.path.length - 1].t, 1, 2.6);
-      say('CAUGHT BEHIND', '#ff5d5d', endT()); P.end = P.path[P.path.length - 1].t + 0.8; return P;
+      say('CAUGHT BEHIND', '#ff5d5d', endT()); P.end = endT() + (P.keeperEdge ? (Math.abs(k[0]-(keepLine()?.x ?? k[0])) > .97 ? 1.98 : 1.55) : 1.3); return P;
     }
     if (w === 'caught_bowler') {
       const bp = S.figs.bowl.g.position;
@@ -4829,19 +6963,30 @@ const BAT3D = (() => {
       say('CAUGHT & BOWLED', '#ff5d5d', endT()); return P;
     }
     if (w === 'caught_fielder') {
+      // bat and pad: straight to the man under the batter's nose
+      const nose = S.field.filter(x => x.close && x.name !== 'near slip' && angDist(fieldAngle(x.home), ang) < 65)
+        .find(x => !e.fielder || x.who === e.fielder) || S.field.find(x => sh.intent === 'block' && x.who === e.fielder && /short leg|silly/.test(x.name));
+      if (nose) {
+        const at = nose.fig.g.position, k = [at.x * 0.93, 0.75, C[2] + (at.z - C[2]) * 0.93];
+        P.path = toward(k, 7);
+        chase(nose, at, {catchT: endT(), low: true, target: new T.Vector3(...P.path[P.path.length - 1].p)});
+        cheer(endT(), 1, 2.8);
+        say(`CAUGHT${e.fielder ? ' · ' + String(e.fielder).split(/\s+/).pop() : ''}`, '#ff5d5d', endT()); P.end = endT() + 0.9; return P;
+      }
       // the catcher: a fielder near where the shot went (deep for a lofted one, if one is near); else the nearest
-      const near = S.field.filter(x => angDist(fieldAngle(x.home), ang) < 50);
-      const f = (sh.intent === 'loft' && near.some(x => x.deep) ? near.filter(x => x.deep) : near).reduce((m, x) =>
-        (!m || angDist(fieldAngle(x.home), ang) < angDist(fieldAngle(m.home), ang) ? x : m), null) || byAngle(ang) || S.field[0];
+      const near = away.filter(x => angDist(fieldAngle(x.home), ang) < 50);
+      const f = named((sh.intent === 'loft' && near.some(x => x.deep) ? near.filter(x => x.deep) : near).reduce((m, x) =>
+        (!m || angDist(fieldAngle(x.home), ang) < angDist(fieldAngle(m.home), ang) ? x : m), null) || byAngle(ang) || S.field[0]);
       // where it comes down: on the shot's line, at the point nearest him, if he can get there in the ball's hang
       // time; else as far towards it as he can. If it takes all his time, he dives for it.
       const home = f.fig.g.position.clone().setY(0), u = BP.dir(ang, h), el = f.deep ? 42 : 20;
+      const height = f.deep && sh.intent === 'loft' ? 1.81*f.fig.g.scale.y : 1.4;
       const along = Math.max(8, (home.x - C[0]) * u[0] + (home.z - C[2]) * u[2]);
       let to = new T.Vector3(C[0] + u[0] * along, 0, C[2] + u[2] * along), path = null, tl = 0, dive = false;
       for (let it = 0; it < 3; it++) {
-        const s = BP.airShot(C, fieldAngle(to), h, Math.hypot(to.x - C[0], to.z - C[2]), el, 1.4, dec);
+        const s = BP.airShot(C, fieldAngle(to), h, Math.hypot(to.x - C[0], to.z - C[2]), el, height, dec);
         const top = s.path.reduce((m, x, i) => (x.p[1] > s.path[m].p[1] ? i : m), 0);
-        const land = top + s.path.slice(top).findIndex(x => x.p[1] <= 1.4);
+        const land = top + s.path.slice(top).findIndex(x => x.p[1] <= height);
         path = s.path.slice(0, Math.max(land, top + 1) + 1); tl = path[path.length - 1].t;
         const want = home.distanceTo(to), can = BP.runDist(tl - 0.15, f.prof);
         if (can >= want) { dive = want > 3 && BP.runTime(want, f.prof) > tl - 0.3; break; }
@@ -4849,10 +6994,14 @@ const BAT3D = (() => {
         to = home.clone().lerp(to, Math.max(0, can) * 0.97 / want);
         dive = true;
       }
+      // The flight solver samples at discrete times and the last correction
+      // can change "to". Anchor the reach to the actual final sample.
+      to.fromArray(path[path.length-1].p).setY(0);
       const gap = home.distanceTo(to), stand = gap > 1e-3 ? home.clone().lerp(to, Math.max(0, gap - (dive ? 1.5 : 0.25)) / gap) : home;
-      chase(f, stand, {catchT: tl, target: new T.Vector3(...path[path.length - 1].p), dive: dive ? {t: tl - 0.25, up: tl + 0.9} : null});
+      const single = dive && gap > 4 ? (u[0]*(to.z-home.z)-u[2]*(to.x-home.x)>0 ? 'L' : 'R') : null;
+      chase(f, stand, {catchT: tl, single, target: new T.Vector3(...path[path.length - 1].p), dive: dive ? {t: tl - 0.25, up: tl + 0.9} : null});
       cheer(tl, 1, 2.8);
-      say(`CAUGHT${e.fielder ? ' · ' + String(e.fielder).split(/\s+/).pop() : ''}`, '#ff5d5d', tl); P.path = path; P.end = tl + 0.9; return P;
+      say(`CAUGHT${e.fielder ? ' · ' + String(e.fielder).split(/\s+/).pop() : ''}`, '#ff5d5d', tl); P.path = path; P.end = tl + (dive ? 1.65 : 0.9); return P;
     }
     // the runs: along the ground (or lofted into the deep), to a gap for a boundary, to a fielder otherwise
     const ropeAt = a => BP.toRope(C, a, h);
@@ -4918,9 +7067,10 @@ const BAT3D = (() => {
         return short >= 0.4 && short <= 6 ? Math.abs(short - 1.3) / 3 + Math.abs(ts - 0.35) : null;
       }, Fs);
       if (best) {
+        if (S.field.includes(best.got.x.f)) named(best.got.x.f);
         const ts = startOf(best).ts, r = fieldIt(best, endZ, true);
         P.events.push({t: r.tR, fn: knock(endZ === 0 ? S.near : S.far, 0.8)});
-        runBetween(i + 1, ts);
+        runBetween(i + 1, ts, r.tR);
         say('RUN OUT', '#ff5d5d', r.tR); P.end = r.tR + 0.8; return P;
       }
     } else if (runs > 0) {
@@ -4935,14 +7085,15 @@ const BAT3D = (() => {
         return r.tR >= lo && r.tR <= hi ? Math.abs(r.tR - mid) : null;
       }, Fs, n === 3 ? 64 : 44);
       if (best) {
-        const r = fieldIt(best, endOf(best), false), tr = runBetween(n, 0.3);
+        const r = fieldIt(best, endOf(best), false, r => (r.tR < lo + 0.35 ? 0 : hi + 0.15 - r.tR)), tr = runBetween(n, 0.3);
         say(e.extra === 'b' || e.extra === 'lb' ? `${e.extra_runs} ${e.extra === 'lb' ? 'LEG BYE' : 'BYE'}${e.extra_runs > 1 ? 'S' : ''}` : `${runs} RUN${runs > 1 ? 'S' : ''}`, '#ffffff', tr);
         P.end = Math.min(14, Math.max(r.tR, tr) + 0.4); return P;
       }
     }
     if (w === 'run_out' || runs > 0) {                       // nothing fitted: the old way, a fielder put by the ball
       const a = base;
-      const frac = w === 'run_out' ? 0.35 : {1: 0.36, 2: 0.66, 3: 0.86}[Math.min(3, runs)] || 0.36;
+      const iOut = e.ran || 0;
+      const frac = w === 'run_out' ? Math.min(.86,.35+.22*iOut) : {1: 0.36, 2: 0.66, 3: 0.86}[Math.min(3, runs)] || 0.36;
       const dist = ropeAt(a) * frac;
       const s = BP.groundShot(C, a, h, dist * 1.25, 4, dec);
       const stopAt = s.path.findIndex(x => BP.flat(x.p, C) >= dist);
@@ -4950,16 +7101,31 @@ const BAT3D = (() => {
       const end = hit[hit.length - 1], ep = new T.Vector3(...end.p).setY(0);
       P.fallback = 'chase';
       const f = nearestTo(ep) || S.field[0];
-      run(f, ep.clone(), 0.15, end.t);
-      const iOut = e.ran || 0, outFar = (e.out_end === 'striker') === (iOut % 2 === 0);
+      const home = f.fig.g.position.clone().setY(0);
+      const to = ep.clone().lerp(home,Math.min(1,0.5/Math.max(0.001,home.distanceTo(ep))));
+      const outFar = (e.out_end === 'striker') === (iOut % 2 === 0);
       const target = w === 'run_out' && outFar ? [0, 0.5, -BP.PITCH_LEN] : w === 'run_out' ? [0, 0.5, 0] : [S.keeper.x, 0.9, Math.min(S.keeper.z, 1.2)];
-      const dx = target[0] - end.p[0], dz = target[2] - end.p[2], tt = Math.max(0.5, Math.hypot(dx, dz) / 26);
-      const thr = BP.fly([end.p[0], 1.6, end.p[2]], [dx / tt, (target[1] - 1.6) / tt + 0.5 * 9.81 * tt, dz / tt], {roll: false, drag: false, stop: x => x.t >= tt, maxT: tt + 0.01});
-      P.path = hit.concat(thr.map(x => ({...x, t: x.t + end.t + 0.35})));
+      const aim = new T.Vector3(...target);
+      const origin = throwOrigin(to,aim,f.fig.g.scale,f.fig);
+      const tt = Math.max(0.5,Math.hypot(target[0]-end.p[0],target[2]-end.p[2])/26);
+      // When the search cannot find a suitable intercept, the fielder
+      // still has to wait until the completed runs have actually been made.
+      // Hold the ball at the pickup, then play the same physical throw.
+      const attemptTime = iOut*(leg+TURN)+BP.runTime(RUN-1.3,BP.BATTER);
+      const release = w === 'run_out' ? Math.max(end.t+.35,.3+attemptTime-tt) : end.t+.35;
+      const velocity = aim.clone().sub(origin).divideScalar(tt);
+      velocity.y += 0.5*9.81*tt;
+      const thr = BP.fly(origin.toArray(),velocity.toArray(),
+        {roll:false,drag:false,stop:x=>x.t>=tt,maxT:tt+0.01});
+      P.moves.push({f:f.fig,from:home,to,t0:0.15,t1:end.t,pickT:end.t,pickLow:true,
+        target:new T.Vector3(...end.p),throwT:release,aim,look:'ball'});
+      P.path = hit.concat(thr.map(x=>({...x,t:x.t+release})));
+      if (w !== 'run_out') chase(S.keeperF,new T.Vector3(target[0]+0.22,0,target[2]+0.3),
+        {t0:0.1,takeT:release+tt,target:aim});
       const tEnd = P.path[P.path.length - 1].t;
       if (w === 'run_out') {
         P.events.push({t: tEnd, fn: knock(outFar ? S.far : S.near, 0.8)});
-        runBetween(iOut + 1);
+        runBetween(iOut + 1, Math.max(.3,tEnd-attemptTime), tEnd);
         say('RUN OUT', '#ff5d5d', tEnd); P.end = tEnd + 0.5;
       } else {
         const tr = runBetween(e.ran || runs);
@@ -4982,7 +7148,7 @@ const BAT3D = (() => {
         return r.tG <= 1.6 && r.tR <= cap ? Math.abs(c.s - want) : null;
       }, Fs);
       if (best) {
-        const r = fieldIt(best, best.got.hit.p[2] < -14 && best.got.x.f !== S.bowlerF ? -BP.PITCH_LEN : 0, false);
+        const r = fieldIt(best, best.got.hit.p[2] < -14 && best.got.x.f !== S.bowlerF ? -BP.PITCH_LEN : 0, false, () => 0.45);
         say('DOT BALL', '#c9d1d9', r.tG); P.end = Math.min(5, r.tR + 0.3); return P;
       }
     }
@@ -4992,18 +7158,23 @@ const BAT3D = (() => {
       const f = byAngle(ang, false) || S.field[0], fp = f.fig.g.position, a = fieldAngle(fp), dist = Math.hypot(fp.x - C[0], fp.z - C[2]);
       // firm enough to be with him in about a second (a slow roller to a man 25 m away is a single)
       const s = BP.groundShot(C, a, h, Math.max(dist * 2.4, dist + 25), 4, dec), at = s.path.findIndex(x => BP.flat(x.p, C) >= dist - 0.5);
-      const got = s.path.slice(0, at > 0 ? at + 1 : s.path.length), last = got[got.length - 1];
-      P.path = got.concat([{t: last.t + 0.6, p: [last.p[0], 0.9, last.p[2]], v: [0, 0, 0]}]);
-      chase(f, new T.Vector3(last.p[0], 0, last.p[2]).lerp(fp.clone().setY(0), 0.6), {t0: 0});
-      say('DOT BALL', '#c9d1d9', last.t + 0.3); P.end = Math.min(3.2, last.t + 1); return P;
+      const last = s.path[at > 0 ? at : s.path.length - 1], hit = {t: last.t, p: last.p, v: last.v, d: 0, dive: false};
+      const r = fieldIt({path: s.path, got: {x: {...f.prof, x: fp.x, z: fp.z, f}, hit}}, 0, false, () => 0.45);
+      say('DOT BALL', '#c9d1d9', r.tG); P.end = Math.min(5, r.tR + 0.3); return P;
     }
     const a = !edged ? d.ideal : ang;
     const s = BP.groundShot(C, a, h, 3 + 4 * Math.abs(Math.sin(d.tc * 31)), 4, dec);
     P.path = s.path.filter(x => x.t < 3);
     const ep = new T.Vector3(...P.path[P.path.length - 1].p).setY(0);
     const f = [...S.field.filter(x => !x.deep), S.bowlerF].reduce((m, x) => (!m || x.fig.g.position.distanceTo(ep) < m.fig.g.position.distanceTo(ep) ? x : m), null);
-    if (f && f.fig.g.position.distanceTo(ep) < 25) chase(f, ep, {t0: 0.2});
-    say('DEFENDED', '#c9d1d9', Math.min(1, endT())); P.end = Math.min(2.6, P.path[P.path.length - 1].t + 0.5);
+    if (f && f.fig.g.position.distanceTo(ep) < 25) {
+      // he comes in for it, and if he is there before the next ball he picks it up
+      const from = f.fig.g.position.clone().setY(0), gap = from.distanceTo(ep), to = ep.clone().lerp(from, Math.min(1, 0.5 / Math.max(0.01, gap)));
+      const there = Math.max(0.35 + BP.runTime(Math.max(0, gap - 0.5), f.prof), P.path[P.path.length - 1].t);
+      chase(f, to, {t0: 0.2, ...(there < 2.5 ? {pickT: there, pickLow: true, both: true, target: ep.clone().setY(P.path[P.path.length - 1].p[1])} : {})});
+      if (there < 2.5) P.end = there + 0.5; else P.end = 0;
+    }
+    say('DEFENDED', '#c9d1d9', Math.min(1, endT())); P.end = Math.max(P.end, Math.min(2.6, P.path[P.path.length - 1].t + 0.5));
     return P;
   }
 
@@ -5012,6 +7183,7 @@ const BAT3D = (() => {
     requestId++;
     if (!S) return;
     SND.ambient(false);
+    showEnd();
     S.lastHk = null;
     if (S.onReview) S.onReview(null);
     cancelAnimationFrame(S.raf); S.flow.go('idle'); S.done = null; S.onShot = S.onBall = null;
@@ -5019,9 +7191,17 @@ const BAT3D = (() => {
     S.wrap.classList.remove('b3-rping', 'b3-trking');
     for (const el of S.wrap.querySelectorAll('.b3-rp,.b3-hk,.b3-panel,.b3-coach')) el.hidden = true;
     if (NETS) netsEnd(true);
-    if (S.full) setFull(false);
+    if (S.full) fillPage(false);
     if (S.wrap.parentNode) S.wrap.parentNode.removeChild(S.wrap);
   }
+  /* the match's screen is left: out of full screen too */
+  function leave() {
+    if (!FULL) return;
+    if (S) { setFull(false); return; }
+    FULL = false;
+    if (document.fullscreenElement === document.documentElement) document.exitFullscreen().catch(() => {});
+  }
+  const isFull = () => !!(S && S.full && S.wrap.isConnected);
   const busy = () => !!S && !S.flow.is('idle', 'ready', 'track');
   const onKey = ev => !!(S && S.keys && S.keys(ev));
   const onAbort = fn => { if (S) S.onAbort = fn; };
@@ -5034,11 +7214,14 @@ const BAT3D = (() => {
   if (/[?&]debug(&|=|$)/.test(location.search)) {            // for looking around from the console, and for driving it
     window.bat3d = () => S;
     window.bat3dPause = on => { S.paused = on; };                              // without animation frames (a hidden page gets none)
-    window.bat3dStep = (ms = 16) => { const now = S.last + ms; const dt = Math.min(0.05, ms / 1000); S.last = now; tick(dt, now); render(); return S.st; };
+    window.bat3dRender = render;
+    window.bat3dStep = (ms = 16) => { const now = S.last + ms; const dt = Math.min(0.05, ms / 1000); S.last = now; advance(dt, now); render(); return S.st; };
     window.bat3dPlay = (intent, angle = 0) => played({intent, angle: angle * S.d.hand, at: S.last});
     window.bat3dTrack = (offered = true) => track(S.d, offered);
     window.bat3dFeet = k => setFeet(k);
     window.bat3dRain = (text = 'Rain: a test shower') => rainStart(text);
+    // the card and the shot of a moment made up on the spot (b3show.js: moments), or of a ball record
+    window.bat3dShow = list => { S.flow.go('hold'); S.post = {...S.post, show: [].concat(list)}; S.last = performance.now(); return showStart(); };
     window.bat3dFlow = () => S && {st: S.st, bad: S.flow.bad.slice(), frameMs: S.frameMs, metrics: S.metrics, offset: timingOffset()};
     // the batter at time t (s from the ball's release) of the ball just played, as the replay shows it (the stroke
     // known from the start): for looking at a stroke frame by frame
@@ -5133,5 +7316,5 @@ const BAT3D = (() => {
     return {show, draw, turnTo(a) { yaw = a; draw(); }, dispose() { if (ro) ro.disconnect(); renderer.dispose(); cv.remove(); }};
   }
 
-  return {supported, prepare, ready, bowl, result, onReview(fn) { if (S) S.onReview = fn; }, unmount, busy, onKey, onAbort, waitFor, onNext, makeDelivery, judge, meet, preview, watch};
+  return {supported, prepare, ready, bowl, result, onReview(fn) { if (S) S.onReview = fn; }, unmount, leave, isFull, meanwhile, setField, onField(fn) { ONFIELD = fn; if (S) mapLabel(); }, busy, onKey, onAbort, waitFor, onNext, makeDelivery, judge, meet, preview, watch};
 })();

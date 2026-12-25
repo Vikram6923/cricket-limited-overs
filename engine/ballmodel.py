@@ -9,6 +9,7 @@ the remaining mass goes to 1/2/3 with a mean chosen so that expected runs off th
 from __future__ import annotations
 
 import json
+import math
 import random
 from dataclasses import dataclass
 from pathlib import Path
@@ -52,6 +53,37 @@ CONTACT_KIND = {                               # dismissal -> P(contact | dismis
 # (an overbalance, a foot dragged); a miss after making room exposes the stumps (bowled half as often again).
 FEET = ("in", "out", "leg", "off")
 FEET_KIND = {"in": {"stumped": 0.2}, "out": {"stumped": 4.0}, "leg": {"stumped": 0.4, "bowled": 1.5}, "off": {"stumped": 0.4}}
+
+# How well a ball off the middle was timed (a shot's quality q, webui/b3ball.js: judge) and whether it was hit along
+# the ground or in the air: each outcome's odds, given the middle, are multiplied by e^(TIMED + slope x how far q is
+# from TIMED_MID) and made to add up to 1 again. A typical middled shot is about 0.5, the best timing alone 0.75, a
+# mistimed one 0.1-0.3. Above the middle the reward grows faster than in line (the power), so it is the nearly
+# perfect ball that flies; below it a big hit is caught more and rarely clears the rope. A ball hit along the ground
+# does not go for six (AIR_SHARE of the engine's sixes stay, a mistake in the air; the rest are fours) and gets
+# out less for it. The size is judgement (there is no data on how people swipe), set so that a typical player (three
+# swipes in four within 0.7 of the window: b3ball.js, meet) makes of either shot what he did before, runs against
+# wickets: only better or worse timing changes what it is worth. Only a played ball says where it met the bat, so
+# simulated matches never come here. Blocks and leaves keep the slopes in situation.py.
+TIMED = {"ground": {"W": -0.6, "4": 0.38, "0": -0.15},
+         "loft": {"W": -0.18, "4": 0.05, "6": 0.15, "0": -0.3, "1": -0.1}}
+TIMED_UP = {"ground": {"W": -0.5, "0": -0.9, "1": -0.5, "4": 0.55},
+            "loft": {"W": -0.7, "0": -1.6, "1": -1.8, "2": -0.5, "3": -0.5, "4": 0.2, "6": 0.8}}
+TIMED_DOWN = {"ground": {"W": 0.4, "0": 0.35, "4": -0.6, "6": -0.6},
+              "loft": {"W": 0.3, "0": 0.3, "1": 0.1, "4": -0.5, "6": -0.7}}
+TIMED_MID, TIMED_UNIT, TIMED_POWER, TIMED_MOST = 0.5, 0.25, 1.5, (1.3, 2.5)
+AIR_SHARE = {"ground": 0.05, "block": 0.05}
+Q_STEPS = 20                                    # q counts in steps of 1/20, so every step can be worked out beforehand
+
+
+def q_step(q: float) -> int:
+    """The step of a shot's quality, 0 (q = -1) to 2 x Q_STEPS (q = 1). The page finds it the same way
+    (webui/captain.js: b3Known)."""
+    return int(math.floor(q * Q_STEPS + Q_STEPS + 0.5))
+
+
+def step_q(i: int) -> float:
+    return (i - Q_STEPS) / Q_STEPS
+
 
 # A ball the person bowled (webui/bat3d.js, docs/bowling_plan.md 4.5): where it pitched and where it passed the
 # stumps put it in a cell of length and line (data/engine/delivery_<fmt>.json, scripts/build_hawkeye.py: five
@@ -232,13 +264,16 @@ class BallModel:
     def delivery(self, rng: random.Random, base: dict, striker, bowler, phase: str, bowl_type: str,
                  sit: dict = NO_SITUATION, free_hit: bool = False, contact: str | None = None,
                  wide: bool | None = None, lbw: bool | None = None, feet: str | None = None,
-                 ball: dict | None = None) -> Outcome:
+                 ball: dict | None = None, intent: str | None = None, q: float = 0.0,
+                 memo: dict | None = None) -> Outcome:
         """One ball. contact: where a played ball met the bat (CONTACTS), or None for the engine as fitted.
         wide: whether the ball the person faced in 3D was a wide (webui/bat3d.js draws it at p_wide below, so the
         rate is the engine's), or None to roll it here. lbw: False for a ball left alone that ball tracking would
         not give out (it cannot be lbw: the wicket, if one falls, is another kind). feet: where the batter's feet were
         (FEET), with a contact. ball: a ball the person bowled, as `bowled_ball` prepares it: the wide is called
-        from where it passed, a no-ball is his overstep, and the outcome is rolled given its cell.
+        from where it passed, a no-ball is his overstep, and the outcome is rolled given its cell. intent, q: the
+        shot played and how well it was timed (TIMED), with a contact. memo: a dict kept over many shots at this one
+        ball (match.py: ready_balls), so the odds that a shot's timing does not touch are worked out once.
         The same random numbers are drawn either way."""
         w = base["wide"] * bowler.wide * sit.get("wide", 1.0)
         nb = base["noball"] * bowler.noball
@@ -254,19 +289,27 @@ class BallModel:
             runs = _pick(rng, self.wide_runs)
             return Outcome(legal=False, faced=False, extra="w", extra_runs=runs, ran=max(runs - 1, 0) % 4)
         bat, bwl = striker.bat[phase], bowler.bowl[phase]
-        if no_ball if no_ball is not None else u < (w + nb) / tot:
+        nb_ = no_ball if no_ball is not None else u < (w + nb) / tot
+        given = None                         # the odds, the kinds of dismissal and the byes' share, before the timing
+        if memo is not None and ball is None:
+            key = (intent, contact, feet, lbw, None if contact and intent in TIMED else q)
+            given = memo.get(key)
+        if given is None:
+            probs = self.legal_probs(base, bat, bwl, striker.other_out, sit, "nb" if nb_ else free_hit, phase)
+            given = self._given(probs, phase, bowl_type, contact, lbw, feet, ball)
+            if memo is not None and ball is None:
+                memo[key] = given
+        if nb_:
             # no-ball: the batter plays it, can't be out except run out; one extra run; next ball is a free hit.
             # Byes and leg byes run off it count as well as the penalty run.
-            probs = self.legal_probs(base, bat, bwl, striker.other_out, sit, "nb", phase)
-            o = self._legal(rng, probs, phase, bowl_type, self.no_ball.get(phase), contact, lbw, feet, ball)
+            o = self._legal(rng, given, phase, self.no_ball.get(phase), contact, intent, q)
             o.legal = False
             if o.extra:
                 o.byes, o.bye_kind = o.extra_runs, o.extra
             o.extra = "nb"
             o.extra_runs = 1 + o.byes
             return o
-        probs = self.legal_probs(base, bat, bwl, striker.other_out, sit, free_hit, phase)
-        return self._legal(rng, probs, phase, bowl_type, None, contact, lbw, feet, ball)
+        return self._legal(rng, given, phase, None, contact, intent, q)
 
     # ------------------------------------------------------------------ a ball the person bowled
     @staticmethod
@@ -408,9 +451,25 @@ class BallModel:
         return ({k: v / pc for k, v in joint.items()} if pc > 0 else probs,
                 {d: v / sk for d, v in kinds.items()} if sk > 0 else mix, pc)
 
-    def _legal(self, rng: random.Random, probs: dict, phase: str, bowl_type: str, nb: dict | None = None,
-               contact: str | None = None, lbw: bool | None = None, feet: str | None = None,
-               ball: dict | None = None) -> Outcome:
+    @staticmethod
+    def timed(probs: dict, intent: str | None, q: float, contact: str) -> dict:
+        """The odds of a ball that met the bat, given the shot and its timing (TIMED). Keys keep their order."""
+        air = AIR_SHARE.get(intent)
+        if air is not None and probs.get("6"):
+            probs = {**probs, "6": probs["6"] * air, "4": probs["4"] + probs["6"] * (1.0 - air)}
+        if contact != "middle" or intent not in TIMED:
+            return probs
+        x = (step_q(q_step(q)) - TIMED_MID) / TIMED_UNIT
+        t = TIMED_UP[intent] if x > 0 else TIMED_DOWN[intent]
+        x = min(x ** TIMED_POWER, TIMED_MOST[0]) if x > 0 else min(-x, TIMED_MOST[1])
+        out = {k: p * math.exp(TIMED[intent].get(k, 0.0) + t.get(k, 0.0) * x) for k, p in probs.items()}
+        s = sum(out.values())
+        return {k: p / s for k, p in out.items()} if s > 0 else probs
+
+    def _given(self, probs: dict, phase: str, bowl_type: str, contact: str | None, lbw: bool | None,
+               feet: str | None, ball: dict | None) -> tuple[dict, dict, float]:
+        """The outcomes' odds and the dismissal kinds, given how the ball was bowled and where it met the bat, and the
+        share of balls the byes come from."""
         mix = self.mix(phase, bowl_type)
         if lbw is False and mix.get("lbw"):
             mix = {d: (0.0 if d == "lbw" else m) for d, m in mix.items()}
@@ -420,6 +479,13 @@ class BallModel:
         if contact:
             probs, mix, _ = self.given(probs, mix, contact, feet)
             miss_share = CONTACT_GIVEN["0"]["miss"] + CONTACT_GIVEN["0"]["pad_out"]
+        return probs, mix, miss_share
+
+    def _legal(self, rng: random.Random, given: tuple, phase: str, nb: dict | None = None,
+               contact: str | None = None, intent: str | None = None, q: float = 0.0) -> Outcome:
+        probs, mix, miss_share = given
+        if contact:
+            probs = self.timed(probs, intent, q, contact)
         k = _pick(rng, probs)
         if k == "W":
             return Outcome(legal=True, faced=True, wicket=_pick(rng, mix))

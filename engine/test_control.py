@@ -21,7 +21,8 @@ None means "the computer's call"):
 - nightwatchman only when `batter` is left to the computer: send the nightwatchman the rule suggests?
 - ball          the bars, before an over (not before a ball: a Test is some 2,700 balls): the two batters'
                 approach when batting, the bowler's plan in the field, and how far to play before the next
-                pause: "over", "key" (the next key moment), "wicket", "session", "day", "innings".
+                pause: "over", "key" (the next key moment), "wicket", "session", "day", "innings"; or "balls":
+                from here every ball has its own question, to bat or bowl by hand (engine/test_balls.py).
 - result        a pause after the match.
 
 Key moments: the first over of an innings and of a session, the over after a wicket, the new ball (due or just
@@ -40,6 +41,8 @@ from . import test_captain
 from .data import Player
 from .scorebook import take_seen
 from .stand_in import estimate_info
+from .situation import SHOT_BARS
+from .test_balls import BallDesk
 from .test_situation import NORMAL_BARS, tail_role, tail_table
 
 PHASE = "all"
@@ -72,7 +75,7 @@ def spell_caps() -> dict:
     return out
 
 
-class Desk:
+class Desk(BallDesk):
     def __init__(self, m, control: dict):
         self.m = m
         self.control = {t.name: control[t.name] for t in m.teams if t.name in control}
@@ -85,6 +88,12 @@ class Desk:
         self.new_ball_after: dict = {}                          # innings number -> no "new ball?" before this over
         self.caps = spell_caps()
         self._ball = None                                       # the delivery just bowled, until it is logged
+        # ball by ball (engine/test_balls.py)
+        self.by_ball: dict = {}                                 # team -> the innings it is playing ball by ball
+        self.ball_pace: dict = {}                               # team -> how far to play before the next ball asked
+        self.shots: dict = {}                                   # team -> the shot played at the coming ball
+        self.balls: dict = {}                                   # team -> the ball bowled by hand
+        self.asked_first: dict = {}                             # team -> it was asked with the bowler
 
     # ------------------------------------------------------------------ asking
     def has(self, team) -> bool:
@@ -124,7 +133,10 @@ class Desk:
         a, b = m.teams
         return {"match": f"{a.name} v {b.name}", "venue": m.venue, "pitch": m.conditions["report"],
                 "format": "test", "overs": None, "days": m.days, "timeless": m.timeless, "day_night": m.day_night, "day_overs": m.clock.day_overs, "rain": [],
-                "host": m.host, "opponent": (b if team is a else a).name}
+                "host": m.host, "opponent": (b if team is a else a).name,
+                # the numbers behind the pitch report, for the 3D view (engine/match.py: pre_state)
+                "ground": {k: m.conditions[k] for k in ("venue_known", "venue_runs", "venue_wkt", "pitch_runs",
+                                                        "pitch_wkt", "spin_edge")}}
 
     def chances(self, inn, left: float) -> list | None:
         """[the batting side wins, a draw, the bowling side wins] as things stand, or None without the table."""
@@ -156,8 +168,11 @@ class Desk:
                          "on_strike": x is inn.striker and not x.out,
                          "at_crease": x in (inn.striker, inn.non_striker) and not x.out} for x in inn.cards],
             "bowlers": [{"name": f.p.name, "overs": f"{f.balls // 6}.{f.balls % 6}", "maidens": f.maidens,
-                         "runs": f.runs, "wkts": f.wkts} for f in inn.figs.values()],
-            "partnership": {"runs": inn.pship["runs"], "balls": inn.pship["balls"]},
+                         "runs": f.runs, "wkts": f.wkts, "streak": inn.streak.get(f.p, 0)} for f in inn.figs.values()],
+            "partnership": {"runs": inn.pship["runs"], "balls": inn.pship["balls"],
+                            "split": [[inn.pship["a"].p.name, inn.pship["a_runs"]],
+                                      [inn.pship["b"].p.name, inn.pship["b_runs"]]]},
+            "over_runs": inn.runs - getattr(inn, "over_from", inn.runs),
             "recent": [{"over": o["over"], "bowler": o["bowler"], "balls": o["balls"], "runs": o["runs"]}
                        for o in inn.overs[-4:]],
             "events": [e["over"] + " " + e["text"] for e in inn.events[-6:]],
@@ -200,9 +215,9 @@ class Desk:
         return d
 
     # ------------------------------------------------------------------ the replay
-    def ball(self, inn, bowler: Player, o, seq: list) -> None:
+    def ball(self, inn, bowler: Player, o, seq: list, shot: dict | None = None, bowled: dict | None = None) -> None:
         """A delivery is about to be booked: remember who was in (see `flush`)."""
-        self._ball = (inn, bowler, inn.striker, inn.non_striker, inn.legal, o, seq)
+        self._ball = (inn, bowler, inn.striker, inn.non_striker, inn.legal, o, seq, shot, bowled)
 
     def flush(self) -> None:
         """Log the delivery for the field replay (presentation only). Called when it has been booked, or
@@ -210,7 +225,7 @@ class Desk:
         final by then)."""
         if not self._ball:
             return
-        inn, bowler, st, ns, legal_before, o, seq = self._ball
+        inn, bowler, st, ns, legal_before, o, seq, shot, bowled = self._ball
         sym = seq[-1]
         self._ball = None
         out = (st if st.out else ns if ns.out else None) if o.wicket else None
@@ -225,7 +240,8 @@ class Desk:
             "batter": st.p.name, "batter_id": st.p.id, "hand": st.p.bat_hand or "right",
             "non_striker": ns.p.name, "bowler": bowler.name, "bowl_type": bowler.bowl_type or "pace",
             "bowl_kind": (bowler.bowl_kind or "").replace("_", " "),
-            "plan": self.bars_of(inn.bowl, bowler), "bars": self.bars_of(inn.bat, st.p),
+            "plan": self.bars_of(inn.bowl, bowler),
+            "bars": SHOT_BARS[shot["intent"]] if shot else self.bars_of(inn.bat, st.p), "shot": shot, "bowled": bowled,
             "runs": o.bat_runs, "extra": o.extra, "extra_runs": o.extra_runs, "ran": o.ran,
             "byes": o.byes, "bye_kind": o.bye_kind,
             "wicket": o.wicket or None, "out": out.p.name if out else None,
@@ -234,9 +250,14 @@ class Desk:
             "free_hit": False, "score": f"{inn.runs}/{inn.wkts}", "batting": inn.bat.name})
 
     def since(self, team, inn) -> list:
-        """The balls of this innings the person has not been shown (at most SINCE_MAX)."""
+        """The balls the person has not been shown (at most SINCE_MAX): this innings', led by the end of the one
+        before when it finished after the last question."""
         seen = self.seen.get(team.name)
-        out = inn.ball_log[seen[1]:] if seen and seen[0] == inn.number else inn.ball_log
+        if seen and seen[0] == inn.number:
+            out = inn.ball_log[seen[1]:]
+        else:
+            prev = next((i for i in self.m.innings if seen and i.number == seen[0]), None)
+            out = (prev.ball_log[seen[1]:] if prev else []) + inn.ball_log
         self.seen[team.name] = (inn.number, len(inn.ball_log))
         return out[-SINCE_MAX:]
 
@@ -311,6 +332,13 @@ class Desk:
         self.pace[team.name] = {"until": until if until in UNTIL else "over", "inn": inn.number, "day": c.day,
                                 "session": c.session, "wkts": inn.wkts}
 
+    def play_on(self, team, inn, until) -> None:
+        """The bars question's answer: play on over by over, or go down to the balls."""
+        if until == "balls":
+            self.set_ball_pace(team, inn, until)
+        else:
+            self.set_pace(team, inn, until)
+
     def set_bars(self, team, ans: dict) -> None:
         mine = self.bars[team.name]
         for side in ("bat", "bowl"):
@@ -325,7 +353,7 @@ class Desk:
     def _batter(self, inn, c) -> dict:
         m = self.m
         return {"id": c.p.id, "name": c.p.name, "runs": c.runs, "balls": c.balls, "fours": c.fours,
-                "sixes": c.sixes, "settled": round(m.sit.settled(c.balls), 2),
+                "sixes": c.sixes, "hand": c.p.bat_hand or "right", "settled": round(m.sit.settled(c.balls), 2),
                 "bars": self.bars_of(inn.bat, c.p) if self.has(inn.bat) else None,
                 "sr": round(100 * m.base[PHASE]["runs"] * c.p.bat[PHASE]["runs"], 1)}
 
@@ -338,7 +366,8 @@ class Desk:
              "tail": self.tail_stand(inn) if batting else None,
              "can_declare": batting and inn.number < 4 and self.m.declare_on,
              "advice": self.declare_advice(inn, self.m.clock.left, change_overs) if batting and inn.number < 4 else None,
-             "can_change": not batting and self.manual(team, "bowler", inn)}
+             "can_change": not batting and self.manual(team, "bowler", inn),
+             "can_play": self.can_play_balls(team, inn)}
         if bowler is not None:
             f = inn.fig(bowler)
             rr, _ = self.rates(bowler, inn)
@@ -471,12 +500,12 @@ class Desk:
             if test_captain.declare_prob(inn.number, inn.runs, inn.lead(), inn.wkts, c.left, nineties) >= DECLARE_POINT \
                     and self.declare(inn, False, c.left, change_overs, session_start=True):
                 return True
-        if not self.manual(team, "ball", inn) or not self.pause(team, inn):
-            return False
+        if not self.manual(team, "ball", inn) or not self.pause(team, inn) or self.ball_mode(team, inn):
+            return False                       # (ball by ball: its first ball asks)
         ans = self.ask(team, "ball", self.bars_question(team, inn, None, change_overs), inn)
         ans = ans if isinstance(ans, dict) else {}
         self.set_bars(team, ans)
-        self.set_pace(team, inn, ans.get("until"))
+        self.play_on(team, inn, ans.get("until"))
         if can and ans.get("declare"):
             adv = self.declare_advice(inn, c.left, change_overs)
             self.note(team, "declare", self.when(inn), "declare", "bat on",
@@ -535,12 +564,22 @@ class Desk:
         if self.manual(team, "bowler", inn) and (change or due or self.key_moment(inn)) \
                 and not self.fast(team, inn):
             pick = self.ask_bowler(inn, n, default)
-        if self.manual(team, "ball", inn) and self.pause(team, inn):
+        if self.ball_mode(team, inn):
+            for again in (True, False):
+                if not self.ball_pause(team, inn):
+                    break
+                self.asked_first[team.name] = True             # its first ball is asked here, not again by ball_turn
+                ans = self.ask_ball(team, inn, pick, [], {})
+                if not (again and ans.get("change") and self.manual(team, "bowler", inn)):
+                    break
+                self.ball_pace[team.name] = None               # the new bowler's first ball is asked too
+                pick = self.ask_bowler(inn, n, pick, computer=default)
+        elif self.manual(team, "ball", inn) and self.pause(team, inn):
             for again in (True, False):
                 ans = self.ask(team, "ball", self.bars_question(team, inn, pick), inn)
                 ans = ans if isinstance(ans, dict) else {}
                 self.set_bars(team, ans)
-                self.set_pace(team, inn, ans.get("until"))
+                self.play_on(team, inn, ans.get("until"))
                 if not (again and ans.get("change") and self.manual(team, "bowler", inn)):
                     break
                 pick = self.ask_bowler(inn, n, pick, computer=default)
@@ -614,4 +653,7 @@ class Desk:
                 asked.append(t)
         for t in asked:
             self.control[t.name].wait()
+        for t in self.m.teams:                  # with no such pause, the last ball is still shown (webui/run.js)
+            if last is not None and t.name in self.control:
+                self.control[t.name].last_balls = self.since(t, last)
 

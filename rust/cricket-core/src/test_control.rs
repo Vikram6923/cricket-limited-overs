@@ -2,18 +2,20 @@
 //! and the pace, and the report of their calls. control.rs has the desk where the answers come in. Nothing here draws
 //! from the match's random streams.
 
-use crate::ballmodel::Outcome;
+use crate::ballmodel::HandBall;
 use crate::captain::Pid;
 use crate::control::Question;
 use crate::data::{Data, Fmt};
-use crate::decisions::{id_of, spaced, text_or};
+use crate::decisions::{id_of, text_or};
 use crate::r#match::truthy;
 use crate::py;
+use crate::ready::Scene;
 use crate::scorebook::{BatInns, seen_items};
-use crate::situation::{Mult, MultKey, NORMAL_BARS, py_int};
+use crate::situation::{Mult, MultKey, NORMAL_BARS, Shot, py_int};
 use crate::stand_in::estimate_info;
+use crate::test_balls::BallPace;
 use crate::test_captain::{self, Group, NEW_BALL_OVERS};
-use crate::test_match::{CHANGE_OVERS, TestInnings, TestMatch};
+use crate::test_match::{CHANGE_OVERS, LOG_PHASE, TestInnings, TestMatch};
 use crate::test_series::innings_scores;
 use crate::test_situation::tail_role;
 use indexmap::IndexMap;
@@ -37,7 +39,7 @@ const UNTIL: [&str; 6] = ["over", "key", "wicket", "session", "day", "innings"];
 
 /// How far to play before the next pause (`pace`), from when the bars were last asked.
 #[derive(Clone, Debug)]
-struct Pace {
+pub(crate) struct Pace {
     until: String,
     inn: i64,
     day: i64,
@@ -54,12 +56,23 @@ pub(crate) struct TestCaptaincy {
     bars: [IndexMap<String, i64>; 2],
     /// bat with the tail as real sides do
     farm: [bool; 2],
-    pace: [Option<Pace>; 2],
+    pub pace: [Option<Pace>; 2],
     /// (innings, balls already shown)
     seen: [Option<(i64, usize)>; 2],
     /// innings number -> no "declare?" / "new ball?" before this over
     declare_after: IndexMap<i64, i64>,
     new_ball_after: IndexMap<i64, i64>,
+    // ball by ball (test_balls.rs)
+    /// the innings the side is playing ball by ball
+    pub by_ball: [Option<i64>; 2],
+    /// how far to play before the next ball asked
+    pub ball_pace: [Option<BallPace>; 2],
+    /// the shot played at the coming ball, the ball bowled by hand
+    pub shots: [Option<Shot>; 2],
+    pub balls: [Option<(Value, HandBall)>; 2],
+    /// its first ball was asked with the bowler
+    pub asked_first: [bool; 2],
+    pub looks: IndexMap<Pid, Value>,
     /// the longest spell a person may ask of each kind of bowler: pace, spin, part
     caps: [i64; 3],
 }
@@ -75,6 +88,12 @@ impl TestCaptaincy {
             seen: Default::default(),
             declare_after: IndexMap::new(),
             new_ball_after: IndexMap::new(),
+            by_ball: Default::default(),
+            ball_pace: Default::default(),
+            shots: Default::default(),
+            balls: Default::default(),
+            asked_first: Default::default(),
+            looks: IndexMap::new(),
             caps: spell_caps(data),
         }
     }
@@ -98,15 +117,6 @@ fn spell_caps(data: &Data) -> [i64; 3] {
     })
 }
 
-/// The delivery just bowled, until it is logged (`_ball`).
-pub(crate) struct Unlogged {
-    pub o: Outcome,
-    pub bowler: Pid,
-    pub striker: usize,
-    pub non_striker: usize,
-    pub legal_before: i64,
-}
-
 /// `[win, draw]` for the person's side from the batting side's (win, draw).
 fn mine(p: (f64, f64), batting: bool) -> [f64; 2] {
     let (pw, pd) = p;
@@ -126,47 +136,35 @@ impl TestInnings<'_> {
     /// asked for.
     pub(crate) fn flush(&mut self, m: &TestMatch) {
         let Some(u) = self.unlogged.take() else { return };
-        let (st, ns) = (&self.cards[u.striker], &self.cards[u.non_striker]);
-        let out = if u.o.wicket.is_empty() {
-            None
-        } else if st.out {
-            Some((st, "striker"))
-        } else if ns.out {
-            Some((ns, "non_striker"))
-        } else {
-            None
+        let scene = Scene {
+            striker: u.striker,
+            non_striker: u.non_striker,
+            legal_before: u.legal_before,
+            ..self.scene(m, u.bowler)
         };
-        let how = out.and_then(|o| o.0.how.as_ref());
-        let bp = &m.pool[u.bowler];
-        let keeper = m.teams[self.bowl].keeper.map(|k| m.pool[k].id.as_str());
-        let role = how.and_then(|h| h.fielder_id.as_deref()).map(|f| {
-            if Some(f) == keeper {
-                "keeper"
-            } else if f == bp.id {
-                "bowler"
-            } else {
-                "fielder"
-            }
-        });
-        let (sp, np) = (&m.pool[st.p], &m.pool[ns.p]);
-        let rec = json!({
-            "n": self.ball_log.len(), "innings": self.number, "over": py::floordiv(u.legal_before, 6) + 1,
-            "ball": py::modulo(u.legal_before, 6) + 1, "sym": self.last_sym, "phase": "middle",
-            "batter": sp.name, "batter_id": sp.id, "hand": text_or(&sp.bat_hand, "right"),
-            "non_striker": np.name, "bowler": bp.name, "bowl_type": text_or(&bp.bowl_type, "pace"),
-            "bowl_kind": spaced(&bp.bowl_kind),
-            "plan": m.bars_of(self.bowl, u.bowler), "bars": m.bars_of(self.bat, st.p),
-            "runs": u.o.bat_runs, "extra": u.o.extra, "extra_runs": u.o.extra_runs, "ran": u.o.ran,
-            "byes": u.o.byes, "bye_kind": u.o.bye_kind,
-            "wicket": Some(u.o.wicket).filter(|w| !w.is_empty()), "out": out.map(|o| &m.pool[o.0.p].name),
-            "out_end": out.map(|o| o.1),
-            "fielder": how.and_then(|h| h.fielder.as_ref()), "fielder_role": role, "how": how.map(|h| &h.text),
-            "free_hit": false, "score": self.score_str(), "batting": m.teams[self.bat].name});
+        let rec = scene.booked(&u, &self.last_sym, m.bars_of(self.bat, self.cards[u.striker].p));
         self.ball_log.push(rec);
     }
 
+    /// The coming ball.
+    pub(crate) fn scene<'a>(&'a self, m: &'a TestMatch, bowler: Pid) -> Scene<'a> {
+        Scene {
+            pool: &m.pool,
+            teams: &m.teams,
+            book: self,
+            striker: self.striker,
+            non_striker: self.non_striker,
+            bowler,
+            ph: LOG_PHASE,
+            free_hit: false,
+            legal_before: self.legal,
+            n: self.ball_log.len(),
+            plan: m.bars_of(self.bowl, bowler),
+        }
+    }
+
     /// Runs and overs so far in one line's words: `when`.
-    fn when(&self, m: &TestMatch) -> String {
+    pub(crate) fn when(&self, m: &TestMatch) -> String {
         format!(
             "day {}, {} {} ({} ov)",
             m.clock.day,
@@ -180,12 +178,12 @@ impl TestInnings<'_> {
 impl<'d> TestMatch<'d> {
     // -------------------------------------------------------------------------------------- asking
 
-    fn manual(&self, team: usize, kind: &str, inn: Option<i64>) -> bool {
+    pub(crate) fn manual(&self, team: usize, kind: &str, inn: Option<i64>) -> bool {
         self.cap.sides[team] && self.desk.manual(&self.teams[team].name, kind, &self.key, inn)
     }
 
     /// `ask`: the person's answer (null: the computer's call, also when the decision is not theirs).
-    async fn ask(
+    pub(crate) async fn ask(
         &mut self,
         team: usize,
         kind: &str,
@@ -226,7 +224,7 @@ impl<'d> TestMatch<'d> {
     }
 
     /// `note`: one of the person's calls for the report.
-    fn note(&mut self, team: usize, kind: &str, when: &str, you: &str, computer: &str, delta: Option<f64>) {
+    pub(crate) fn note(&mut self, team: usize, kind: &str, when: &str, you: &str, computer: &str, delta: Option<f64>) {
         self.cap.log[team].push(json!({"kind": kind, "when": when, "you": you, "computer": computer,
                                        "changed": you != computer, "delta": delta.map(|d| py::round(d, 2))}));
     }
@@ -244,10 +242,13 @@ impl<'d> TestMatch<'d> {
     // -------------------------------------------------------------------------------------- what the person sees
 
     fn pre_state(&self, team: usize) -> Value {
+        let c = &self.conditions;
         json!({"match": format!("{} v {}", self.teams[0].name, self.teams[1].name), "venue": self.venue,
                "pitch": self.conditions["report"], "format": "test", "overs": null, "days": self.clock.days,
                "timeless": self.timeless, "day_night": self.day_night, "day_overs": self.clock.day_overs, "rain": [],
-               "host": self.host, "opponent": self.teams[1 - team].name})
+               "host": self.host, "opponent": self.teams[1 - team].name,
+               "ground": {"venue_known": c["venue_known"], "venue_runs": c["venue_runs"], "venue_wkt": c["venue_wkt"],
+                          "pitch_runs": c["pitch_runs"], "pitch_wkt": c["pitch_wkt"], "spin_edge": c["spin_edge"]}})
     }
 
     /// `Desk.chances`: [the batting side wins, a draw, the bowling side wins], or null without the table.
@@ -278,14 +279,7 @@ impl<'d> TestMatch<'d> {
                        "at_crease": (k == inn.striker || k == inn.non_striker) && !x.out})
             })
             .collect();
-        let bowlers: Vec<Value> = inn
-            .figs
-            .values()
-            .map(|f| {
-                json!({"name": self.pool[f.p].name, "overs": figures_overs(f.balls), "maidens": f.maidens,
-                       "runs": f.runs, "wkts": f.wkts})
-            })
-            .collect();
+        let bowlers: Vec<Value> = inn.figs.values().map(|f| inn.bowler_line(&self.pool, f)).collect();
         let tail = |v: &'_ [Value], n: usize| v[v.len().saturating_sub(n)..].to_vec();
         let recent: Vec<Value> = tail(&inn.overs, 4)
             .iter()
@@ -325,8 +319,8 @@ impl<'d> TestMatch<'d> {
             "lead": inn.lead(), "margin": inn.margin_text(), "wdl": self.three_chances(inn, left),
             "ball_age": age, "new_ball_in": (NEW_BALL_OVERS - age).max(0), "mode": inn.mode,
             "previous": previous, "batters": batters, "bowlers": bowlers,
-            "partnership": {"runs": inn.pship.runs, "balls": inn.pship.balls}, "recent": recent, "events": events,
-            "day_log": days});
+            "partnership": inn.partnership(&self.pool), "over_runs": inn.over_runs(), "recent": recent,
+            "events": events, "day_log": days});
         let mut st = self.pre_state(inn.bat);
         if let (Value::Object(st), Value::Object(more)) = (&mut st, more) {
             st.extend(more);
@@ -404,15 +398,22 @@ impl<'d> TestMatch<'d> {
         text_or(&x.bowl_kind, &text_or(&x.bowl_type, "")).replace('_', " ")
     }
 
-    /// `since`: the balls of this innings the person has not been shown (at most SINCE_MAX).
+    /// `since`: the balls the person has not been shown (at most SINCE_MAX): this innings', led by the end of the one
+    /// before when it finished after the last question.
     fn since(&mut self, team: usize, inn: &TestInnings) -> Vec<Value> {
         let log = &inn.ball_log;
-        let from = match self.cap.seen[team] {
-            Some((n, k)) if n == inn.number => k.min(log.len()),
-            _ => 0,
+        let rest = |log: &[Value], k: usize| log[k.min(log.len())..].to_vec();
+        let mut out = match self.cap.seen[team] {
+            Some((n, k)) if n == inn.number => rest(log, k),
+            seen => {
+                let prev = seen.and_then(|(n, k)| Some((self.innings.iter().find(|i| i.number == n)?, k)));
+                let mut out = prev.map_or_else(Vec::new, |(p, k)| rest(&p.ball_log, k));
+                out.extend(log.iter().cloned());
+                out
+            }
         };
         self.cap.seen[team] = Some((inn.number, log.len()));
-        log[from.max(log.len().saturating_sub(SINCE_MAX))..].to_vec()
+        out.split_off(out.len().saturating_sub(SINCE_MAX))
     }
 
     // -------------------------------------------------------------------------------------- bars and pace
@@ -457,7 +458,7 @@ impl<'d> TestMatch<'d> {
                "real_share": senior.and(share)})
     }
 
-    fn key_moment(&self, inn: &TestInnings) -> bool {
+    pub(crate) fn key_moment(&self, inn: &TestInnings) -> bool {
         let c = &self.clock;
         let n = inn.overs.len() as i64;
         let Some(last) = inn.overs.last().filter(|_| c.left() > KEY_LAST_OVERS) else {
@@ -498,8 +499,8 @@ impl<'d> TestMatch<'d> {
         on && self.manual(team, "ball", Some(inn.number)) && !self.pause(team, inn)
     }
 
-    /// `set_bars` and `set_pace`, from an answer to the bars question.
-    fn take_bars(&mut self, team: usize, inn: &TestInnings, ans: &Value) {
+    /// `set_bars`
+    pub(crate) fn set_bars(&mut self, team: usize, ans: &Value) {
         for side in ["bat", "bowl"] {
             for (pid, v) in ans.get(side).and_then(Value::as_object).into_iter().flatten() {
                 if let Some(v) = py_int(Some(v)) {
@@ -510,7 +511,19 @@ impl<'d> TestMatch<'d> {
         if let Some(farm) = ans.get("farm").and_then(Value::as_bool) {
             self.cap.farm[team] = farm;
         }
-        let until = id_of(ans, "until").filter(|u| UNTIL.contains(u)).unwrap_or("over");
+    }
+
+    /// Python's `play_on`: the bars question's answer: play on over by over, or go down to the balls.
+    fn pace_from(&mut self, team: usize, inn: &TestInnings, ans: &Value) {
+        match id_of(ans, "until") {
+            Some("balls") => self.set_ball_pace(team, inn, Some("balls")),
+            until => self.set_pace(team, inn, until),
+        }
+    }
+
+    /// `set_pace`
+    pub(crate) fn set_pace(&mut self, team: usize, inn: &TestInnings, until: Option<&str>) {
+        let until = until.filter(|u| UNTIL.contains(u)).unwrap_or("over");
         self.cap.pace[team] = Some(Pace {
             until: until.into(),
             inn: inn.number,
@@ -524,12 +537,12 @@ impl<'d> TestMatch<'d> {
         let c = &inn.cards[k];
         let p = &self.pool[c.p];
         json!({"id": p.id, "name": p.name, "runs": c.runs, "balls": c.balls, "fours": c.fours, "sixes": c.sixes,
-               "settled": py::round(self.sit.settled(c.balls), 2),
+               "hand": text_or(&p.bat_hand, "right"), "settled": py::round(self.sit.settled(c.balls), 2),
                "bars": self.cap.sides[inn.bat].then(|| self.bars_of(inn.bat, c.p)),
                "sr": py::round(100.0 * self.base.runs * p.bat[0].runs, 1)})
     }
 
-    fn bars_question(&self, team: usize, inn: &mut TestInnings, bowler: Option<Pid>) -> Value {
+    pub(crate) fn bars_question(&self, team: usize, inn: &mut TestInnings, bowler: Option<Pid>) -> Value {
         let batting = team == inn.bat;
         let advice = (batting && inn.number < 4)
             .then(|| self.declare_advice(inn, self.clock.left()))
@@ -541,7 +554,8 @@ impl<'d> TestMatch<'d> {
             "tail": if batting { self.tail_stand(inn) } else { Value::Null },
             "can_declare": batting && inn.number < 4 && self.declare_on,
             "advice": advice_value(&advice),
-            "can_change": !batting && self.manual(team, "bowler", Some(inn.number))});
+            "can_change": !batting && self.manual(team, "bowler", Some(inn.number)),
+            "can_play": self.can_play_balls(team, inn)});
         q["bowler"] = match bowler {
             Some(b) => {
                 let f = inn.fig(b).clone(); // (his figures begin here, as in Python)
@@ -662,7 +676,7 @@ impl<'d> TestMatch<'d> {
     // -------------------------------------------------------------------------------------- follow-on and declarations
 
     /// `_delta`: runs gained by the person's call over the computer's (chances x the table's runs per win).
-    fn delta(&self, advice: &Advice, you: bool, computer: bool) -> Option<f64> {
+    pub(crate) fn delta(&self, advice: &Advice, you: bool, computer: bool) -> Option<f64> {
         let (yes, no) = advice.as_ref()?;
         let value = |b: bool| {
             let wd = if b { yes } else { no };
@@ -704,7 +718,7 @@ impl<'d> TestMatch<'d> {
     }
 
     /// `declare_advice`: the person's chances after declaring now and as things stand (left: overs left in the match).
-    fn declare_advice(&self, inn: &TestInnings, left: i64) -> Advice {
+    pub(crate) fn declare_advice(&self, inn: &TestInnings, left: i64) -> Advice {
         let w = self.wdl?;
         let lead = inn.lead();
         let after = (left - CHANGE_OVERS).max(0) as f64;
@@ -775,12 +789,13 @@ impl<'d> TestMatch<'d> {
                 return true;
             }
         }
-        if !self.manual(team, "ball", Some(inn.number)) || !self.pause(team, inn) {
-            return false;
+        if !self.manual(team, "ball", Some(inn.number)) || !self.pause(team, inn) || self.ball_mode(team, inn) {
+            return false; // (ball by ball: its first ball asks)
         }
         let q = self.bars_question(team, inn, None);
         let ans = self.ask(team, "ball", q, Some(inn), true).await;
-        self.take_bars(team, inn, &ans);
+        self.set_bars(team, &ans);
+        self.pace_from(team, inn, &ans);
         if can && ans.get("declare").is_some_and(truthy) {
             let adv = self.declare_advice(inn, left);
             let delta = self.delta(&adv, true, false);
@@ -867,11 +882,26 @@ impl<'d> TestMatch<'d> {
         if self.manual(team, "bowler", number) && (change || due || self.key_moment(inn)) && !self.fast(team, inn) {
             pick = self.ask_bowler(inn, n, default, default).await;
         }
-        if self.manual(team, "ball", number) && self.pause(team, inn) {
+        if self.ball_mode(team, inn) {
+            for again in [true, false] {
+                if !self.ball_pause(team, inn) {
+                    break;
+                }
+                self.cap.asked_first[team] = true; // its first ball is asked here, not again by `ball_turn`
+                let ans = self.ask_ball(team, inn, pick, &[]).await;
+                let change = ans.get("change").is_some_and(truthy);
+                if !(again && change && self.manual(team, "bowler", number)) {
+                    break;
+                }
+                self.cap.ball_pace[team] = None; // the new bowler's first ball is asked too
+                pick = self.ask_bowler(inn, n, pick, default).await;
+            }
+        } else if self.manual(team, "ball", number) && self.pause(team, inn) {
             for again in [true, false] {
                 let q = self.bars_question(team, inn, Some(pick));
                 let ans = self.ask(team, "ball", q, Some(inn), true).await;
-                self.take_bars(team, inn, &ans);
+                self.set_bars(team, &ans);
+                self.pace_from(team, inn, &ans);
                 let change = ans.get("change").is_some_and(truthy);
                 if !(again && change && self.manual(team, "bowler", number)) {
                     break;
@@ -984,10 +1014,17 @@ impl<'d> TestMatch<'d> {
                               "pom": card["player_of_match"], "scores": innings_scores(card)});
             open.push(self.question(t, "result", Some(last.number), self.live(&last), more));
         }
-        self.innings.push(last);
         if !open.is_empty() {
             self.desk.ask(open).await;
         }
+        for t in [0, 1] {
+            // with no such pause, the last ball is still shown (webui/run.js)
+            if self.cap.sides[t] {
+                let balls = self.since(t, &last);
+                self.desk.set_last_balls(&self.teams[t].name, balls);
+            }
+        }
+        self.innings.push(last);
     }
 }
 

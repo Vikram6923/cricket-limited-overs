@@ -4,7 +4,7 @@
 //! The scorecard is scorebook.rs, the ball ballmodel.rs, the ratings data.rs: all shared with limited overs. A person's
 //! decisions are in test_control.rs; like a limited-overs match this is an `async fn` only so that it can wait for them.
 
-use crate::ballmodel::{BallModel, Outcome, winning_delivery};
+use crate::ballmodel::{BallModel, Hand, Outcome, winning_delivery};
 use crate::captain::{Pid, choose_keeper, sort_by_key_f};
 use crate::conditions;
 use crate::control::{ControlSpec, Desk, Run};
@@ -13,11 +13,12 @@ use crate::r#match::{PitchSpec, SelectCtx, Team, TeamSpec, make_team};
 use crate::py;
 use crate::pymath;
 use crate::pyrand::PyRandom;
+use crate::ready::{HandBalls, Unlogged};
 use crate::scorebook::{BatInns, How, Scorebook};
-use crate::situation::Mult;
+use crate::situation::{Mult, NORMAL_BARS, Shot, Situation, Stroke};
 use crate::test_captain::{self, Bowling, Loose};
 use crate::test_conditions::{self, Lost};
-use crate::test_control::{TestCaptaincy, Unlogged};
+use crate::test_control::TestCaptaincy;
 use crate::test_situation::{Cell, TestSituation, tail_role};
 use crate::test_tables::Injuries;
 use crate::test_wdl::{self, Wdl};
@@ -27,6 +28,8 @@ use serde_json::{Map, Value, json};
 use std::ops::{Deref, DerefMut};
 
 pub(crate) const PHASE: &str = "all";
+/// the phase a Test's balls are logged and shown under
+pub(crate) const LOG_PHASE: &str = "middle";
 /// overs lost at a change of innings (the playing conditions; not a fitted number)
 pub(crate) const CHANGE_OVERS: i64 = 2;
 const BREAKS: [&str; 3] = ["Lunch", "Tea", "Stumps"];
@@ -225,6 +228,7 @@ pub struct TestInnings<'d> {
     pub(crate) unlogged: Option<Unlogged>,
     /// the over log's symbol of the last ball
     pub(crate) last_sym: String,
+    by_hand: HandBalls,
 }
 
 impl Deref for TestInnings<'_> {
@@ -239,6 +243,10 @@ impl DerefMut for TestInnings<'_> {
     fn deref_mut(&mut self) -> &mut Scorebook {
         &mut self.book
     }
+}
+
+fn bowl_type(p: &Player) -> &str {
+    p.bowl_type.as_deref().filter(|t| !t.is_empty()).unwrap_or("unknown")
 }
 
 fn plural(n: i64) -> &'static str {
@@ -281,6 +289,7 @@ impl<'d> TestInnings<'d> {
             ball_log: Vec::new(),
             unlogged: None,
             last_sym: String::new(),
+            by_hand: HandBalls::default(),
         }
     }
 
@@ -353,7 +362,13 @@ impl<'d> TestInnings<'d> {
                 self.end("declared");
                 break;
             }
-            self.play_over(m).await;
+            if self.play_over(m).await {
+                // a person, ball by ball, declared before its first ball
+                self.declare_event(m);
+                self.declared = true;
+                self.end("declared");
+                break;
+            }
             if !self.done {
                 if py::modulo(self.legal, 6) == 0 {
                     self.swap_ends();
@@ -420,8 +435,65 @@ impl<'d> TestInnings<'d> {
         }
     }
 
-    async fn play_over(&mut self, m: &mut TestMatch<'d>) {
+    /// `situation`: the multipliers of the situation for the coming ball, before a person's bars.
+    fn situation(&self, m: &TestMatch, bowler: Pid) -> Mult {
+        if !m.use_situation {
+            return Mult::default();
+        }
+        let (a, b) = (&self.cards[self.striker], &self.cards[self.non_striker]);
+        let btype = bowl_type(&m.pool[bowler]);
+        let age = self.overs.len() as i64 - self.ball_start;
+        let cell = self.cell(m, m.clock.left());
+        let mut mult = m.sit.multipliers(cell, a.balls, btype, m.overs_bowled, age);
+        if m.use_matchups {
+            mult = m
+                .sit
+                .with_matchup(mult, m.pool[a.p].bat_hand.as_deref(), &m.pool[bowler]);
+        }
+        if m.use_tail && self.wkts >= m.tail_wkts && m.farms(self) {
+            let role = tail_role(m.sit.tail, a.pos, b.pos, self.wkts);
+            mult = m.sit.with_tail(mult, role, self.wkts, py::modulo(self.legal, 6));
+        }
+        mult
+    }
+
+    /// The multipliers with a person's bars (5 and 5: nothing changes) and the shot played. by_hand: the ball was bowled
+    /// by hand, and is the plan itself.
+    pub(crate) fn dialled(&self, m: &TestMatch, bowler: Pid, sit: Mult, shot: Option<&Stroke>, by_hand: bool) -> Mult {
+        if !m.cap.any() {
+            return sit;
+        }
+        let (mut bb, mut wb) = m.bars_for(self, bowler);
+        if let Some(s) = shot {
+            bb = s.bars();
+        }
+        if by_hand {
+            wb = NORMAL_BARS;
+        }
+        let sit = m.sit.with_bars(sit, bb, wb);
+        shot.map_or(sit, |s| Situation::with_shot(&sit, s.quality()))
+    }
+
+    /// `ready_balls`: the coming ball for every shot, for the 3D view.
+    pub(crate) fn ready_balls(&self, m: &TestMatch, bowler: Pid) -> Value {
+        let sit = self.situation(m, bowler);
+        let base = m.base_of(bowler, self.bat);
+        let (st, bp) = (&m.pool[self.cards[self.striker].p], &m.pool[bowler]);
+        self.scene(m, bowler).ready_balls(&m.rng, |rng, shot| {
+            let sit = self.dialled(m, bowler, sit, Some(shot), false);
+            let hand = Hand::of(Some(shot), None);
+            let o = m
+                .model
+                .delivery(rng, base, st, bp, PHASE, bowl_type(bp), &sit, false, hand.as_ref());
+            self.target.map_or(o, |t| winning_delivery(o, t - self.runs))
+        })
+    }
+
+    /// One over. True: nothing was bowled, the person declared at its first ball.
+    async fn play_over(&mut self, m: &mut TestMatch<'d>) -> bool {
         let n = self.overs.len() as i64;
+        self.book.over_from = Some(self.book.runs);
+        self.by_hand.new_over();
         let (day, session) = (m.clock.day, m.clock.session());
         self.book.stamp = Some((day, session));
         if n - self.ball_start >= test_captain::NEW_BALL_OVERS && self.take_new_ball(m, n).await {
@@ -441,11 +513,6 @@ impl<'d> TestInnings<'d> {
         m.trace_over(self, n, bowler);
         let f = self.fig(bowler).clone();
         let base = *m.base_of(bowler, self.bat);
-        let btype = m.pool[bowler]
-            .bowl_type
-            .clone()
-            .filter(|t| !t.is_empty())
-            .unwrap_or_else(|| "unknown".into());
         let left = m.clock.left();
         if let Some(t) = self.target {
             let mode = m.sit.mode(self.wkts, t - self.runs, left);
@@ -467,40 +534,37 @@ impl<'d> TestInnings<'d> {
             .wdl
             .map_or(0.0, |w| w.value(self.number, self.wkts, self.x(), left as f64));
         while balls < 6 && !self.done {
+            // a person playing ball by ball: the shot played, or the ball bowled
+            let (mut shot, mut bowled) = (None, None);
+            if m.cap.any() {
+                if m.ball_turn(self, bowler, &seq).await {
+                    return true;
+                }
+                shot = m.cap.shots[self.bat].take();
+                bowled = m.cap.balls[self.bowl].take();
+            }
             let striker = self.striker;
             let sp = self.cards[striker].p;
-            let mut mult = Mult::default();
-            if m.use_situation {
-                let cell = self.cell(m, left);
-                mult = m
-                    .sit
-                    .multipliers(cell, self.cards[striker].balls, &btype, m.overs_bowled, age);
-                if m.use_matchups {
-                    mult = m
-                        .sit
-                        .with_matchup(mult, m.pool[sp].bat_hand.as_deref(), &m.pool[bowler]);
-                }
-                if m.use_tail && self.wkts >= m.tail_wkts && m.farms(self) {
-                    let (a, b) = (self.cards[striker].pos, self.cards[self.non_striker].pos);
-                    let role = tail_role(m.sit.tail, a, b, self.wkts);
-                    mult = m.sit.with_tail(mult, role, self.wkts, balls);
-                }
-            }
-            if m.cap.any() {
-                // a person's bars (5 and 5: nothing changes)
-                let (bb, wb) = m.bars_for(self, bowler);
-                mult = m.sit.with_bars(mult, bb, wb);
-            }
+            let stroke = shot.as_ref().map(Shot::stroke);
+            let mult = self.situation(m, bowler);
+            let mult = self.dialled(m, bowler, mult, stroke.as_ref(), bowled.is_some());
+            let ball = bowled.as_ref().and_then(|b| {
+                let (bat, bowl) = (&m.pool[sp], &m.pool[bowler]);
+                let guess = shot.as_ref().and_then(|s| s.text("guess"));
+                self.by_hand
+                    .ready(m.data.ball_table(Fmt::Test), &b.1, bat, bowl, PHASE, guess)
+            });
+            let hand = Hand::of(stroke.as_ref(), ball);
             let mut o = m.model.delivery(
                 &mut m.rng,
                 &base,
                 &m.pool[sp],
                 &m.pool[bowler],
                 PHASE,
-                &btype,
+                bowl_type(&m.pool[bowler]),
                 &mult,
                 false,
-                None,
+                hand.as_ref(),
             );
             if let Some(t) = self.target {
                 o = winning_delivery(o, t - self.runs);
@@ -509,9 +573,13 @@ impl<'d> TestInnings<'d> {
                 self.unlogged = Some(Unlogged {
                     o,
                     bowler,
+                    ph: LOG_PHASE,
                     striker,
                     non_striker: self.non_striker,
+                    free_hit: false,
                     legal_before: self.legal,
+                    shot,
+                    bowled: bowled.map(|b| b.0),
                 });
             }
             if o.legal {
@@ -569,6 +637,7 @@ impl<'d> TestInnings<'d> {
             over["wdl"] = m.chances(self, left - 1);
         }
         self.overs.push(over);
+        false
     }
 
     /// Book one delivery (`Scorebook.apply`), with who comes in after a wicket.
@@ -802,7 +871,7 @@ pub struct TestMatch<'d> {
     pub(crate) conditions: Value,
     pub(crate) host: Option<String>,
     weather: IndexMap<i64, Lost>,
-    model: BallModel<'d>,
+    pub(crate) model: BallModel<'d>,
     pub(crate) sit: TestSituation<'d>,
     pub(crate) use_situation: bool,
     use_matchups: bool,

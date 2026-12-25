@@ -8,7 +8,8 @@ Status: **approved on 2026-12-21, in the recommended order: phases 0-6, then 9, 
 section 9). **All phases written: the whole game but two-player rooms runs in Rust, with the same results as Python in
 every comparison, and the website runs in a browser as WebAssembly without a server** (build log in section 10). Tried on
 an imitated phone, not yet on a real one.
-Branch `rust-rewrite` (worktree `.claude/worktrees/rust-rewrite`, made from `main` at 9f04dd0).
+Branch `rust-rewrite` (worktree `.claude/worktrees/rust-rewrite`, made from `main` at 9f04dd0; `main`
+merged at 4fcffa3 on 2026-12-25).
 
 Everything below marked *measured* was measured on this laptop on 2026-12-21 (Python 3.10.11, Windows 11; timings
 pinned to one core at high priority, best of several rounds, as the benchmarking notes require).
@@ -988,3 +989,43 @@ nothing the game uses. The site is not copied: its folder `dist/web` is the app'
   laptop was busy.
 - Not decided: the package name `app.limitedovers.cricket` (for good once published), the app's name, signing.
 - `webui/b3bowl.json` (the bowling actions the repository may not have) goes into the app if it is there when the site is built.
+
+### `main` merged: timing, Tests ball by ball, results ahead of the shot (2026-12-25)
+
+Eight commits of `main` (9f04dd0 to 4fcffa3). Its golden file and its engine tables had not changed, so matches the
+computer plays are as they were; what is new is in captaining. Ported, Python file by Python file:
+
+| `engine/` | What is new | `rust/cricket-core/src/` |
+|---|---|---|
+| `ballmodel.py`, `situation.py` | how well a shot off the middle was timed changes its odds (`timed`); a ground shot is seldom a six | `ballmodel.rs`, `situation.rs` (`Stroke`) |
+| `match.py` | every shot's ball worked out while the bowler runs in (`ready_balls`); `live`: a bowler's running wickets, the stand's two shares, the over's runs | `ready.rs` (new, limited overs and Tests), `match.rs`, `decisions.rs` |
+| `scorebook.py` | how a batter is out, apart from booking it (`how_out`) | `scorebook.rs` |
+| `test_balls.py` (new), `test_control.py`, `test_match.py` | a Test ball by ball, batting and bowling by hand | `test_balls.rs` (new), `test_control.rs`, `test_match.rs` |
+| `control.py`, `season_book.py` (new) | the match's last balls; the players' numbers so far with each ball | `control.rs`, `season_book.rs` (new), `cricket-app/src/runs.rs` |
+
+- **Not used by Rust:** `server/usage.py` and `/stats` (visitor counts of the hosted Python site).
+- Python keeps the odds that a shot's timing does not touch between shots (`Ahead`). Rust works them out each time, which gives the
+  same and is still quick: a whole ball there and back is about 4 ms in the browser; Python's part alone is 21 ms.
+- One place where the two sides of the merge met without git seeing it: `main` had moved the line that reads a bowler's match-up in a
+  Test, in its old form. It has the mended form again (problem 2 above).
+- The engine's version is 0.1.2: a shot off the middle can go differently, so a match kept half played by 0.1.1 is dropped.
+- `scripts/rust_captain.py` now goes down to the balls in Tests, asks for the results ahead in cases with one person, and compares the
+  last balls. Two new cases: one person playing a Test ball by ball.
+
+**Checklist of section 6:**
+
+1. Every changed runtime function is ported (table above), or named as not used.
+2. No engine table changed its fields.
+3. Golden matches in Python: ok (63 and 26 Tests).
+4. Golden matches in Rust: ok (63 and 26 Tests).
+5. Traces of the golden matches, ball by ball: 53 of 53 single matches identical.
+6. `rust/SYNCED_WITH` = 4fcffa3c1224969202d391b5ac456b2873142ab2.
+
+**Other checks**, *measured*: Python suite 50 of 50; the Rust tests, with a new one that plays 60 balls shot by shot in an ODI and in a
+Test and finds each as foretold; `rust_captain.py` 135 and then, from other seeds and with the new cases, 143 runs, all identical
+(28,355 questions in the second: 1,510 balls of Tests, 1,971 with every shot's result); `rust_app.py` 25 of 25 cases (6,235 calls);
+`rust_tests.py` 66 of 66 Tests; `rust_manage.py --n 1` 24 of 24.
+
+**The site and the app:** `webui/offline/` needed no change. The site is 53 MB (159 files), the app 21.6 MB with the same files. In the
+built-in browser 173 balls of a T20 and a Test were the ones foretold, and the new 3D view showed a ball on the Rust
+engine. Not tried again: the app on a phone, simulated or real.

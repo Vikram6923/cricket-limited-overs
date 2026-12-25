@@ -56,6 +56,51 @@ class AnimationTests(unittest.TestCase):
             self.assertGreater(a["beforeMps"], 5, a)
             self.assertLess(abs(a["beforeMps"] - a["afterMps"]), 1, a)
 
+    def test_delivery_motion(self):
+        motions = self.report["deliveryMotion"]
+        self.assertEqual(len(motions), 16 if (ROOT / "webui/b3bowl.json").exists() else 8)
+        for case in motions:
+            self.assertEqual(case["moving"], 15, case)
+            self.assertGreater(case["roll"], .5, case)
+            self.assertLess(case["launch"], .15, case)
+            self.assertLess(max(case["seek"], case["hand"]), .1, case)
+            if case["pack"]:
+                self.assertLessEqual(case["recoveryTilt"], .92 if case["spin"] else 1.14, case)
+        for arm in [1, -1]:
+            pace = {case["fast"]: case["approach"] for case in motions
+                    if not case["pack"] and not case["spin"] and case["arm"] == arm}
+            self.assertGreater(pace[True] - pace[False], .5, pace)
+
+    def test_running_between_wickets(self):
+        self.assertIn("fieldBrake", self.report["clips"])
+        self.assertIn("batterStart", self.report["clips"])
+        self.assertEqual(len(self.report["runners"]), 24)
+        for case in self.report["runners"]:
+            self.assertLess(case["seam"], .1, case)
+            self.assertLess(case["rewind"], .1, case)
+            self.assertLess(case["peak"], 18, case)
+            self.assertGreaterEqual(case["minToe"], 0, case)
+            self.assertLess(case["toe"], .025, case)
+            if case["kind"] == "out":
+                self.assertLess(case["margin"], -.05, case)
+            else:
+                self.assertGreater(case["margin"], .05, case)
+
+    def test_running_partners(self):
+        self.assertEqual(len(self.report["runningPairs"]), 10)
+        for case in self.report["runningPairs"]:
+            self.assertEqual(len(case["arrivals"]), 2 * case["count"], case)
+            self.assertEqual(len(case["seams"]), 2 * (case["count"] - 1), case)
+            for seam in case["seams"]:
+                self.assertLess(seam, .1, case)
+            for arrival in case["arrivals"]:
+                self.assertGreaterEqual(arrival["toe"], 0, arrival)
+                self.assertLess(arrival["toe"], .025, arrival)
+                if arrival["out"]:
+                    self.assertLess(arrival["margin"], -.05, arrival)
+                else:
+                    self.assertGreater(arrival["margin"], .05, arrival)
+
     def test_fielders(self):
         chase = self.report["pursuit"]
         self.assertTrue(chase["captured"])
@@ -67,6 +112,67 @@ class AnimationTests(unittest.TestCase):
             self.assertLess(f["largestPelvisStepCm"], 6, f)
         for c in self.report["catches"]:
             self.assertLess(c["handsMidpointCm"], 3, c)
+
+    def test_fielding_possession(self):
+        cases = self.report["receives"]
+        self.assertEqual(len(cases), 24)
+        for case in cases:
+            self.assertLess(case["gap"], 1, case)
+            self.assertLess(case["air"], 5, case)
+            self.assertLess(case["step"], 6, case)
+            self.assertGreaterEqual(case["minY"], 0.036, case)
+            self.assertLess(case["peak"], 15, case)
+            if case["kind"].startswith("dive"):
+                self.assertLess(case["bootPeak"], 5, case)
+
+    def test_keeper_recovery(self):
+        self.assertEqual(len(self.report["recoveries"]), 4)
+        for case in self.report["recoveries"]:
+            self.assertGreater(case["minHeight"], 0.05, case)
+            self.assertLess(case["peakMps"], 6, case)
+            self.assertLess(case["seekCm"], 0.01, case)
+
+    def test_keeper_gloves(self):
+        self.assertEqual(self.report["gloveMotion"]["moving"], 30)
+        self.assertTrue(self.report["gloveMotion"]["rewind"])
+        self.assertEqual(len(self.report["keeping"]), 10)
+        for x, y, scale, gap, bail_gap, step, low in self.report["keeping"]:
+            with self.subTest(x=x, y=y, scale=scale):
+                self.assertLess(gap, 1)
+                self.assertLess(bail_gap, 1)
+                self.assertLess(step, 9)
+                self.assertGreaterEqual(low, 0.036)
+
+    def test_return_releases(self):
+        self.assertEqual(len(self.report["returns"]), 6)
+        for distance, delay, gap, peak, frame, height in self.report["returns"]:
+            with self.subTest(distance=distance, delay=delay, frame=frame):
+                self.assertLess(gap, 0.5)
+                self.assertLess(peak, 20)
+                if distance < 11:
+                    self.assertLess(height, 1.0)
+                else:
+                    self.assertGreater(height, 1.2)
+
+    def test_dive_to_throw(self):
+        timings = self.report["diveTiming"]
+        self.assertEqual(len(timings), 5)
+        self.assertAlmostEqual(timings[4]["delay"] - timings[4]["rise"], .555, places=3)
+        for case in timings:
+            self.assertGreater(case["hips"], .78, case)
+            self.assertGreater(case["delay"] - case["rise"], .37, case)
+            self.assertLess(case["step"], 10, case)
+            self.assertLess(case["releaseGap"], .5, case)
+        self.assertGreater(timings[1]["rise"], timings[0]["rise"])
+        self.assertGreater(timings[3]["delay"], timings[1]["delay"])
+
+    def test_gear_clearance(self):
+        self.assertEqual(len(self.report["clearance"]), 15)
+        for case in self.report["clearance"]:
+            self.assertGreaterEqual(case["clearance"], .002, case)
+            if not case["dive"]:
+                self.assertGreater(case["shin"], .15, case)
+                self.assertGreater(case["thigh"], .14, case)
 
 
 if __name__ == "__main__":

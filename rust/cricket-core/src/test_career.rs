@@ -224,7 +224,7 @@ pub struct TestCareer {
     pools: IndexMap<String, Vec<String>>,
     squads: IndexMap<String, Vec<String>>,
     pub history: Vec<Value>,
-    stats: Stats,
+    pub stats: Stats,
     news: Vec<String>,
     pub phase: String,
     rounds: i64,

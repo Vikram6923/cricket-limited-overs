@@ -9,7 +9,7 @@ use crate::data::{BaselineRates, Metrics, Player};
 use crate::py;
 use crate::pymath;
 use crate::pyrand::PyRandom;
-use crate::situation::{Mult, MultKey};
+use crate::situation::{Mult, MultKey, Stroke};
 use crate::tables::{Basics, Delivery, DeliveryWide, Keyed, NoBall};
 
 /// The dismissal kinds of the dismissal mix (`DISMISSALS`), plus the run out.
@@ -188,6 +188,74 @@ fn feet_kind(feet: Option<&str>, kind: &str) -> f64 {
         (Some("leg"), "bowled") => 1.5,
         _ => 1.0,
     }
+}
+
+// How well a ball off the middle was timed (a shot's quality q) and whether it was hit along the ground or in the air:
+// each outcome's odds, given the middle, are multiplied by e^(TIMED + slope x how far q is from TIMED_MID) and made to
+// add up to 1 again (engine/ballmodel.py says why, and why these sizes). In the order of LEGAL_KEYS.
+
+/// The timing's effect on one kind of shot: `TIMED`, `TIMED_UP` and `TIMED_DOWN`.
+struct Timing {
+    typical: [f64; 8],
+    up: [f64; 8],
+    down: [f64; 8],
+}
+
+//                     W      RO   6     4     0      1     2     3
+const GROUND: Timing = Timing {
+    typical: [-0.6, 0.0, 0.0, 0.38, -0.15, 0.0, 0.0, 0.0],
+    up: [-0.5, 0.0, 0.0, 0.55, -0.9, -0.5, 0.0, 0.0],
+    down: [0.4, 0.0, -0.6, -0.6, 0.35, 0.0, 0.0, 0.0],
+};
+const LOFT: Timing = Timing {
+    typical: [-0.18, 0.0, 0.15, 0.05, -0.3, -0.1, 0.0, 0.0],
+    up: [-0.7, 0.0, 0.8, 0.2, -1.6, -1.8, -0.5, -0.5],
+    down: [0.3, 0.0, -0.7, -0.5, 0.3, 0.1, 0.0, 0.0],
+};
+const TIMED_MID: f64 = 0.5;
+const TIMED_UNIT: f64 = 0.25;
+const TIMED_POWER: f64 = 1.5;
+const TIMED_MOST: (f64, f64) = (1.3, 2.5);
+/// The share of the engine's sixes that stay when the ball was hit along the ground or blocked; the rest are fours.
+const AIR_SHARE: f64 = 0.05;
+/// A shot's quality counts in steps of 1/20, so every step can be worked out beforehand.
+pub const Q_STEPS: i64 = 20;
+
+/// `q_step`: the step of a shot's quality, 0 (q = -1) to 2 x Q_STEPS (q = 1).
+pub fn q_step(q: f64) -> i64 {
+    let n = Q_STEPS as f64;
+    (q * n + n + 0.5).floor() as i64
+}
+
+/// `step_q`
+pub fn step_q(i: i64) -> f64 {
+    (i - Q_STEPS) as f64 / Q_STEPS as f64
+}
+
+/// `timed`: the odds of a ball that met the bat, given the shot and its timing.
+fn timed(mut probs: [f64; 8], intent: Option<&str>, q: f64, contact: &str) -> [f64; 8] {
+    let (six, four) = (probs[2], probs[3]);
+    if matches!(intent, Some("ground" | "block")) && six != 0.0 {
+        probs[2] = six * AIR_SHARE;
+        probs[3] = four + six * (1.0 - AIR_SHARE);
+    }
+    let timing = match intent {
+        Some("ground") if contact == "middle" => GROUND,
+        Some("loft") if contact == "middle" => LOFT,
+        _ => return probs,
+    };
+    let x = (step_q(q_step(q)) - TIMED_MID) / TIMED_UNIT;
+    let (slope, x) = if x > 0.0 {
+        (timing.up, py::min2(pymath::pow(x, TIMED_POWER), TIMED_MOST.0))
+    } else {
+        (timing.down, py::min2(-x, TIMED_MOST.1))
+    };
+    let mut out = [0.0; 8];
+    for i in 0..8 {
+        out[i] = probs[i] * pymath::exp(timing.typical[i] + slope[i] * x);
+    }
+    let s = py::sum(out);
+    if s > 0.0 { out.map(|p| p / s) } else { probs }
 }
 
 const REPEAT_TOL: f64 = 2.0;
@@ -442,6 +510,9 @@ impl BowledBall<'_> {
 /// What a person playing by hand said about a ball (`delivery`'s optional arguments).
 #[derive(Default)]
 pub struct Hand<'a> {
+    /// the shot played (`SHOT_BARS`) and how well it was timed, with a contact
+    pub intent: Option<&'a str>,
+    pub q: f64,
     /// where a played ball met the bat (CONTACTS)
     pub contact: Option<&'a str>,
     /// whether the ball faced in 3D was a wide
@@ -452,6 +523,27 @@ pub struct Hand<'a> {
     pub feet: Option<&'a str>,
     /// a ball bowled by hand
     pub ball: Option<BowledBall<'a>>,
+}
+
+impl<'a> Hand<'a> {
+    /// The shot played and the ball bowled by hand; None if there was neither.
+    pub fn of(stroke: Option<&Stroke<'a>>, ball: Option<BowledBall<'a>>) -> Option<Hand<'a>> {
+        let Some(s) = stroke else {
+            return ball.map(|b| Hand {
+                ball: Some(b),
+                ..Default::default()
+            });
+        };
+        Some(Hand {
+            intent: Some(s.intent),
+            q: s.q,
+            contact: s.contact,
+            wide: s.wide,
+            lbw: s.lbw,
+            feet: s.feet,
+            ball,
+        })
+    }
 }
 
 type Mix<'a> = Vec<(&'a str, f64)>;
@@ -739,6 +831,7 @@ impl<'d> BallModel<'d> {
             }
             if let Some(c) = contact {
                 (probs, mix) = given(probs, mix, c, h.feet);
+                probs = timed(probs, h.intent, h.q, c);
             }
             own = Some(mix);
         }

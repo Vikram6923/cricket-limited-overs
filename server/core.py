@@ -7,6 +7,7 @@ The server was one file (web_ui.py); it is now split by mode, and every part sta
     draft.py    Fantasy Draft          auction.py   Auction
     rooms.py    Two players            careers.py   Career
     saved.py    saved runs and results
+    usage.py    --public: how much the site is used, and the owner's page (/stats)
 web_ui.py starts it (python web_ui.py) and still offers every name (web_ui.app, web_ui.ROOMS ...).
 """
 from __future__ import annotations
@@ -242,12 +243,15 @@ def _foreign_request() -> str | None:
 def _before():
     if why := _foreign_request():
         return jsonify(error=why), 403
-    pw = app.config.get("PASSWORD")
+    stats = request.path.startswith("/stats")       # the owner's page (usage.py): its own password, not the friends'
+    pw = app.config.get("STATS_PASSWORD" if stats else "PASSWORD")
     if pw:                                 # one shared password (any user name), so strangers and bots stay out
         a = request.authorization
         if not a or not hmac.compare_digest(str(a.password or "").encode(), pw.encode()):
-            return Response("This cricket simulator needs the password you were given.", 401,
-                            {"WWW-Authenticate": 'Basic realm="Cricket simulator", charset="UTF-8"'})
+            realm = "Cricket simulator usage" if stats else "Cricket simulator"
+            return Response("This page needs the owner's password (STATS_PASSWORD)." if stats else
+                            "This cricket simulator needs the password you were given.", 401,
+                            {"WWW-Authenticate": f'Basic realm="{realm}", charset="UTF-8"'})
     if not app.config.get("MULTI"):
         g.visitor = LOCAL
         return None

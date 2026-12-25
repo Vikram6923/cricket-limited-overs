@@ -15,11 +15,12 @@ from dataclasses import dataclass, field
 from . import judge
 from . import rain
 from . import captain, conditions
-from .ballmodel import BallModel
+from .ballmodel import FEET, Q_STEPS, BallModel, step_q
 from .data import FORMATS, Player, baseline, basics, phase_at, player
 from .stand_in import estimate_info
 from .ballmodel import winning_delivery
-from .scorebook import BatInns, BowlFig, Scorebook, dismissal_text, take_seen  # noqa: F401  (re-exported)
+from .scorebook import (BatInns, BowlFig, Scorebook, ball_symbol, dismissal_text, how_out,  # noqa: F401  (re-exported)
+                        take_seen)
 from .situation import NORMAL_BARS, SHOT_BARS, Situation, ball_of, bat_quality, depth_table, shot_of, shot_q
 from .look import look
 
@@ -269,40 +270,92 @@ class Innings(Scorebook):
             n, i = n + 1, i - 2
         return n
 
+    def ball_sit(self, bowler: Player) -> dict:
+        """The situation's multipliers for the coming ball, before the two sides' bars."""
+        sit = self.m.sit.multipliers(1 if self.target is None else 2, self.legal + self.offset(), self.wkts, self.runs,
+                                     self.target, self.striker.balls, self.par_k()) if self.m.use_situation else {}
+        if self.m.use_matchups:
+            sit = self.m.sit.with_matchup(sit, self.striker.p.bat_hand, bowler.bowl_kind)
+        if self.m.use_depth and sit and not self.super_over:
+            sit = self.m.sit.with_depth(sit, 1 if self.target is None else 2, self.wkts, self.depth())
+        return sit
+
+    def roll(self, rng, base: dict, bowler: Player, ph: str, sit: dict, shot: dict | None, bowled: dict | None,
+             memo: dict | None = None):
+        """The coming ball's outcome, drawn from rng, for the shot a person played and the ball a person bowled (None:
+        the engine's own). Changes nothing in the innings (a ball bowled by hand is remembered: hand_ball)."""
+        if self.m.bars and sit:
+            bb, wb = self.m.bars_of(self.bat, self.striker.p, self), self.m.bars_of(self.bowl, bowler, self)
+            if shot:
+                bb = SHOT_BARS[shot["intent"]]
+            if bowled:                        # bowled by hand: the ball is the plan (rolled given where it went)
+                wb = NORMAL_BARS
+            if bb != NORMAL_BARS or wb != NORMAL_BARS:
+                sit = self.m.sit.with_aggression(sit, ph, bb, wb)
+            if shot:
+                sit = self.m.sit.with_shot(sit, shot_q(shot))
+        s = shot or {}
+        o = self.m.model.delivery(rng, base, self.striker.p, bowler, ph, bowler.bowl_type or "unknown", sit,
+                                  self.free_hit, s.get("contact"), s.get("wide"), s.get("lbw"), s.get("feet"),
+                                  self.hand_ball(bowled, bowler, ph, s.get("guess")), s.get("intent"), s.get("q", 0.0), memo)
+        return winning_delivery(o, self.target - self.runs) if self.target is not None else o
+
+    def ready_balls(self, bowler: Player, ph: str, base: dict) -> dict:
+        """What the coming ball will be for every shot the person could play, worked out while the bowler runs in, so
+        that the 3D view need not wait for the answer at the moment of contact (webui/captain.js: b3Known). The
+        match's random stream is copied, never moved on: when the shot arrives the same numbers roll the ball, so
+        what was shown is what is scored (tests/test_ready.py). {"base": what every record shares, "balls": how each
+        differs, "of": shot key (ready_key) -> index, or a list of them by the timing's step (q_step)}."""
+        rng, sit = Ahead(self.m.rng), self.ball_sit(bowler)
+        recs, at, of, memo = [], {}, {}, {}
+
+        def look(shot: dict) -> int:
+            rng.n = 0
+            o = self.roll(rng, base, bowler, ph, sit, shot, None, memo)
+            how = how_out(o.wicket, self.bowl, bowler, rng) if o.wicket else {}
+            k = (o.legal, o.faced, o.bat_runs, o.extra, o.extra_runs, o.wicket, o.non_striker_out, o.ran, o.byes,
+                 o.bye_kind, how.get("fielder_id"))
+            if k not in at:
+                at[k] = len(recs)
+                st, ns = self.striker, self.non_striker
+                out = None if not o.wicket else ns if o.wicket == "run_out" and self.danger_end(o) is ns else st
+                r = self.ball_record(o, bowler, ph, ball_symbol(o), st, ns, self.free_hit, self.legal, None, None, out,
+                                     how, f"{self.runs + o.bat_runs + o.extra_runs}/{self.wkts + bool(o.wicket)}")
+                for drop in ("bars", "shot"):         # the page knows the shot
+                    del r[drop]
+                recs.append(r)
+            return at[k]
+
+        for shot in ready_shots():
+            key = ready_key(shot)
+            if shot.get("contact") == "middle":
+                of[key] = [look({**shot, "q": step_q(i)}) for i in range(2 * Q_STEPS + 1)]
+            elif shot["intent"] == "leave" and "contact" not in shot and not shot["wide"]:   # judge's two: b3ball.js
+                of[key] = {i: look({**shot, "q": step_q(i)}) for i in LEAVE_STEPS}
+            else:
+                of[key] = look({**shot, "q": 0.0})
+        same = {k: v for k, v in recs[0].items() if all(r[k] == v for r in recs)}
+        return {"base": same, "balls": [{k: v for k, v in r.items() if k not in same} for r in recs], "of": of}
+
+    def danger_end(self, o):
+        """Who is run out: the batter at the danger end after any runs completed (Scorebook.wicket, before they cross)."""
+        a, b = (self.non_striker, self.striker) if o.ran % 2 == 1 else (self.striker, self.non_striker)
+        return b if o.non_striker_out else a
+
     def bowl_over(self, over: int, bowler: Player, ph: str, base: dict):
         f = self.fig(bowler)
         start_runs, start_wkts, conceded0 = self.runs, self.wkts, f.runs
         balls_in_over = 0
-        btype = bowler.bowl_type or "unknown"
         seq = []
+        self.over_from = start_runs            # for the live score's runs off this over
         self.over_cells = []
         while balls_in_over < 6 and not self.done:
             if self.m.control:
-                self.m.ball_turn(self, bowler, ph, seq)
-            sit = self.m.sit.multipliers(1 if self.target is None else 2, self.legal + self.offset(), self.wkts, self.runs,
-                                         self.target, self.striker.balls, self.par_k()) if self.m.use_situation else {}
-            if self.m.use_matchups:
-                sit = self.m.sit.with_matchup(sit, self.striker.p.bat_hand, bowler.bowl_kind)
-            if self.m.use_depth and sit and not self.super_over:
-                sit = self.m.sit.with_depth(sit, 1 if self.target is None else 2, self.wkts, self.depth())
+                self.m.ball_turn(self, bowler, ph, seq, base)
+            sit = self.ball_sit(bowler)
             shot = self.m.shots.pop(self.bat.name, None) if self.m.shots else None   # a shot the person played
             bowled = self.m.balls.pop(self.bowl.name, None) if self.m.balls else None  # a ball the person bowled
-            if self.m.bars and sit:
-                bb, wb = self.m.bars_of(self.bat, self.striker.p, self), self.m.bars_of(self.bowl, bowler, self)
-                if shot:
-                    bb = SHOT_BARS[shot["intent"]]
-                if bowled:                    # bowled by hand: the ball is the plan (rolled given where it went)
-                    wb = NORMAL_BARS
-                if bb != NORMAL_BARS or wb != NORMAL_BARS:
-                    sit = self.m.sit.with_aggression(sit, ph, bb, wb)
-                if shot:
-                    sit = self.m.sit.with_shot(sit, shot_q(shot))
-            o = self.m.model.delivery(self.m.rng, base, self.striker.p, bowler, ph, btype, sit, self.free_hit,
-                                      shot.get("contact") if shot else None, shot.get("wide") if shot else None,
-                                      shot.get("lbw") if shot else None, shot.get("feet") if shot else None,
-                                      self.hand_ball(bowled, bowler, ph, shot.get("guess") if shot else None))
-            if self.target is not None:
-                o = winning_delivery(o, self.target - self.runs)
+            o = self.roll(self.m.rng, base, bowler, ph, sit, shot, bowled)
             wp0 = self.m.wp_batting(self)
             striker = self.striker.p
             if o.legal:                       # counted first so events carry the ball they happened on
@@ -352,12 +405,16 @@ class Innings(Scorebook):
         the browser (webui/highlight.js) from these facts; Cricsheet has none of them. `shot`: the shot the person
         played (webui/bat3d.js), whose intent set the bars for this ball; `bowled`: the ball the person bowled."""
         out = (st if st.out else ns if ns.out else None) if o.wicket else None   # both were in before the ball
-        how = (out.how or {}) if out else {}
+        self.ball_log.append(self.ball_record(o, bowler, ph, sym, st, ns, free_hit, legal_before, shot, bowled, out,
+                                              (out.how or {}) if out else {}, self.score_str()))
+
+    def ball_record(self, o, bowler: Player, ph: str, sym: str, st, ns, free_hit: bool, legal_before: int,
+                    shot: dict | None, bowled: dict | None, out, how: dict, score: str) -> dict:
         role = None
         if how.get("fielder_id"):
             role = ("keeper" if how["fielder_id"] == (self.bowl.keeper.id if self.bowl.keeper else None)
                     else "bowler" if how["fielder_id"] == bowler.id else "fielder")
-        self.ball_log.append({
+        return {
             "n": len(self.ball_log), "innings": self.number, "over": legal_before // 6 + 1,
             "ball": legal_before % 6 + 1, "sym": sym, "phase": ph,
             "batter": st.p.name, "batter_id": st.p.id, "hand": st.p.bat_hand or "right",
@@ -371,7 +428,7 @@ class Innings(Scorebook):
             "wicket": o.wicket or None, "out": out.p.name if out else None,
             "out_end": ("striker" if out is st else "non_striker") if out else None,
             "fielder": how.get("fielder"), "fielder_role": role, "how": how.get("text"),
-            "free_hit": free_hit, "score": f"{self.runs}/{self.wkts}", "batting": self.bat.name})
+            "free_hit": free_hit, "score": score, "batting": self.bat.name}
 
     def next_batter(self, out: BatInns) -> BatInns | None:
         all_out = self.wkts >= self.max_wkts or self.next_in >= len(self.cards)
@@ -420,6 +477,57 @@ class Innings(Scorebook):
     # ------------------------------------------------------------------ output
     def state_dict(self) -> dict:
         return {"target": self.target, "max_overs": self.max_overs, "rain_stopped": self.rain_stopped}
+
+
+class Ahead:
+    """The numbers a random stream will give next, read from a copy as often as asked (n = 0 starts again)."""
+
+    def __init__(self, rng: random.Random):
+        self.state, self.copy = rng.getstate(), random.Random()
+        self.copy.setstate(self.state)
+        self.drawn: list[float] = []
+        self.n = 0
+
+    def random(self) -> float:
+        if self.n == len(self.drawn):
+            self.drawn.append(self.copy.random())
+        self.n += 1
+        return self.drawn[self.n - 1]
+
+    def choice(self, seq):
+        r = random.Random()                  # a choice draws its bits its own way: from the stream itself, there
+        r.setstate(self.state)
+        for _ in range(self.n):
+            r.random()
+        return r.choice(seq)
+
+
+LEAVE_STEPS = (0, 24)            # a leave's quality (webui/b3ball.js: judge): -1 if it would hit the stumps, else 0.2
+
+
+def ready_key(shot: dict) -> str:
+    """The parts of a shot that change what the engine makes of it, apart from its timing (webui/captain.js: b3Known
+    builds the same). A wide is a wide whatever he did."""
+    if shot.get("wide"):
+        return "wide"
+    c, feet = shot.get("contact") or "", shot.get("feet") or ""
+    if c in ("middle", "edge"):               # off the bat his feet say only whether he made room (FEET_KIND)
+        feet = "leg" if feet == "leg" else ""
+    elif c != "miss":
+        feet = ""
+    return "|".join([shot["intent"], c, feet, "0" if shot.get("lbw") is False else ""])
+
+
+def ready_shots() -> list[dict]:
+    """Every shot the 3D view can send (webui/bat3d.js: played), but for its timing."""
+    out = [{"intent": "leave", "wide": True}]
+    out += [{"intent": "leave", "wide": False, **x} for x in ({}, {"lbw": False}, {"contact": "pad_out"})]
+    for intent in ("block", "ground", "loft"):
+        s = {"intent": intent, "wide": False}
+        out += [{**s, "contact": c, "feet": f} for c in ("middle", "edge") for f in ("in", "leg")]
+        out += [{**s, "contact": "miss", "feet": f, **x} for f in FEET for x in ({}, {"lbw": False})]
+        out.append({**s, "contact": "pad_out"})
+    return out
 
 
 class Match:
@@ -744,7 +852,7 @@ class Match:
             return NORMAL_BARS
         return mine.get(p.id, NORMAL_BARS)
 
-    def ball_turn(self, inn: "Innings", bowler: Player, ph: str, seq: list) -> None:
+    def ball_turn(self, inn: "Innings", bowler: Player, ph: str, seq: list, base: dict | None = None) -> None:
         """Ball by ball (kind "ball"): before a delivery, the person's side sets its aggression dials - the two
         batters' bars when batting, the bowler's plan bars when fielding - and says how far to play before the
         next pause (the next ball, the end of the over, the next wicket, the end of the innings). When both sides
@@ -774,7 +882,11 @@ class Match:
             proj = None
             if inn.target is None and not inn.super_over:
                 proj = round(inn.runs + sit.par_runs(inn.legal + inn.offset(), inn.wkts) * inn.par_k())
+            # his own shots, against the computer: every shot's ball ready beforehand (never sent to one of two people)
+            ready = ({"ready": inn.ready_balls(bowler, ph, base)} if batting and base
+                     and self.control[team.name].ready_balls and inn.bowl.name not in self.control else {})
             items.append((team, "ball", {
+                **ready,
                 "since": self.since(team, inn), "delivery_n": len(inn.ball_log),
                 "side": "bat" if batting else "bowl", "phase": ph, "over": inn.legal // 6 + 1,
                 "ball": inn.legal % 6 + 1,
@@ -876,8 +988,13 @@ class Match:
                          "at_crease": c in (inn.striker, inn.non_striker) and not c.out}
                         for c in inn.cards],
             "bowlers": [{"name": f.p.name, "overs": f"{f.balls // 6}.{f.balls % 6}", "maidens": f.maidens,
-                         "runs": f.runs, "wkts": f.wkts} for f in inn.figs.values()],
-            "partnership": {"runs": inn.pship["runs"], "balls": inn.pship["balls"]},
+                         "runs": f.runs, "wkts": f.wkts,
+                         # wickets with his last balls running (2: he is on a hat-trick)
+                         "streak": inn.streak.get(f.p, 0)} for f in inn.figs.values()],
+            "partnership": {"runs": inn.pship["runs"], "balls": inn.pship["balls"],
+                            "split": [[inn.pship["a"].p.name, inn.pship["a_runs"]],
+                                      [inn.pship["b"].p.name, inn.pship["b_runs"]]]},
+            "super_over": bool(inn.super_over), "over_runs": inn.runs - getattr(inn, "over_from", inn.runs),
             "recent": [{"over": o["over"], "bowler": o["bowler"], "balls": o["balls"], "runs": o["runs"]}
                        for o in inn.overs[-4:]],
             "events": [e["over"] + " " + e["text"] for e in inn.events[-6:]],
@@ -1216,6 +1333,9 @@ class Match:
             c.last_card = card
         # both people see the result at once (two players), each says when to go on
         self.ask_all([(t, "result", pause, self.innings[-1]) for t in self.teams if t.name in self.control])
+        for t in self.teams:                   # with no such pause, the match's last ball is still shown (webui/run.js)
+            if t.name in self.control:
+                self.control[t.name].last_balls = self.since(t, self.innings[-1])
         return card
 
     def chase_overs(self, i1: Innings) -> int:

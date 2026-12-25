@@ -46,6 +46,7 @@ class Person(Controller):
     def __init__(self, team, manual, log, seed, style):
         super().__init__(team, None if manual is None else set(manual))
         self.log, self.rng, self.style = log, random.Random(seed), style
+        self.ready_balls = str(seed).endswith("|0")    # (the first person of a case)
         self.kinds = TEST_KINDS if manual is not None and "declare" in manual else LO_KINDS
 
     def post(self, q):
@@ -153,12 +154,13 @@ class Person(Controller):
         return out
 
     def test_ball(self, q):
-        """The bars of a Test, asked before an over."""
+        """The bars of a Test, asked before an over, and from there often down to the balls."""
         r, a = self.rng, {}
         ids = [q["striker"]["id"], q["non_striker"]["id"]] if q["side"] == "bat" else [q["bowler"]["id"]]
         if r.random() < 0.7:
             a[q["side"]] = {i: r.choice([1, 2, 3, 4, 5, 6, 7, 8, 9, 12, "7", 3.9, "x"]) for i in ids}
-        a["until"] = r.choice(["over"] * 8 + ["key"] * 6 + ["wicket", "session", "day", "innings", None, "soon"])
+        a["until"] = r.choice(["over"] * 8 + ["key"] * 6 + ["wicket", "session", "day", "innings", None, "soon"]
+                              + ["balls"] * 8)
         if r.random() < 0.02:
             a["declare"] = True
         if r.random() < 0.1:
@@ -168,13 +170,20 @@ class Person(Controller):
         return a
 
     def ball(self, q, by_hand):
-        if q["state"]["format"] == "test":
+        r, a, test = self.rng, {}, q["state"]["format"] == "test"
+        if q.get("unit") == "over":
             return self.test_ball(q)
-        r, a = self.rng, {}
         ids = [q["striker"]["id"], q["non_striker"]["id"]] if q["side"] == "bat" else [q["bowler"]["id"]]
         if r.random() < 0.7:
             a[q["side"]] = {i: r.choice([1, 2, 3, 4, 5, 6, 7, 8, 9, 12, "7", 3.9, "x"]) for i in ids}
         a["until"] = "ball" if by_hand == 1.0 else r.choice(["ball"] * 12 + ["over", "wicket", "innings", None])
+        if test:                                   # ball by ball in a Test: on to the end of the over, back to the bars ...
+            if r.random() < (0.02 if by_hand == 1.0 else 0.1):
+                a["until"] = r.choice(["over", "wicket", "key", "overs", "overs", "session", "day", "balls", "innings"])
+            if r.random() < 0.02:
+                a["declare"] = True
+            if r.random() < 0.05:
+                a["change"] = True
         if r.random() < 0.3:
             a["seen"] = self.seen(q)
         if r.random() >= by_hand:
@@ -282,6 +291,8 @@ def test_cases() -> dict:
         "test_injuries": ("match", inj, both(inj, TEST_KINDS, "wild")),
         "test_captain": ("match", inj, [(d["name"], None, "wild")]),
         "test_hand": ("match", dn, both(dn, ["ball"], "hand")),
+        "test_balls": ("match", home, [(a["name"], TEST_KINDS, "hand")]),        # one person: down to the balls
+        "test_balls_wild": ("match", inj, [(c["name"], TEST_KINDS, "wild")]),
         "test_key": ("match", dn, both(dn, TEST_KINDS, "key")),
         "test_timeless": ("match", old, both(old, TEST_KINDS, "wild")),
         "test_weaker": ("match", dict(home, skill={a["name"]: "easy"}), [(b["name"], TEST_KINDS, "wild")]),
@@ -344,9 +355,12 @@ def compare(job) -> tuple:
                       "result": result}
         else:
             result = {"result": result}
+        result["last"] = {t: json.loads(json.dumps(c.last_balls)) for t, c in control.items()}
         want.append((seed, [json.loads(json.dumps(q)) for q, _ in log], result))
         counts.update(q["q"]["kind"] for q, _ in log)
-        spec = {t: {} if m is None else {"manual": m} for t, m, _ in people}
+        counts["ball by ball in a Test"] += sum(bool(q["q"].get("by_ball")) for q, _ in log)
+        counts["every shot's ball ready"] += sum("ready" in q["q"] for q, _ in log)
+        spec = {t: {**({} if m is None else {"manual": m}), "ready": control[t].ready_balls} for t, m, _ in people}
         lines.append(json.dumps({"call": call, "args": dict(a, control=spec), "answers": [x for _, x in log]}))
     run = subprocess.run([exe, "captain", "--data", str(ROOT / "data")], input="\n".join(lines) + "\n",
                          capture_output=True, text=True, encoding="utf-8")
@@ -398,8 +412,9 @@ def main() -> int:
     for b in bad:
         print(b)
     kinds = ", ".join(f"{k} {v}" for k, v in total.most_common())
+    asked = sum(v for k, v in total.items() if " " not in k)
     print(f"{sum(runs.values()) - len(bad)} of {sum(runs.values())} runs identical ({len(runs)} cases); "
-          f"questions compared: {sum(total.values())} ({kinds}); {time.time() - t:.0f} s")
+          f"questions compared: {asked} ({kinds}); {time.time() - t:.0f} s")
     return 1 if bad else 0
 
 

@@ -161,3 +161,18 @@ Overnight polish list (after steps 1-11):
 
 Done for the night (e9cdb89). If more time: frame-by-frame checks of more computer strokes from the bowler's camera,
 (the mixed-overs bound is decided: accepted, see Known problems).
+
+## After the plan (2026-12-24, not committed)
+
+How everyone moves was checked against films and frame by frame: [movement_checks.md](movement_checks.md). How fast the view
+is: [graphics_speed.md](graphics_speed.md).
+
+- **Camera**: closer and lower behind the bowler, narrowing while you aim and easing out in the run-up, so the batter is
+  about twice as large on a phone; the umpire no longer hides the pitch (`bat3d.js`: BOWL_POS, bowlLens).
+- **Field map**: a small round map of the fielders, batting and bowling (`mapDraw`; setting "Field map"). When you bowl it
+  is a button: Defend, Normal, Attack, the same plan as the bars, and the fielders move to it.
+- **Tests**: *Bowl yourself* works in a Test (docs/test_design.md).
+- **Small phones**: the list of balls ran off the top of a very low picture; it is two columns there now.
+- **Loading** (`bat3d.js`: warmUp, render): everyone in the middle has his near and far shaders made before the first ball.
+  They were made in the first run-up, which stood still for 0.5-0.9 s. The empty ground is no longer drawn first: opening
+  the 3D view took about 5 s instead of 6 on this laptop, 10 s instead of 13 the first time in a new browser.

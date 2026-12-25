@@ -92,7 +92,7 @@ class Regressions(unittest.TestCase):
         m.wide_runs, m.no_ball = {1: 1}, {}
         p = SimpleNamespace(wide=1, noball=1, bat={"p": {}}, bowl={"p": {}}, other_out=1)
         for nb, wide, expected in [(True, True, "nb"), (True, False, "nb"), (False, True, "w"), (False, False, "")]:
-            with patch.object(m, "wide_given", return_value=float(wide)), patch.object(m, "legal_probs"), \
+            with patch.object(m, "wide_given", return_value=float(wide)), patch.object(m, "legal_probs"), patch.object(m, "_given"), \
                     patch.object(m, "_legal", return_value=Outcome(True, True)):
                 o = m.delivery(random.Random(1), dict(wide=.1, noball=.1), p, p, "p", "pace", {}, ball={"nb": nb})
                 self.assertEqual((o.extra, o.legal, o.extra_runs), (expected, not expected, int(bool(expected))))

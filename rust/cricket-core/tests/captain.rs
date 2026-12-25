@@ -5,6 +5,7 @@ use cricket_core::control::{Answer, Question, Run, Step, take_seen_card};
 use cricket_core::data::{Data, Source};
 use cricket_core::judge::season_report;
 use cricket_core::r#match::{Match, MatchSpec, start_match};
+use cricket_core::test_match::{TestSpec, start_test};
 use cricket_core::tournament::{play_series, start_series};
 use serde_json::{Value, json};
 use std::path::PathBuf;
@@ -218,4 +219,93 @@ fn balls_seen_after_the_match_go_on_its_card() {
     beyond["n"] = (n + 5).into();
     assert!(!take_seen_card(&mut card, &json!([beyond, "junk", null])));
     assert_eq!(card["innings"][1]["deliveries"][n][5], kept);
+}
+
+/// Every shot's ball is worked out before it is played: play a match shot by shot, and each ball must be the one foretold.
+/// Returns the balls checked and the match.
+fn foretold(mut run: Run<Value>, enter: &str) -> (usize, Value) {
+    let (mut answers, mut expected, mut checked, mut n) = (vec![], None::<Value>, 0, 0);
+    loop {
+        let Step::Ask(qs) = run.step(answers).unwrap() else {
+            panic!("a match says nothing between questions")
+        };
+        let q = &qs[0].q;
+        let last = q["since"].as_array().and_then(|s| s.last());
+        if let (Some(want), Some(got)) = (expected.take(), last) {
+            // (a run out's or a new over's question carries the ball too: whatever comes next, the last ball is the one)
+            for (k, v) in want.as_object().unwrap() {
+                assert_eq!(got[k], *v, "{k} of ball {}", want["n"]);
+            }
+            checked += 1;
+        }
+        n += 1;
+        let mut choice = json!({"until": "ball"});
+        if q["unit"] == "over" {
+            choice["until"] = enter.into();
+        } else if q["side"] == "bat" {
+            let ready = &q["ready"];
+            assert!(ready.is_object(), "every shot's result comes with the ball");
+            let (intent, contact) = [
+                ("ground", "middle"),
+                ("loft", "edge"),
+                ("block", "middle"),
+                ("loft", "middle"),
+            ][n % 4];
+            let step = (n * 7) % 41;
+            choice["shot"] =
+                json!({"intent": intent, "contact": contact, "wide": false, "q": (step as f64 - 20.0) / 20.0});
+            let mut i = &ready["of"][format!("{intent}|{contact}||")];
+            if contact == "middle" {
+                i = &i[step];
+            }
+            let mut ball = ready["base"].clone();
+            let own = ready["balls"][i.as_u64().unwrap() as usize]
+                .as_object()
+                .unwrap()
+                .clone();
+            ball.as_object_mut().unwrap().extend(own);
+            expected = Some(ball);
+        }
+        if checked >= 60 {
+            let skip = Answer {
+                skip: Some("all".into()),
+                ..Default::default()
+            };
+            let Step::Done(card) = run.step(vec![skip]).unwrap() else {
+                panic!("skipped to the end")
+            };
+            return (checked, card);
+        }
+        answers = vec![Answer {
+            choice,
+            ..Default::default()
+        }];
+    }
+}
+
+#[test]
+fn every_shots_ball_is_the_one_foretold() {
+    let data = data();
+    let mut a = args(9, json!({A: {"manual": ["ball"], "ready": true}}));
+    a["fmt"] = "odi".into();
+    a["comp"] = "odi_full".into();
+    let spec: MatchSpec = serde_json::from_value(a).unwrap();
+    assert_eq!(foretold(start_match(&data, &spec).unwrap(), "ball").0, 60);
+}
+
+/// A Test played ball by ball (test_balls.rs): asked for from the bars before an over.
+#[test]
+fn a_test_ball_by_ball_is_as_foretold() {
+    let data = data();
+    let (a, b) = ("India Test 2025", "Australia Test 2025");
+    let spec = |ready: bool| -> TestSpec {
+        serde_json::from_value(
+            json!({"team_a": squad(a), "team_b": squad(b), "fmt": "test", "year": 2025, "seed": 4,
+                                      "control": {a: {"manual": ["ball"], "ready": ready}}}),
+        )
+        .unwrap()
+    };
+    let (checked, card) = foretold(start_test(&data, &spec(true)).unwrap(), "balls");
+    assert_eq!(checked, 60);
+    assert_eq!(card["format"], "test");
 }

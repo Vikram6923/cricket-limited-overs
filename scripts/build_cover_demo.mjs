@@ -41,7 +41,14 @@ const context=vm.createContext({location:{search:''},console,TextDecoder,T});
 const gear=fs.readFileSync(path.join(root,'webui/b3gear.bin'));
 context.gear=gear.buffer.slice(gear.byteOffset,gear.byteOffset+gear.byteLength);
 vm.runInContext(code+'\n'+source+(adaptations?'\ncheckTransfers(gear)':extended?'\ncheckExtended(gear)':live?'\ncheckLive(gear)':phase?'\ncheckPhase(gear)':hybrid?'\ncheckHybrid(gear)':'\ncheckDemo(gear)'),context);
-if(process.argv.includes('--check')) process.exit();
+if(process.argv.includes('--check')){
+  if(adaptations){
+    const model=fs.readFileSync(path.join(root,'webui/b3model.bin'));
+    context.handModel=model.buffer.slice(model.byteOffset,model.byteOffset+model.byteLength);
+    vm.runInContext('checkBattingGloves(handModel,gear)',context);
+  }
+  process.exit();
+}
 const out=path.join(root,'data/raw/mocap/batting_study');
 fs.mkdirSync(out,{recursive:true});
 const asset=name=>fs.readFileSync(path.join(root,'webui',name)).toString('base64');

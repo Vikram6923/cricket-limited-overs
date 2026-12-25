@@ -1,10 +1,10 @@
 //! A person's decisions in a limited-overs match: the captaincy half of engine/match.py (`manual` to `batter_turn`,
 //! `ball_turn`, the ball log and the live scorecard a captain sees). control.rs has the desk where the answers come in.
 
-use crate::ballmodel::{HandBall, Outcome};
+use crate::ballmodel::{Hand, HandBall};
 use crate::captain::{self, Pid, Quota};
 use crate::control::Question;
-use crate::data::phase_at;
+use crate::data::{BaselineRates, phase_at};
 use crate::impact::N_SUBS;
 use crate::judge;
 use crate::look::look;
@@ -12,6 +12,7 @@ use crate::r#match::{Innings, Match, apply_impact, base_for, replace};
 use crate::py;
 use crate::pymath;
 use crate::rain;
+use crate::ready::Scene;
 use crate::scorebook::{BatInns, seen_items};
 use crate::situation::{NORMAL_BARS, Shot, ball_of, py_float, py_int};
 use crate::stand_in::estimate_info;
@@ -65,19 +66,6 @@ impl Captaincy {
 /// A question for one side: its team, kind and what the kind needs.
 pub(crate) type Item = (usize, &'static str, Value);
 
-/// The delivery just bowled, until it is logged (`_unlogged`).
-pub(crate) struct Unlogged {
-    pub o: Outcome,
-    pub bowler: Pid,
-    pub ph: &'static str,
-    pub striker: usize,
-    pub non_striker: usize,
-    pub free_hit: bool,
-    pub legal_before: i64,
-    pub shot: Option<Shot>,
-    pub bowled: Option<Value>,
-}
-
 pub(crate) fn text_or(v: &Option<String>, or: &str) -> String {
     v.clone().filter(|s| !s.is_empty()).unwrap_or_else(|| or.into())
 }
@@ -91,63 +79,46 @@ pub(crate) fn id_of<'v>(v: &'v Value, k: &str) -> Option<&'v str> {
 }
 
 impl Innings {
-    /// `spell`: the overs he has bowled in a row from this end before the one he is bowling.
-    fn spell(&self, name: &str) -> i64 {
-        let (mut n, mut i) = (0, self.overs.len() as i64 - 2);
-        while i >= 0 && self.overs[i as usize]["bowler"] == name {
-            n += 1;
-            i -= 2;
-        }
-        n
-    }
-
     /// `flush_log`: log the ball just bowled, once: after it is applied, or when the next batter is about to be asked
     /// for.
     pub(crate) fn flush_log(&mut self, m: &Match) {
         let Some(u) = self.unlogged.take() else { return };
-        let (st, ns) = (&self.cards[u.striker], &self.cards[u.non_striker]);
-        let out = if u.o.wicket.is_empty() {
-            None
-        } else if st.out {
-            Some((st, "striker"))
-        } else if ns.out {
-            Some((ns, "non_striker"))
-        } else {
-            None
+        let scene = Scene {
+            striker: u.striker,
+            non_striker: u.non_striker,
+            free_hit: u.free_hit,
+            legal_before: u.legal_before,
+            ..self.scene(m, u.bowler, u.ph)
         };
-        let how = out.and_then(|o| o.0.how.as_ref());
-        let bp = &m.pool[u.bowler];
-        let keeper = m.teams[self.bowl].keeper.map(|k| m.pool[k].id.as_str());
-        let role = how.and_then(|h| h.fielder_id.as_deref()).map(|f| {
-            if Some(f) == keeper {
-                "keeper"
-            } else if f == bp.id {
-                "bowler"
-            } else {
-                "fielder"
-            }
-        });
-        let (sp, np) = (&m.pool[st.p], &m.pool[ns.p]);
-        let bars = match &u.shot {
-            Some(s) => s.bars(),
-            None => m.bars_of(self.bat, st.p, self.number),
-        };
-        let rec = json!({
-            "n": self.ball_log.len(), "innings": self.number, "over": py::floordiv(u.legal_before, 6) + 1,
-            "ball": py::modulo(u.legal_before, 6) + 1, "sym": self.last_sym, "phase": u.ph,
-            "batter": sp.name, "batter_id": sp.id, "hand": text_or(&sp.bat_hand, "right"),
-            "non_striker": np.name, "bowler": bp.name, "bowl_type": text_or(&bp.bowl_type, "pace"),
-            "bowl_kind": spaced(&bp.bowl_kind),
-            "plan": m.bars_of(self.bowl, u.bowler, self.number),
-            "bars": bars, "shot": u.shot.as_ref().map(|s| &s.0),
-            "bowled": u.bowled,
-            "runs": u.o.bat_runs, "extra": u.o.extra, "extra_runs": u.o.extra_runs, "ran": u.o.ran,
-            "byes": u.o.byes, "bye_kind": u.o.bye_kind,
-            "wicket": Some(u.o.wicket).filter(|w| !w.is_empty()), "out": out.map(|o| &m.pool[o.0.p].name),
-            "out_end": out.map(|o| o.1),
-            "fielder": how.and_then(|h| h.fielder.as_ref()), "fielder_role": role, "how": how.map(|h| &h.text),
-            "free_hit": u.free_hit, "score": self.score_str(), "batting": m.teams[self.bat].name});
+        let bars = m.bars_of(self.bat, self.cards[u.striker].p, self.number);
+        let rec = scene.booked(&u, &self.last_sym, bars);
         self.ball_log.push(rec);
+    }
+
+    /// The coming ball.
+    fn scene<'a>(&'a self, m: &'a Match, bowler: Pid, ph: &'a str) -> Scene<'a> {
+        Scene {
+            pool: &m.pool,
+            teams: &m.teams,
+            book: self,
+            striker: self.striker,
+            non_striker: self.non_striker,
+            bowler,
+            ph,
+            free_hit: self.free_hit,
+            legal_before: self.legal,
+            n: self.ball_log.len(),
+            plan: m.bars_of(self.bowl, bowler, self.number),
+        }
+    }
+
+    /// `ready_balls`: the coming ball for every shot, for the 3D view.
+    fn ready_balls(&self, m: &Match, bowler: Pid, ph: &'static str, base: &BaselineRates) -> Value {
+        let sit = self.situation(m, bowler);
+        self.scene(m, bowler, ph).ready_balls(&m.rng, |rng, shot| {
+            let sit = self.dialled(m, bowler, ph, &sit, Some(shot), false);
+            self.roll(m, rng, base, bowler, ph, &sit, Hand::of(Some(shot), None).as_ref())
+        })
     }
 
     /// `key_moment`: in a Key-moments match, is the coming ball one the person plays?
@@ -225,7 +196,13 @@ impl Innings {
                 py::round_int(self.runs as f64 + par)
             });
             let econ = 6.0 * (base.runs * bp.bowl[pi].runs * shown(bp, "bowl"));
-            let q = json!({
+            // his own shots, against the computer: every shot's ball ready beforehand (never sent to one of two people)
+            let ready = batting && m.desk.ready(&m.teams[team].name) && !m.cap.sides[self.bowl];
+            let mut q = Map::new();
+            if ready {
+                q.insert("ready".into(), self.ready_balls(m, bowler, ph, base));
+            }
+            let more = json!({
                 "since": since, "delivery_n": self.ball_log.len(),
                 "side": if batting { "bat" } else { "bowl" }, "phase": ph, "over": py::floordiv(self.legal, 6) + 1,
                 "ball": py::modulo(self.legal, 6) + 1,
@@ -247,7 +224,10 @@ impl Innings {
                            "look": looks(*p)})
                 }).collect::<Vec<_>>(),
                 "default": null});
-            items.push((team, "ball", q));
+            if let Value::Object(more) = more {
+                q.extend(more);
+            }
+            items.push((team, "ball", q.into()));
         }
         if items.is_empty() {
             return;
@@ -510,7 +490,7 @@ fn shown(p: &crate::data::Player, side: &str) -> f64 {
 }
 
 /// `control_of`: how far a bowler's ball strays from where it is aimed, against his kind's average.
-fn control_of(wide: f64, runs: f64) -> f64 {
+pub(crate) fn control_of(wide: f64, runs: f64) -> f64 {
     let w = py::max2(if wide != 0.0 { wide } else { 1.0 }, 0.2);
     let r = py::max2(runs, 0.2);
     py::round(
@@ -664,15 +644,7 @@ impl Match<'_> {
                        "at_crease": (k == inn.striker || k == inn.non_striker) && !c.out})
             })
             .collect();
-        let bowlers: Vec<Value> = inn
-            .figs
-            .values()
-            .map(|f| {
-                json!({"name": self.pool[f.p].name,
-                       "overs": format!("{}.{}", py::floordiv(f.balls, 6), py::modulo(f.balls, 6)),
-                       "maidens": f.maidens, "runs": f.runs, "wkts": f.wkts})
-            })
-            .collect();
+        let bowlers: Vec<Value> = inn.figs.values().map(|f| inn.bowler_line(&self.pool, f)).collect();
         let tail = |v: &[Value], n: usize| v[v.len().saturating_sub(n)..].to_vec();
         let recent: Vec<Value> = tail(&inn.overs, 4)
             .iter()
@@ -693,7 +665,8 @@ impl Match<'_> {
             "rrr": need.filter(|_| left > 0).map(|n| py::round((6 * n) as f64 / left as f64, 2)),
             "win_prob": (!inn.super_over).then(|| py::round(self.wp_batting(inn), 3)),
             "previous": previous, "batters": batters, "bowlers": bowlers,
-            "partnership": {"runs": inn.pship.runs, "balls": inn.pship.balls}, "recent": recent, "events": events});
+            "partnership": inn.partnership(&self.pool), "super_over": inn.super_over, "over_runs": inn.over_runs(),
+            "recent": recent, "events": events});
         if let (Value::Object(st), Value::Object(more)) = (&mut st, more) {
             st.extend(more);
         }
@@ -1040,6 +1013,13 @@ impl Match<'_> {
             .map(|t| (t, "result", q.clone()))
             .collect();
         self.ask_all(items, Some(&mut last), true).await;
+        for t in [0, 1] {
+            // with no such pause, the match's last ball is still shown (webui/run.js)
+            if self.cap.sides[t] {
+                let balls = self.since(t, &last);
+                self.desk.set_last_balls(&self.teams[t].name, balls);
+            }
+        }
         self.prev.push(last);
     }
 }

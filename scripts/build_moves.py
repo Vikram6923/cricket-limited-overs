@@ -64,12 +64,23 @@ SH = {"L": np.array([0.2, 0.48, 0.0]), "R": np.array([-0.2, 0.48, 0.0])}   # the
 # pelvis faces, 'head' the way the spine points (lying down); where the ground is: 'last' under the ankles at the
 # last frame (he ends standing), 'low' under the lower ankle most of the time (a run))
 MOVES = {
+    "roar": ("79_69", 0.9, 4.7, "face", "low"),           # the arms thrown up and shaken
     "getup": ("140_01", 1.9, 4.6, "head", "last"),        # face down after a dive, up on his feet
     # Trim the standing lead-in and the walk after stopping. The runtime
     # subtracts the horizontal root so the game's intercept remains authoritative.
+    "fieldApproach": ("09_01", 0, 1.16, "face", "low"),
+    # Receive the pass before the actor changes to a throwing grip.
+    "fieldReceive": ("33_01", 3.2, 4.0, "face", "low"),
+    # Align the arm velocity at release with +z. Exclude the pitcher's
+    # stationary windup and leg lift, retaining the plant and follow-through.
+    "fieldLong": ("124_01", 98/30, 133/30, "throw", "low"),
+    "fieldThrow": ("111_33", 187/30, 218/30, "throw", "low"),
+    "fieldToss": ("124_12", 24/30, 56/30, "throw", "low"),
     "fieldStart": ("127_04", 2.3, 3.4, "face", "low"),
     "fieldRun": ("127_07", 0, 1.16, "face", "low"),
+    "fieldBrake": ("127_19", 0.4, 1.6, "face", "low"),  # batter braking into the crease
     "fieldStop": ("127_05", 0.4, 1.5, "face", "low"),
+    "batterStart": ("143_03", 1.0, 1.95, "face", "low"),
 }
 # a frame: pelvis 3 + 4, spine 4, head 4, then per side (L, R): ankle 3, foot 4, knee 3; then per side: hand 3,
 # elbow 3 (both in the chest's frame)
@@ -86,6 +97,8 @@ BOWL = {
     "bowl_L_orthodox": ("LeftArmOrthodox", 1.5, False),
     "bowl_L_wrist": ("LeftArmWristSpinner", 1.5, False),
 }
+# walks that go round and round (webui/b3scene.js): name -> (clip, first second, one cycle's length)
+LOOPS = {"sadWalk": ("91_14", 112/30, 44/30), "walk": ("142_08", 113/30, 33/30)}
 LAYOUT = ["hip:3", "pq:4", "sq:4", "hq:4", "aL:3", "fL:4", "kL:3", "aR:3", "fR:4", "kR:3", "hL:3", "eL:3", "hR:3", "eR:3"]
 
 
@@ -146,6 +159,12 @@ def frames(clip_id: str, t0: float, t1: float, heading: str, floor: str, path: P
     # the clip's own frame: the pelvis at the first frame over the origin, heading +z
     ax = pelvis_R[0][:, 2] if heading == "face" else pelvis_R[0][:, 1]
     yaw = 0.0 if heading == "keep" else np.arctan2(ax[0], ax[2])
+    if heading == "throw":
+        frame = {"124_01": 110, "111_33": 201, "124_12": 39}[clip_id]
+        release = frame - round(t0 * fps)
+        hand = P[:, ix("RightHandIndex1")]
+        dx, _, dz = hand[release + 1] - hand[release - 1]
+        yaw = np.arctan2(dx, dz)
     c, sn = np.cos(-yaw), np.sin(-yaw)
     Y = np.array([[c, 0, sn], [0, 1, 0], [-sn, 0, c]])            # turns the heading to +z
     o = np.array([pelvis[0, 0], ground, pelvis[0, 2]])
@@ -175,7 +194,7 @@ def frames(clip_id: str, t0: float, t1: float, heading: str, floor: str, path: P
         out["h" + k] = SH[k] + to_chest(hand) / arm[k] * ARM
         out["e" + k] = SH[k] + to_chest(P[:, ix(side("ForeArm", k))]) / arm[k] * ARM
     F = np.concatenate([out[f.split(":")[0]] for f in LAYOUT], axis=1)
-    return F, {"src": clip_id, "scale": round(float(s), 4), "from": t0, "to": t1}
+    return F, {**({"rel": release / fps} if heading == "throw" else {}), "src": clip_id, "scale": round(float(s), 4), "from": t0, "to": t1}
 
 
 def release(clip_id: str) -> float:
@@ -239,6 +258,43 @@ def mirror(F: np.ndarray) -> np.ndarray:
     return G
 
 
+def loop(F: np.ndarray, fps: float) -> tuple[np.ndarray, float]:
+    """one cycle of a walk (its last frame the first again, further on) made to close: turned so that it goes along
+    +z, and what is left between the last frame and the first shared out over the cycle. Returns it and its speed."""
+    F = F.copy()
+    n = len(F) - 1
+    dx, dz = F[n, 0] - F[0, 0], F[n, 2] - F[0, 2]
+    a, far = -np.arctan2(dx, dz), float(np.hypot(dx, dz))
+    c, s = np.cos(a), np.sin(a)
+    Y = np.array([[c, 0, s], [0, 1, 0], [-s, 0, c]])
+    q = np.array([0, np.sin(a / 2), 0, np.cos(a / 2)])
+
+    def turned(b: np.ndarray) -> np.ndarray:              # q * b (x, y, z, w)
+        x, y, z, w = b.T
+        return np.stack([q[3] * x + q[1] * z, q[3] * y + q[1] * w, q[3] * z - q[1] * x, q[3] * w - q[1] * y], 1)
+
+    for f in LAYOUT:
+        name, m = f.split(":")
+        o, m = field(name), int(m)
+        ground = name in ("hip", "aL", "aR", "kL", "kR")
+        if ground:
+            F[:, o:o + 3] = F[:, o:o + 3] @ Y.T
+        elif name in ("pq", "fL", "fR"):
+            F[:, o:o + 4] = turned(F[:, o:o + 4])
+        if m == 4:                                        # neighbours on the same side of the sphere, so they mix
+            for k in range(1, len(F)):
+                if F[k, o:o + 4] @ F[k - 1, o:o + 4] < 0:
+                    F[k, o:o + 4] *= -1
+        gap = F[0, o:o + m] - F[n, o:o + m]
+        if ground:
+            gap = gap + [0, 0, far]
+        F[:, o:o + m] += np.linspace(0, 1, n + 1)[:, None] * gap
+        if m == 4:
+            F[:, o:o + 4] /= np.linalg.norm(F[:, o:o + 4], axis=1)[:, None]
+    F[:, [field(k) for k in ("hip", "aL", "aR", "kL", "kR")]] -= F[:n, 0].mean()      # his line under him
+    return F, far * fps / n
+
+
 def write(path: Path, moves: dict, note: str, fps: int) -> None:
     doc = {"note": note, "fps": fps, "layout": LAYOUT, "moves": moves}
     path.write_text(json.dumps(doc, separators=(",", ":")))
@@ -248,9 +304,14 @@ def write(path: Path, moves: dict, note: str, fps: int) -> None:
 def main() -> None:
     moves = {}
     for name, (cid, t0, t1, heading, floor) in MOVES.items():
-        F, meta = frames(cid, t0, t1, heading, floor, hold=name.startswith("field"))
+        F, meta = frames(cid, t0, t1, heading, floor, hold=name.startswith(("field", "batter")))
         moves[name] = {**meta, "n": len(F), "f": [round(float(x), 3) for x in F.reshape(-1)]}
         print(f"{name}: {cid} {t0}-{t1} s, {len(F)} frames")
+    for name, (cid, t0, cycle) in LOOPS.items():
+        F, meta = frames(cid, t0, t0 + cycle, "face", "low")
+        F, v = loop(F, FPS)
+        moves[name] = {**meta, "v": round(v, 4), "n": len(F), "f": [round(float(x), 3) for x in F.reshape(-1)]}
+        print(f"{name}: {cid} from {t0:.2f} s, a cycle of {cycle:.2f} s at {v:.2f} m/s")
     write(OUT, moves, "made by scripts/build_moves.py from CMU motion capture (mocap.cs.cmu.edu); see the README's Credits", FPS)
     if not BOWL_RAW.is_dir():
         print(f"no bowling actions: {BOWL_RAW} is missing (see the README); the game uses its coded bowler")

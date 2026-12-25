@@ -368,8 +368,8 @@ fn manage_all(dir: &Path) -> Result<(), String> {
 fn captain(dir: &Path) -> Result<(), String> {
     use cricket_core::control::{Answer, Run, Step};
     use serde_json::{Value, json};
-    /// Play to the end, writing every question.
-    fn drive<T>(mut run: Run<T>, answers: Vec<Answer>, out: &mut impl Write) -> Result<T, String> {
+    /// Play to the end, writing every question. last: the balls no question brought each captain, filled in here.
+    fn drive<T>(mut run: Run<T>, answers: Vec<Answer>, last: &mut Value, out: &mut impl Write) -> Result<T, String> {
         let mut answers = answers.into_iter();
         let mut next = Vec::new();
         loop {
@@ -381,7 +381,12 @@ fn captain(dir: &Path) -> Result<(), String> {
                     }
                 }
                 Step::Played(_) => {}
-                Step::Done(r) => return Ok(r),
+                Step::Done(r) => {
+                    for (team, balls) in last.as_object_mut().into_iter().flatten() {
+                        *balls = run.last_balls(team).into();
+                    }
+                    return Ok(r);
+                }
             }
         }
     }
@@ -397,28 +402,46 @@ fn captain(dir: &Path) -> Result<(), String> {
         let answers: Vec<Answer> = serde_json::from_value(l["answers"].take()).map_err(bad)?;
         let args = l["args"].take();
         let people = args["control"].clone();
+        let mut balls = people.clone();
         let res = match l["call"].as_str() {
             Some("match") => {
                 if args["fmt"] == "test" {
                     let spec: TestSpec = serde_json::from_value(args).map_err(bad)?;
-                    drive(cricket_core::test_match::start_test(&data, &spec)?, answers, &mut out)?
+                    drive(
+                        cricket_core::test_match::start_test(&data, &spec)?,
+                        answers,
+                        &mut balls,
+                        &mut out,
+                    )?
                 } else {
                     let spec: MatchSpec = serde_json::from_value(args).map_err(bad)?;
-                    drive(cricket_core::r#match::start_match(&data, &spec)?, answers, &mut out)?
+                    drive(
+                        cricket_core::r#match::start_match(&data, &spec)?,
+                        answers,
+                        &mut balls,
+                        &mut out,
+                    )?
                 }
             }
-            Some("series") => drive(tournament::start_series(&data, &args)?, answers, &mut out)??,
+            Some("series") => drive(tournament::start_series(&data, &args)?, answers, &mut balls, &mut out)??,
             Some("wtc") => drive(
                 cricket_core::test_tournament::start_wtc(&data, &args)?,
                 answers,
+                &mut balls,
                 &mut out,
             )??,
             Some("firstclass") => drive(
                 cricket_core::first_class::start_first_class(&data, &args)?,
                 answers,
+                &mut balls,
                 &mut out,
             )??,
-            Some("tournament") => drive(tournament::start_tournament(&data, &args)?, answers, &mut out)??,
+            Some("tournament") => drive(
+                tournament::start_tournament(&data, &args)?,
+                answers,
+                &mut balls,
+                &mut out,
+            )??,
             c => return Err(format!("line {k}: unknown call {c:?}")),
         };
         let mut last = json!({});
@@ -429,6 +452,7 @@ fn captain(dir: &Path) -> Result<(), String> {
                 .collect();
         }
         last["result"] = res;
+        last["last"] = balls;
         writeln!(out, "{last}").map_err(|e| e.to_string())?;
     }
     Ok(())

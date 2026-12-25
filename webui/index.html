@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Limited Overs · Cricket Simulator</title>
 <meta name="theme-color" content="#060a12">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 34 34%22%3E%3Crect x=%221%22 y=%221%22 width=%2232%22 height=%2232%22 rx=%229%22 fill=%22%230f1726%22 stroke=%22%2322d27a%22 stroke-width=%221.5%22/%3E%3Cpath d=%22M11.3 11v14M17 11v14M22.7 11v14%22 stroke=%22%2322d27a%22 stroke-width=%222.6%22 stroke-linecap=%22round%22/%3E%3Cpath d=%22M10.5 9h13%22 stroke=%22%23eaf0fa%22 stroke-width=%222%22 stroke-linecap=%22round%22/%3E%3Ccircle cx=%2226%22 cy=%2222%22 r=%223.2%22 fill=%22%23ff4061%22/%3E%3C/svg%3E">
 <link rel="stylesheet" href="/ui/style.css">
 <link rel="stylesheet" href="/ui/play.css">
 </head>
@@ -559,6 +560,7 @@
     <div class="cap-hold" id="cap-hold">
       <div class="cap-ctl" id="cap-more" data-home="cap-hold">
         <h3>More</h3>
+        <div class="sh-btns" id="cap-more-acts" hidden></div>
         <div class="sh-btns cap-skip">
           <button class="btn sec" id="cap-sim-wkt">Sim to next wicket</button>
           <button class="btn sec" id="cap-sim-day" style="display:none">Sim to end of day</button>
@@ -778,6 +780,7 @@
 <script src="/ui/b3sound.js"></script>
 <script src="/ui/b3tailor.js"></script>
 <script src="/ui/b3pro.js"></script>
+<script src="/ui/b3arms.js"></script>
 <script src="/ui/b3body.js"></script>
 <script src="/ui/b3shots.js"></script>
 <script src="/ui/b3capture.js"></script>
@@ -785,7 +788,10 @@
 <script src="/ui/b3ball.js"></script>
 <script src="/ui/b3paint.js"></script>
 <script src="/ui/b3venue.js"></script>
+<script src="/ui/b3fx.js"></script>
 <script src="/ui/b3cpu.js"></script>
+<script src="/ui/b3show.js"></script>
+<script src="/ui/b3scene.js"></script>
 <script src="/ui/bat3d.js"></script>
 <script src="/ui/captain.js"></script>
 <script src="/ui/testcaptain.js"></script>

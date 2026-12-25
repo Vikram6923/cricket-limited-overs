@@ -129,12 +129,24 @@ async function poll() {
   try { st = await api('/api/status'); } catch (e) { POLL_T = setTimeout(poll, 1500); return; }
   const running = st.status === 'running';
   livePill(running, st);
+  // the match ended on a ball still being shown in 3D: let it finish; the ball he bowled to end it has no question
+  // after it to bring its result, so that comes here
+  if (st.status === 'done' && CAP.b3 && CAP.b3.st === 'wait') {
+    const q = CAP.b3.q, ev = ((st.captain || {}).last || []).find(e => e.innings === q.state.innings && e.n === q.delivery_n && (e.shot || e.bowled));
+    if (ev) b3Show(CAP.b3, ev);
+  }
+  if (st.status === 'done' && CAP.b3 && CAP.b3.st === 'show') { POLL_T = setTimeout(poll, 300); return; }
+  if (st.status === 'done' && st.captain && BAT3D.isFull() && document.body.dataset.view === 'v-captain') {
+    if (typeof seenFlush === 'function') await seenFlush(null);
+    $('go-btn').disabled = false; $('last-btn').style.display = '';
+    CAP.b3 = null; fullEnd(); return;
+  }
   if (PRE.on && running && st.captain) { preRender(st); POLL_T = setTimeout(poll, 250); return; }
   PRE.on = false;
   $('go-btn').disabled = running;
   if (running && st.captain && st.captain.skip !== 'all') {
     if (!LIVE_AWAY) { showView('v-captain'); capRender(st); }
-    POLL_T = setTimeout(poll, LIVE_AWAY ? 1500 : st.captain.pending ? 700 : 200);
+    POLL_T = setTimeout(poll, LIVE_AWAY ? 1500 : st.captain.pending ? 700 : b3Waiting() ? 15 : 200);
   } else if (running) {
     showView('v-running');
     $('run-title').textContent = st.title || 'Simulating…';

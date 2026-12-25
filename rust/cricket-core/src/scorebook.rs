@@ -115,6 +115,36 @@ pub fn dismissal_text(kind: &str, bowler: &Player, fielder: Option<&Player>) -> 
     }
 }
 
+/// `how_out`: how a batter was out, for his card: the dismissal and who took part (a catch in the field, or a run out,
+/// is anyone's: drawn from rng). team: the fielding side.
+pub fn how_out(pool: &[Player], team: &Team, rng: &mut PyRandom, k: &'static str, bowler: Pid) -> How {
+    let fielder: Option<Pid> = match k {
+        "caught_keeper" | "stumped" => team.keeper,
+        "caught_fielder" => {
+            let fielders: Vec<Pid> = team
+                .players
+                .iter()
+                .copied()
+                .filter(|p| Some(*p) != team.keeper && *p != bowler)
+                .collect();
+            Some(rng.choice(&fielders).copied().unwrap_or(bowler))
+        }
+        "caught_bowler" => Some(bowler),
+        "run_out" => Some(*rng.choice(&team.players).expect("players")),
+        _ => None,
+    };
+    let bp = &pool[bowler];
+    let fp = fielder.map(|f| &pool[f]);
+    How {
+        kind: k,
+        bowler: (k != "run_out").then(|| bp.name.clone()),
+        bowler_id: (k != "run_out").then(|| bp.id.clone()),
+        fielder: fp.map(|f| f.name.clone()),
+        fielder_id: fp.map(|f| f.id.clone()),
+        text: dismissal_text(k, bp, fp),
+    }
+}
+
 /// A partnership (`pship`): its batters are cards of the innings.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Partnership {
@@ -168,7 +198,9 @@ pub struct Scorebook {
     /// commentary lines
     pub events: Vec<Value>,
     /// consecutive legal balls taking wickets, per bowler (hat-tricks)
-    streak: IndexMap<Pid, i64>,
+    pub streak: IndexMap<Pid, i64>,
+    /// the score when the over being bowled began (None before the first), for the live score
+    pub over_from: Option<i64>,
     /// a Test's (day, session) now, for the events
     pub stamp: Option<(i64, i64)>,
 }
@@ -210,6 +242,7 @@ impl Scorebook {
             done: false,
             events: Vec::new(),
             streak: IndexMap::new(),
+            over_from: None,
             stamp: None,
         }
     }
@@ -245,6 +278,33 @@ impl Scorebook {
             e.entry("session").or_insert(session.into());
         }
         self.events.push(e);
+    }
+
+    /// `spell`: the overs he has bowled in a row from this end before the one he is bowling.
+    pub fn spell(&self, name: &str) -> i64 {
+        let (mut n, mut i) = (0, self.overs.len() as i64 - 2);
+        while i >= 0 && self.overs[i as usize]["bowler"] == name {
+            n += 1;
+            i -= 2;
+        }
+        n
+    }
+
+    // what the live score shows of the over, the stand and the bowlers (engine/match.py `live`)
+
+    pub fn over_runs(&self) -> i64 {
+        self.runs - self.over_from.unwrap_or(self.runs)
+    }
+
+    pub fn partnership(&self, pool: &[Player]) -> Value {
+        let (p, name) = (&self.pship, |k: usize| &pool[self.cards[k].p].name);
+        json!({"runs": p.runs, "balls": p.balls, "split": [[name(p.a), p.a_runs], [name(p.b), p.b_runs]]})
+    }
+
+    pub fn bowler_line(&self, pool: &[Player], f: &BowlFig) -> Value {
+        json!({"name": pool[f.p].name, "overs": format!("{}.{}", py::floordiv(f.balls, 6), py::modulo(f.balls, 6)),
+               "maidens": f.maidens, "runs": f.runs, "wkts": f.wkts,
+               "streak": self.streak.get(&f.p).copied().unwrap_or(0)})
     }
 
     pub fn fig(&mut self, p: Pid) -> &mut BowlFig {
@@ -376,37 +436,12 @@ impl Scorebook {
         } else {
             self.striker
         };
-        let k = o.wicket;
-        let fielder: Option<Pid> = match k {
-            "caught_keeper" | "stumped" => team.keeper,
-            "caught_fielder" => {
-                let fielders: Vec<Pid> = team
-                    .players
-                    .iter()
-                    .copied()
-                    .filter(|p| Some(*p) != team.keeper && *p != bowler)
-                    .collect();
-                Some(rng.choice(&fielders).copied().unwrap_or(bowler))
-            }
-            "caught_bowler" => Some(bowler),
-            "run_out" => Some(*rng.choice(&team.players).expect("players")),
-            _ => None,
-        };
-        if k != "run_out" {
+        if o.wicket != "run_out" {
             self.figs.get_mut(&bowler).expect("figures").wkts += 1;
         }
-        let bp = &pool[bowler];
-        let fp = fielder.map(|f| &pool[f]);
         let c = &mut self.cards[out];
         c.out = true;
-        c.how = Some(How {
-            kind: k,
-            bowler: (k != "run_out").then(|| bp.name.clone()),
-            bowler_id: (k != "run_out").then(|| bp.id.clone()),
-            fielder: fp.map(|f| f.name.clone()),
-            fielder_id: fp.map(|f| f.id.clone()),
-            text: dismissal_text(k, bp, fp),
-        });
+        c.how = Some(how_out(pool, team, rng, o.wicket, bowler));
         self.wkts += 1;
         let name = &pool[self.cards[out].p].name;
         self.fow
@@ -623,8 +658,8 @@ impl Scorebook {
     }
 }
 
-/// The over log's symbol of a ball.
-fn symbol(o: &Outcome) -> String {
+/// `ball_symbol`: a delivery in the over log.
+pub fn symbol(o: &Outcome) -> String {
     if !o.wicket.is_empty() {
         "W".into()
     } else if o.extra == "w" {

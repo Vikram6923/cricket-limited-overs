@@ -42,7 +42,11 @@ function checkLive(gear){
           stats.pen=Math.max(stats.pen,BAT3D.bladeClear(s.bat.position,dir,f).pen);
           for(const k of ['L','R']){
             const target=s.bat.localToWorld(V(0,k==='L'?.03:-.09,0));
-            stats.hand=Math.max(stats.hand,target.distanceTo(f['h'+k].getWorldPosition(V())));
+            const gap=target.distanceTo(f['h'+k].getWorldPosition(V()));
+            if(key==='cover' && k==='R' && i/fps>.49){
+              if(!Number.isFinite(gap)||gap>.9||(i/fps>1.05&&gap<.25))
+                throw Error('Invalid cover drive release');
+            } else stats.hand=Math.max(stats.hand,gap);
           }
           if(prev){
             stats.rotation=Math.max(stats.rotation,prev.angleTo(q)*fps);
@@ -71,8 +75,14 @@ function checkPickup(){
         const d=V(0,-1,0).applyQuaternion(s.bat.quaternion);
         return Math.asin(T.MathUtils.clamp(d.y,-1,1))*180/Math.PI;
       };
-      const low=elevation(-s.tcEff),high=elevation(-.16);
-      const peak=V(0,-1,0).applyQuaternion(s.bat.quaternion);
+      const low=elevation(-s.tcEff);
+      // A compact defence starts down earlier than a drive. Measure
+      // the actual apex instead of assuming it is always at -160 ms.
+      let high=-Infinity, peak;
+      for(let j=-42;j<=-14;j++){
+        const a=elevation(j/120);
+        if(a>high){high=a;peak=V(0,-1,0).applyQuaternion(s.bat.quaternion);}
+      }
       if(!(low < -40 && high > 30 && high < 75 && peak.z > 0 && peak.x*s.d.hand > 0))
         throw Error('Backlift direction or timing changed: '+[hand,seed,low,high]);
       if(seed===50)console.log(hand,'guard to backlift (degrees)',low.toFixed(1),high.toFixed(1));
@@ -106,6 +116,7 @@ function checkDeliveries(){
             pen=Math.max(pen,BAT3D.bladeClear(s.bat.position,dir,f).pen);
             for(const k of ['L','R']){
               const top=(hand==='right')===(k==='L');
+              if(!top && key==='cover' && j/60>.49)continue;
               gap=Math.max(gap,s.bat.localToWorld(V(0,top?.03:-.09,0)).distanceTo(f['h'+k].getWorldPosition(V())));
             }
             if(prev)rot=Math.max(rot,prev.angleTo(q)*60);

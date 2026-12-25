@@ -1129,3 +1129,30 @@ can see: the switch changes who scores the late runs and how fast, not how many.
 
 - The switch in a two-player game in the browser (the same question and answer go through the room; the
   server tests cover the room, not this field).
+
+# Playing a Test ball by ball (2026-12-24)
+
+A person who captains one side against the computer can go down to the balls of an innings and bat or bowl them in 3D,
+as in limited overs. The bars over by over stay the default.
+
+- `engine/test_balls.py` (`HandBalls`, `BallDesk`) and `engine/test_control.py`. The answer `until: "balls"` to a bars
+  question opens it: each ball then has a question of the same shape as limited overs (`by_ball`, no `unit`), with the
+  results worked out for every shot beforehand (`ready_balls`). `over`, `wicket` and `key` play on and come back to the
+  balls, `overs` finishes the over and goes back to bars. It lasts for the innings.
+- The bars count as they do over by over (`TestSituation.with_bars`). How well a shot is hit, or a ball bowled, moves the
+  odds as in limited overs (`Situation.with_shot`): **an assumption**, there is no Test fit for a shot played by hand.
+- Two people in one Test stay over by over: `can_play` is off for them.
+- On the page (`webui/testcaptain.js`): *Play shots* / *Bowl yourself* beside the bars. Once pressed, the next innings
+  goes on ball by ball too, if that side's 3D is on. Declare, Change bowler, Sim over and Over by over are in the
+  full-screen menu.
+- The look: whites with a line of the side's colour, caps, the red ball in front of a white sight screen, worn by its
+  real age, the pitch worn by the day; daylight, or the lights and the pink ball in a day-night Test's last session. The
+  person's own day / night choice is kept for limited overs.
+
+**Fixed on the way:** in a Test the field replay lost the last ball of an innings and of the match (`Desk.since`), and
+its ball numbers were one too low.
+
+**Checks:** `tests/test_test_balls.py` (7): left to the computer ball by ball it is the same Test; what is foretold for a
+shot is what is booked; the pace answers; a declaration at an over's first ball. Twelve computer-only Tests have the same
+hash before and after. In the browser: both sides at 1280x720 and 390x844, and declaring, changing bowler and a new
+innings in full screen. **Not checked:** a whole Test played by hand; a real phone.
