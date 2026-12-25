@@ -12,6 +12,7 @@ web_ui.py starts it (python web_ui.py) and still offers every name (web_ui.app, 
 """
 from __future__ import annotations
 
+import hashlib
 import hmac
 import ipaddress
 import json
@@ -64,8 +65,14 @@ VISITORS_DIR = ROOT / "results" / "visitors"   # --public: one folder per visito
 SEASONS = ROOT / "data" / "league_seasons.json"   # every season of 11 leagues (scripts/build_league_presets.py)
 
 
+@lru_cache(maxsize=1)
+def _league_seasons(path: Path, stamp: float) -> dict:
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
 def league_seasons() -> dict:
-    return json.loads(SEASONS.read_text(encoding="utf-8")) if SEASONS.exists() else {}
+    """Read once, and again when the file changes. Everyone shares it: copy a season before changing it."""
+    return _league_seasons(SEASONS, SEASONS.stat().st_mtime) if SEASONS.exists() else {}
 
 
 def league_season(league: str | None, season: str | None) -> dict | None:
@@ -631,6 +638,13 @@ def players(fmt: str) -> list[dict]:
                     "bowl_avg": (w.get("ref") or {}).get("avg"),
                     "first": min(years) if years else "", "last": max(lasts) if lasts else ""})
     return out
+
+
+@lru_cache(maxsize=None)
+def players_json(fmt: str) -> tuple[bytes, str]:
+    """players() as the browser gets it, with an ETag: the ratings do not change while the server runs."""
+    body = app.json.dumps(players(fmt)).encode("utf-8")
+    return body, hashlib.sha256(body).hexdigest()[:20]
 
 
 # ------------------------------------------------------------------------------------------------ two players: the rooms

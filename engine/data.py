@@ -5,6 +5,7 @@ Everything is cached per format, so many simulated matches share one load.
 from __future__ import annotations
 
 import json
+import threading
 from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
@@ -225,17 +226,46 @@ def player(fmt: str, pid: str, name: str | None = None, team: str | None = None,
     return p
 
 
+_raw_lock = threading.Lock()
+
+
+def raw_players(f: str) -> dict:
+    """pid -> what the engine uses of a raw career file (data/raw_stats): "positions" and "by_year", a year having
+    m (matches), balls (bowled), teams and pos. {} without the file. These files are large (23 MB for T20) and five
+    modules read them, so each is parsed once and the rest of it is let go."""
+    with _raw_lock:            # two requests at once: the second waits instead of parsing it again
+        return _raw_players(f)
+
+
+@lru_cache(maxsize=None)
+def _raw_players(f: str) -> dict:
+    path = DATA / "raw_stats" / f
+    if not path.exists():
+        return {}
+    return {pid: {"positions": r.get("positions") or {},
+                  "by_year": {yr: {"m": y.get("m", 0), "balls": (y.get("bowl") or {}).get("balls", 0),
+                                   "teams": y.get("teams") or {}, "pos": y.get("pos") or {}}
+                              for yr, y in (r.get("by_year") or {}).items()}}
+            for pid, r in json.loads(path.read_text(encoding="utf-8")).items()}
+
+
 @lru_cache(maxsize=None)
 def _positions(fmt: str) -> dict:
-    """Batting-position histograms from the raw stats (T20: internationals + leagues combined)."""
+    """Batting-position histograms, pid -> {position: innings}. Every match needs them, so scripts/build_ratings.py
+    keeps them in a small file: a T20 process need not read 23 MB of raw stats for them."""
+    path = DATA / "engine" / f"positions_{fmt}.json"
+    if not path.exists():
+        return raw_positions(fmt)
+    return {pid: {int(k): v for k, v in h.items()} for pid, h in json.loads(path.read_text(encoding="utf-8")).items()}
+
+
+def raw_positions(fmt: str) -> dict:
+    """The same from the raw stats (T20: internationals + leagues combined)."""
     out: dict = {}
     for f in RAW_STATS[fmt]:
-        path = DATA / "raw_stats" / f
-        if not path.exists():
-            continue
-        for pid, r in json.loads(path.read_text(encoding="utf-8")).items():
+        for pid, r in raw_players(f).items():
             h = out.setdefault(pid, {})
-            for k, v in (r.get("positions") or {}).items():
+            for k, v in r["positions"].items():
                 h[int(k)] = h.get(int(k), 0) + v
     return out
 
@@ -272,13 +302,11 @@ def scale_indexes(p: Player, ratios: dict, tag: dict | None = None) -> None:
 
 @lru_cache(maxsize=None)
 def year_records(fmt: str) -> dict:
-    """pid -> list of raw per-year records (T20: internationals and leagues), from data/raw_stats."""
+    """pid -> list of per-year records as raw_players has them (T20: internationals and leagues)."""
     out: dict = {}
     for f in RAW_STATS[fmt]:
-        path = DATA / "raw_stats" / f
-        if path.exists():
-            for pid, r in json.loads(path.read_text(encoding="utf-8")).items():
-                out.setdefault(pid, []).append(r.get("by_year") or {})
+        for pid, r in raw_players(f).items():
+            out.setdefault(pid, []).append(r["by_year"])
     return out
 
 
@@ -288,10 +316,10 @@ def period_usage(fmt: str, pid: str, y1: int, y2: int) -> tuple[int, float | Non
     for by_year in year_records(fmt).get(pid, []):
         for yr, rec in by_year.items():
             if int(yr) <= y2:
-                caps += rec.get("m", 0)
+                caps += rec["m"]
             if y1 <= int(yr) <= y2:
-                m += rec.get("m", 0)
-                balls += (rec.get("bowl") or {}).get("balls", 0)
+                m += rec["m"]
+                balls += rec["balls"]
     return caps, (balls / 6 / m if m else None)
 
 
@@ -301,7 +329,7 @@ def period_positions(fmt: str, pid: str, y1: int, y2: int) -> dict:
     for by_year in year_records(fmt).get(pid, []):
         for yr, rec in by_year.items():
             if y1 <= int(yr) <= y2:
-                for k, v in (rec.get("pos") or {}).items():
+                for k, v in rec["pos"].items():
                     h[int(k)] = h.get(int(k), 0) + v
     return h
 

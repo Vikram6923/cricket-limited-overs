@@ -314,6 +314,27 @@ def test_league_on_worker_processes_gives_the_same_tournament():
         T.set_jobs(1)
 
 
+def test_idle_worker_processes_are_let_go():
+    """After IDLE seconds without a league the processes end; not while one is being played, and the next league
+    starts new ones and gives the same tournament."""
+    import time
+    from engine import tournament as T
+    args = dict(fmt="t20", comp="t20i_full", year=2024, knockout="none", seed=11)
+    idle, T.IDLE = T.IDLE, 0.2
+    T.set_jobs(2)
+    try:
+        first = play_tournament(_sides(6), **args, on_match=lambda c: time.sleep(0.05))   # longer than IDLE
+        procs = list((T._pool._processes if T._pool else {}).values())
+        end = time.time() + 30
+        while (T._pool is not None or any(p.is_alive() for p in procs)) and time.time() < end:
+            time.sleep(0.05)
+        assert T._pool is None and T._leagues == 0 and not any(p.is_alive() for p in procs)
+        assert json.dumps(play_tournament(_sides(6), **args), sort_keys=True) == json.dumps(first, sort_keys=True)
+    finally:
+        T.IDLE = idle
+        T.set_jobs(1)
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):

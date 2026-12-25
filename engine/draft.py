@@ -17,14 +17,13 @@ user's team and `run_cpu()` to let the computer teams pick until it is the user'
 """
 from __future__ import annotations
 
-import json
 import random
 from dataclasses import dataclass, field
 from statistics import mean, pstdev
 
 from .captain import batting_value, bowling_cost
 from .history import FULL_MEMBERS
-from .data import DATA, FORMATS, PHASES, baseline, player, ratings
+from .data import FORMATS, PHASES, baseline, player, ratings, raw_players
 
 SQUAD = 15
 # minimum squad make-up for computer teams (and the "needs" shown to the user); the rest is best available
@@ -70,15 +69,12 @@ def _appearances(fmt: str, y1: int, y2: int, source: str) -> dict:
     intl: dict = {}
     league: dict = {}
     for f in files:
-        path = DATA / "raw_stats" / f
-        if not path.exists():
-            continue
         target = league if f == "players_t20_league.json" else intl
-        for pid, r in json.loads(path.read_text(encoding="utf-8")).items():
-            for yr, rec in (r.get("by_year") or {}).items():
+        for pid, r in raw_players(f).items():
+            for yr, rec in r["by_year"].items():
                 if y1 <= int(yr) <= y2:
                     c = target.setdefault(pid, {})
-                    for t, n in (rec.get("teams") or {}).items():
+                    for t, n in rec["teams"].items():
                         c[t] = c.get(t, 0) + n
     if fmt in ("odi", "test"):   # career totals spread over the years (engine/history.py): ODIs before Cricsheet, and
         #                          Tests since 1877, the covered ones included

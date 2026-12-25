@@ -4,8 +4,15 @@ on:
   push:
   pull_request:
 
+# A newer push to a branch stops the run it overtakes; on main every commit is tested to the end.
+concurrency:
+  group: tests-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}-${{ github.ref == 'refs/heads/main' && github.sha || '' }}
+  cancel-in-progress: true
+
 jobs:
   tests:
+    # A pull request from this repository was tested when its branch was pushed: only one from a fork needs its own run.
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:

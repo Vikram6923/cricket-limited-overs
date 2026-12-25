@@ -194,9 +194,8 @@ def honest(full: bool = False) -> None:
     tracking tables) against the plan bars at 5, the same seeds. Runs, wickets, dots, boundaries and wides a ball
     agree within three standard errors. Without full, a third of it (about 7,000 balls a format), so that
     tests/run_all.py stays a few minutes; the same check at a wider standard error. (Matches in parallel.)"""
-    import os
-    from concurrent.futures import ProcessPoolExecutor
-    with ProcessPoolExecutor(max_workers=max(1, min(4, (os.cpu_count() or 2) - 1))) as pool:
+    from engine.pool import default_jobs, workers
+    with workers(default_jobs(4)) as pool:
         for fmt, n in (("t20", 92), ("odi", 46)):
             n, least = (n, 20000) if full else (n // 3, 6000)
             eng, me = season(fmt, False, range(n), pool), season(fmt, True, range(n), pool)

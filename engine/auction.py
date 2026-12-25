@@ -55,7 +55,7 @@ import random
 from dataclasses import dataclass, field
 from functools import lru_cache
 
-from .data import DATA, FORMATS, baseline, player
+from .data import DATA, FORMATS, baseline, player, raw_players
 from .selection import bowler_mask, value_parts
 
 PURSE = 12000                        # lakh (Rs 120 crore)
@@ -162,12 +162,10 @@ def first_cap() -> dict:
     """pid -> first year of international cricket (T20I or ODI; Afghanistan from Wikipedia)."""
     out: dict = {}
     for f in ("players_t20.json", "players_odi.json"):
-        path = DATA / "raw_stats" / f
-        if path.exists():
-            for pid, r in json.loads(path.read_text(encoding="utf-8")).items():
-                ys = [int(y) for y in (r.get("by_year") or {})]
-                if ys:
-                    out[pid] = min(min(ys), out.get(pid, 9999))
+        for pid, r in raw_players(f).items():
+            ys = [int(y) for y in r["by_year"]]
+            if ys:
+                out[pid] = min(min(ys), out.get(pid, 9999))
     path = DATA / "raw_stats" / "afghanistan_players.json"
     if path.exists():
         for r in json.loads(path.read_text(encoding="utf-8")):

@@ -818,7 +818,8 @@ python scripts/build_pre2002.py        # pre-2002 ODI players' career totals fro
 python scripts/fetch_wiki_matches.py   # ODI match summaries (top scorers' runs and balls), cached
 python scripts/build_pre_tests.py      # Test career totals since 1877 and the era table; needs the old Test
                                        #   simulator's folder beside this one (--source), see Credits
-python scripts/build_ratings.py        # player ratings -> data/ratings_{odi,t20,test}.json (+ _years, _comps)
+python scripts/build_ratings.py        # player ratings -> data/ratings_{odi,t20,test}.json (+ _years, _comps),
+                                       #   batting positions -> data/engine/positions_{odi,t20,test}.json
 python scripts/build_league_presets.py # every season of 11 leagues (+ home grounds) -> data/league_seasons.json
 python scripts/build_home_grounds.py   # national sides' home grounds -> data/home_grounds.json
 python scripts/build_domestic_presets.py # Mushtaq Ali Trophy seasons -> data/domestic_seasons.json
@@ -855,7 +856,8 @@ python -m engine.fit.fit_depth         # T20 batting depth still to come, a tren
 python -m engine.calibrate             # compare simulated v real
 python -m engine.calibrate --suite test # the same for Test matches (targets and gates of the plan)
 python -m engine.calibrate --suite fc  # the same for first-class matches (County, Sheffield and Plunket Shield)
-python tests/run_all.py                # every test script, several at a time (about a minute); -j 1: one by one
+python tests/run_all.py                # every test script, as many at a time as memory allows; -j 1: one by one
+python tests/run_all.py --changed      # only the scripts that changes since origin/main can affect
 python tests/test_golden.py            # 63 fixed matches still play exactly as recorded (--write: record them again)
 python tests/test_test_data.py         # Test ratings: players of every era load and rate sensibly
 python tests/test_test_engine.py       # Test matches: laws and bookkeeping, every result type, seeds

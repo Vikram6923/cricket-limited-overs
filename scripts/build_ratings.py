@@ -17,7 +17,8 @@ phase, "all": what stands in for phases there (ball age, pitch wear) is fitted b
 groups. Test cricketers from before Cricsheet's coverage are rated from career totals (scripts/build_pre_tests.py).
 
 Reads   data/raw/*.zip (via a cache in data/cache/), data/raw_stats/players_*.json, styles.json (optional)
-Writes  data/ratings_odi.json, data/ratings_t20.json, data/ratings_test.json (+ _years.json, _comps.json)
+Writes  data/ratings_odi.json, data/ratings_t20.json, data/ratings_test.json (+ _years.json, _comps.json),
+        data/engine/positions_{odi,t20,test}.json (batting positions, for the engine)
 
     python scripts/build_ratings.py
     python scripts/build_ratings.py --format t20 --until 2023   # only data up to 2023 (used by validation)
@@ -35,6 +36,7 @@ from collections import defaultdict
 from pathlib import Path
 
 from build_raw_stats import BOWLER_WICKETS, FORMATS as RAW_FORMATS, NOT_OUT_KINDS, phase_of
+from engine.data import raw_positions
 from engine.leagues import competition
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -1413,6 +1415,12 @@ def blend_totals(fmt: str, r: dict, rec: dict, tot: dict, lst: dict, ref: dict) 
     return changed
 
 
+def write_positions(fmt: str) -> None:
+    """Every player's batting positions from the raw stats, in one small file (engine.data._positions reads it)."""
+    (OUT / "engine" / f"positions_{fmt}.json").write_text(
+        json.dumps(raw_positions(fmt), separators=(",", ":")), encoding="utf-8")
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--format", choices=sorted(MODELS), action="append")
@@ -1437,6 +1445,8 @@ def main(argv: list[str] | None = None) -> int:
                 comps[side].setdefault(ids[i], {})[comp] = [int(row[0])] + [round(x, 3) for x in row[1:]]
         (OUT / f"ratings_{fmt}_comps{suffix}.json").write_text(
             json.dumps(comps, separators=(",", ":")), encoding="utf-8")
+        if not args.until:
+            write_positions(fmt)
         m = out["meta"]
         print(f"  wrote {path.name}: {m['players']} players ({m['afghanistan_from_totals']} Afghanistan from Wikipedia totals only, "
               f"{m['afghanistan_blended_with_totals']} league ratings blended with Wikipedia totals; "

@@ -550,6 +550,7 @@ def test_server_auction_real_season_league():
     assert res["kind"] != "series" and len(res["draft"]["teams"]) == 10 and res["draft"]["auction"]
     cards = [json.loads(f.read_text(encoding="utf-8")) for f in sorted((tmp / "last" / "matches").glob("*.json"))]
     assert len(cards) == 94 and sum(1 for c in cards if set(c["teams"]) == {f1, f2}) >= 2
+    assert web_ui.league_seasons() == json.loads(web_ui.SEASONS.read_text(encoding="utf-8")), "a run changed the shared seasons"
     post("/api/mp/lobby", {"token": host, "leave": True})
 
 

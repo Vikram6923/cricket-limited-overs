@@ -16,12 +16,11 @@ from __future__ import annotations
 import argparse
 import json
 import math
-import os
 import time
 import zlib
-from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
+from ..pool import default_jobs, workers
 from ..test_calibrate import COMP, fixtures
 from ..test_match import simulate_test
 from ..test_wdl import PATH, WDL
@@ -106,7 +105,7 @@ def simulate(n_tests: int, jobs: int) -> tuple:
         for ch in chunks:
             take(_chunk(ch))
     else:
-        with ProcessPoolExecutor(max_workers=jobs) as ex:
+        with workers(jobs) as ex:
             for res in ex.map(_chunk, chunks):
                 take(res)
     return counts, held, len(tasks)
@@ -225,7 +224,7 @@ def score(t: dict, held: list) -> dict:
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--tests", type=int, default=20000)
-    ap.add_argument("--jobs", type=int, default=max(1, (os.cpu_count() or 2) - 1))
+    ap.add_argument("--jobs", type=int, default=default_jobs(16))
     ap.add_argument("--out", default=str(PATH))
     a = ap.parse_args(argv)
     t0 = time.time()

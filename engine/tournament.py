@@ -30,6 +30,7 @@ from pathlib import Path
 
 from .data import FORMATS, Player, resolve
 from .match import simulate_match
+from .pool import workers
 from .render import full_text
 
 KNOCKOUTS = ("semis", "ipl", "final", "qf", "pre_qf", "super_league", "super_league_semis", "none")
@@ -39,6 +40,9 @@ JOBS = 1                 # processes for league stages nobody captains (1: every
 MIN_PARALLEL = 12        # fewer league matches than this are not worth handing out
 _pool: ProcessPoolExecutor | None = None
 _pool_lock = threading.Lock()
+IDLE = 300               # seconds without a league stage before the processes are let go (about 130 MB each)
+_leagues = 0             # league stages being played on them now
+_rest: threading.Timer | None = None
 
 
 def set_jobs(n: int | None) -> int:
@@ -60,8 +64,36 @@ def _workers() -> ProcessPoolExecutor:
     global _pool
     with _pool_lock:
         if _pool is None:
-            _pool = ProcessPoolExecutor(max_workers=JOBS)
+            _pool = workers(JOBS)
         return _pool
+
+
+def _league_starts() -> None:
+    global _leagues, _rest
+    with _pool_lock:
+        _leagues += 1
+        if _rest is not None:
+            _rest.cancel()
+            _rest = None
+
+
+def _league_over() -> None:
+    """Counts a league stage out; after the last one the processes stay IDLE seconds for the next."""
+    global _leagues, _rest
+    with _pool_lock:
+        _leagues -= 1
+        if _leagues == 0 and _pool is not None:
+            _rest = threading.Timer(IDLE, _rest_pool)
+            _rest.daemon = True
+            _rest.start()
+
+
+def _rest_pool() -> None:
+    global _pool
+    with _pool_lock:
+        if _leagues == 0 and _pool is not None:      # a league may have started as the timer went off
+            _pool.shutdown(wait=False)
+            _pool = None
 
 
 @atexit.register
@@ -150,8 +182,10 @@ class _Runner:
             venue = self.home[a["name"]] if a["name"] in self.home else                 self.venues[(n0 + i) % len(self.venues)] if self.venues else None
             tasks.append((a, b, {"fmt": self.fmt, "comp": self.comp, "year": self.year, "venue": venue,
                                  "seed": _seed(self.seed, n0 + i + 1), "rain_on": self.rain, "skill": self.skill}))
-        futures = [_workers().submit(_play_task, t) for t in tasks]
+        futures = []
+        _league_starts()
         try:
+            futures += [_workers().submit(_play_task, t) for t in tasks]
             for (a, b, stage), f in zip(fixtures, futures):
                 card = f.result()
                 card["match_no"], card["stage"], card["knockout"] = len(self.cards) + 1, stage, False
@@ -161,6 +195,7 @@ class _Runner:
         finally:
             for f in futures:               # a cancelled run (on_match raised): drop the matches not started
                 f.cancel()
+            _league_over()
 
     def play(self, a: dict, b: dict, stage: str, knockout: bool = False, higher: str | None = None) -> dict:
         no = len(self.cards) + 1

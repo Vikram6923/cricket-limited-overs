@@ -16,7 +16,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import statistics as st
 import sys
 import time
@@ -29,9 +28,11 @@ from pathlib import Path
 from .data import FORMATS, phase_of
 from .history import FULL_MEMBERS as FULL
 from .match import simulate_match
+from .pool import default_jobs, workers
 
 ROOT = Path(__file__).resolve().parent.parent
 RAW = ROOT / "data" / "raw"
+CACHE = ROOT / "data" / "cache"
 OUT = ROOT / "data" / "engine"
 
 SUITES = {
@@ -44,7 +45,32 @@ SUITES = {
 
 
 def fixtures(suite: dict) -> list[dict]:
-    """Real matches as replay specs plus their real summary stats."""
+    """Real matches as replay specs plus their real summary stats. Reading them from the archive takes about 10
+    seconds a format, so they are kept in data/cache while nothing they come from changes: the archive (size and
+    time), the suite, and the two files whose code reads them."""
+    import hashlib
+    import pickle
+    z = RAW / suite["zip"]
+    h = hashlib.sha256(repr((sorted(suite.items()), z.stat().st_size, z.stat().st_mtime_ns)).encode())
+    for f in (Path(__file__), Path(__file__).with_name("data.py")):
+        h.update(f.read_bytes())
+    key, path = h.hexdigest(), CACHE / f"fixtures_{Path(suite['zip']).name.split('_json')[0]}.pkl"
+    try:
+        was, out = pickle.loads(path.read_bytes())
+        if was == key:
+            return out
+    except Exception:                    # none yet, or one that does not read (any error: pickle has many)
+        pass
+    out = read_fixtures(suite)
+    CACHE.mkdir(parents=True, exist_ok=True)
+    new = path.with_suffix(f".{time.time_ns()}.tmp")
+    new.write_bytes(pickle.dumps((key, out), protocol=pickle.HIGHEST_PROTOCOL))
+    new.replace(path)
+    return out
+
+
+def read_fixtures(suite: dict) -> list[dict]:
+    """fixtures() from the archive itself."""
     out = []
     fmt = suite["fmt"]
     overs = FORMATS[fmt]["overs"]
@@ -201,19 +227,13 @@ def _replay(task: tuple) -> dict:
     return summarize_sim(card, fmt)
 
 
-def default_jobs() -> int:
-    """Worker processes for the replays: the cores but one, at most 8 (each loads the ratings: ~300 MB)."""
-    return max(1, min(8, (os.cpu_count() or 2) - 1))
-
-
 def simulate_all(fx: list[dict], reps: int, fmt: str, comp: str, flags: dict, jobs: int = 1) -> list[dict]:
     """Summaries of every replay, in fixture order whatever the number of processes (so the result is the same)."""
     tasks = [({k: f[k] for k in ("id", "year", "a", "b", "toss", "decision", "venue")}, r, fmt, comp, flags)
              for f in fx for r in range(reps)]
     if jobs <= 1 or len(tasks) < 2 * jobs:
         return [_replay(t) for t in tasks]
-    from concurrent.futures import ProcessPoolExecutor
-    with ProcessPoolExecutor(max_workers=jobs) as ex:
+    with workers(jobs) as ex:
         return list(ex.map(_replay, tasks, chunksize=max(1, min(32, len(tasks) // (jobs * 4)))))
 
 

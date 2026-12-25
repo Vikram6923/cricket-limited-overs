@@ -41,6 +41,15 @@ def test_period_changes_ratings_and_slot():
     assert set(early.bat) == set(PHASES)
 
 
+def test_nations_count_the_players_who_appeared():
+    """nations() counts every nation's players in one pass: the same players appearances() finds for each."""
+    from engine import history as H
+    for fmt, y1, y2 in (("t20", 2010, 2015), ("odi", 1975, 1996), ("test", 1877, 1914), ("test", 2020, 2024)):
+        found = {n for n, _ in H.nations(fmt, y1, y2)}
+        every = {t for by in H._intl_years(fmt).values() for y, ts in by.items() if y1 <= y <= y2 for t in ts}
+        assert found and found == {n for n in every if len(H.appearances(fmt, n, y1, y2)) >= H.MIN_PLAYERS}
+
+
 def test_historical_team_and_match():
     t = history.historical_team("odi", "Australia", 2003, 2007)
     assert t["years"] == [2003, 2007] and len(t["squad"]) == 20
@@ -62,6 +71,42 @@ def test_nations_by_era():
         assert False, "expected an error"
     except ValueError:
         pass
+
+
+def test_raw_career_files_are_parsed_once():
+    """Five modules read data/raw_stats/players_*.json (23 MB for T20): each file is parsed once a process, and
+    what one of them adds to its own tables does not reach the others."""
+    import json
+    from engine import auction, data, draft
+    for f in (data._raw_players, data._positions, data.year_records, history._intl_years, auction.first_cap):
+        f.cache_clear()
+    loads, sizes = json.loads, []
+    json.loads = lambda s, *a, **k: (sizes.append(len(s)), loads(s, *a, **k))[1]
+    try:
+        for fmt in ("t20", "odi", "test"):
+            data._positions(fmt), data.year_records(fmt), history._intl_years(fmt)
+            draft._appearances(fmt, 2005, 2022, "leagues" if fmt == "t20" else "full")
+        auction.first_cap()
+    finally:
+        json.loads = loads
+    names = {f for fs in data.RAW_STATS.values() for f in fs}
+    big = {len((data.DATA / "raw_stats" / f).read_text(encoding="utf-8")) for f in names}
+    assert sorted(n for n in sizes if n in big) == sorted(big), sizes
+    covered = next(p for p, r in data.raw_players("players_test.json").items() if r["by_year"])
+    y = next(iter(data.raw_players("players_test.json")[covered]["by_year"]))
+    history._intl_years("test")[covered][int(y)]["Nowhere"] = 1
+    assert "Nowhere" not in data.raw_players("players_test.json")[covered]["by_year"][y]["teams"]
+    history._intl_years.cache_clear()
+
+
+def test_positions_file_matches_the_raw_stats():
+    """data/engine/positions_*.json is what the raw stats say, to the order (it settles ties for a usual slot). If
+    this fails, the raw stats were rebuilt without scripts/build_ratings.py."""
+    from engine import data
+    order = lambda d: [(pid, list(h.items())) for pid, h in d.items()]
+    for fmt in ("t20", "odi", "test"):
+        assert (data.DATA / "engine" / f"positions_{fmt}.json").exists()
+        assert order(data._positions(fmt)) == order(data.raw_positions(fmt)), fmt
 
 
 if __name__ == "__main__":

@@ -149,7 +149,18 @@ def bowl_action(p: Player) -> str | None:
 
 
 def made(p: Player) -> dict:
-    """the record made from his id (and nation): the same every time"""
+    """the record made from his id (and nation): the same every time. A ball's question carries 13 of them, so each
+    is made once; the caller gets his own copy"""
+    rec = _made(p.id, p.name, p.bat_hand, p.bowl_type, p.bowl_kind, p.bowl_arm, bool(p.keeper))
+    return {k: dict(v) if isinstance(v, dict) else v for k, v in rec.items()}
+
+
+@lru_cache(maxsize=2048)
+def _made(pid: str, name: str, bat_hand: str | None, bowl_type: str | None, bowl_kind: str | None,
+          bowl_arm: str | None, keeper: bool) -> dict:
+    """made() by all it is made from: the fields of Player that bones, kit and bowl_action read, too"""
+    p = Player(pid, name, bat_hand=bat_hand, bowl_type=bowl_type, bowl_kind=bowl_kind, bowl_arm=bowl_arm,
+               keeper=keeper)
     r = _rng("look", p.id)
     tone = r.choices(range(len(SKINS)), weights=_weights(p.id))[0]
     light = tone <= 1
