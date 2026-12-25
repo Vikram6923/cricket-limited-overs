@@ -23,7 +23,6 @@ async function showResults(run) {
   $('r-mp').style.display = mpOn() && R.mode === 'mp' && !R_RUN ? '' : 'none';
   MCACHE = {};
   showView('v-results');
-  $('last-btn').style.display = '';
   const fmt = fmtLabel(R.format), tests = R.format === 'test';
   RTEAMS = [...new Set([...(R.teams || []), ...R.fixtures.flatMap(f => f.teams)])];
   setDisplayTeams(RTEAMS);

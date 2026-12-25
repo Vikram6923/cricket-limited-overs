@@ -322,5 +322,3 @@ function partnershipChart(inn, k, inns) {
   });
   return `<div class="chart-box"><h4>Partnerships · ${esc(inn.label ? dnt(inn.label) : dn(inn.team))}</h4><svg viewBox="0 0 ${W} ${H}" class="chart">${g}</svg></div>`;
 }
-
-/* batting / bowling */

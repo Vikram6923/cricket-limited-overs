@@ -191,20 +191,14 @@ function mpSeriesLine(sr, names, withMatch = true) {
   if (!sr || sr.of < 2) return '';
   const [a, b] = sr.wins, left = sr.of - sr.finished;
   const nm = i => esc(dn(names[i]));
-  if (sr.test) {                              // a Test series: every Test is played (unless the room stops once
-    const over = left === 0 || (sr.best_of && Math.abs(a - b) > left);        // it is decided); Tests can be drawn
-    const sc = over ? (a === b ? `series drawn ${a}-${b}` : `<b>${nm(a > b ? 0 : 1)}</b> win the series ${Math.max(a, b)}-${Math.min(a, b)}`)
-      : a === b ? (a ? `level at ${a}-${b}` : 'series level') : `<b>${nm(a > b ? 0 : 1)}</b> lead ${Math.max(a, b)}-${Math.min(a, b)}`;
-    return [`${sr.of}-Test series`, withMatch && !over ? `Test ${sr.match}` : '', sc].filter(Boolean).join(' · ');
-  }
-  const done = Math.abs(a - b) > left || left === 0;
-  const score = done ? (a === b ? `series drawn ${a}-${b}` : `<b>${nm(a > b ? 0 : 1)}</b> win the series ${Math.max(a, b)}-${Math.min(a, b)}`)
+  // a Test series is played out unless the room stops once it is decided; Tests can be drawn
+  const over = left === 0 || ((!sr.test || sr.best_of) && Math.abs(a - b) > left);
+  const score = over ? (a === b ? `series drawn ${a}-${b}` : `<b>${nm(a > b ? 0 : 1)}</b> win the series ${Math.max(a, b)}-${Math.min(a, b)}`)
     : a === b ? (a ? `level at ${a}-${b}` : 'series level') : `<b>${nm(a > b ? 0 : 1)}</b> lead ${Math.max(a, b)}-${Math.min(a, b)}`;
-  return [`Best of ${sr.of}`, withMatch && !done ? `Match ${sr.match}` : '', score].filter(Boolean).join(' · ');
+  return [sr.test ? `${sr.of}-Test series` : `Best of ${sr.of}`, withMatch && !over ? `${sr.test ? 'Test' : 'Match'} ${sr.match}` : '', score].filter(Boolean).join(' · ');
 }
 
 /* ───────── the room before the match ───────── */
-function mpCompLabel(s) { return compName(s.fmt, s.comp); }
 function mpLobby(st) {
   showView('v-mp');
   MP.settings = st.settings;
@@ -213,8 +207,8 @@ function mpLobby(st) {
   $('mp-room-code').textContent = st.code;
   const realSeason = s.teams === 'auction' && s.a_pool === 'season' && mpSeason(s);
   $('mp-cond').textContent = (realSeason ? `T20 · ${(mpLeague(s) || {}).label} ${realSeason.season} conditions${s.after === 'league' ? ' and home grounds' : ''}`
-    : s.fmt === 'test' ? `Test · ${mpCompLabel(s)} conditions ${s.year} · ${s.venues.length ? s.venues.join(', ') : (MP_HOST_OPTS.find(o => o[0] === s.host) || MP_HOST_OPTS[0])[1].toLowerCase()}`
-    : `${s.fmt.toUpperCase()} · ${mpCompLabel(s)} conditions ${s.year} · ${s.venues.length ? s.venues.join(', ') : 'neutral venue'}`)
+    : s.fmt === 'test' ? `Test · ${compName(s.fmt, s.comp)} conditions ${s.year} · ${s.venues.length ? s.venues.join(', ') : (MP_HOST_OPTS.find(o => o[0] === s.host) || MP_HOST_OPTS[0])[1].toLowerCase()}`
+    : `${s.fmt.toUpperCase()} · ${compName(s.fmt, s.comp)} conditions ${s.year} · ${s.venues.length ? s.venues.join(', ') : 'neutral venue'}`)
     + (s.fmt === 'test' ? ` · time per over ${s.clock === 'off' ? 'off' : s.clock + ' s'}`
       : ` · rain ${s.rain ? 'on' : 'off'} · time per ball ${s.clock === 'off' ? 'off' : s.clock + ' s'}`)
     + ` · ${mpPlayText(s)}`;
@@ -233,8 +227,7 @@ function mpLobby(st) {
     if ($('mp-copy')) $('mp-copy').onclick = () => mpCopy(MP.link);
     if ($('mp-sharebtn')) $('mp-sharebtn').onclick = () => navigator.share({title: 'Limited Overs', text: `Play me at cricket: room ${st.code}`, url: MP.link}).catch(() => {});
   }
-  const rec = st.record || {matches: [0, 0], series: [0, 0], played: 0, titles: [0, 0]};
-  const titles = rec.titles || [0, 0];
+  const rec = st.record, titles = rec.titles;
   const recLine = i => rec.matches[0] + rec.matches[1] + titles[0] + titles[1] === 0 ? '' : `<div class="h2h">Won here: <b>${rec.matches[i]}</b> match${rec.matches[i] === 1 ? '' : 'es'}${rec.played ? ` · <b>${rec.series[i]}</b> series` : ''}${titles[0] + titles[1] ? ` · <b>${titles[i]}</b> league title${titles[i] === 1 ? '' : 's'}` : ''}</div>`;
   const seats = seatsHTML(st, me, mpNamed(s) ? 'Naming their team…' : s.teams === 'auction' ? 'Choosing a franchise…' : 'Picking a team…', recLine);
   if (MP.seatsHTML !== seats || !$('mp-seats').firstChild) { MP.seatsHTML = seats; $('mp-seats').innerHTML = seats; }
@@ -383,30 +376,26 @@ function mpBuildMine(st, seat) {
     $('mh-src').onchange = () => send({source: $('mh-src').value});
     $('mh-y1').onchange = $('mh-y2').onchange = () => send({y1: $('mh-y1').value, y2: $('mh-y2').value});
   }
+  const kinds = () => [...$('mp-manual').querySelectorAll('input:checked')].map(i => i.value);
+  $('mp-manual').onchange = () => mpLobbySend({manual: kinds()});
+  /* Ready / Not ready; `value` is what this player must have chosen first (their team or its name) */
+  const readyBtn = (value, key, missing, focus) => { $('mp-ready').onclick = () => {
+    const ready = $('mp-ready').textContent.includes("I'm ready");
+    if (ready && !value()) { toast(missing, true); if (focus) $(focus).focus(); return; }
+    mpLobbySend(ready ? {[key]: value(), manual: kinds(), ready: true} : {ready: false});
+  }; };
   if (franchise) {
     const fr = () => $('mp-fr').value;
-    const kinds = () => [...$('mp-manual').querySelectorAll('input:checked')].map(i => i.value);
     $('mp-fr').value = seat.team && typeof seat.team === 'string' ? seat.team : '';
     $('mp-fr').onchange = () => mpLobbySend({team: fr() || null});
-    $('mp-manual').onchange = () => mpLobbySend({manual: kinds()});
-    $('mp-ready').onclick = () => {
-      const ready = $('mp-ready').textContent.includes("I'm ready");
-      if (ready && !fr()) { toast('Choose your franchise first.', true); return; }
-      mpLobbySend(ready ? {team: fr(), manual: kinds(), ready: true} : {ready: false});
-    };
+    readyBtn(fr, 'team', 'Choose your franchise first.');
     return;
   }
   if (draft) {
     const nm = () => $('mp-dname').value.trim();
-    const kinds = () => [...$('mp-manual').querySelectorAll('input:checked')].map(i => i.value);
     $('mp-dname').value = seat.name || '';
     $('mp-dname').onchange = () => mpLobbySend({name: nm()});
-    $('mp-manual').onchange = () => mpLobbySend({manual: kinds()});
-    $('mp-ready').onclick = () => {
-      const ready = $('mp-ready').textContent.includes("I'm ready");
-      if (ready && !nm()) { toast('Name your team first.', true); $('mp-dname').focus(); return; }
-      mpLobbySend(ready ? {name: nm(), manual: kinds(), ready: true} : {ready: false});
-    };
+    readyBtn(nm, 'name', 'Name your team first.', 'mp-dname');
     return;
   }
   const names = teamsFor(s.fmt);                    // the sides that can play the room's format
@@ -425,17 +414,11 @@ function mpBuildMine(st, seat) {
     const x = META.teams.find(x => x.name === $('mp-team').value);
     $('mp-roster').textContent = x ? x.players.map(p => p.name).join(', ') : '';
   };
-  const kinds = () => [...$('mp-manual').querySelectorAll('input:checked')].map(i => i.value);
   showKind(); roster();
   $('mp-kind').onchange = () => { showKind(); mpLobbySend({team: entry()}); };
   $('mp-team').onchange = () => { roster(); mpLobbySend({team: entry()}); };
   $('mp-classic-box').addEventListener('change', () => setTimeout(() => mpLobbySend({team: entry()}), 300));
-  $('mp-manual').onchange = () => mpLobbySend({manual: kinds()});
-  $('mp-ready').onclick = () => {
-    const ready = $('mp-ready').textContent.includes("I'm ready");
-    if (ready && !entry()) { toast('Choose your team first.', true); return; }
-    mpLobbySend(ready ? {team: entry(), manual: kinds(), ready: true} : {ready: false});
-  };
+  readyBtn(entry, 'team', 'Choose your team first.');
 }
 
 /* ───────── the draft: both players take turns in the draft room ───────── */
@@ -450,10 +433,7 @@ async function mpDraft(st) {
   const poolKey = JSON.stringify([d.teams, s.y1, s.y2, s.source, s.years_mode, s.fmt]);
   if (MP.poolKey !== poolKey) {                       // the pool once per draft
     const p = await api('/api/mp/draft/pool?token=' + encodeURIComponent(MP.token));
-    DPOOL = {list: p.pool, byId: new Map(p.pool.map(x => [x.id, x]))};
-    fillSelect($('dp-role'), [{v: '', t: 'All roles'}, ...['WK', 'Batter', 'All-rounder', 'Pace', 'Spin'].map(r => ({v: r, t: r}))]);
-    fillSelect($('dp-team'), [{v: '', t: 'All teams'}, ...[...new Set(p.pool.map(x => x.team))].sort().map(t => ({v: t, t}))]);
-    ['dp-search', 'dp-role', 'dp-team'].forEach(id => $(id).oninput = drawDraftPool);
+    setDraftPool(p.pool);
     MP.poolKey = poolKey; MP.draftKey = null;
   }
   showView('v-draft'); capHome(); $('dr-cap').classList.remove('cap-panel');
@@ -492,18 +472,7 @@ async function mpDraft(st) {
   $('dr-leave').onclick = mpLeave;
   $('dr-msg').textContent = d.done && me ? (myReady ? (d.ready[1 - i] ? 'Starting…' : `Waiting for ${other} to be ready.`)
     : d.ready[1 - i] ? `${other} is ready to play.` : '') : myAuto ? 'The computer is drafting for you.' : '';
-  $('dr-sugs').innerHTML = d.suggestions.length ? d.suggestions.map(id => { const p = DPOOL.byId.get(id);
-    return `<button class="sug" data-id="${esc(id)}">${esc(p.name)}<small>${esc(p.role)}</small></button>`; }).join('')
-    : `<span class="muted small">${d.done ? (me ? 'All squads are complete. Press “Ready to play” when you are.' : 'All squads are complete.') : 'Suggestions appear when it is your pick.'}</span>`;
-  $('dr-sugs').querySelectorAll('.sug').forEach(b => b.onclick = () => mpDraftSend({id: b.dataset.id}));
-  if (me) {
-    const c = d.needs[me], mine = d.board[me];
-    $('dr-squad-title').textContent = `Your squad (${mine.length}/${d.squad})`;
-    $('dr-roles').innerHTML = Object.entries(d.targets).map(([r, t]) => `<span class="role ${c[r] >= t ? 'ok' : ''}">${NEED_LABEL[r]} ${c[r]}/${t}+</span>`).join('');
-    $('dr-squad').innerHTML = mine.map(p => `<li>${esc(p.name)} <span>${esc((DPOOL.byId.get(p.id) || {}).team || '')} · ${esc(p.role)}</span></li>`).join('') || '<li class="muted">No players yet</li>';
-  } else { $('dr-squad-title').textContent = ''; $('dr-roles').innerHTML = ''; $('dr-squad').innerHTML = ''; }
-  drawBoard($('dr-board'), d.teams, d.board, me);
-  drawDraftPool();
+  drawDraftRoom(d, me, mpDraftSend, d.done ? (me ? 'All squads are complete. Press “Ready to play” when you are.' : 'All squads are complete.') : 'Suggestions appear when it is your pick.');
 }
 
 /* ───────── the auction: both players bid in the auction room ───────── */

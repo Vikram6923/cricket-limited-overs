@@ -232,7 +232,7 @@ const HL = (() => {
       s.len = lenOf(e.runs, ['good', 'full', 'short']);
       const frac = (HK.ok && HK.reach(fmt, e.runs, r)) || {1: 0.42, 2: 0.74, 3: 0.9}[e.runs] || 0.42;
       const a = wheel(e.runs, s.len, 1, () => between(r, -150, 150)), to = at(a, Math.min(0.95, frac), hand);
-      s.shot = {to, h: e.runs >= 2 ? 0 : 0, kind: 'ground'}; s.chaser = nearest(to, e.runs >= 2);
+      s.shot = {to, h: 0, kind: 'ground'}; s.chaser = nearest(to, e.runs >= 2);
       s.label = `${e.runs} RUN${e.runs > 1 ? 'S' : ''}`; s.color = 'var(--text)';
     } else if (e.extra === 'b' || e.extra === 'lb') {
       s.len = pick(r, ['good', 'full']);
@@ -313,7 +313,7 @@ const HL = (() => {
     return new Promise(done => {
       const T_RUN = fast ? 110 : 450, T_DEL = fast ? 260 : 520, T_SHOT = fast ? 300 : s.shot.kind === 'air' && s.shot.h > 50 ? 1300 : 1000,
         T_HOLD = fast ? 120 : 1100;
-      const zb = LEN_ZB[s.len], lineX = BAT.x + (s.shot.kind === 'wide' ? 0 : 0);
+      const zb = LEN_ZB[s.len], lineX = BAT.x;
       const to = s.shot.to, ctrl = {x: (BAT.x + to.x) / 2, y: (BAT.y + to.y) / 2 - (s.shot.h || 0)};
       const chaser = s.chaser ? d.fielders[s.chaser.name] : null;
       const chase0 = s.chaser ? {...s.chaser.p} : null;
@@ -501,17 +501,11 @@ const HL = (() => {
     box.querySelector('.hl-strip').style.visibility = 'hidden';
   }
   function stop() { token++; }
-  const OPTIONS = [['off', 'Off'], ['key', 'Wickets and boundaries'], ['all', 'Every ball']];
-  function selectHTML() {
-    const v = level();
-    return `<label class="hl-level">Highlights <select id="hl-level">${OPTIONS.map(([k, t]) =>
-      `<option value="${k}" ${k === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>`;
-  }
-  /* the same choice as a segmented control (the More sheet) */
+  /* which balls are shown, as a segmented control (the More sheet) */
   function segHTML() {
     const v = level();
     return `<div class="seg hl-seg">${[['all', 'Every ball'], ['key', 'Wickets &amp; boundaries'], ['off', 'Off']].map(([k, t]) =>
       `<button data-h="${k}" class="${k === v ? 'on' : ''}">${t}</button>`).join('')}</div>`;
   }
-  return {FIELDS, POS, keepRules, fieldFor, play, stop, plan, level, setLevel, selectHTML, segHTML, idle, watch};
+  return {FIELDS, POS, keepRules, fieldFor, play, stop, plan, level, setLevel, segHTML, idle, watch, rng};
 })();

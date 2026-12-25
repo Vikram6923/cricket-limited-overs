@@ -25,12 +25,7 @@ const B3SCENE = (() => {
     const FACE = Math.atan2(F.x, F.z);
     let C = null;
 
-    const turn = (f, yaw, k = 1) => {
-      let d = yaw - f.g.rotation.y;
-      d = Math.atan2(Math.sin(d), Math.cos(d));
-      f.g.rotation.y += d * k;
-    };
-    const local = (f, x, y, z) => { f.g.updateMatrixWorld(true); return f.g.localToWorld(V(x, y, z)); };
+    const turn = (f, yaw, k = 1) => { f.g.rotation.y = lerpYaw(f.g.rotation.y, yaw, k); };
     const handOf = f => (f === env.S().figs.ns ? ((env.S().q.non_striker || {}).hand === 'left' ? -1 : 1) : env.S().d.hand);
     /* which side (figure's x) his bat hand is, as a runner carries it: the right for a right-hander (-x) */
     const batSide = f => -handOf(f), sideKey = s => (s > 0 ? 'L' : 'R');
@@ -41,7 +36,6 @@ const B3SCENE = (() => {
       placeBat(batOf(f), hand, dir);
       B3BODY.batHands(f, dir, handOf(f), 0, 0, 1, true);
     };
-    const down = (f, s) => V(s * 0.12, -0.96, 0.27).applyQuaternion(f.g.quaternion);
 
     /* ---------------------------------------------------------------- the body between the big gestures
        A man standing is never still and never symmetrical: his weight is over one leg, he sways and breathes, when he
@@ -651,8 +645,7 @@ const B3SCENE = (() => {
       S.camera.fov = C.fov; S.camera.updateProjectionMatrix();
       C = null;
     }
-    return {start, step, end, on: () => !!C, KINDS};
+    return {start, step, end, on: () => !!C};
   }
   return {make};
 })();
-if (typeof module !== 'undefined') module.exports = B3SCENE;

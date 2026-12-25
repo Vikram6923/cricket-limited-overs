@@ -4,57 +4,25 @@
 'use strict';
 
 /* ───────────── team colours ───────────── */
-// [short name, background, text, accent stripe]: the clubs' best-known colours (not official values)
-const FRANCHISE = {
-  'Chennai Super Kings': ['CSK', '#F9CD05', '#1a1a1a', '#0081E9'], 'Mumbai Indians': ['MI', '#004BA0', '#fff', '#D1AB3E'],
-  'Royal Challengers Bengaluru': ['RCB', '#2B2A29', '#fff', '#EC1C24'], 'Royal Challengers Bangalore': ['RCB', '#2B2A29', '#fff', '#EC1C24'],
-  'Kolkata Knight Riders': ['KKR', '#3A225D', '#fff', '#B3A123'], 'Sunrisers Hyderabad': ['SRH', '#F26522', '#000', '#000'],
-  'Rajasthan Royals': ['RR', '#EA1A85', '#fff', '#254AA5'], 'Delhi Capitals': ['DC', '#17479E', '#fff', '#EF1B23'],
-  'Delhi Daredevils': ['DD', '#1A2A6C', '#fff', '#EF1B23'], 'Punjab Kings': ['PBKS', '#D71920', '#fff', '#DCDDDF'],
-  'Kings XI Punjab': ['KXIP', '#D71920', '#fff', '#DCDDDF'], 'Gujarat Titans': ['GT', '#1B2133', '#fff', '#B8975A'],
-  'Lucknow Super Giants': ['LSG', '#0057E2', '#fff', '#F28B00'], 'Deccan Chargers': ['DEC', '#1D3F6E', '#fff', '#C0C0C0'],
-  'Gujarat Lions': ['GL', '#E04F16', '#fff', '#1D1D1B'], 'Kochi Tuskers Kerala': ['KTK', '#5B2C83', '#fff', '#F28C28'],
-  'Pune Warriors': ['PWI', '#2F9BD6', '#000', '#1B1B1B'], 'Rising Pune Supergiant': ['RPS', '#252C64', '#fff', '#D1176C'],
-  'Rising Pune Supergiants': ['RPS', '#252C64', '#fff', '#D1176C'],
-  'Adelaide Strikers': ['STR', '#00A3E0', '#000', '#002B5C'], 'Brisbane Heat': ['HEA', '#00B2A9', '#000', '#E4002B'],
-  'Hobart Hurricanes': ['HUR', '#6A2C91', '#fff', '#A6CE39'], 'Melbourne Renegades': ['REN', '#D71920', '#fff', '#1D1D1B'],
-  'Melbourne Stars': ['STA', '#00A651', '#000', '#004225'], 'Perth Scorchers': ['SCO', '#F47920', '#000', '#1D1D1B'],
-  'Sydney Sixers': ['SIX', '#E6007E', '#fff', '#1D1D1B'], 'Sydney Thunder': ['THU', '#A6CE39', '#000', '#1D1D1B'],
-  'Islamabad United': ['IU', '#E31B23', '#fff', '#1D1D1B'], 'Karachi Kings': ['KK', '#0072BC', '#fff', '#E31B23'],
-  'Lahore Qalandars': ['LQ', '#00A651', '#000', '#E31B23'], 'Multan Sultans': ['MS', '#00A79D', '#000', '#F8C300'],
-  'Peshawar Zalmi': ['PZ', '#FDB913', '#000', '#1D1D1B'], 'Quetta Gladiators': ['QG', '#6A2C91', '#fff', '#FDB913'],
-  'MI Cape Town': ['MICT', '#004BA0', '#fff', '#D1AB3E'], 'MI Emirates': ['MIE', '#004BA0', '#fff', '#D1AB3E'],
-  'MI New York': ['MINY', '#004BA0', '#fff', '#D1AB3E'], 'Joburg Super Kings': ['JSK', '#F9CD05', '#1a1a1a', '#0081E9'],
-  'Texas Super Kings': ['TSK', '#F9CD05', '#1a1a1a', '#0081E9'], 'Sunrisers Eastern Cape': ['SEC', '#F26522', '#000', '#000'],
-  'Paarl Royals': ['PR', '#EA1A85', '#fff', '#254AA5'], 'Barbados Royals': ['BR', '#EA1A85', '#fff', '#254AA5'],
-  'Pretoria Capitals': ['PC', '#17479E', '#fff', '#EF1B23'], 'Dubai Capitals': ['DCP', '#17479E', '#fff', '#EF1B23'],
-  "Durban's Super Giants": ['DSG', '#0057E2', '#fff', '#F28B00'], 'Abu Dhabi Knight Riders': ['ADKR', '#3A225D', '#fff', '#B3A123'],
-  'Los Angeles Knight Riders': ['LAKR', '#3A225D', '#fff', '#B3A123'], 'Trinbago Knight Riders': ['TKR', '#C8102E', '#fff', '#1D1D1B'],
-};
+// the clubs' colours are webui/teams.js's (TEAM_ID)
 const PALETTE = ['#4C8DFF', '#E3B341', '#3FB950', '#F85149', '#A371F7', '#F778BA', '#39C5CF', '#FF9F43', '#56D364',
   '#D2A8FF', '#FFA198', '#79C0FF'];
 let COL = {};
-const lum = h => { const n = parseInt(h.slice(1), 16), c = [n >> 16, (n >> 8) & 255, n & 255].map(v => v / 255);
-  return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; };
-function autoShort(name) {
-  const w = name.split(/[\s&]+/).filter(x => x && !/^(and|of|the)$/i.test(x));
-  return w.length === 1 ? w[0].slice(0, 3).toUpperCase() : w.map(x => /^\d+$/.test(x) ? x : x[0].toUpperCase()).join('').slice(0, 4);
-}
 function buildColours(teams) {
   COL = {};
   let k = 0;
   const used = new Set();
   for (const t of teams) {
-    let [short, bg, fg, ac] = FRANCHISE[t] || [autoShort(t), PALETTE[k++ % PALETTE.length], null, null];
-    if (!fg) { fg = lum(bg) > 0.45 ? '#111' : '#fff'; ac = 'rgba(0,0,0,.35)'; }
+    let [short, bg, fg, ac] = TEAM_ID[t] || [_short(t), PALETTE[k++ % PALETTE.length], null, null];
+    if (!fg) { fg = _lum(bg) > 0.45 ? '#111' : '#fff'; ac = 'rgba(0,0,0,.35)'; }
     let s = short, n = 2;
     while (used.has(s)) s = short.slice(0, 3) + n++;
     used.add(s);
     // `hi`: a colour that shows on the dark page (dark kits use their accent)
-    COL[t] = {short: s, bg, fg, ac, hi: lum(bg) < 0.12 ? ac : bg};
+    COL[t] = {short: s, bg, fg, ac, hi: _lum(bg) < 0.12 ? ac : bg};
   }
 }
-const col = t => COL[t] || {short: autoShort(t || '?'), bg: '#555', fg: '#fff', ac: '#555', hi: '#888'};
+const col = t => COL[t] || {short: _short(t || '?'), bg: '#555', fg: '#fff', ac: '#555', hi: '#888'};
 const tc = (t, cls = '') => { const c = col(t);
   return `<span class="ar-tc ${cls}" style="--c:${c.bg};--f:${c.fg};--a:${c.ac}" title="${esc(t)}">${esc(c.short)}</span>`; };
 
@@ -72,7 +40,6 @@ function renderAuction(st) {
     RP.lastLabel = st.label + '|' + st.teams.join();
     RP.lot = null; RP.shown = 0;
     buildColours(st.teams);
-    document.body.classList.add('au-fold');
   }
   showView('v-auction'); $('go-btn').disabled = !!st.mp;
   const me = st.user, q = st.question;

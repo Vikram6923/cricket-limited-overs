@@ -59,7 +59,6 @@ function drawVenues() {
 function venueCount() { const n = $('c-venues').selectedOptions.length; $('c-vcount').textContent = n ? `· ${n} ticked` : ''; }
 function filterVenues() {
   const q = $('c-vsearch').value.toLowerCase();
-  [...$('c-venues').options].forEach(o => o.style.display = o.dataset.k.includes(q) ? '' : 'none');
   $('c-vlist').querySelectorAll('label').forEach(l => l.style.display = l.dataset.k.includes(q) ? '' : 'none');
 }
 /* era & grounds (and the format) follow the teams chosen until you change them yourself under More options */
@@ -70,6 +69,12 @@ function condTeams() {
   if (MODE === 'tournament') return [...document.querySelectorAll('#t-list input:checked')].map(i => i.value);
   if (MODE === 'wtc') return wtcTeams();
   return [];
+}
+/* the side to captain in a season (id: the form's prefix), keeping the choice; its decisions show once there is one */
+function captainPick(id, sides) {
+  const sel = $(id + '-captain'), show = () => { $(id + '-manual-box').style.display = sel.value ? '' : 'none'; };
+  fillSelect(sel, [{v: '', t: 'None - the computer plays everything'}, ...sides], true);
+  sel.onchange = show; show();
 }
 function condYears() {
   const rows = MODE === 'classic' ? [$('cs-r1').firstChild, $('cs-r2').firstChild] : MODE === 'classic_t' ? [...$('ct-rows').children] : [];
@@ -292,15 +297,11 @@ function initLeague() {
     $('l-total').textContent = `${s.teams.length} teams · ${n} ${lf === 'test' ? 'Tests' : lf === 'odi' ? 'ODIs' : 'matches'} · `
       + (lf === 't20' ? `${l.label} ${s.year} conditions` : `${lf === 'test' ? 'Test' : 'ODI'} conditions of ${s.year}`)
       + ` · max ${s.max_overseas} overseas per XI`;
-    const keep = $('l-captain').value;
-    fillSelect($('l-captain'), [{v: '', t: 'None - the computer plays everything'}, ...s.teams.map(t => ({v: t.name, t: t.name}))]);
-    if (s.teams.some(t => t.name === keep)) $('l-captain').value = keep;
+    captainPick('l', s.teams.map(t => ({v: t.name, t: t.name})));
     CAP.impact = l.id === 'ipl' && s.year >= 2023;
     $('l-impact-opt').style.display = CAP.impact && lf === 't20' ? '' : 'none';
-    $('l-manual-box').style.display = $('l-captain').value ? '' : 'none';
   };
   $('l-fmt').onchange = () => { leagueFmt(); show(); };
-  $('l-captain').onchange = () => { $('l-manual-box').style.display = $('l-captain').value ? '' : 'none'; };
   const seasons = () => { const l = league(); fillSelect($('l-season'), l ? l.seasons.map(s => ({v: s.season, t: s.season})) : []); show(); };
   $('l-league').onchange = seasons; $('l-season').onchange = show; seasons();
 }
@@ -328,13 +329,9 @@ function initDomestic() {
       + (plate.length ? `; Plate: ${plate.map(t => esc(t.name)).join(', ')}` : '')
       + `<br><span class="muted">Real winner: ${esc(s.real.winner)} (beat ${esc(s.real.runner_up)} in the final)</span>`;
     $('dm-total').textContent = `${s.teams.length} teams · ${s.matches} matches · groups, then ${KO_NAME[s.knockout] || s.knockout}${plate.length ? ' · Plate' : ''}`;
-    const keep = $('dm-captain').value;
     const opts = [...s.teams].sort((a, b) => a.name.localeCompare(b.name)).map(t => ({v: t.name, t: t.name + (t.plate ? ' (Plate)' : '')}));
-    fillSelect($('dm-captain'), [{v: '', t: 'None - the computer plays everything'}, ...opts]);
-    if (s.teams.some(t => t.name === keep)) $('dm-captain').value = keep;
-    $('dm-manual-box').style.display = $('dm-captain').value ? '' : 'none';
+    captainPick('dm', opts);
   };
-  $('dm-captain').onchange = () => { $('dm-manual-box').style.display = $('dm-captain').value ? '' : 'none'; };
   $('dm-season').onchange = show; show();
 }
 
@@ -354,13 +351,9 @@ function initFirstClass() {
     const games = Object.values(s.games)[0];
     $('fc-total').textContent = `${s.teams.length} sides · ${s.matches} four-day matches · ${games} a side`
       + (divs.length > 1 ? ` · ${s.up} up, ${s.down} down` : '') + (s.final ? ' · a five-day final' : '');
-    const keep = $('fc-captain').value;
     const opts = divs.flatMap(([d, ts]) => ts.map(t => ({v: t, t: divs.length > 1 ? `${t} (${d})` : t})));
-    fillSelect($('fc-captain'), [{v: '', t: 'None - the computer plays everything'}, ...opts]);
-    if (s.teams.some(t => t.name === keep)) $('fc-captain').value = keep;
-    $('fc-manual-box').style.display = $('fc-captain').value ? '' : 'none';
+    captainPick('fc', opts);
   };
   const seasons = () => { const c = cup(); fillSelect($('fc-season'), c ? c.seasons.map(s => ({v: s.season, t: s.season})) : []); show(); };
-  $('fc-captain').onchange = () => { $('fc-manual-box').style.display = $('fc-captain').value ? '' : 'none'; };
   $('fc-cup').onchange = seasons; $('fc-season').onchange = show; seasons();
 }

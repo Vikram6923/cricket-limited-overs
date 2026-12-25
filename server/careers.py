@@ -13,10 +13,6 @@ def _career_reply(cid: str, c: Career | None = None):
 SEASON_ON = "A season of this career is being played. Let it finish, or stop it, first."
 
 
-def _busy() -> bool:
-    return V().busy()
-
-
 @app.get("/api/careers")
 def api_careers():
     return jsonify(careers_list())
@@ -25,7 +21,7 @@ def api_careers():
 @app.post("/api/career/new")
 def api_career_new():
     d = request.get_json(force=True)
-    if _busy():
+    if V().busy():
         return jsonify(error="A simulation is running."), 409
     try:
         seed = replay_code(d)
@@ -89,7 +85,7 @@ def api_career_auction():
     """Open the career's auction in the auction room (auto=true: the computer decides everything)."""
     v = V()
     d = request.get_json(force=True)
-    if _busy():
+    if v.busy():
         return jsonify(error="A simulation is running."), 409
     try:
         c = load_career(d.get("id"))

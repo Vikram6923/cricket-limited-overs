@@ -14,15 +14,6 @@
    of the batter's stumps. Lines: metres off middle stump at the stumps, off side positive for that batter. */
 
 const SC = (() => {
-  function rng(seed) {                       // mulberry32, as highlight.js
-    let a = 0;
-    for (const ch of seed) a = Math.imul(a ^ ch.charCodeAt(0), 2654435761) >>> 0;
-    return () => {
-      a = (a + 0x6D2B79F5) >>> 0; let t = a;
-      t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-    };
-  }
   const esc_ = s => (typeof esc === 'function' ? esc(s) : String(s));
   const fmtOf = c => (/test/i.test(c.format || '') ? 'test' : /odi|50/i.test(c.format || '') ? 'odi' : 't20');
   function phaseOf(fmt, over, maxOv) {
@@ -45,7 +36,7 @@ const SC = (() => {
       const bat = inn.batting[bi] || {}, bowl = inn.bowling[wi] || {}, spin = bowl.type === 'spin';
       const over = Math.floor(legal / 6) + 1, phase = phaseOf(fmt, over, inn.max_overs);
       if (extra !== 'w' && extra !== 'nb') legal++;
-      const r = rng(`${c.teams.join('|')}|${inn.number}|${n}|${bat.id}|${runs}`);
+      const r = HL.rng(`${c.teams.join('|')}|${inn.number}|${n}|${bat.id}|${runs}`);
       const kind = bowl.kind || bowl.type;
       // the length: the band behind this outcome, then metres in it from the length table for this bowler
       const word = BAND[sn.word] ? sn.word : (HK.ok && HK.lenFor(fmt, spin, OUTCOME[how] || (extra === 'w' ? 0 : runs), r)) || 'good';
@@ -71,7 +62,7 @@ const SC = (() => {
       // ball against it; the height at the stumps, from the length (higher the shorter, lower for a spinner)
       let spd = typeof sn.spd === 'number' ? sn.spd : null;
       if (spd === null) {
-        const mean = HK.ok && HK.bowlerSpeed(fmt, kind, rng(`bowler|${bowl.name || kind}`)());
+        const mean = HK.ok && HK.bowlerSpeed(fmt, kind, HL.rng(`bowler|${bowl.name || kind}`)());
         spd = mean ? 3.6 * Math.max(spin ? 17 : 24, mean + (HK.speedDelta(fmt, kind, phase, over, r) || 0)) : spin ? 80 + 15 * r() : 126 + 22 * r();
       }
       let hgt = typeof sn.hgt === 'number' ? sn.hgt : null;
@@ -112,6 +103,14 @@ const SC = (() => {
       ${tot ? `<span>off side <b>${Math.round(100 * off / tot)}%</b> · leg side <b>${Math.round(100 * (tot - off) / tot)}%</b> of ${tot} runs</span>` : ''}</div>`;
   }
 
+  /* a dot a ball, wickets on top; left-handers mirrored, lines kept within `wide` metres of middle */
+  function dots(bs, wide, x, y) {
+    return [...bs].sort((a, b) => (a.how ? 1 : 0) - (b.how ? 1 : 0) || a.runs - b.runs).map(b => {
+      const m = Math.max(-wide, Math.min(wide, b.hand === 'left' ? -b.line : b.line));
+      const col = b.extra === 'w' || b.extra === 'nb' ? 'var(--extra)' : colRuns(b);
+      return `<circle cx="${x(m).toFixed(1)}" cy="${y(b).toFixed(1)}" r="${b.how ? 4.2 : 3.2}" fill="${col}" opacity="${b.how ? 1 : 0.8}" stroke="var(--bg)" stroke-width=".8"/>`;
+    }).join('');
+  }
   /* pitch map: where each ball pitched, from the bowler's end (the batter at the bottom; off side on the left
      for a right-hander, left-handers mirrored so the off side is always on the left) */
   function pitchSVG(bs) {
@@ -123,12 +122,7 @@ const SC = (() => {
     }
     g += `<line x1="${px(1.32)}" x2="${px(-1.32)}" y1="${py(1.22)}" y2="${py(1.22)}" stroke="rgba(255,255,255,.35)"/>`;   // popping crease
     for (const dx of [-0.11, 0, 0.11]) g += `<line x1="${px(dx)}" x2="${px(dx)}" y1="${bot}" y2="${bot + 16}" stroke="#e9dfc0" stroke-width="2"/>`;
-    const order = [...bs].sort((a, b) => (a.how ? 1 : 0) - (b.how ? 1 : 0) || a.runs - b.runs);
-    for (const b of order) {
-      const m = Math.max(-1.45, Math.min(1.45, b.hand === 'left' ? -b.line : b.line));
-      const col = b.extra === 'w' || b.extra === 'nb' ? 'var(--extra)' : colRuns(b);
-      g += `<circle cx="${px(m).toFixed(1)}" cy="${py(b.len).toFixed(1)}" r="${b.how ? 4.2 : 3.2}" fill="${col}" opacity="${b.how ? 1 : 0.8}" stroke="var(--bg)" stroke-width=".8"/>`;
-    }
+    g += dots(bs, 1.45, px, b => py(b.len));
     g += `<text x="${px(1.52) - 4}" y="${bot + 12}" text-anchor="end" class="ax">off</text><text x="${px(-1.52) + 4}" y="${bot + 12}" class="ax">leg</text>`;
     return `<svg viewBox="0 0 ${W} ${H}" class="chart sc-pitch" role="img" aria-label="Pitch map">${g}</svg>`;
   }
@@ -147,12 +141,7 @@ const SC = (() => {
     for (const h of [0.5, 1, 1.5, 2]) g += `<line x1="22" x2="${W - 8}" y1="${Y(h)}" y2="${Y(h)}" class="grid"/><text x="18" y="${Y(h) + 3.5}" text-anchor="end" class="ax">${h}</text>`;
     g += `<rect x="${X(0.1143)}" y="${Y(0.711)}" width="${(X(-0.1143) - X(0.1143)).toFixed(1)}" height="${(0.711 * sy).toFixed(1)}" fill="none" stroke="#e9dfc0" stroke-width="1.4"/>`;
     for (const dx of [-0.08, 0, 0.08]) g += `<line x1="${X(dx)}" x2="${X(dx)}" y1="${base}" y2="${Y(0.711)}" stroke="#e9dfc0" stroke-width="1.6" opacity=".8"/>`;
-    const order = [...bs].sort((a, b) => (a.how ? 1 : 0) - (b.how ? 1 : 0) || a.runs - b.runs);
-    for (const b of order) {
-      const m = Math.max(-1.35, Math.min(1.35, b.hand === 'left' ? -b.line : b.line)), y = Y(Math.min(2.15, b.hgt));
-      const col = b.extra === 'w' || b.extra === 'nb' ? 'var(--extra)' : colRuns(b);
-      g += `<circle cx="${X(m).toFixed(1)}" cy="${y.toFixed(1)}" r="${b.how ? 4.2 : 3.2}" fill="${col}" opacity="${b.how ? 1 : 0.8}" stroke="var(--bg)" stroke-width=".8"/>`;
-    }
+    g += dots(bs, 1.35, X, b => Y(Math.min(2.15, b.hgt)));
     g += `<text x="12" y="${base + 16}" class="ax">off</text><text x="${W - 12}" y="${base + 16}" text-anchor="end" class="ax">leg</text><text x="${W / 2}" y="${base + 16}" text-anchor="middle" class="ax">height, m</text>`;
     return `<svg viewBox="0 0 ${W} ${H}" class="chart sc-hive" role="img" aria-label="Beehive">${g}</svg>`;
   }

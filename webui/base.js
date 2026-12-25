@@ -20,7 +20,6 @@ function toast(msg, bad) {
 function showView(id) {
   const was = document.querySelector('.view.on');
   document.querySelectorAll('.view').forEach(v => v.classList.toggle('on', v.id === id));
-  if (id !== 'v-auction') document.body.classList.remove('au-fold');     // the auction room folds the sidebar away
   if (!was || was.id !== id) window.scrollTo(0, 0);
   const nav = {'v-home': 'home', 'v-setup': MODE === 'saved' ? 'saved' : MODE === 'career' ? 'careers' : 'home', 'v-results': 'results',
     'v-builder': 'builder', 'v-career': 'careers', 'v-captain': 'live', 'v-running': 'live', 'v-mp': 'live', 'v-door': 'home', 'v-pre': 'home'}[id] || '';
@@ -37,6 +36,8 @@ function showView(id) {
 }
 const fmtTime = s => { s = Math.round(s); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
 const fmtNum = (v, d) => v === null || v === undefined || v === '' ? '–' : (typeof v === 'number' && d !== undefined ? v.toFixed(d) : v);
+const OPPONENTS = [{v: 'expert', t: "Expert - the engine's best calls"}, {v: 'average', t: 'Average - a loose call now and then'},
+  {v: 'easy', t: 'Easy - loose calls often, sometimes bad ones'}];
 function fillSelect(sel, items, keep) {
   const old = keep ? sel.value : null;
   sel.innerHTML = items.map(i => typeof i === 'string' ? `<option>${esc(i)}</option>` : `<option value="${esc(i.v)}">${esc(i.t)}</option>`).join('');

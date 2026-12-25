@@ -81,8 +81,8 @@ const BAT3D = (() => {
   /* the gear's models (b3gear.bin, written by scripts/build_gear.py): "B3G1", the header's length, the header (JSON:
      each part's vertex and index counts, its scale and where its blocks start), then each part's positions (int16,
      times its scale), normals (int8), the blade's UVs (float32) and its triangles (uint16). A geometry per part;
-     userData.o is the point it is placed at (the middle of the head ellipsoid it is fitted to). The pads, stumps and
-     bails are used only when the file has them (an older one may not). A skinned part (the gloves) also has its
+     userData.o is the point it is placed at (the middle of the head ellipsoid it is fitted to). The pads are
+     used only when the file has them (an older one may not). A skinned part (the gloves) also has its
      vertices' bones (the body's, b3model.bin's order) and weights, u8 x4 each. */
   function gearParts(buf) {
     const dv = new DataView(buf);
@@ -2826,14 +2826,18 @@ const BAT3D = (() => {
     setKind(S.aim.kind, true);
     overShow();
   }
+  /* mark the chosen one of a row of radio buttons */
+  function radio(sel, chosen) {
+    for (const b of S.wrap.querySelectorAll(sel)) {
+      const on = chosen(b);
+      b.setAttribute('role', 'radio'); b.tabIndex = on ? 0 : -1;
+      b.classList.toggle('on', on); b.setAttribute('aria-checked', on ? 'true' : 'false');
+    }
+  }
   function setKind(k, keep) {
     if (!S.kinds || !S.kinds.includes(k)) return;
     if (!keep) { S.aim = {...aimFor(S.q, k, S.aim), kind: k}; S.aims[S.q.bowler.name] = S.aim; }
-    for (const b of S.wrap.querySelectorAll('.b3-kinds button')) {
-      const on = b.dataset.k === k;
-      b.tabIndex = on ? 0 : -1;
-      b.classList.toggle('on', on); b.setAttribute('aria-checked', on ? 'true' : 'false');
-    }
+    radio('.b3-kinds button', b => b.dataset.k === k);
     aimShow();
   }
   /* the marker where he aims, coloured by the length it would be at his pace, and the words for it */
@@ -2926,11 +2930,7 @@ const BAT3D = (() => {
   const ctlOf = () => { try { return localStorage.getItem(CTL_KEY) === 'swipe' ? 'swipe' : 'normal'; } catch (e) { return 'normal'; } };
   function setCtl(k) {
     lsPut(CTL_KEY, k);
-    for (const b of S.wrap.querySelectorAll('.b3-ctlset button')) {
-      const on = b.dataset.ctl === k;
-      b.setAttribute('role', 'radio'); b.tabIndex = on ? 0 : -1;
-      b.classList.toggle('on', on); b.setAttribute('aria-checked', on ? 'true' : 'false');
-    }
+    radio('.b3-ctlset button', b => b.dataset.ctl === k);
   }
   const ptOf = ev => { const r = S.canvas.getBoundingClientRect(); return {x: ev.clientX - r.left, y: ev.clientY - r.top, t: ev.timeStamp}; };
   /* the swipe has ended: graded (B3BALL.swipeBall), timed where the finger lifted, its wobble added to the error */
@@ -3052,7 +3052,7 @@ const BAT3D = (() => {
   }
   function setLevel(k) {
     lsPut(LEVEL_KEY, k);
-    for (const b of S.wrap.querySelectorAll('.b3-level button')) { const on = b.dataset.lv === k; b.setAttribute('role','radio'); b.tabIndex = on ? 0 : -1; b.classList.toggle('on', on); b.setAttribute('aria-checked', on ? 'true' : 'false'); }
+    radio('.b3-level button', b => b.dataset.lv === k);
   }
   function setLoft(on) {
     S.loft = on; lsPut(LOFT_KEY, on ? 1 : 0);
@@ -3646,14 +3646,10 @@ const BAT3D = (() => {
   }
   function resetScene() {
     resetWickets();
-    S.puff.material.opacity = 0;
-    if (S.tv) { S.camPos.set(TV_POS[0] * S.d.hand, TV_POS[1], TV_POS[2]); S.look.set(...TV_LOOK); }
-    else batCam();
-    S.camera.fov = camFov(); S.camera.updateProjectionMatrix();
-    S.camera.position.copy(S.camPos); S.camera.lookAt(S.look);
+    resetCamOnly(); dustOff();
     S.ballM.scale.setScalar(1);
     S.ballM.visible = false; S.ballSh.visible = false; S.lastBall = null;
-    S.dust.material.opacity = 0; S.dustT = undefined; S.aid.visible = false;
+    S.aid.visible = false;
     S.bounced = false; S.feet = {}; S.stopT = 0; S.shake = null; S.outLook = null;
     S.trailPts = []; S.trailOn = 0; S.trailPrev = null; S.trail.visible = false;
     zingOff();
@@ -6686,7 +6682,7 @@ const BAT3D = (() => {
   }
   function netsSetKind(k) {
     lsPut(NETS_KEY, k);
-    for (const b of S.wrap.querySelectorAll('.b3-nets-k button')) { const on = b.dataset.k === k; b.tabIndex = on ? 0 : -1; b.classList.toggle('on', on); b.setAttribute('aria-checked', on ? 'true' : 'false'); }
+    radio('.b3-nets-k button', b => b.dataset.k === k);
     if (NETS && !busy()) netsReady();
   }
   /* the next practice ball: the match's question with another bowler and a ball of its own (the seed) */

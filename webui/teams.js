@@ -18,7 +18,7 @@ const TEAM_ID = {
   'Oman': ['OMA', '#db161b', '#fff', '#008000'], 'United States of America': ['USA', '#002868', '#fff', '#bf0a30'],
   'Canada': ['CAN', '#d52b1e', '#fff', '#fff'], 'Papua New Guinea': ['PNG', '#ce1126', '#fff', '#fcd116'],
   'Hong Kong': ['HK', '#de2910', '#fff', '#fff'], 'Uganda': ['UGA', '#fcdc04', '#111', '#d90000'],
-  // franchises (the auction room's table, kept in step)
+  // franchises (the auction room's colours too)
   'Chennai Super Kings': ['CSK', '#F9CD05', '#1a1a1a', '#0081E9'], 'Mumbai Indians': ['MI', '#004BA0', '#fff', '#D1AB3E'],
   'Royal Challengers Bengaluru': ['RCB', '#2B2A29', '#fff', '#EC1C24'], 'Royal Challengers Bangalore': ['RCB', '#2B2A29', '#fff', '#EC1C24'],
   'Kolkata Knight Riders': ['KKR', '#3A225D', '#fff', '#B3A123'], 'Sunrisers Hyderabad': ['SRH', '#F26522', '#000', '#000'],

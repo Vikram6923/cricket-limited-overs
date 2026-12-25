@@ -12,7 +12,6 @@ web_ui.py starts it (python web_ui.py) and still offers every name (web_ui.app, 
 """
 from __future__ import annotations
 
-import argparse
 import hmac
 import ipaddress
 import json
@@ -26,7 +25,6 @@ import threading
 import time
 import mimetypes
 import traceback
-import webbrowser
 from collections import Counter
 from functools import lru_cache
 from pathlib import Path

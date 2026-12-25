@@ -587,8 +587,6 @@ details>summary{cursor:pointer}
 .hl-flash.on{opacity:1;transform:scale(1)}
 .hl-strip{display:block;width:100%;max-width:440px;height:auto;margin:0 auto}
 .hl-foot{text-align:center;font-size:.86rem;margin-top:4px;min-height:1.2em}
-.hl-level{margin-left:auto;font-size:.78rem;color:var(--muted);display:flex;align-items:center;gap:6px}
-.hl-level select{width:auto;padding:4px 8px}
 
 /* auction room */
 .au-name{font-size:1.15rem;font-weight:600;margin-bottom:4px}
@@ -607,7 +605,6 @@ details>summary{cursor:pointer}
 /* auction room (webui/auction_room.js) */
 .au-top{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;margin-bottom:10px}
 .au-top h2{font-size:1.1rem;display:flex;align-items:center;gap:8px}
-.au-fold-btn{display:none}
 .au-seg{display:inline-flex;border:1px solid var(--border);border-radius:8px;overflow:hidden;margin-left:auto}
 .au-seg button{background:transparent;border:0;border-right:1px solid var(--border);padding:6px 12px;font-size:.8rem;color:var(--muted);cursor:pointer}
 .au-seg button:last-child{border-right:0}
@@ -803,7 +800,7 @@ body.mp-on #cap-skip-all{display:none}
 @media (max-width:1000px){.draft-grid,.builder{grid-template-columns:minmax(0,1fr)}.builder>div{min-width:0}.sum-grid{grid-template-columns:1fr}.cont{grid-template-columns:1fr 1fr}}
 @media (max-width:760px){
   body{padding-bottom:70px}
-  .top{gap:12px;padding:0 14px;height:56px}.nav,#last-btn{display:none}
+  .top{gap:12px;padding:0 14px;height:56px}.nav{display:none}
   .logo .word{font-size:1.05rem}.logo .word small{font-size:.5rem}
   .tabbar{display:flex;position:fixed;bottom:0;left:0;right:0;z-index:45;height:64px;background:rgba(10,16,28,.96);backdrop-filter:blur(14px);border-top:1px solid var(--border);padding-bottom:env(safe-area-inset-bottom)}
   .tabbar button{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font-size:.66rem;color:var(--muted)}
@@ -881,7 +878,6 @@ details.how ul{margin:8px 0 0 18px;max-width:760px;line-height:1.6}
 }
 
 /* ── UI v2 phase 2: one way in, four doors, pre-match card, team sheet ── */
-#last-btn{display:none!important}                 /* past results live under Results */
 .view>.wrap.home2{max-width:980px}
 .qh{position:relative;text-align:center;padding:26px 24px 18px;border-radius:24px;border:1px solid var(--border);
   background:radial-gradient(520px 240px at 50% 0,rgba(46,232,138,.11),transparent 70%),linear-gradient(180deg,var(--panel),var(--bg2))}
@@ -1087,7 +1083,7 @@ body.detail-full .bug.live{grid-template-rows:44px 12px 16px}
   .logo .word{display:none}
   .nav{min-width:0;overflow-x:auto;scrollbar-width:none}.nav::-webkit-scrollbar{display:none}
   .nav button{padding:8px 11px;white-space:nowrap}
-  .top>.pill,.top>.detail-sw,.top>#last-btn{flex:none}
+  .top>.pill,.top>.detail-sw{flex:none}
 }
 @media (max-width:760px){
   body[data-view="v-captain"] .tabbar{display:none}

@@ -38,7 +38,7 @@ const B3SHOW = (() => {
         streak: fig.streak || 0},
       stand: {runs: ps.runs || 0, balls: ps.balls || 0, split: (ps.split || []).map(x => [...x])},
       test: s.format === 'test' ? {day: s.day, session: s.session, last: s.left_today === 1 && !s.timeless, behind: s.innings === 3 && s.lead < 0 ? -s.lead : 0} : null,
-      over: [...(q.this_over || [])], overStart: s.over_runs != null ? s.runs - s.over_runs : null, out: null};
+      over: [...(q.this_over || [])], overStart: s.runs - s.over_runs, out: null};
   }
   const legalBall = e => e.extra !== 'w' && e.extra !== 'nb';
   const totalOf = e => (e.runs || 0) + (e.extra_runs || 0);
@@ -156,26 +156,13 @@ const B3SHOW = (() => {
           stats: [], foot: [`${bat.short} ${n.runs}/${n.wkts} (${ov})`], dur: 5});
       }
     } else if (overDone(m, n)) {
-      const r = m.overStart != null ? n.runs - m.overStart : overTotal(n.over), w = n.over.filter(x => /^W/.test(x)).length;
+      const r = n.runs - m.overStart, w = n.over.filter(x => /^W/.test(x)).length;
       const maiden = n.over.every(x => /^(\.|W|\d*l?b)$/.test(x)) && !(w && r);          // byes are not the bowler's
       out.push({kind: 'over', who: null, team: bat, name: m.test && m.test.last ? `Stumps, day ${m.test.day}` : `End of over ${n.legal / 6}`, stumps: !!(m.test && m.test.last), big: '', runs: r, balls: n.over, wkts: w, maiden,
         sub: maiden ? (w ? 'Wicket maiden' : 'Maiden over') : plural(r, 'run') + (w ? `, ${plural(w, 'wicket')}` : ''), stats: [], foot: [score, chase(n)].filter(Boolean), men: [n.on, n.off].filter((p, i) => p && !(n.out && (i ? 'off' : 'on') === n.out)),
         bowler: n.bowler, dur: 2.2});
     }
     return out;
-  }
-  /* the runs in an over from the symbols the scorers write: "4", ".", "W", "wd", "2wd", "nb", "4nb", "1lb", "nb+2lb" */
-  function overTotal(syms) {
-    let n = 0;
-    for (const x of syms) {
-      const s = String(x);
-      if (/^\d+$/.test(s)) n += +s;
-      else if (/wd$/.test(s)) n += parseInt(s, 10) || 1;
-      else if (/^nb\+/.test(s)) n += 1 + (parseInt(s.slice(3), 10) || 0);
-      else if (/nb$/.test(s)) n += 1 + (parseInt(s, 10) || 0);
-      else if (/b$/.test(s)) n += parseInt(s, 10) || 0;
-    }
-    return n;
   }
   const chase = m => (m.target != null && m.left != null && m.runs < m.target ? `need ${m.target - m.runs} off ${m.left}`
     : m.target != null && m.test && m.runs < m.target ? `need ${m.target - m.runs}` : '');
@@ -302,6 +289,6 @@ const B3SHOW = (() => {
   /* a card in words, for a screen reader */
   const cardText = c => (c.kind === 'out' ? `${c.name} ${c.sub}, ${c.runs} off ${c.balls}.` : [c.word || c.big, c.name, c.sub].filter(Boolean).join(', ') + '.');
 
-  return {model, after, moments, meanwhile, standing, teamMark, note, panel, panelHTML, bar, barText, card, cardText, lastCard, overTotal, side, surname};
+  return {model, after, moments, meanwhile, standing, teamMark, note, panel, panelHTML, bar, barText, card, cardText, lastCard, side, surname};
 })();
 if (typeof module !== 'undefined') module.exports = B3SHOW;

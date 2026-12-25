@@ -7,19 +7,19 @@ from __future__ import annotations
 
 import sys
 import tempfile
-import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import web_ui  # noqa: E402
+from test_public import wait_done  # noqa: E402
 from engine import history  # noqa: E402
 from engine.render import full_text, match_report  # noqa: E402
 from engine.test_report import day_strip, position  # noqa: E402
 from engine.test_series import (home_grounds, innings_scores, nation_of, play_test_series, result_text,  # noqa: E402
                                 series_grounds)
-from engine.tournament import play_series, play_tournament  # noqa: E402
+from engine.tournament import play_series  # noqa: E402
 from test_test_engine import AUS, IND, check_card, team  # noqa: E402
 
 
@@ -215,16 +215,6 @@ def test_classic_test_sides():
         assert len(c["xi"]["West Indies 1980-85"]) == 11
 
 
-def _wait(cl, timeout=120) -> dict:
-    t = time.time()
-    while time.time() - t < timeout:
-        s = cl.get("/api/status").get_json()
-        if s["status"] != "running":
-            return s
-        time.sleep(0.1)
-    raise AssertionError("the run did not finish")
-
-
 def test_server_plays_a_test_series():
     tmp = Path(tempfile.mkdtemp())
     web_ui.LAST = tmp / "last"                    # don't touch the user's last results
@@ -233,7 +223,7 @@ def test_server_plays_a_test_series():
     meta = cl.get("/api/meta").get_json()
     assert set(meta["formats"]) == {"t20", "odi", "test"} and meta["years"]["test"][0] == 1877
     assert any(c["id"] == "test_full" for c in meta["formats"]["test"]["competitions"])
-    assert len(meta["formats"]["test"]["venues"]) > 30 and "India" in meta["test_hosts"]
+    assert len(meta["formats"]["test"]["venues"]) > 30
     presets = [t["name"] for t in meta["teams"] if t["name"].endswith(" Test 2025")]
     assert {"India Test 2025", "Australia Test 2025", "England Test 2025"} <= set(presets)
     assert len(cl.get("/api/players?fmt=test").get_json()) > 2500
@@ -252,7 +242,7 @@ def test_server_plays_a_test_series():
     assert (tmp / "teams.json").exists(), "the test's own copy of the saved teams"
     # a series away from home
     assert cl.post("/api/run", json={**base, "mode": "series", **two, "matches": 3, "host": "away"}).status_code == 200
-    s = _wait(cl)
+    s = wait_done(cl)
     assert s["status"] == "done", s
     res = cl.get("/api/results").get_json()
     assert res["format"] == "test" and res["title"] == "India Test 2025 v Australia Test 2025 - 3-Test series"
@@ -264,25 +254,25 @@ def test_server_plays_a_test_series():
     assert m["strip"] and m["strip"][0]["label"] == "Day 1, lunch" and "Close of play" in m["text"]
     # the same replay code plays the same series
     cl.post("/api/run", json={**base, "mode": "series", **two, "matches": 3, "host": "away"})
-    _wait(cl)
+    wait_done(cl)
     assert cl.get("/api/match/2").get_json()["text"] == m["text"]
     # Classic: two eras meet; a limited-overs run still works and has no strip
     classic = {"team1": {"nation": "West Indies", "y1": 1980, "y2": 1985},
                "team2": {"nation": "Australia", "y1": 1999, "y2": 2003}}
     assert cl.post("/api/run", json={**base, "mode": "series", **classic, "matches": 2, "squad_size": "20",
                                      "years_mode": "blend", "year": 1984}).status_code == 200
-    assert _wait(cl)["status"] == "done"
+    assert wait_done(cl)["status"] == "done"
     res = cl.get("/api/results").get_json()
     assert res["teams"] == ["West Indies 1980-85", "Australia 1999-2003"] and res["home"] == "West Indies 1980-85"
     r = cl.post("/api/run", json={**base, "mode": "series", **classic, "matches": 1})
-    assert r.status_code == 200 and _wait(cl)["status"] == "done"
+    assert r.status_code == 200 and wait_done(cl)["status"] == "done"
     assert cl.post("/api/run", json={**base, "mode": "series", "matches": 1,
                                      "team1": {"nation": "Bangladesh", "y1": 1980, "y2": 1985},
                                      "team2": classic["team2"]}).status_code == 400
     assert cl.post("/api/run", json={"fmt": "t20", "comp": "t20i_full", "year": 2024, "venues": [], "seed": "3",
                                      "rain": True, "mode": "series", "team1": "India T20 2024",
                                      "team2": "Australia T20 2024", "matches": 1}).status_code == 200
-    assert _wait(cl)["status"] == "done"
+    assert wait_done(cl)["status"] == "done"
     assert cl.get("/api/match/1").get_json()["strip"] is None
 
 

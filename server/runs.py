@@ -6,7 +6,6 @@ from .core import *  # noqa: F401,F403
 from . import usage
 from engine.conditions import venue_key
 from engine.season_book import SeasonBook
-from engine.test_series import home_grounds as test_grounds
 
 # ------------------------------------------------------------------------------------------------ job
 
@@ -40,8 +39,7 @@ class Job:
     def to_dict(self) -> dict:
         d = {"status": self.status, "title": self.title, "done": self.done, "total": self.total,
              "elapsed": round((self.finished or time.time()) - self.started, 1), "error": self.error,
-             "detail": self.detail,
-             "mp": bool(self.controllers)}
+             "detail": self.detail}
         c = self.controller
         if c:
             d["captain"] = {"team": c.team, "manual": sorted(c.manual_kinds), "pending": c.pending,
@@ -359,7 +357,6 @@ def api_meta():
                                      for s in c["seasons"]]}
                         for k, c in first_class.competitions().items()],
         "years": {f: [history.first_year(f), history.last_year(f)] for f in FMTS},
-        "test_hosts": sorted(test_grounds()),          # nations with Test grounds (a series' host)
         "teams": load_teams() if request.args.get("quick") == "1" else with_estimates(load_teams()),
         "has_results": (V().last / "summary.json").exists(), "saved": saved_runs(),
         "careers": careers_list(),
@@ -499,9 +496,10 @@ def api_run():
         test_career_run = False
         if p.get("mode") == "career":           # a Test career's seasons are Tests
             try:
-                test_career_run = getattr(load_career(p.get("career"), v), "fmt", "t20") == "test"
+                car = load_career(p.get("career"), v)
             except FileNotFoundError:
                 return jsonify(error="Unknown career."), 400
+            test_career_run = getattr(car, "fmt", "t20") == "test"
             if test_career_run:
                 p["fmt"] = "test"
         if p.get("mode") in ("wtc", "firstclass"):
@@ -548,11 +546,6 @@ def api_run():
             kind = {"t20": "", "odi": " in ODIs", "test": " in Tests"}[fmt]
             title = (f"{s['label']} {s['season']}{kind} - {len(s['teams'])} teams, double round robin + playoffs"
                      + (test_length_words(p) if test else ""))
-            cap = p.get("captain") or None
-            if cap and cap not in {t["name"] for t in s["teams"]}:
-                return jsonify(error="Choose a team from this season to captain."), 400
-            if cap:
-                title += f" - you captain {cap}"
         elif p.get("mode") == "domestic":
             s = domestic.season(p.get("cup") or "sma", p.get("season"))
             if not s:
@@ -560,11 +553,6 @@ def api_run():
             p["comp"], p["year"] = s["comp"], s["year"]
             total = domestic.match_total(s)
             title = f"{s['label']} {s['season']} - {len(s['teams'])} teams"
-            cap = p.get("captain") or None
-            if cap and cap not in {t["name"] for t in s["teams"]}:
-                return jsonify(error="Choose a team from this season to captain."), 400
-            if cap:
-                title += f" - you captain {cap}"
         elif p.get("mode") == "firstclass":
             s = first_class.season(p.get("cup") or "cch", p.get("season"))
             if not s:
@@ -572,11 +560,6 @@ def api_run():
             p["comp"], p["year"] = s["comp"], s["year"]
             total = first_class.match_total(s)
             title = f"{s['label']} {s['season']} - {len(s['teams'])} sides, four-day matches"
-            cap = p.get("captain") or None
-            if cap and cap not in {t["name"] for t in s["teams"]}:
-                return jsonify(error="Choose a side from this season to captain."), 400
-            if cap:
-                title += f" - you captain {cap}"
         elif p.get("mode") == "draft":
             dr = v.draft
             if not dr or not dr.done:
@@ -613,10 +596,6 @@ def api_run():
             if p.get("captain"):
                 title += f" - you captain {p['captain']}"
         elif p.get("mode") == "career":
-            try:
-                car = load_career(p.get("career"), v)
-            except FileNotFoundError:
-                return jsonify(error="Unknown career."), 400
             if car.phase != "season":
                 return jsonify(error="Hold the auction before the season."), 400
             p["fmt"], p["comp"], p["year"] = getattr(car, "fmt", "t20"), car.league, car.cond_year()
@@ -667,6 +646,10 @@ def api_run():
         else:
             return jsonify(error="Unknown mode."), 400
         cap = p.get("captain") if p.get("mode") in ("league", "domestic", "firstclass", "auction", "career") else None
+        if cap and p["mode"] in ("league", "domestic", "firstclass"):
+            if cap not in {x["name"] for x in s["teams"]}:
+                return jsonify(error="Choose a team from this season to captain."), 400
+            title += f" - you captain {cap}"
         if p.get("mode") in ("series", "tournament", "draft", "wtc") and str(p.get("captain_i", "")).strip() != "":
             try:
                 cap = sides[int(p["captain_i"])]

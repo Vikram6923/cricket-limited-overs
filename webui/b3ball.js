@@ -230,13 +230,8 @@ const B3BALL = (() => {
   function makeDelivery(q, bowled) {
     const seed = `${q.match_key || ''}|${q.state && q.state.innings}|${q.over}.${q.ball}|${q.id}`;
     const r = rng(seed);
-    const kind = String(q.bowler.kind || '').toLowerCase();
-    const spin = /spin|orthodox|wrist|break|googly|slow/.test(kind);
-    const leftArm = q.bowler.arm === 'left' || /left arm/.test(kind);
-    const hand = (q.striker.hand || q.hand || 'right') === 'left' ? -1 : 1;
+    const {kind, spin, leftArm, hand, fmt, name} = bowlerOf(q);
     const ph = q.phase || 'middle';
-    const fmt = (q.state && q.state.format) || 't20';
-    const name = (q.bowler && q.bowler.name) || kind;
     const me = rng(`bowler|${name}`), match = rng(`square|${q.match_key || ''}`);
     // the length, the line and the pace from ball tracking (hawkeye.js: real deliveries by format, phase and the
     // bowler's kind); the rules below are kept for a page without the tables

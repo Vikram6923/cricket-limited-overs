@@ -70,8 +70,7 @@ function capRender(st) {
     s.pitch ? 'pitch: ' + s.pitch : ''].filter(Boolean).join(' · ');
   $('cap-score').innerHTML = scoreHTML(q);
   renderAuto();
-  const ask = {toss: qToss, xi: qXI, bowler: q2 => qPick(q2, 'bowler'), batter: q2 => qPick(q2, 'batter'), impact: qImpact,
-    result: qResult, ball: qBall, declare: qDeclare, follow_on: qFollowOn, new_ball: qNewBall, nightwatchman: qNight}[q.kind] || qResult;
+  const ask = askOf(q.kind) || qResult;
   if (s.runs === undefined) {                 // before the first ball: the question fills the screen
     capMode(false); closeSheet(); CAP.keys = null; HL.stop();
     $('cap-bug').innerHTML = bugHTML(q);
@@ -209,9 +208,8 @@ function cardsHTML(q) {
   };
   const bn = q.kind === 'ball' ? q.bowler.name : (s.recent && s.recent.length ? s.recent[s.recent.length - 1].bowler : '');
   const f = (s.bowlers || []).find(b => b.name === bn);
-  const balls = o => { const [p, r] = String(o).split('.').map(Number); return 6 * p + (r || 0); };
   const bw = bn ? `<div class="bw">${kindIcon(q.kind === 'ball' ? q.bowler.kind : f && f.kind)}<b>${esc(bn)}</b>${f ? `<span class="num">${f.wkts}-${f.runs} (${esc(f.overs)})</span>
-    <span class="full-only small">econ ${balls(f.overs) ? (6 * f.runs / balls(f.overs)).toFixed(1) : '–'}${q.kind === 'ball' ? ` · expected ${n1(q.bowler.econ)}` : ''}</span>` : ''}</div>` : '';
+    <span class="full-only small">econ ${ballsOf(f.overs) ? (6 * f.runs / ballsOf(f.overs)).toFixed(1) : '–'}${q.kind === 'ball' ? ` · expected ${n1(q.bowler.econ)}` : ''}</span>` : ''}</div>` : '';
   return `<div class="ln">${crease.map(pl).join('')}</div>${bw}`;
 }
 
@@ -307,17 +305,17 @@ async function capSend(choice, extra = {}) {
   clearTimeout(POLL_T); POLL_T = setTimeout(mp ? mpPoll : poll, b3Waiting() ? 0 : 120);
 }
 
+/* the screen of each kind of question (a function: the Test ones are in testcaptain.js, loaded after this file) */
+const askOf = kind => ({toss: qToss, xi: qXI, bowler: q => qPick(q, 'bowler'), batter: q => qPick(q, 'batter'), impact: qImpact,
+  result: qResult, ball: qBall, declare: qDeclare, follow_on: qFollowOn, new_ball: qNewBall, nightwatchman: qNight})[kind];
 /* a question's screen: a sheet over the live screen, or the whole screen before the first ball */
 function capShow(kind, html, label) {
   if ($('v-captain').classList.contains('live')) {
     CAP.sheetKind = kind; openSheet(html);
-    actMain(label, () => { const q = CAP.q; ({bowler: q2 => qPick(q2, 'bowler'), batter: q2 => qPick(q2, 'batter'), impact: qImpact, result: qResult,
-      declare: qDeclare, follow_on: qFollowOn, new_ball: qNewBall, nightwatchman: qNight}[kind] || (() => {}))(q); }, false);
+    actMain(label, () => { const q = CAP.q; (askOf(kind) || (() => {}))(q); }, false);
     btns(false); $('cap-over-btn').style.display = 'none';
   } else $('cap-q').innerHTML = html;
 }
-
-const ballClass = b => ballCls(b);
 
 /* the two sides: from "A v B" (the match name) or the question's team and its opponent */
 function capTeams(q) {
@@ -367,7 +365,6 @@ function scoreHTML(q) {
   const [a, b] = capTeams(q), batT = s.batting;
   const bat = s.batters.filter(x => x.batted);
   const yet = s.batters.filter(x => !x.batted).map(x => esc(x.name)).join(', ');
-  const balls = o => { const [p, r] = String(o).split('.').map(Number); return 6 * p + (r || 0); };
   return `<h3>Scorecard · ${esc(dn(batT))}</h3>
     <div class="sb-line">${esc(s.venue || 'Neutral venue')}${s.pitch ? ' · pitch: ' + esc(s.pitch) : ''}</div>
     <table class="mini"><tr><th>Batter</th><th></th><th>R</th><th>B</th><th>4s</th><th>6s</th><th>SR</th></tr>
@@ -377,15 +374,13 @@ function scoreHTML(q) {
     ${yet ? `<div class="sb-line" style="margin-top:6px">Yet to bat: ${yet}</div>` : ''}
     <table class="mini"><tr><th>Bowler</th><th>O</th><th>M</th><th>R</th><th>W</th><th>Econ</th></tr>
     ${s.bowlers.map(x => `<tr><td>${esc(x.name)}</td><td>${x.overs}</td><td>${x.maidens}</td><td>${x.runs}</td><td>${x.wkts}</td>
-      <td>${balls(x.overs) ? (6 * x.runs / balls(x.overs)).toFixed(1) : '–'}</td></tr>`).join('')}</table>
+      <td>${ballsOf(x.overs) ? (6 * x.runs / ballsOf(x.overs)).toFixed(1) : '–'}</td></tr>`).join('')}</table>
     ${s.recent.length ? `<div class="lbl" style="margin-top:14px">Recent overs</div><div class="overs">${s.recent.map(o => `<div class="orow"><span class="muted">Over ${o.over} · ${esc(o.bowler)}</span>
       <span class="balls">${o.balls.map(x => chip(x, true)).join('')}</span><b>${o.runs}</b></div>`).join('')}</div>` : ''}
     ${s.events.length ? `<div class="evs">${s.events.map(e => esc(dnText(e, [a, b]))).join('<br>')}</div>` : ''}`;
 }
 
 const cpuTag = on => on ? '<span class="cpu-tag">SUGGESTED</span>' : '';
-const optCard = (p, isCpu, extra) => `<button class="opt ${isCpu ? 'cpu' : ''}" data-id="${esc(p.id)}">${cpuTag(isCpu)}
-  <b>${esc(p.name)}${osTag(p)}</b>${extra}</button>`;
 const nameOf = (list, id) => (list.find(p => p.id === id) || {}).name || '–';
 
 function qToss(q) {
@@ -566,12 +561,12 @@ function qBall(q) {
   CAP.vals = {}; CAP.view = 'st';
   if (bat) { CAP.vals[q.striker.id] = q.striker.bars; CAP.vals[q.non_striker.id] = q.non_striker.bars; }
   else CAP.vals[q.bowler.id] = q.bowler.bars;
-  drawBars();
   const test = q.unit === 'over';              // a Test: the bars are set before an over
   const send = (until, more) => { CAP.keys = null; HL.stop(); capSend({...(bat ? {bat: CAP.vals} : {bowl: CAP.vals}), until, ...(bat && q.tail ? {farm: !!q.tail.on} : {}), ...(bat ? mpShot() : {}), ...(more || {})}); };
   const until = capLen() === 'key' ? 'key' : test ? 'over' : 'ball';     // Key moments: the engine plays on between them
   const next = () => { if (!CAP.preparing) b3On(q) ? b3Ball(q, until) : send(until); };
   CAP.send = send;
+  drawBars();                                  // after CAP.send: a Test's Declare / Change bowler chips use it
   BAT3D.onNext(next);                          // a tap on the 3D view between balls bowls the next one
   actMain(test ? MAIN_OVER : MAIN_LABEL.ball, next, true);
   btns(false);
@@ -582,7 +577,6 @@ function qBall(q) {
   $('cap-sim-day').onclick = () => { closeSheet(); send('day'); };
   // he was playing the balls of this Test: a new innings (or the play after a day skipped) goes on ball by ball
   if (test && q.can_play && CAP.testBalls === q.match_key && b3PrefOf(q) && !B3_FAILED) { send('balls'); return; }
-  if (capTest(q)) drawBars();                        // with the Declare / Change bowler chip wired to this question
   $('cap-sim-wkt').onclick = () => { closeSheet(); send('wicket'); };
   CAP.keys = e => {
     if (/INPUT|SELECT|TEXTAREA|BUTTON|A/.test(e.target.tagName) || sheetOpen()) return;
