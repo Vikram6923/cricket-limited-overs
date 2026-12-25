@@ -23,7 +23,8 @@ PC Gamer's [FM26 review](https://www.pcgamer.com/games/sports/football-manager-2
 
 ## What was built
 
-All in `webui/matchday.css` and `webui/matchday.js` (`MD`), with short calls from the screens' own scripts.
+In `webui/matchday.css` and `webui/matchday.js` (`MD`), with short calls from the screens' own scripts; the set-up forms
+and the two-player room are drawn by `webui/fixture.js` from the form fields, which stay as they were.
 
 | Where | What |
 |---|---|
@@ -38,6 +39,11 @@ All in `webui/matchday.css` and `webui/matchday.js` (`MD`), with short calls fro
 | Results on a phone | A one-line header above every tab but Summary; tabs that run off the edge fade there, and the chosen one is brought into sight. |
 | Careers | A header on the ground in your team's colours. What to do next comes first; news, honours, titles and records appear once there are any. Starting one shows what is being gathered and counts the seconds. |
 | Auction, team builder, bowlers | Retention and release lists fit a phone; *Look* is quieter than *Add*; a bowler who has not bowled says so. |
+| Setting up a match | The two sides face each other on the ground in their colours; a press on one opens the team sheet, and picking the other side's team swaps them. Classic series shows its two eras the same way. |
+| Choosing teams | Tiles with badges instead of a tick list (*Nations*, *Franchises* and *Clear* tick many at once), showing only the sides of the format chosen. First-class sides and draft teams are picked the same way. |
+| The start bar | Says what will be played, in every form: "Australia v India · 3 ODIs · you captain Australia". |
+| Two players | The room is a fixture, each half with its player, team and *Ready*. Waiting for the other captain shows the ball and stumps and what they are doing; on the live screen the bars dim until it is your turn. |
+| A career's honours | A card for each season: how yours ended, the final, the best players. Your own side's news comes first; the latest three careers are listed, the rest on asking. |
 | Nothing here yet | An unused scoreboard, what will be here and how to get it (Saved, Careers). |
 | An error | A rain cloud over the plain-words message. |
 | The browser tab | The live score, for a match left in the background. |

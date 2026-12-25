@@ -76,16 +76,16 @@ function heroFormat(f) {
 /* the team sheet: nations, franchises and your own teams, big rows */
 const isNationPreset = n => / (T20|ODI|Test) \d{4}$/.test(n);
 const isFranchise = n => !isNationPreset(n) && / (19|20)\d{2}$/.test(n) && !!TEAM_ID[teamKey(n)];
-function teamSheet(side) {
-  const all = META.teams.map(t => t.name), fmt = $('c-fmt').value, cur = heroTeams()[side];
+function teamSheet(side, done) {
+  const all = META.teams.map(t => t.name), fmt = $('c-fmt').value, cur = heroTeams()[side];                    // done(name): a set-up form asked
   const names = teamsFor(fmt);                 // only sides that can play this format
   const nat = names.filter(isNationPreset);
   const fr = names.filter(isFranchise), own = all.filter(n => !isNationPreset(n) && !isFranchise(n));
   const yr = fr.length ? (fr[0].match(/\d{4}$/) || [''])[0] : '';
   const grp = (t, list) => list.length ? `<div class="bs-sec">${t}</div><div class="bs-list">${list.map(n => `<button data-n="${esc(n)}" class="${n === cur ? 'on' : ''}">${badge(n, 'md')}
     <span>${esc(pickName(n, names))}</span>${n === cur ? '<b class="ok">&#10003;</b>' : ''}</button>`).join('')}</div>` : '';
-  openSheet(`<h3>${side ? 'Opponent' : 'Your team'}</h3>${grp(`${fmtLabel(fmt)} nations`, nat)}${grp(`Franchises ${yr}`, fr)}${grp('My teams', own)}`);
-  $('bsheet-in').querySelectorAll('[data-n]').forEach(b => b.onclick = () => { closeSheet(); setHeroTeam(side, b.dataset.n); });
+  openSheet(`<h3>${done ? `Team ${side + 1}` : side ? 'Opponent' : 'Your team'}</h3>${grp(`${fmtLabel(fmt)} nations`, nat)}${grp(`Franchises ${yr}`, fr)}${grp('My teams', own)}`);
+  $('bsheet-in').querySelectorAll('[data-n]').forEach(b => b.onclick = () => { closeSheet(); done ? done(b.dataset.n) : setHeroTeam(side, b.dataset.n); });
 }
 /* elements lent to a sheet (data-home = the id of the element they live in) go back before it changes */
 function sheetRescue() { document.querySelectorAll('#bsheet-in [data-home]').forEach(n => $(n.dataset.home).appendChild(n)); }
@@ -294,15 +294,20 @@ function picker(sel, render, cls) {
 }
 const lgCard = o => { const L = LEAGUE_ID[o.value] || [o.text.slice(0, 4).toUpperCase(), '#334', '#fff', '#889', ''];
   return `<span class="badge" style="--c:${L[1]};--f:${L[2]};--a:${L[3]}">${esc(L[0])}</span><span class="t"><b>${esc(o.text)}</b><small>${esc(L[4])}</small></span>`; };
-const teamCard = o => o.value ? `${badge(o.value)}<span class="t"><b>${esc(teamKey(o.text))}</b></span>`
+/* "Surrey (Division One)": the division on a line of its own */
+const teamCard = o => o.value ? (([, n, more]) => `${badge(o.value)}<span class="t"><b>${esc(teamKey(n))}</b>${more ? `<small>${esc(more)}</small>` : ''}</span>`)(o.text.match(/^(.*?)(?: \((.*)\))?$/))
   : `<span class="badge" style="--c:#1a2842;--f:#8d9bb5;--a:#2a3a58">—</span><span class="t"><b>Just watch</b><small>the computer plays everything</small></span>`;
+const FC_CARD = {'County Championship': ['COUNTY', '#1a2b6d', '#bfa15a', 'England and Wales'], 'Sheffield Shield': ['SHIELD', '#0b5a43', '#f6c400', 'Australia'], 'Plunket Shield': ['PLUNKET', '#111', '#c9d3e6', 'New Zealand']};
+const fcCard = o => { const c = FC_CARD[o.text] || [o.text.slice(0, 4).toUpperCase(), '#334', '#889', ''];
+  return `<span class="badge" style="--c:${c[1]};--f:#fff;--a:${c[2]}">${esc(c[0])}</span><span class="t"><b>${esc(o.text)}</b><small>${esc(c[3])}</small></span>`; };
 function initPickers() {
   [['l-league', lgCard, 'cards'], ['k-league', lgCard, 'cards'], ['a-league', lgCard, 'cards'],
    ['l-season', o => esc(o.text), 'chips'], ['k-season', o => esc(o.text), 'chips'], ['a-season', o => esc(o.text), 'chips'],
    ['l-captain', teamCard, 'cards teams'], ['k-user', o => o.value ? `${badge(o.value)}<span class="t"><b>${esc(o.text)}</b></span>` : teamCard(o), 'cards teams'],
-   ['dm-season', o => esc(o.text), 'chips'], ['dm-captain', teamCard, 'cards teams']]
+   ['dm-season', o => esc(o.text), 'chips'], ['dm-captain', teamCard, 'cards teams'],
+   ['fc-cup', fcCard, 'cards few'], ['fc-season', o => esc(o.text), 'chips'], ['fc-captain', teamCard, 'cards teams'], ['d-user', o => o.value ? `${badge(o.text)}<span class="t"><b>${esc(o.text)}</b></span>` : teamCard(o), 'cards teams']]
     .forEach(([id, r, c]) => { if ($(id)) picker($(id), r, c); });
-  $('l-captain').dataset.toggle = ''; $('dm-captain').dataset.toggle = '';
+  $('l-captain').dataset.toggle = ''; $('dm-captain').dataset.toggle = ''; $('fc-captain').dataset.toggle = '';
   // the format: three chips (Test is left out in the modes that have no Tests). A chip pressed is the person's choice.
   picker($('c-fmt'), o => esc(o.text), 'chips');
   $('c-fmt').nextElementSibling.addEventListener('click', () => { COND.fmt = true; }, true);

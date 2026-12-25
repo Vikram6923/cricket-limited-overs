@@ -106,7 +106,8 @@ function livePill(running, st) {
 /* generic sortable table (from the Test sim) */
 function table(el, cols, rows, opt = {}) {
   el._cols = cols; el._rows = rows; el._opt = opt;
-  if (!el._sort) el._sort = opt.sort || null;
+  // the order chosen stays, unless the table now shows something else (a state's squad after a franchise's)
+  if (!el._sort || !cols.some(c => c.k === el._sort.k)) el._sort = opt.sort || null;
   renderTable(el);
 }
 function renderTable(el) {

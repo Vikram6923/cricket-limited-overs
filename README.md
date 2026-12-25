@@ -1007,6 +1007,8 @@ tests/             engine, tournament, mode and server tests; run_all.py runs th
       partnership and last overs on the live screen (docs/ui_match_day.md)
 - [x] Inner pages: a podium for the best players, tables, results, careers and auction lists that fit a phone
       (docs/ui_match_day.md)
+- [x] Set-up forms: two sides face to face, team tiles, a start bar that says what is played; the two-player room
+      as a fixture and a card for each season of a career (docs/ui_match_day.md)
 - [x] First-visit tips on every screen (home, pre-match, setup, Two players and the room, draft and auction rooms,
       results, career, team builder) and a fourth match tip on *More*; Skip tips turns all off, Show tips again
       (home or More) resets them, per browser

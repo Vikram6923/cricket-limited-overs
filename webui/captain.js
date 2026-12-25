@@ -48,7 +48,8 @@ function capRender(st) {
   CAP.total = st.total;
   if (!q) {
     if (CAP.qid === 'sent' && Date.now() - CAP.sentAt < 1500) return;   // the next ball is a moment away
-    if (CAP.qid !== 'wait') { CAP.qid = 'wait'; capWait('Playing on…'); }
+    // (two players: mpPlaying has said whom we wait for; drawing over it at every poll would start its fade again)
+    if (CAP.qid !== 'wait' && !(mpOn() && CAP.qid === 'mpwait')) { CAP.qid = 'wait'; capWait('Playing on…'); }
     return;
   }
   if (q.id === CAP.qid) return;
@@ -232,7 +233,7 @@ function actMain(label, fn, sim) {
 function capWait(msg) {
   CAP.keys = null;
   if ($('v-captain').classList.contains('live')) { actMain(`<span class="cl-wait">${msg}</span>`, null, false); if (CAP.sheetKind !== 'more' && CAP.sheetKind !== 'card') closeSheet(); }
-  else $('cap-q').innerHTML = `<div class="muted">${msg}</div>`;
+  else $('cap-q').innerHTML = `<div class="cap-waiting" role="status">${MD.loader()}<b>${msg}</b></div>`;
 }
 /* the score without a question (two players: the other side is choosing; watching) */
 function capShowState(state, team) {

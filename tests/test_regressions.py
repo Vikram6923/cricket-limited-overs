@@ -101,6 +101,10 @@ class Regressions(unittest.TestCase):
     def test_scorecard_retry(self):
         subprocess.run(["node", "tests/results_retry.js"], cwd=ROOT, check=True, timeout=15)
 
+    @unittest.skipUnless(shutil.which("node"), "requires Node")
+    def test_table_sort_column_gone(self):
+        subprocess.run(["node", "tests/table_sort.js"], cwd=ROOT, check=True, timeout=15)
+
 
 if __name__ == "__main__":
     unittest.main()

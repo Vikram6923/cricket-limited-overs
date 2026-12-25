@@ -23,7 +23,7 @@ function setMode(m, show = true) {
   $('go-err').textContent = '';
   const M = MODES[m] || {t: m, s: ''};
   $('su-title').textContent = M.t; $('su-blurb').textContent = M.s; $('su-ic').outerHTML = modeIcon(m, 'big').replace('class="mic', 'id="su-ic" class="mic');
-  $('su-sum-t').textContent = M.t; syncSum();
+  $('su-sum-t').textContent = M.t; syncSum(); linesSoon();
   $('go-btn').innerHTML = {mp: '&#9654;&nbsp; Open a room', draft: '&#9654;&nbsp; Start the draft', auction: '&#9654;&nbsp; Start the auction',
     career: '&#9654;&nbsp; Start the career', league: '&#9654;&nbsp; Start the season',
     domestic: '&#9654;&nbsp; Start the season', firstclass: '&#9654;&nbsp; Start the season'}[m] || '&#9654;&nbsp; Start';
@@ -165,15 +165,17 @@ function fillTeams() {
   const checked = new Set([...document.querySelectorAll('#t-list input:checked')].map(i => i.value)
     .map(n => !isNationPreset(n) || !teamFmt(n) || teamFmt(n) === fmt ? n : names.find(x => pre(x) && teamKey(x) === teamKey(n))).filter(Boolean));
   const first = !$('t-list').children.length;
-  $('t-list').innerHTML = META.teams.map(t =>
-    `<label data-name="${esc(t.name.toLowerCase())}"><input type="checkbox" value="${esc(t.name)}" ${checked.has(t.name) || (first && / T20 2024$/.test(t.name)) ? 'checked' : ''}> ${esc(pickName(t.name, names))} <span class="muted small full-only">(${t.players.length})</span></label>`).join('');
+  $('t-list').innerHTML = META.teams.filter(t => names.includes(t.name)).map(t =>
+    teamTile(t.name, checked.has(t.name) || (first && / T20 2024$/.test(t.name)), names, ` <span class="muted small full-only">(${t.players.length})</span>`)).join('');
+  tileGroups($('t-kinds'), $('t-list'), [['Nations', isNationPreset], ['Franchises', isFranchise], ['Clear', () => false]]
+    .filter(([t, is]) => t === 'Clear' || names.some(is)));
   $('t-list').querySelectorAll('input').forEach(i => i.onchange = () => { updateTournamentTotal(); autoConds(); capOptions(); });
   // the World Test Championship: the sides that can play a Test, the nations' Test sides ticked
   const wAll = teamsFor('test'), wOn = new Set(wtcTeams()), wFirst = !$('w-list').children.length;
   $('w-list').innerHTML = wAll.map(n =>
-    `<label><input type="checkbox" value="${esc(n)}" ${wOn.has(n) || (wFirst && teamFmt(n) === 'test') ? 'checked' : ''}> ${esc(pickName(n, wAll))}</label>`).join('');
+    teamTile(n, wOn.has(n) || (wFirst && teamFmt(n) === 'test'), wAll)).join('');
   $('w-list').querySelectorAll('input').forEach(i => i.onchange = () => { updateWtcTotal(); autoConds(); capOptions(); });
-  updateTournamentTotal(); updateWtcTotal(); drawSavedTeams();
+  updateTournamentTotal(); updateWtcTotal(); drawSavedTeams(); linesSoon();
 }
 const wtcTeams = () => [...document.querySelectorAll('#w-list input:checked')].map(i => i.value);
 /* series each side plays at home (as many away): the usual cycle (3, fewer with under seven sides), 1 to k - 1,
@@ -232,24 +234,28 @@ async function nationsFor(y1, y2) {
 }
 function classicRow(box, a, b, nation, removable) {
   const row = document.createElement('div');
-  row.innerHTML = `<div class="hl-row"><input type="number" value="${a}" title="From"><input type="number" value="${b}" title="To"><select></select><button class="x" title="Remove"${removable ? '' : ' style="visibility:hidden"'}>✕</button></div><div class="err"></div>`;
+  row.innerHTML = `<div class="hl-row"><span class="hl-b"></span><input type="number" value="${a}" title="From"><input type="number" value="${b}" title="To"><select></select><button class="x" title="Remove"${removable ? '' : ' style="visibility:hidden"'}>✕</button></div><div class="err"></div>`;
   const [ia, ib] = row.querySelectorAll('input'), sel = row.querySelector('select'), err = row.querySelector('.err');
-  let want = nation;
+  let want = nation, asked = 0;
+  fillSelect(sel, [nation]);                  // shown at once; the years' own list follows
   row.refresh = async () => {
     const ya = +ia.value, yb = +ib.value;
     if (ya > yb) { err.textContent = `Start year ${ya} is after end year ${yb}.`; return; }
-    const d = await nationsFor(ya, yb);
+    const n = ++asked, d = await nationsFor(ya, yb);
+    if (n !== asked) return;                  // the years or the format have changed since
     const names = d.nations.map(n => n.name).sort();
     fillSelect(sel, names);
     if (names.includes(want)) sel.value = want;
     err.textContent = ya < d.first || yb > d.last ? `${fmtLabel($('c-fmt').value)} data covers ${d.first}–${d.last}.`
       : names.length ? '' : 'No nation has enough players in these years.';
+    row.mark(); linesSoon();
   };
   ia.onchange = row.refresh; ib.onchange = row.refresh;
-  sel.onchange = () => { want = sel.value; };
+  row.mark = () => { row.querySelector('.hl-b').innerHTML = sel.value ? badge(sel.value) : ''; };
+  sel.onchange = () => { want = sel.value; row.mark(); };
   row.querySelector('.x').onclick = () => { row.remove(); updateClassicTotal(); };
   row.entry = () => ({nation: sel.value, y1: +ia.value, y2: +ib.value});
-  box.appendChild(row); row.refresh();
+  row.mark(); box.appendChild(row); row.refresh();
   return row;
 }
 function initClassic() {
