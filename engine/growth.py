@@ -73,7 +73,8 @@ STRENGTH_POINTS, STRENGTH_GROWTH = 5, 1.25
 POINTS, MOST = 20, 10        # points to spend when he is made, and the most on one skill
 
 START = 27.0                 # his level at 16: the middle of a district side (assumed)
-CEILING = (61.0, 11.0)       # what he could become: mean and spread (assumed)
+SCHOOL = 8                   # matches behind a made player at the start: selectors count experience (assumed)
+CEILING = (50.0, 18.0)      # what he could become: mean and spread (assumed)
 # the share of the gap to his ceiling a full season closes, by age (assumed)
 PACE = {16: .15, 17: .17, 18: .18, 19: .18, 20: .17, 21: .15, 22: .13, 23: .11, 24: .09, 25: .07, 26: .05, 27: .04,
         28: .03, 29: .02}
@@ -244,7 +245,7 @@ def engine_player(rec: dict, fmt: str = "t20", age: int | None = None, form: dic
     p.bat_phase_share = _bat_shares(slot, phases)
     p.bat_conf = p.bowl_conf = 0.9            # his level is known to the engine; what teams believe is the career's
     p.bat_balls = p.bowl_balls = 1000
-    p.caps = int(rec.get("caps") or 0)
+    p.caps = int(rec.get("caps", SCHOOL))
     p.own_look, p.face = look, rec.get("face")
     b, w = level(s, "bat"), level(s, "bowl")
     m = p.bat.get("middle") or p.bat[phases[0]]
@@ -322,3 +323,57 @@ def ceiling_words(rec: dict, age: int) -> str:
     word = lambda x: next(w for top, w in STEPS if x < top)
     a, b = word(mid - wide / 2), word(mid + wide / 2)
     return a[0].upper() + a[1:] + ("" if a == b else f" to {b}")
+
+
+# ------------------------------------------------------------------------------------------------ what teams see of him
+
+TYPICAL = 54.0               # where an ordinary created player ends up (assumed: the targets above)
+HINT = 0.35                  # how much of the gap between an ordinary player of his age and him the coaches see at once
+FADE = 0.65                  # what a year does to what was seen of a player who still changes
+
+
+def typical_level(age: int) -> float:
+    """An ordinary player's level at an age, who started where everybody starts."""
+    left = 1.0
+    for a in range(16, max(16, age)):
+        left *= 1 - PACE.get(a, 0.0)
+    return TYPICAL - (TYPICAL - START) * left
+
+
+def seen(rec: dict, age: int, obs: dict | None, real: Player) -> Player:
+    """The player as teams believe him to be: an ordinary man of his age moved HINT of the way to what he is, then
+    towards his record by its weight (the same empirical Bayes as engine/belief.py). real: as good as he is."""
+    import copy
+
+    from . import belief
+    from .data import ratings, scale_indexes
+    from .periods import _noise
+    ty = typical_level(age)
+    guess = {k: (ty + rec["shape"].get(k, 0) - (0 if side in TYPES[rec["type"]]["main"] else 13)) * (1 - HINT) + HINT * rec["skills"][k]
+             for side, keys in (("bat", BAT), ("bowl", BOWL)) for k in keys}
+    first = engine_player({**rec, "skills": {**guess, "fitness": 50.0}}, age=age)
+    tau2, rat = ratings("t20")["meta"]["tau2"], {}
+    for side in ("bat", "bowl"):
+        if side == "bowl" and not real.rated_bowl:
+            continue
+        prior, truth, acc = belief.level(first, side), belief.level(real, side), (obs or {}).get(side)
+        d = {}
+        for j, m in enumerate(METRICS):
+            b, e = prior[m], acc[2 + 2 * j] if acc else 0.0
+            if e > 0:
+                t2 = tau2[m][side] * 1.6         # a youngster is less like the ordinary man than a rated player is
+                b += t2 / (t2 + _noise(m, acc, j, prior[m])) * (acc[1 + 2 * j] / e - prior[m])
+            d[m] = max(b, .05) / truth[m] if truth[m] else 1.0
+        d["balls"] = acc[0] if acc else 0
+        rat[side] = d
+    p = copy.copy(real)
+    p.ref = dict(p.ref)
+    scale_indexes(p, rat)
+    for side, r in rat.items():
+        p.ref[side] = {**(p.ref.get(side) or {}), "seen_balls": r["balls"]}
+    return p
+
+
+def fade(obs: dict | None) -> dict:
+    """A year on: what was seen of him counts less."""
+    return {side: [round(x * FADE, 3) for x in row] for side, row in (obs or {}).items()}

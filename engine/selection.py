@@ -267,10 +267,11 @@ def choose(squad: list[Player], fmt: str, base: dict, rng: random.Random | None 
         return None
     if len(squad) <= XI:
         return list(squad)
+    whole, squad = squad, [p.seen_as or p for p in squad]
     noise = None
     if rng is not None:
         noise = [{k: rng.gauss(0.0, sd) for k, sd in posterior_sd(p, fmt).items()} for p in squad]
     rows = features(squad, fmt, base, venue_spin(fmt, venue), runs_factor, {p.id: p.caps for p in squad}, noise,
                     m["balls_by_slot"])
     S = Rules(squad, fmt, max_overseas).best_balanced(utilities(rows, weights(m)), bowler_mask(squad, fmt), m["composition"])
-    return [squad[i] for i in S] if len(S) == XI else None
+    return [whole[i] for i in S] if len(S) == XI else None

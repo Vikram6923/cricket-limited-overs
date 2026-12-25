@@ -137,6 +137,7 @@ async function poll() {
     if (ev) b3Show(CAP.b3, ev);
   }
   if (st.status === 'done' && CAP.b3 && CAP.b3.st === 'show') { POLL_T = setTimeout(poll, 300); return; }
+  if (st.player_career && (st.status === 'done' || st.status === 'stopped')) { PRE.on = false; livePill(false, st); await pcDone(st); return; }
   if (st.status === 'done' && st.captain && BAT3D.isFull() && document.body.dataset.view === 'v-captain') {
     if (typeof seenFlush === 'function') await seenFlush(null);
     $('go-btn').disabled = false;

@@ -1,0 +1,143 @@
+"""A career as one player (engine/player_career.py): a season stopped after every match and loaded again is the season
+played in one go, he is picked on what he is believed to be, a good man climbs and a poor one does not, the world's
+books stay in order, and the web routes play, simulate and keep his matches.
+
+    python tests/test_player_career.py"""
+from __future__ import annotations
+
+import json
+import sys
+import tempfile
+import time
+from concurrent.futures import ProcessPoolExecutor
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from engine import growth  # noqa: E402
+from engine import player_career as PC  # noqa: E402
+
+
+def make(kind="fast", seed=5, **kw):
+    age, at = kw.pop("age", 16), kw.pop("at_state", False)
+    return PC.PlayerCareer(growth.create("Arjun Test", kind, seed=seed, **kw), "Kerala", seed=seed, age=age, at_state=at)
+
+
+def again(c):
+    return PC.PlayerCareer.from_json(json.loads(json.dumps(c.to_json())))
+
+
+def resume() -> str:
+    """Stopped and loaded after every match = played in one go; a card kept without its career is counted once."""
+    a = make()
+    a.answer()
+    a.play({}, matches=None)
+    b, cards, n, over = make(), {}, 0, False
+    b.answer()
+    while not over:
+        b, cards = again(b), {int(k): v for k, v in json.loads(json.dumps(cards)).items()}
+        if n == 2:                             # the program stopped after the card was written, before the career was
+            before = again(b)
+            b.play(cards)
+            b = before
+            n += 1
+            continue
+        over = b.play(cards)
+        n += 1
+    assert a.log == b.log and len(a.log) >= 7, (len(a.log), len(b.log))
+    assert a.totals == b.totals and a.key() == b.key() == "trials"
+    t = a.totals["district"]
+    assert t["m"] == len(a.log) and t["won"] == sum(r["won"] for r in a.log), t
+    days = [r["no"] for r in a.log]
+    assert max(y - x for x, y in zip(days, days[1:])) <= 12, days      # his matches are spread over the league
+    return f"resume: {n} stops, the same {len(a.log)} matches"
+
+
+def seasons(task) -> tuple:
+    """Two seasons from the state squad of a man of this level."""
+    lvl, seed = task
+    c = make("middle", seed, start=lvl, ceiling=95 if lvl > 60 else 30, age=20, at_state=True)
+    benched = 0
+    while c.world.year < 2027:
+        t = c.todo()
+        assert t["kind"] in ("train", "info", "comp"), t
+        if t["kind"] != "comp":
+            c.answer({"effort": "normal"})
+            continue
+        c.play({}, matches=None)
+        benched += sum(h["of"] - h["m"] for h in c.history[-1:])
+        c = again(c)
+        json.dumps(c.view())
+    w = c.world
+    for s in list(w.squads) :                  # nobody is in two states, and he is still in the world
+        assert len(w.squads[s]) >= 11, (s, len(w.squads[s]))
+    where = [s for s in w.squads if PC.ME in w.squads[s]]
+    assert len(where) <= 1 and w.players[PC.ME]["retired"] is None
+    assert len(w.history) == 2 and len(c.ipl.history) == 2
+    in_ipl = [t for t in c.ipl.franchises if PC.ME in c.ipl.squads[t]]
+    assert len(in_ipl) <= 1
+    return lvl, seed, len(where), len(in_ipl), benched, sum(c.totals.get(k, {}).get("m", 0) for k in ("state", "ipl")), "ipl" in c.flags
+
+
+def web() -> str:
+    import web_ui
+    web_ui.LOCAL.root = Path(tempfile.mkdtemp())
+    c = web_ui.app.test_client()
+    post = lambda u, b: (lambda r: (r.status_code, r.get_json()))(c.post(u, json=b))
+    assert post("/api/pc/new", {"name": "", "type": "opener", "state": "Kerala"})[0] == 400
+    assert post("/api/pc/new", {"name": "Arjun Test", "type": "opener", "state": "Nowhere"})[0] == 400
+    code, d = post("/api/pc/new", {"name": "Arjun Test", "type": "opener", "state": "Kerala", "seed": "7", "points": {"power": 5}, "skip": True})
+    assert code == 200 and d["state"]["age"] == 16, d           # no skipping before a career has got there
+    pid = d["id"]
+    assert post("/api/pc/play", {"id": pid, "how": "sim"})[0] == 400          # training comes first
+    assert post("/api/pc/answer", {"id": pid, "focus": "nonsense"})[0] == 400
+    code, d = post("/api/pc/answer", {"id": pid, "focus": "power", "effort": "hard"})
+    assert code == 200 and d["state"]["todo"]["next"]["opp"], d
+    asked, t0 = {}, time.time()
+    for how in ("play", "sim", "rest"):
+        assert post("/api/pc/play", {"id": pid, "how": how})[0] == 200
+        asked[how] = 0
+        while True:
+            s = c.get("/api/status").get_json()
+            if s["status"] != "running":
+                break
+            assert time.time() - t0 < 90, "too long"
+            q = (s.get("captain") or {}).get("pending")
+            if q:
+                asked[how] += 1
+                assert q["kind"] == "ball" and q["you"]["id"] == PC.ME
+                post("/api/decide", {"id": q["id"], "choice": None})
+            else:
+                time.sleep(0.01)
+        assert s["status"] == "done" and s["player_career"] == pid, s
+        d = c.get("/api/pc?id=" + pid).get_json()["state"]
+        if how == "play":
+            assert len(d["log"]) == 1 and d["todo"]["step"] == "district"
+    assert asked["play"] and not asked["sim"] and not asked["rest"], asked
+    assert d["todo"]["step"] == "trials" and len(d["log"]) >= 7
+    r = c.get(f"/api/pc/card?id={pid}&comp=district&no={d['log'][0]['no']}").get_json()
+    assert "Arjun Test" in json.dumps(r["card"]["xi"])
+    assert [x["id"] for x in c.get("/api/pc").get_json()["careers"]] == [pid]
+    assert not c.get("/api/careers").get_json()                  # the league careers do not list it
+    assert c.get("/api/pc?id=../x").status_code == 404
+    assert post("/api/pc/delete", {"id": pid})[1]["careers"] == []
+    return f"web: {asked['play']} balls asked in the match he played"
+
+
+def main() -> None:
+    with ProcessPoolExecutor(5) as ex:
+        jobs = [ex.submit(resume), ex.submit(web)]
+        got = [ex.submit(seasons, t) for t in ((74, 1), (74, 2), (30, 3))]
+        for j in jobs:
+            print(j.result())
+        rows = [g.result() for g in got]
+    for r in rows:
+        print("level %d (seed %d): state squad %d, IPL squad %d, left out %d times, %d matches of state and IPL, bought %s" % r)
+    assert all(r[2] and r[6] and r[5] >= 14 for r in rows if r[0] == 74), rows        # a good man plays, and is bought
+    assert not any(r[6] for r in rows if r[0] == 30), rows                            # a poor one is not
+    assert all(r[4] >= 3 or not r[2] for r in rows if r[0] == 30), rows               # nor does he keep his place
+    print("All checks passed.")
+
+
+if __name__ == "__main__":
+    main()

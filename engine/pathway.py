@@ -1,0 +1,110 @@
+"""The cricket below the state side, and the national sides, for a career as one player (engine/player_career.py).
+
+There is no data on district or age-group cricket, so these sides are made up: each man is a created player
+(engine/growth.py) with a level drawn around the standard of the cricket, named from the real players of his state
+or nation. The standards are ASSUMED: an ordinary district man about 27 of 100, an Under-19 state side about 37, an
+Under-19 national side about 50 (a middle state player is 50, by measurement).
+
+The district clubs are kept from year to year (their men grow, leave and are replaced), so that a club mate of 16 is
+still there at 20. Under-19 sides are made for each season."""
+from __future__ import annotations
+
+import json
+import random
+from functools import lru_cache
+
+from . import growth
+from .data import DATA, Player, ratings
+
+CLUBS = ("North", "South", "East", "West", "Central", "City", "Riverside", "Hill")
+# a side of 13: enough of every kind for any XI
+SIDE = ("opener", "opener", "middle", "middle", "finisher", "keeper", "bat_ar", "bowl_ar", "fast", "swing", "off", "leg",
+        "left_arm")
+MORE = ("middle", "fast")                       # a squad of 15
+DISTRICT, U19_STATE, U19_NATION = (27, 6.5), (37, 6.0), (50, 5.5)      # level: mean and spread
+U19_NATIONS = {"India": 2, "Australia": 1, "England": 0, "Pakistan": 0, "South Africa": -1, "Bangladesh": -2,
+               "New Zealand": -3, "Sri Lanka": -3, "West Indies": -3, "Afghanistan": -3}
+T20_SIDES = ("Australia", "England", "South Africa", "Pakistan", "New Zealand", "West Indies", "Afghanistan")
+
+
+@lru_cache(maxsize=1)
+def t20_squads() -> dict:
+    """nation -> the ids of its real T20 squad of 2024 (the ready-made teams): India's opponents. They do not age."""
+    out = {}
+    for t in json.loads((DATA / "teams_default.json").read_text(encoding="utf-8")):
+        if t["name"].endswith(" T20 2024"):
+            out[t["name"][:-9]] = [p["id"] for p in t["players"]]
+    return out
+
+
+@lru_cache(maxsize=None)
+def nation_names(nation: str) -> tuple:
+    return tuple(sorted(r["name"] for r in ratings("t20")["players"].values()
+                        if r.get("team") == nation and " " in r["name"]))
+
+
+def name(rng: random.Random, pool, taken: set) -> str:
+    """A first name of one man of the pool and the last name of another, not a name already in use."""
+    n = ""
+    for _ in range(50):
+        n = f"{rng.choice(pool).split(' ')[0]} {rng.choice(pool).split(' ')[-1]}"
+        if n not in taken:
+            break
+    taken.add(n)
+    return n
+
+
+def man(rng: random.Random, kind: str, pool, taken: set, level: float, age: int, year: int, pid: str,
+        nation: str = "India", ceiling: float | None = None) -> dict:
+    """A made-up player: his created record, with his id and year of birth."""
+    rec = growth.create(name(rng, pool, taken), kind, "left" if rng.random() < .28 else "right",
+                        "left" if rng.random() < .22 else "right", start=max(12.0, level),
+                        ceiling=ceiling if ceiling is not None else level + 1, nation=nation, face=rng.randrange(10 ** 6),
+                        bowl_kind=rng.choice(growth.PACE_KINDS + growth.SPIN[:2]))
+    return {**rec, "id": pid, "born": year - age}
+
+
+def side(rng: random.Random, pool, standard: tuple, year: int, pid: str, ages: tuple = (16, 19), n: int = 13,
+         nation: str = "India", taken: set | None = None) -> list[dict]:
+    kinds = (SIDE + MORE)[:n]
+    taken = taken if taken is not None else set()
+    return [man(rng, k, pool, taken, min(rng.gauss(*standard), standard[0] + 14), rng.randint(*ages), year, f"{pid}{i:02d}",
+                nation) for i, k in enumerate(kinds)]
+
+
+def players(recs: list[dict], year: int) -> list[Player]:
+    return [growth.engine_player(r, age=year - r["born"], pid=r["id"], look=r.get("look")) for r in recs]
+
+
+# ------------------------------------------------------------------------------------------------ district cricket
+
+LEAVE_AT, TOO_GOOD = 33, 46                     # a district man stops at this age, or leaves for the state side
+
+
+def district(rng: random.Random, pool, year: int) -> dict:
+    """The clubs as a career finds them: club -> its men."""
+    out, taken = {}, set()
+    for c, club in enumerate(CLUBS):
+        out[f"{club} District"] = [
+            man(rng, k, pool, taken, min(rng.gauss(*DISTRICT), TOO_GOOD - 2), rng.randint(17, 30), year, f"d{c}-{year}-{i:02d}")
+            for i, k in enumerate(SIDE)]
+    return out
+
+
+def district_year(clubs: dict, rng: random.Random, pool, year: int, keep: tuple = ()) -> list[dict]:
+    """A year passes in the district: the men grow, the old and the best leave, boys of 16 and 17 come in. keep:
+    ids that stay whatever happens. Returns the men who left for better cricket."""
+    gone, taken = [], {m["name"] for ms in clubs.values() for m in ms}
+    for c, (club, men) in enumerate(clubs.items()):
+        for i, m in enumerate(men):
+            age = year - m["born"]
+            growth.grow(m, age - 1, 1.0)
+            lvl = growth.overall(m)
+            if m["id"] in keep or (age < LEAVE_AT and lvl < TOO_GOOD and rng.random() > .06):
+                continue
+            if lvl >= TOO_GOOD:
+                gone.append(m)
+            start = rng.gauss(growth.START - 1, 4)
+            men[i] = man(rng, m["type"], pool, taken, start, rng.randint(16, 17), year, f"d{c}-{year}-{i:02d}",
+                         ceiling=max(start + 1, rng.gauss(36, 8)))
+    return gone

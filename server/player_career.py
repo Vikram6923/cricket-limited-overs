@@ -1,0 +1,246 @@
+"""A career as one player (engine/player_career.py): its routes and its job. Kept in results/careers/<id>/player.json,
+beside the league careers (which are career.json); the matches of the competition being played are one small file
+each in cards/, written as each match ends, so that nothing played is ever lost."""
+from __future__ import annotations
+
+import gzip
+
+from flask import make_response
+
+from .runs import *  # noqa: F401,F403
+from .careers import SEASON_ON
+from engine import player_career as PC
+
+
+class CareerMan(PC.Man, WaitingController):
+    """The person playing as him: picked on merit, or because the career owes him a match."""
+
+
+def _pc_dir(pid: str | None, v: Visitor | None = None) -> Path:
+    return _career_path(pid, v).parent
+
+
+def load_player(pid: str | None, v: Visitor | None = None) -> PC.PlayerCareer:
+    p = _pc_dir(pid, v) / "player.json"
+    if not p.exists():
+        raise FileNotFoundError(pid)
+    return PC.PlayerCareer.from_json(json.loads(p.read_text(encoding="utf-8")))
+
+
+def save_player(pid: str, c: PC.PlayerCareer, v: Visitor | None = None) -> None:
+    d = _pc_dir(pid, v)
+    d.mkdir(parents=True, exist_ok=True)
+    head = {"name": c.name, "age": c.age, "season": c.world.season_label, "state": c.state, "team": c.team(), "over": bool(c.over),
+            "level": round(growth.overall(c.me)), "type": growth.TYPES[c.me["type"]]["label"], "reached_state": "state_squad" in c.flags}
+    for name, data in (("player", c.to_json()), ("head", head)):
+        tmp = d / f"{name}.tmp"
+        tmp.write_text(json.dumps(data), encoding="utf-8")
+        _retry(lambda: tmp.replace(d / f"{name}.json"))
+
+
+def players_list(v: Visitor | None = None) -> list[dict]:
+    root = (v or V()).careers
+    out = []
+    for h in root.glob("*/head.json") if root.exists() else ():
+        out.append({"id": h.parent.name, **json.loads(h.read_text(encoding="utf-8")), "updated": h.stat().st_mtime})
+    return sorted(out, key=lambda r: -r["updated"])
+
+
+def _cards_dir(pid: str, c: PC.PlayerCareer, v: Visitor | None = None) -> Path:
+    return _pc_dir(pid, v) / "cards" / f"{c.year}-{c.event['comp']}"
+
+
+def load_cards(d: Path) -> dict:
+    out = {}
+    for f in sorted(d.glob("*.json.gz")) if d.exists() else ():
+        try:
+            out[int(f.name[:4])] = json.loads(gzip.decompress(f.read_bytes()))
+        except (OSError, EOFError, ValueError):      # half written when the program was stopped: played again
+            f.unlink()
+    return out
+
+
+def _keep(folder: Path, card: dict) -> None:
+    folder.mkdir(parents=True, exist_ok=True)
+    f = folder / f"{card['match_no']:04d}.json.gz"
+    tmp = f.with_suffix(".tmp")
+    tmp.write_bytes(gzip.compress(json.dumps(card, ensure_ascii=False).encode("utf-8"), 5))
+    tmp.replace(f)
+
+
+def _to_first(pid: str, c: PC.PlayerCareer, v: Visitor | None = None) -> None:
+    """A competition of his has just begun: plays what comes before his first match, so that it can be shown."""
+    t = c.todo()
+    if t["kind"] == "comp" and t["team"] and not c.event["next"]:
+        folder = _cards_dir(pid, c, v)
+        c.play(load_cards(folder), None, lambda card: _keep(folder, card), 0)
+
+
+def _pc_run(job: Job, pid: str, v: Visitor, matches: int | None) -> None:
+    """Plays the open competition on: his next match, or the rest of it."""
+    usage.run_started(job, {"mode": "player", "fmt": "t20"}, v)
+    try:
+        c = load_player(pid, v)
+        folder, man = _cards_dir(pid, c, v), job.controller
+        team = c.event["team"]
+        for old in folder.parent.glob("*") if folder.parent.exists() else ():
+            if old != folder:                  # an earlier competition's matches: over and counted
+                shutil.rmtree(old, ignore_errors=True)
+        cards = load_cards(folder)
+
+        def on_match(card):
+            _keep(folder, card)
+            job.done = len(cards)
+            if team in card["teams"]:
+                job.captained += job.called
+                job.called = False
+                save_player(pid, c, v)
+            if job.cancel:
+                raise Stopped()
+        c.play(cards, man, on_match, matches)
+        _to_first(pid, c, v)                   # the next competition may begin at once
+        save_player(pid, c, v)
+        job.status = "done"
+    except (Stopped, Cancelled):
+        job.status = "stopped"
+    except Exception as e:  # noqa: BLE001 - shown to the user
+        job.status, job.error, job.detail = "error", friendly_error(e), traceback.format_exc()
+    finally:
+        job.finished = time.time()
+        usage.run_finished(job)
+
+
+def _pc_reply(pid: str, c: PC.PlayerCareer, **more):
+    return jsonify(id=pid, state=c.view(), careers=players_list(), **more)
+
+
+def _pc_get(pid):
+    try:
+        return load_player(pid)
+    except FileNotFoundError:
+        abort(make_response(jsonify(error="Unknown career."), 404))
+
+
+@app.get("/api/pc")
+def api_pc():
+    pid = request.args.get("id")
+    if pid:
+        return _pc_reply(pid, _pc_get(pid))
+    from engine.state_career import start_seasons
+    from engine import domestic as D
+    s = D.season("sma", max(start_seasons()))
+    got = players_list()
+    return jsonify(careers=got, states=sorted(t["name"] for t in s["teams"]), skip=any(h["reached_state"] for h in got),
+                   paces=[{"id": "fast", "label": "Quick: he improves faster"}, {"id": "normal", "label": "Normal: about one in three reach the IPL"},
+                          {"id": "slow", "label": "Hard: he improves slowly"}])
+
+
+@app.post("/api/pc/new")
+def api_pc_new():
+    v, d = V(), request.get_json(force=True) or {}
+    if v.busy():
+        return jsonify(error="A simulation is running."), 409
+    if (cap := _limit("careers")) and len(careers_list()) + len(players_list()) >= cap:
+        return jsonify(error=f"You can keep up to {cap} careers here: delete one first."), 400
+    try:
+        seed = replay_code(d)
+        seed = random.randrange(1 << 30) if seed is None else seed
+        later = bool(d.get("skip")) and any(h["reached_state"] for h in players_list())
+        rec = created_record(d, seed, **({"start": 42} if later else {}))
+        c = PC.PlayerCareer(rec, str(d.get("state") or ""), seed=seed, pace=d.get("pace") or "normal", age=19 if later else PC.START_AGE,
+                            at_state=later)
+        c.rec["look"] = look_of(d)
+    except (ValueError, TypeError) as e:
+        return jsonify(error=str(e) or "Could not start the career."), 400
+    c.todo()
+    pid = _safe(f"player-{time.strftime('%Y%m%d-%H%M%S')}-{secrets.token_hex(2)}")
+    save_player(pid, c)
+    return _pc_reply(pid, c)
+
+
+@app.post("/api/pc/answer")
+def api_pc_answer():
+    """What he does in a step without matches: training {focus, effort}, or reading on."""
+    d = request.get_json(force=True) or {}
+    with LOCK:
+        if career_running(d.get("id")):
+            return jsonify(error=SEASON_ON), 409
+        c = _pc_get(d.get("id"))
+        try:
+            did = c.answer(d)
+        except ValueError as e:
+            return jsonify(error=str(e)), 400
+        _to_first(d["id"], c)
+        save_player(d["id"], c)
+    return _pc_reply(d["id"], c, did=did)
+
+
+@app.post("/api/pc/play")
+def api_pc_play():
+    """Plays on. how: "play" (his next match, his balls asked), "sim" (his next match) or "rest" (the competition)."""
+    v, d = V(), request.get_json(force=True) or {}
+    with LOCK:
+        if v.busy():
+            return jsonify(error="A simulation is already running."), 409
+        if err := _capacity_error():
+            return jsonify(error=err), 503
+        c = _pc_get(d.get("id"))
+        t = c.todo()
+        if t["kind"] != "comp":
+            return jsonify(error="There is no match to play now."), 400
+        how = d.get("how")
+        ev = c.event
+        job = v.job = Job(f"{ev['label']}" + (f" - {c.name}, {ev['team']}" if ev["team"] else ""), ev["total"])
+        job.fmt, job.done, job.career = "t20", ev["played"], _safe(d["id"])
+        job.player_career = _safe(d["id"])
+        if how == "play" and ev["team"]:
+            job.controller = CareerMan(ev["team"], PC.ME, {"ball"})
+            job.controller.name, job.controller.ready_balls = c.name, True
+        matches = 1 if ev["team"] and how in ("play", "sim") else None
+        threading.Thread(target=_pc_run, args=(job, job.career, v, matches), daemon=True).start()
+    return jsonify(ok=True)
+
+
+@app.get("/api/pc/card")
+def api_pc_card():
+    """The full scorecard of a match of the competition being played (or of the last one)."""
+    pid = request.args.get("id")
+    _pc_get(pid)
+    want, no = str(request.args.get("comp") or ""), int(request.args.get("no") or 0)
+    for d in (_pc_dir(pid) / "cards").glob(f"*-{_safe(want)}"):
+        f = d / f"{no:04d}.json.gz"
+        if f.exists():
+            return jsonify(card=json.loads(gzip.decompress(f.read_bytes())))
+    return jsonify(error="That scorecard is not kept any more."), 404
+
+
+@app.post("/api/pc/look")
+def api_pc_look():
+    d = request.get_json(force=True) or {}
+    with LOCK:
+        if career_running(d.get("id")):
+            return jsonify(error=SEASON_ON), 409
+        c = _pc_get(d.get("id"))
+        try:
+            c.rec["look"] = look_of(d)
+            if d.get("face"):
+                c.me["face"] = f"{max(1, min(10 ** 9, int(d['face'])))}@India"
+        except (ValueError, TypeError) as e:
+            return jsonify(error=str(e)), 400
+        save_player(d["id"], c)
+    return _pc_reply(d["id"], c)
+
+
+@app.post("/api/pc/delete")
+def api_pc_delete():
+    pid = (request.get_json(force=True) or {}).get("id")
+    with LOCK:
+        if career_running(pid):
+            return jsonify(error=SEASON_ON), 409
+        d = _pc_dir(pid)
+        if (d / "player.json").exists():
+            shutil.rmtree(d)
+    return jsonify(careers=players_list())
+
+
+__all__ = [n for n in dir() if not n.startswith("__")]

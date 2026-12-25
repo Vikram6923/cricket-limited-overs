@@ -33,6 +33,7 @@ from server.draft import *  # noqa: F401,F403
 from server.auction import *  # noqa: F401,F403
 from server.rooms import *  # noqa: F401,F403
 from server.careers import *  # noqa: F401,F403
+from server.player_career import *  # noqa: F401,F403
 from server.saved import *  # noqa: F401,F403
 from server import usage
 

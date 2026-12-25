@@ -157,6 +157,17 @@ on a phone too. Modes:
   *Play as* for any side in a match, series, tournament or league season. A skill of 0 to 100 is the engine's own
   rating written another way (50: the middle state player, about 70: the middle IPL player, 88 and up: the best in the
   world), so a made player plays like the real one with the same numbers (`engine/growth.py`, `tests/test_growth.py`).
+- **A career as one player (Careers > Start a player's career):** make a 16-year-old and be only him, from a district
+  league to the state side, the IPL and India. A year is training, the district league, the state trials (and the
+  Under-19 cup), the Mushtaq Ali Trophy, the IPL auction, India's winter, and the IPL, with the same players, squads,
+  auctions and results as a state career with the IPL alongside. You bat and bowl his balls, or simulate a match or the
+  rest of a competition; you can stop after any match. He is picked by the same selection model as everybody, on what
+  teams *believe* of him: an ordinary man of his age at first, then what his record says, with his last matches and
+  his captain's trust adding a little. The selection card shows his place among the men of his kind, who is just
+  ahead and what would help most. Doing what the captain asks earns trust, whatever comes of it. How he grows, how good
+  the made-up district and Under-19 sides are, and how many careers reach each level are assumptions
+  (`engine/growth.py`, `engine/pathway.py`, `engine/player_career.py`; `scripts/career_targets.py` measures the last).
+  The plan is in [`docs/player_career_plan.md`](docs/player_career_plan.md).
 - **Captain a team (every mode except Team Builder):** pick one side and make its calls in its matches while the computer
   plays everything else: the toss, the XI in batting order with the keeper (and the 5 Impact substitutes), the
   bowler for every over, the next batter at every wicket, and when to use the Impact Player. Each screen shows a
@@ -928,6 +939,9 @@ engine/            match engine (library)
   career.py        career mode: a league over many seasons (ageing, retirements, newcomers, auctions)
   belief.py        what teams believe a player is worth before a season (his record up to then), apart from his rating
   state_career.py  state career: a Mushtaq Ali Trophy state over many seasons (Elite, Plate, no auction)
+  growth.py        made players: skills, ratings from skills, growth with age, what teams believe of them
+  player_career.py a career as one player inside a state career: the year, selection, trust, auction, India
+  pathway.py       made-up district and Under-19 sides
   ipl_link.py      the IPL played by the computer alongside a state career, sharing its players
   first_class.py   County Championship, Sheffield and Plunket Shield seasons: bonus points, divisions, the final
   render.py        text scorecard and match report

@@ -44,6 +44,7 @@ SQUAD_MIN, SQUAD_MAX = 16, 22    # real presets: 13-23 players who played a seas
 NEWCOMERS = 3                     # made-up newcomers per state a season (real: 3.3-4.5 debutants per state)
 MOVES = 12                        # made-up seasons: players who change state (real: 12-19 a season)
 PROSPECT = 23                     # this age or younger: never dropped
+ME = "me"                         # the player of a career as one player (engine/player_career.py)
 DEBUT_FROM = 2019                 # made-up newcomers copy debutants from seasons Cricsheet covers fully
 MOVE_AGES = (24, 33)
 PLATE_NOTICE = 0.6                # IPL scouts: a Plate player's MVP points count this much
@@ -251,6 +252,8 @@ class StateCareer(Career):
             if self.players[pid]["retired"] is not None:
                 continue
             a = self.age(pid)
+            if pid == ME:                      # he says himself when he stops
+                continue
             if a >= OLDEST or self._rng("retire", self.year, pid).random() < hz.get(str(a), 0.0):
                 gone.append((pid, self._team_of(pid), a))
                 self._leave(pid, "retired")
@@ -360,7 +363,7 @@ class StateCareer(Career):
             out.append(f"New in {self.user}: {', '.join(mine)}.")
         moved = []
         cands = [pid for st in self.franchises for pid in self.squads[st]
-                 if MOVE_AGES[0] <= self.age(pid) <= MOVE_AGES[1] and not self.capped(pid)]
+                 if MOVE_AGES[0] <= self.age(pid) <= MOVE_AGES[1] and not self.capped(pid) and pid != ME]
         rng.shuffle(cands)
         for pid in cands:
             if len(moved) >= MOVES:
@@ -383,7 +386,7 @@ class StateCareer(Career):
             extra = len(self.squads[st]) - SQUAD_MAX
             if extra <= 0:
                 continue
-            cands = [pid for pid in self.squads[st] if self.age(pid) > PROSPECT and pid not in held]
+            cands = [pid for pid in self.squads[st] if self.age(pid) > PROSPECT and pid not in held and pid != ME]
             val = {pid: sum(value_parts(self.seen_player(pid), FMT, base)) for pid in cands}
             for pid in sorted(cands, key=lambda q: val[q])[:extra]:
                 self._leave(pid, "dropped")
@@ -401,6 +404,15 @@ class StateCareer(Career):
         c = self.ipl
         if c is None or self.phase != "advance" or not self.history or "ipl" in self.history[-1]:
             return None
+        news = self.ipl_auction()
+        res = play_tournament(c.specs(), **c.play_args(), on_match=on_match, rain=rain)
+        return self.record_ipl(res, news, run)
+
+    def ipl_auction(self, register: tuple = (), watch: str | None = None) -> list[str]:
+        """The IPL's year passes and its auction is held (nothing before the first season: its squads are the real
+        ones). register: players who put their names in themselves; watch: whose lot to keep (LinkedIpl.watched).
+        Returns the news."""
+        c = self.ipl
         state_of = {pid: st for st in self.franchises for pid in self.squads[st]}
 
         def who(pid):
@@ -409,7 +421,9 @@ class StateCareer(Career):
         if c.phase == "advance":
             before = c.contracted()
             got = c.advance(self._noticed())
-            c.auto_auction()
+            here = set(c.active())
+            c.free.update({pid: 0 for pid in register if pid not in here})
+            c.auto_auction(watch)
             after = c.contracted()
             noticed = got["noticed"]
             if got["joined"]:
@@ -429,7 +443,15 @@ class StateCareer(Career):
             if rest:
                 news.append(f"{'Other big' if mine else 'Biggest'} uncapped buys at the IPL {kind}: "
                             + "; ".join(f"{who(p)} to {t}, {_money(v)}" for p, t, v in rest) + ".")
-        res = play_tournament(c.specs(), **c.play_args(), on_match=on_match, rain=rain)
+        return news
+
+    def record_ipl(self, res: dict, news: list, run: str | None = None) -> dict:
+        """The played IPL season into the history."""
+        c, me, news = self.ipl, self.user, list(news)
+        state_of = {pid: st for st in self.franchises for pid in self.squads[st]}
+
+        def who(pid):
+            return f"{self.players[pid]['name']} ({state_of[pid]})" if pid in state_of else self.players[pid]["name"]
         c.local = frozenset(state_of)
         hc = c.record(res, run=run)
         ids = {r["name"]: r["id"] for r in res["batting"] + res["bowling"]}

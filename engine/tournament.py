@@ -147,6 +147,8 @@ class _Runner:
         self.control = control or {}  # team name -> engine.control.Controller (a person captains that side)
         self.skill = skill or {}      # team name -> "expert" | "average" | "easy" (computer captains, engine/judge.py)
         self.on_match = None          # optional callback(card) after every match (progress / cancel)
+        self.played: dict | None = None    # match number -> its card, of a run being resumed (a career as one player)
+        self.before = None            # optional callback(what is about to be played), which may stop the run there
 
     # what a format decides for itself (engine/test_tournament.py has the Test versions)
     def table(self, cards: list[dict], names: list[str], win_points: int) -> list[dict]:
@@ -173,10 +175,36 @@ class _Runner:
         """League matches [(home, away, stage)], in order. With nobody captaining and set_jobs(n > 1) they are
         played on worker processes: the same matches (each has its own seed and its venue by its number), the
         cards collected in order."""
+        if self.played is not None:
+            self._resume_league(fixtures)
+            return
         if JOBS <= 1 or self.control or len(fixtures) < MIN_PARALLEL:
             for a, b, stage in fixtures:
                 self.play(a, b, stage)
             return
+        self._pool_league(fixtures)
+
+    def _resume_league(self, fixtures: list[tuple]) -> None:
+        """A league stage some of whose matches are played: those are taken as they are. The others in order; the
+        ones between two matches of a controlled side go to the worker processes together."""
+        todo = []
+
+        def flush():
+            if JOBS > 1 and len(todo) >= MIN_PARALLEL:
+                self._pool_league(todo)
+            else:
+                for f in todo:
+                    self.play(*f)
+            todo.clear()
+        for f in fixtures:
+            if len(self.cards) + len(todo) + 1 in self.played or {f[0]["name"], f[1]["name"]} & set(self.control):
+                flush()
+                self.play(*f)
+            else:
+                todo.append(f)
+        flush()
+
+    def _pool_league(self, fixtures: list[tuple]) -> None:
         n0, tasks = len(self.cards), []
         for i, (a, b, stage) in enumerate(fixtures):
             venue = self.home[a["name"]] if a["name"] in self.home else                 self.venues[(n0 + i) % len(self.venues)] if self.venues else None
@@ -199,7 +227,12 @@ class _Runner:
 
     def play(self, a: dict, b: dict, stage: str, knockout: bool = False, higher: str | None = None) -> dict:
         no = len(self.cards) + 1
+        if self.played and no in self.played:
+            self.cards.append(self.played[no])
+            return self.played[no]
         venue = self.venue_for(a["name"], knockout)
+        if self.before:
+            self.before({"teams": [a["name"], b["name"]], "stage": stage, "match_no": no, "knockout": knockout, "venue": venue})
         for ctl in self.control.values():
             ctl.context = {"stage": stage, "match_no": no, "knockout": knockout, "venue": venue}
         card = simulate_match(a, b, fmt=self.fmt, comp=self.comp, year=self.year, venue=venue,
@@ -495,7 +528,7 @@ def _summary_card(c: dict) -> dict:
 def play_series(team_a: dict, team_b: dict, n: int = 3, fmt: str = "t20", comp: str | None = None,
                 year: int = 2025, venues: list | None = None, seed: int | None = None, on_match=None,
                 rain: bool = False, control: dict | None = None, skill: dict | None = None,
-                best_of: bool = False) -> dict:
+                best_of: bool = False, played: dict | None = None, before=None) -> dict:
     """Bilateral series of n matches. All n are played, unless best_of: then it stops as soon as one side can no
     longer be caught (2-0 in a best of 3). control, skill: as in play_tournament. A Test series is played by
     engine/test_series.py (its host, grounds and weather; a person can captain a side, engine/test_control.py)."""
@@ -505,7 +538,7 @@ def play_series(team_a: dict, team_b: dict, n: int = 3, fmt: str = "t20", comp: 
                                 skill=skill, best_of=best_of)
     a, b = team_spec(fmt, team_a), team_spec(fmt, team_b)
     run = _Runner(fmt, comp, year, seed, venues, None, None, rain, control, skill)
-    run.on_match = on_match
+    run.on_match, run.played, run.before = on_match, played, before
     for i in range(n):
         run.play(a, b, f"Match {i + 1}")
         w = _wins(run.cards)
@@ -607,7 +640,24 @@ def _round_robin(run: "_Runner", by_name: dict, labels: list[str], group_lists: 
             for (i, x), (j, y) in itertools.combinations(enumerate(names), 2):
                 home, away = (x, y) if ((i + j) % 2 == 1) == (rnd % 2 == 0) else (y, x)
                 fixtures.append((by_name[home], by_name[away], stage_of(label)))
-    run.play_league(fixtures)
+    run.play_league(_match_days(fixtures) if run.played is not None else fixtures)
+
+
+def _match_days(fixtures: list) -> list:
+    """The league in match days, as somebody who plays in it one match at a time meets it: no side plays again
+    before the others have had their turn. The other runs keep their order (it never shows, and it sets the seeds)."""
+    left, out = list(fixtures), []
+    while left:
+        busy, rest = set(), []
+        for f in left:
+            names = {f[0]["name"], f[1]["name"]}
+            if busy & names:
+                rest.append(f)
+            else:
+                busy |= names
+                out.append(f)
+        left = rest
+    return out
 
 
 def _tables(cards: list[dict], labels: list[str], group_lists: list[list[str]], win_points: int,
@@ -738,7 +788,8 @@ def play_tournament(teams: list[dict], fmt: str = "t20", comp: str | None = None
                     knockout: str = "semis", venues: list | None = None, home_venues: dict | None = None,
                     knockout_venues: list | None = None, seed: int | None = None, win_points: int = 2,
                     on_match=None, rain: bool = False, control: dict | None = None,
-                    skill: dict | None = None, plate: dict | None = None, match_kw: dict | None = None) -> dict:
+                    skill: dict | None = None, plate: dict | None = None, match_kw: dict | None = None,
+                    played: dict | None = None, before=None) -> dict:
     """League stage (round robin, `rounds` times, optionally in groups) then knockouts.
 
     groups:   None/1 = one league; an int = that many groups, teams dealt in the order given (1st to group A,
@@ -783,7 +834,7 @@ def play_tournament(teams: list[dict], fmt: str = "t20", comp: str | None = None
         win_points = run.WIN_POINTS
     else:
         run = _Runner(fmt, comp, year, seed, venues, home_venues, knockout_venues, rain, control, skill)
-    run.on_match = on_match
+    run.on_match, run.played, run.before = on_match, played, before
 
     _round_robin(run, by_name, labels, group_lists, rounds,
                  lambda label: "League" if label == "League" else f"Group {label}")

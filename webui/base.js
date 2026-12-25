@@ -22,7 +22,7 @@ function showView(id) {
   document.querySelectorAll('.view').forEach(v => v.classList.toggle('on', v.id === id));
   if (!was || was.id !== id) window.scrollTo(0, 0);
   const nav = {'v-home': 'home', 'v-setup': MODE === 'saved' ? 'saved' : MODE === 'career' ? 'careers' : 'home', 'v-results': 'results',
-    'v-builder': 'builder', 'v-career': 'careers', 'v-captain': 'live', 'v-running': 'live', 'v-mp': 'live', 'v-door': 'home', 'v-pre': 'home'}[id] || '';
+    'v-builder': 'builder', 'v-career': 'careers', 'v-pc': 'careers', 'v-pcnew': 'careers', 'v-maker': 'builder', 'v-captain': 'live', 'v-running': 'live', 'v-mp': 'live', 'v-door': 'home', 'v-pre': 'home'}[id] || '';
   document.querySelectorAll('[data-nav]').forEach(b => { if (b.closest('#nav,#tabbar')) b.classList.toggle('on', b.dataset.nav === nav); });
   document.body.dataset.view = id;
   if (id !== 'v-captain') MD.title(null);

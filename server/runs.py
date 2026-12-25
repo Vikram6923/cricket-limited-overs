@@ -27,6 +27,7 @@ class Job:
         self.winners: list = []                 # winner of each finished match (None: tie / no result)
         self.room: dict | None = None           # two players: the room the match belongs to
         self.career: str | None = None          # a career's season: the career's folder name (career_running)
+        self.player_career: str | None = None   # a career as one player: its folder name (server/player_career.py)
         self.usage: int | None = None           # --public: its row in the usage database (usage.py)
         self.called = False                     # a person has made a decision in the match being played ...
         self.captained = 0                      # ... and in how many of the finished ones
@@ -42,6 +43,8 @@ class Job:
         d = {"status": self.status, "title": self.title, "done": self.done, "total": self.total,
              "elapsed": round((self.finished or time.time()) - self.started, 1), "error": self.error,
              "detail": self.detail}
+        if self.player_career:
+            d["player_career"] = self.player_career
         c = self.controller
         if c:
             d["captain"] = {"team": c.team, "manual": sorted(c.manual_kinds), "pending": c.pending,
