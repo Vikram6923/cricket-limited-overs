@@ -50,7 +50,8 @@ class Job:
             d["captain"] = {"team": c.team, "manual": sorted(c.manual_kinds), "pending": c.pending,
                             "skip": (c.skip or {}).get("scope")}
             if not c.captains:                 # one man of the side, not its captain (engine/one_player.py)
-                d["captain"]["player"] = {"id": c.player, "name": c.name or player_names().get(c.player, c.player)}
+                d["captain"]["player"] = {"id": c.player, "name": c.name or player_names().get(c.player, c.player),
+                                          "leads": bool(getattr(c, "leads", False))}
             if self.status == "done":
                 d["captain"]["last"] = c.last_balls
         return d

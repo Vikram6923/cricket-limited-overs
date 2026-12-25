@@ -119,7 +119,8 @@ def team_spec(fmt: str, t: dict) -> dict:
             out[key] = [x if isinstance(x, (dict, Player)) else resolve(fmt, x) for x in t[key]]
     for key in ("keeper", "captain"):
         if t.get(key):
-            out[key] = resolve(fmt, t[key])
+            made = any(getattr(x, "id", None) == t[key] for x in t.get("squad") or [])    # a player of no ratings
+            out[key] = t[key] if made else resolve(fmt, t[key])
     return out
 
 

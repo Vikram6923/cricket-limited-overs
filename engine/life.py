@@ -30,7 +30,7 @@ CAPTAINS = ("Vikas Dhawan", "Rohit Nambiar", "Karthik Rao", "Imran Qureshi", "Sa
 
 def start(c) -> None:
     rng = c._rng("life")
-    c.life = {"coach": rng.choice(COACHES), "captain": rng.choice(CAPTAINS), "money": 0.5, "staff": [], "injury": None, "goals": [],
+    c.life = {"coach": rng.choice(COACHES), "captain": rng.choice(CAPTAINS), "money": 0.5, "staff": [], "leads": [], "lead_team": None, "injury": None, "goals": [],
               "seen": {}, "count": 0, "event": None, "said": None, "risk": 1.0, "boost": 1.0, "rival": None, "friend": None,
               "stuck": 0, "earned": 0.5, "offers": []}
     pick_people(c)
@@ -148,6 +148,7 @@ def new_year(c) -> None:
         else:
             L["money"] = round(L["money"] - STAFF[who][1], 2)
     L.update(count=0, risk=1.0, boost=1.0, goals=[], said=None)
+    c._leads_check()
     L["stuck"] = 0 if c.in_state() or c.team() else L["stuck"] + 1
     pick_people(c)
 
@@ -285,8 +286,11 @@ def apply(c, fx: dict) -> None:
             c.scouted(v)
         elif k == "move":
             c.move(v)
-        elif k == "retire":
-            c.flags["leaving"] = True
+        elif k == "lead":
+            L["leads"].append(v)
+            if v == "ipl":
+                L["lead_team"] = c.team()
+            c.mark(f"lead_{v}", f"Captain of {c.side_name(v)}.")
         else:
             raise KeyError(k)
 
@@ -338,7 +342,7 @@ EVENTS = [
          options=lambda c: [("Work harder than ever", "You learn; risk of injury", {"work": .18, "risk": 1.25}, "You are first in and last out."),
                             ("Watch how he does it", "Learn from him", {"skill": {"bat_death": 1.0} if _bats(c) else {"bowl_death": 1.0}}, "He plays the last overs well. You take something from it."),
                             ("Pay no attention", "A clear head", {"form": 3.0}, "You sleep well and think about the next ball.")]),
-    dict(id="role", title="A different job", when=("state", "district", "ipl"), **{"if": ALWAYS},
+    dict(id="role", title="A different job", when=("state", "district", "ipl"), **{"if": lambda c: not c.leads_side()},
          text=lambda c: f"{c.life['captain']}, the captain, asks you to {'go hard from the first ball this season, whatever it does to your average' if _bats(c) else 'bowl the hard overs at the end this season'}.",
          options=lambda c: [("Do it", "Trust, and you learn it; your figures may suffer", {"trust": 7, "skill": {"bat_death": 1.0, "power": .5} if _bats(c) else {"bowl_death": 1.4}, "form": -3.0}, "He does not forget it."),
                             ("Say you are better as you are", "You keep your own game", {"trust": -5, "form": 4.0}, "He nods, and says nothing.")]),
@@ -370,7 +374,7 @@ EVENTS = [
          text=lambda c: "A company offers money to put its sticker on your bat. The bats are not the ones you are used to.",
          options=lambda c: [("Take the money", "₹25 lakh; the bats take getting used to", {"money": 25.0, "form": -4.0}, "The money is in the bank. The bats are heavier than they look."),
                             ("Keep your own bats", "You know them", {"form": 3.0}, "Your bat maker is pleased.")]),
-    dict(id="captain_row", title="A word with the captain", when=BEFORE, **{"if": lambda c: c.trust < 42},
+    dict(id="captain_row", title="A word with the captain", when=BEFORE, **{"if": lambda c: c.trust < 42 and not c.leads_side()},
          text=lambda c: f"{c.life['captain']} thinks you do not listen. The two of you have not really spoken for a week.",
          options=lambda c: [("Go and talk to him", "Swallow some pride", {"trust": 9, "form": -1.0}, "It was not easy, but it was needed."),
                             ("Let the cricket answer", "Runs and wickets, not words", {"work": .12, "trust": -2}, "You put it all into training.")]),
@@ -447,5 +451,11 @@ EVENTS = [
          text=lambda c: "In this format everybody wants men who do two things.",
          options=lambda c: [("Work on your second skill", "More useful, a little less in the first", {"skill": {"power": 1.6, "bat_death": 1.4} if _bowls(c) and not _bats(c) else {"accuracy": 1.5, "threat": 1.2}, "boost": .96}, "You are not embarrassed by it any more."),
                             ("Be very good at one thing", "Your main skill", {"work": .12}, "One thing, done well.")]),
-]
+] + [dict(id=f"lead_{side}", title="The captaincy", first=3, when=when, **{"if": lambda c, s=side: c.may_lead(s)},
+          text=lambda c, s=side: f"The {'board' if s == 'india' else 'owners' if s == 'ipl' else 'selectors'} ask you to captain {c.side_name(s)}. "
+                                 "You would choose the XI, the order and the bowlers, and be judged by the results.",
+          options=lambda c, s=side: [("Take it", "Your matches as captain are all yours to run, or the computer's; wins and defeats move the trust in you", {"lead": s},
+                                      f"You are the captain of {c.side_name(s)}."),
+                                     ("Not now", "You keep to your own game", {"form": 3.0, "work": .06}, "They understand. They may ask again in a few years.")])
+     for side, when in (("state", ("camp", "summer")), ("ipl", ("spring",)), ("india", ("auction", "oneday")))]
 BY_ID = {e["id"]: e for e in EVENTS}

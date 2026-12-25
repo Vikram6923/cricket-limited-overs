@@ -23,6 +23,7 @@ import zlib
 from . import growth, life, pathway
 from .captain import WICKET_VALUE
 from .career import FMT
+from .control import Controller
 from .data import baseline, player as rated_player, scale_indexes
 from .one_player import OneMan, his_match
 from .selection import choose, value_parts
@@ -48,6 +49,9 @@ INDIA_AGE, PACE_BOWLERS = 37, 3  # the oldest man India picks; the fast bowlers 
 STATE_ENTRY = 0.4            # to get into a squad he must be thought better than this share of its men of his kind
 SHORTLIST, NOTICED = 0.35, 60 # see shortlisted()
 ONE_DAY = (2, 8)            # the one-day trophy: groups, and states in each
+SIDE_OF = {"state": "state", "oneday": "state", "ipl": "ipl", "odis": "india", "odiwc": "india", "series": "india", "worldcup": "india"}
+LEAD = {"state": (21, 18, 68), "ipl": (24, 35, 72), "india": (25, 40, 75)}     # captain: from this age, matches, trust
+LEAD_BEST, LEAD_LOST = 6, 38 # he must be thought one of the best six of the squad; below this trust he loses it
 CHANCE = 3                   # matches in a row a man given his chance gets
 FORM_N, FORM_MAX = 8, 1.5    # his last matches; the most they are worth, in runs a match
 TRUST_MAX = 0.6              # what full trust is worth, in runs a match
@@ -74,6 +78,23 @@ class Man(OneMan):
     @property
     def sure(self) -> bool:
         return bool(self.career and self.career.owed())
+
+    @property
+    def leads(self) -> bool:
+        return bool(self.career and self.career.leads_now())
+
+    def manual(self, kind: str, match_key=None, innings: int | None = None) -> bool:
+        """As the side's captain he is asked for the XI too (and may leave himself out); anybody else is put in it by
+        `sure`. When the choice is not his, or skipped, he is still sure of his place."""
+        if kind == "xi" and self.leads and Controller.manual(self, kind, match_key, innings):
+            return True
+        return super().manual(kind, match_key, innings)
+
+    def post(self, question: dict) -> None:
+        if question.get("kind") == "xi" and self.leads and Controller.manual(self, "xi", question.get("match_key"), question.get("innings")):
+            super(OneMan, self).post(question)
+            return
+        super().post(question)
 
     @sure.setter
     def sure(self, v) -> None:
@@ -220,7 +241,44 @@ class PlayerCareer:
     def owed(self) -> bool:
         if self.life["injury"]:
             return False
-        return self.owe > 0 or bool(self.event and self.event["comp"] == "district")
+        return self.owe > 0 or self.leads_now() or bool(self.event and self.event["comp"] == "district")
+
+    # ---------------------------------------------------------------- captaincy
+    def leads_now(self) -> bool:
+        """Is he the captain in the competition being played?"""
+        return bool(self.event) and SIDE_OF.get(self.event["comp"]) in self.life.get("leads", ())
+
+    def may_lead(self, side: str) -> bool:
+        """Would this side (LEAD: "state", "ipl", "india") make him its captain: enough matches, his captain's and
+        coaches' trust, and a certain place in the XI."""
+        age, matches, trust = LEAD[side]
+        if side in self.life["leads"] or self.age < age or self.trust < trust or \
+                sum(self.totals.get(k, {}).get("m", 0) for k, s in SIDE_OF.items() if s == side) < matches:
+            return False
+        ids = {"state": list(self.world.squads[self.state]) if self.in_state() else [],
+               "ipl": list(self.ipl.squads[self.team()]) if self.team() else [], "india": self.picked.get("india") or []}[side]
+        if ME not in ids:
+            return False
+        return ME in [r["id"] for r in self.rows(ids)[:LEAD_BEST]]
+
+    def leads_side(self) -> bool:
+        """Is he the captain of the side he plays for in this part of the year (then nobody tells him what to do)?"""
+        return SIDE_OF.get(self.key()) in self.life["leads"]
+
+    def side_name(self, side: str) -> str:
+        return {"state": self.state, "ipl": self.team() or "his IPL side", "india": "India"}[side]
+
+    def lose_lead(self, side: str, why: str) -> None:
+        self.life["leads"].remove(side)
+        self.say(f"No longer captain of {self.side_name(side)}: {why}.", True)
+
+    def _leads_check(self) -> None:
+        """Before a season: does he keep the captaincies he has?"""
+        for side in list(self.life["leads"]):
+            if side == "state" and not self.in_state() or side == "ipl" and self.life.get("lead_team") != self.team():
+                self.life["leads"].remove(side)
+            elif self.trust < LEAD_LOST:
+                self.lose_lead(side, "the results were not good enough")
 
     def for_match(self):
         """What the captain has for his next match: him as judged, or, while he is injured, nobody worth a place."""
@@ -348,7 +406,7 @@ class PlayerCareer:
         if k in COMPS:
             if self.event is None:
                 self._open(k)
-            return {"step": k, "kind": "comp", **{x: self.event[x] for x in ("comp", "label", "team", "played", "total")}}
+            return {"step": k, "kind": "comp", **{x: self.event[x] for x in ("comp", "label", "team", "played", "total")}, "leads": self.leads_now()}
         if k in TRAIN:
             return {"step": k, "kind": "train", **({"goals": life.own_goals(self), "coach_goal": life.coach_goal(self)} if k == "summer" else {})}
         if self.report is None:
@@ -664,6 +722,10 @@ class PlayerCareer:
             man = Man(ev["team"], ME, manual=set())
         if man is not None:
             man.career = self
+        if self.leads_now():
+            for sp in args.get("teams") or [args["team_a"], args["team_b"]]:
+                if sp["name"] == ev["team"]:
+                    sp["captain"] = ME
         for no in sorted(cards):               # a card kept without its career (the program stopped between the two)
             if ev["team"] in cards[no]["teams"] and no not in ev["seen"]:
                 self._after(cards[no], man)
@@ -745,7 +807,8 @@ class PlayerCareer:
             self.owe -= 1
         self.form.append(row["mark"])
         del self.form[:-FORM_N]
-        ways = self._followed(told, m)
+        lead = self.leads_now()
+        ways = (1 if won else -1.2) if lead else self._followed(told, m)      # a captain is judged on results
         row["trust"] = round(growth.clamp(ways * 1.5 + (0.5 if won else 0) + (1 if row["mark"] > 8 else -0.5 if row["mark"] < -8 else 0), -4, 5), 1)
         self.trust = round(growth.clamp(self.trust + row["trust"] - (self.trust - 50) * 0.02, 0, 100), 1)
         self.work += 0.045 * growth.clamp(1 + (STANDARD[k] - growth.overall(self.me)) / 30, 0.4, 1.6)
@@ -853,7 +916,8 @@ class PlayerCareer:
 
     def _life(self) -> dict:
         L, w = self.life, self.world
-        people = [{"who": "Coach", "name": L["coach"]}, {"who": "Captain", "name": L["captain"]}]
+        people = [{"who": "Coach", "name": L["coach"]}, {"who": "Captain", "name": L["captain"]} if "state" not in L["leads"] else
+                  {"who": "Captain", "name": "You"}]
         for k, who in (("friend", "Friend"), ("rival", "Rival")):
             x = L[k]
             if x:
@@ -861,7 +925,7 @@ class PlayerCareer:
                 lvl = "retired" if p and p["retired"] is not None else (self.ipl._team_of(x["id"]) or w._team_of(x["id"]) or "") if p else self.club
                 people.append({"who": who, "name": x["name"], "where": lvl})
         goals = [{**g, "value": life.progress(self, g)[0], "ok": life.progress(self, g)[1]} for g in L["goals"]]
-        return {"money": L["money"], "earned": L["earned"], "injury": L["injury"], "goals": goals, "people": people, "said": L["said"],
+        return {"money": L["money"], "earned": L["earned"], "injury": L["injury"], "goals": goals, "people": people, "leads": [self.side_name(s) for s in L["leads"]], "said": L["said"],
                 "staff": [{"id": k, "label": a, "price": n, "what": t, "on": k in L["staff"], "can": k in L["staff"] or L["money"] >= n}
                           for k, (a, n, t) in life.STAFF.items()]}
 
@@ -951,6 +1015,8 @@ class PlayerCareer:
         if inn or next(ok for s, _, ok in self._states() if s == to):
             w.squads[to][ME] = 0
             self.owe = CHANCE
+            if "state" in self.life["leads"]:
+                self.life["leads"].remove("state")
             self.mark("state_squad", f"Picked in the {to} squad for the first time.")
         self.clubs = pathway.district(self._rng("district", to, self.year), self._names(to), self.year)
         for i, m in enumerate(m for men in self.clubs.values() for m in men):

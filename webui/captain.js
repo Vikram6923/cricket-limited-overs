@@ -66,7 +66,7 @@ function capRender(st) {
   const c = q.context || {}, s = q.state || {};
   const tt = capTeams(q); setDisplayTeams(tt.filter(Boolean));
   CAP.one = cap.player || null;                // one man of the side, not its captain (engine/one_player.py)
-  $('cap-title').innerHTML = CAP.one ? `You are ${esc(CAP.one.name)} · ${badge(q.team, 'sm')} ${esc(dn(q.team))}` : `You captain ${badge(q.team, 'sm')} ${esc(dn(q.team))}`;
+  $('cap-title').innerHTML = CAP.one ? `You are ${esc(CAP.one.name)}${CAP.one.leads ? ', captain' : ''} · ${badge(q.team, 'sm')} ${esc(dn(q.team))}` : `You captain ${badge(q.team, 'sm')} ${esc(dn(q.team))}`;
   $('cap-ctx').textContent = [c.stage, c.match_no && c.stage !== 'Match ' + c.match_no ? 'match ' + c.match_no : '', s.venue || 'neutral venue',
     s.pitch ? 'pitch: ' + s.pitch : ''].filter(Boolean).join(' · ');
   $('cap-score').innerHTML = scoreHTML(q);
@@ -627,7 +627,7 @@ function mpBowledLine(lb) {
 /* the captain's plan for the one man you are: what he wants, and whether your bars fit it */
 function planHTML(q, v) {
   const p = q.you.plan, [lo, hi] = p.bars;
-  return `<div class="cap-plan ${v >= lo && v <= hi ? 'fits' : ''}"><small>Captain</small> ${esc(p.text)}</div>`;
+  return `<div class="cap-plan ${v >= lo && v <= hi ? 'fits' : ''}"><small>${CAP.one && CAP.one.leads ? 'Coach' : 'Captain'}</small> ${esc(p.text)}</div>`;
 }
 function drawBars() {
   const q = CAP.q, bat = q.side === 'bat';

@@ -213,7 +213,7 @@ def api_pc_play():
         job.fmt, job.done, job.career = PC.FORMAT.get(ev["comp"], "t20"), ev["played"], _safe(d["id"])
         job.player_career = _safe(d["id"])
         if how == "play" and ev["team"]:
-            job.controller = CareerMan(ev["team"], PC.ME, {"ball"})
+            job.controller = CareerMan(ev["team"], PC.ME, {"ball"} | ({"toss", "xi", "bowler", "batter", "impact"} if c.leads_now() else set()))
             job.controller.name, job.controller.ready_balls = c.name, True
         matches = 1 if ev["team"] and how in ("play", "sim") else None
         threading.Thread(target=_pc_run, args=(job, job.career, v, matches), daemon=True).start()

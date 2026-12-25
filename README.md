@@ -170,6 +170,8 @@ on a phone too. Modes:
   A state man also plays the one-day trophy (16 states, his own among them), and India plays an ODI series each winter
   and an ODI World Cup every fourth year, with a squad picked for one-day cricket. Most state players have no one-day
   record in the data; theirs is estimated from T20 (`engine/stand_in.py`).
+  A man with enough matches, trust and a certain place can be asked to captain his state, his IPL side or India: then
+  the toss, the XI, the order and the bowlers are his too, and he is judged by results.
   Around the cricket there is a small life (`engine/life.py`): a few decisions each season out of 32, each with a
   cost and an effect, none twice within two seasons; injuries; goals from the coach and one of your own; a friend and
   a rival who are players of the same world; and money for a coach, a physio or a bat maker. From 26 he can retire

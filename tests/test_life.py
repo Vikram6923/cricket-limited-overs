@@ -100,6 +100,43 @@ def injured() -> str:
     return f"injured: missed {mine['of'] - mine['m']} matches of {mine['of']}; money {money}"
 
 
+def captain() -> str:
+    """A captain is asked for his side's XI, bowlers and order as well as his own balls, and nobody else is; he is
+    offered it only when he has earned it, and loses it when the trust is gone."""
+    c = make("middle", 3, start=80, ceiling=90, age=27, at_state=True)
+    assert not c.may_lead("state")                     # no matches yet
+    c.totals["state"] = {k: 0 for k in ("won", "pom", "inns", "no", "runs", "balls", "fours", "sixes", "f50", "f100", "hs", "overs",
+                                        "conc", "w", "w4", "w5", "ct")} | {"m": 40, "hs_no": False, "best": [0, 0]}
+    c.trust = 85
+    assert c.may_lead("state") and not c.may_lead("ipl") and not c.may_lead("india")
+    asked = {}
+    for leads in (False, True):
+        d = again(c)
+        if leads:
+            d.life["event"] = "lead_state"
+            life.answer(d, 0)
+            assert d.life["leads"] == ["state"] and not d.may_lead("state")
+        while d.key() != "state" or d.todo()["kind"] != "comp":
+            d.life["injury"] = None
+            d.answer({"choice": 1}) if d.todo()["kind"] != "comp" else d.play({}, matches=None)
+        got = asked[leads] = {}
+
+        class Asked(PC.Man):
+            def decide(self, q):
+                got[q["kind"]] = got.get(q["kind"], 0) + 1
+        d.life["injury"] = None
+        cards = {}
+        assert d.todo()["leads"] == leads
+        d.play(cards, Asked(d.state, PC.ME, {"ball"} | ({"toss", "xi", "bowler", "batter", "impact"} if leads else set())))
+        card = next(x for x in cards.values() if d.state in x["teams"])
+        assert any(b.get("captain") for i in card["innings"] if i["team"] == d.state for b in i["batting"] if b["id"] == PC.ME) == leads
+    assert set(asked[False]) == {"ball"} and asked[True]["bowler"] >= 15 and asked[True]["xi"] == 1, asked
+    d.trust = 10.0
+    life.new_year(d)
+    assert not d.life["leads"]
+    return f"captain: asked for {asked[True]['bowler']} overs, {asked[True].get('batter', 0)} batters and {asked[True]['ball']} balls of his own"
+
+
 def end() -> str:
     c, y = make("opener", 4, start=76, ceiling=88, age=26, at_state=True), None
     y = c.year
@@ -125,7 +162,7 @@ def end() -> str:
 
 def main() -> None:
     with ProcessPoolExecutor(4) as ex:
-        for j in [ex.submit(f) for f in (effects, repeats, injured, end)]:
+        for j in [ex.submit(f) for f in (effects, repeats, injured, captain, end)]:
             print(j.result())
     print("All checks passed.")
 
