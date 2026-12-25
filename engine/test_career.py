@@ -28,10 +28,13 @@ import json
 import math
 import random
 import zlib
+from collections import Counter
 from functools import lru_cache
 
 from . import history, test_selection, test_value
+from .career import Career, age_ref, log_f, rated_years
 from .data import DATA, METRICS, baseline, player as base_player, ratings, scale_indexes
+from .periods import load_years
 from .test_captain import batting_value, group
 from .tournament import match_players
 
@@ -52,11 +55,6 @@ def tables() -> dict:
 
 
 @lru_cache(maxsize=None)
-def _year_rows() -> dict:
-    return json.loads((DATA / "ratings_test_years.json").read_text(encoding="utf-8"))
-
-
-@lru_cache(maxsize=None)
 def _births() -> dict:
     st = json.loads((DATA / "raw_stats" / "styles.json").read_text(encoding="utf-8"))
     born = {pid: int(r["dob"][:4]) for pid, r in st.items() if (r.get("dob") or "")[:4].isdigit()}
@@ -66,29 +64,14 @@ def _births() -> dict:
     return born
 
 
-def log_f(side: str, m: str, age: int) -> float:
-    t = tables()
-    lo, hi = t["ages"]
-    return math.log(t["curve"][side][m][str(min(hi, max(lo, age)))])
-
-
 def profile(pid: str, fallback_year: int) -> tuple[int, dict]:
-    """(year of birth, his typical log age factor per side and metric: the exposure-weighted mean over the years
-    his rating comes from) of a real player."""
-    rows = _year_rows()
-    years = sorted({int(y) for side in ("bat", "bowl") for y in (rows[side].get(pid) or {})})
+    """(year of birth, his typical log age factor per side and metric) of a real player."""
+    rows = load_years(FMT)
     born = _births().get(pid)
     if born is None:
+        years = rated_years(rows, pid)
         born = (years[0] if years else fallback_year) - tables()["debut_age"]
-    ref = {}
-    for side in ("bat", "bowl"):
-        ref[side] = {}
-        ys = rows[side].get(pid) or {}
-        for k, m in enumerate(METRICS):
-            w = [(r[2 + 2 * k], log_f(side, m, int(y) - born)) for y, r in ys.items() if r[2 + 2 * k] > 0]
-            tot = sum(e for e, _ in w)
-            ref[side][m] = round(sum(e * v for e, v in w) / tot, 5) if tot else 0.0
-    return born, ref
+    return born, age_ref(rows, pid, born, tables())
 
 
 @lru_cache(maxsize=None)
@@ -192,7 +175,7 @@ class TestCareer:
         r = self.players[pid]
         a = self.age(pid)
         f = lambda side, m: 1 + r["form"].get(side, {}).get(m, 0.0) if form else 1.0
-        return {side: {m: math.exp(log_f(side, m, a) - r["ref"][side][m]) * f(side, m) for m in METRICS}
+        return {side: {m: math.exp(log_f(side, m, a, tables()) - r["ref"][side][m]) * f(side, m) for m in METRICS}
                 for side in ("bat", "bowl")}
 
     def engine_player(self, pid: str, form: bool = True):
@@ -299,31 +282,12 @@ class TestCareer:
         self.phase = "advance"
         return h
 
-    def _stat(self, pid: str, name: str) -> dict:
-        return self.stats.setdefault(pid, {"name": name, "seasons": 0, "titles": 0, "matches": 0, "inns": 0,
-                                           "not_outs": 0, "runs": 0, "balls": 0, "fifties": 0, "hundreds": 0,
-                                           "fours": 0, "sixes": 0, "hs": 0, "hs_no": False, "wkts": 0,
-                                           "bowl_balls": 0, "bowl_runs": 0, "five_w": 0, "best": [0, 0]})
+    _stat = Career._stat
+    _book_stats = Career._book_stats
+    leaders = Career.leaders
 
     def _add_stats(self, res: dict) -> None:
-        batted = {b["id"] for b in res["batting"]}
-        for b in res["batting"]:
-            s = self._stat(b["id"], b["name"])
-            for k in ("matches", "inns", "not_outs", "runs", "balls", "fifties", "hundreds", "fours", "sixes"):
-                s[k] += b[k]
-            hs = int(str(b["hs"]).rstrip("*"))
-            if hs > s["hs"] or (hs == s["hs"] and str(b["hs"]).endswith("*")):
-                s["hs"], s["hs_no"] = hs, str(b["hs"]).endswith("*")
-        for w in res["bowling"]:
-            s = self._stat(w["id"], w["name"])
-            if w["id"] not in batted:
-                s["matches"] += w["matches"]
-            for k, g in (("wkts", "wickets"), ("bowl_balls", "balls"), ("bowl_runs", "runs"), ("five_w", "five_w")):
-                s[k] += w[g]
-            if w["best"]:
-                bw, br = map(int, w["best"].split("/"))
-                if (bw, -br) > (s["best"][0], -s["best"][1]):
-                    s["best"] = [bw, br]
+        self._book_stats(res)
         for n in self.franchises:
             for pid in self.squads[n]:
                 if pid in self.stats:
@@ -391,7 +355,6 @@ class TestCareer:
         for k in range(n):
             src, y = rng.choice(deb)
             born, ref = profile(src, y)
-            name = self.players.get(src, {}).get("name") or src
             for _ in range(50):
                 name = f"{rng.choice(pool).split(' ')[0]} {rng.choice(pool).split(' ')[-1]}" if pool else f"Player {k}"
                 if name not in taken:
@@ -423,21 +386,8 @@ class TestCareer:
                          "value": round(batting_value(p), 3)})
         return sorted(rows, key=lambda x: (not x["in_squad"], -x["caps"]))
 
-    def leaders(self, n: int = 15) -> dict:
-        rows = [dict(s, id=pid, active=pid in self.players and self.players[pid]["retired"] is None)
-                for pid, s in self.stats.items()]
-        for r in rows:
-            outs = r["inns"] - r["not_outs"]
-            r["avg"] = round(r["runs"] / outs, 1) if outs else None
-            r["sr"] = round(100 * r["runs"] / r["balls"], 1) if r["balls"] else None
-            r["econ"] = round(6 * r["bowl_runs"] / r["bowl_balls"], 2) if r["bowl_balls"] else None
-            r["bowl_avg"] = round(r["bowl_runs"] / r["wkts"], 1) if r["wkts"] else None
-        return {"runs": sorted(rows, key=lambda r: -r["runs"])[:n], "wkts": sorted(rows, key=lambda r: -r["wkts"])[:n]}
-
     def state(self) -> dict:
-        titles: dict = {}
-        for h in self.history:
-            titles[h["champion"]] = titles.get(h["champion"], 0) + 1
+        titles = dict(Counter(h["champion"] for h in self.history))
         return {"kind": "test", "name": self.name, "league": self.league, "league_label": self.league_label,
                 "user": self.user, "start": self.start_season, "season": self.season_label, "year": self.year,
                 "phase": self.phase, "teams": self.franchises, "history": self.history, "titles": titles,

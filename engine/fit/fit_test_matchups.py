@@ -20,10 +20,10 @@ from collections import defaultdict
 from ..test_situation import TestSituation
 from . import fit_test_situation as fts
 from .fit_basics import bowl_types
+from .fit_situation import MATCHUP_SHRINK_BALLS, matchup_table
 
 METRICS = fts.METRICS
 NM = len(METRICS)
-SHRINK_BALLS = 2000                               # as in limited overs
 PACE = {"fast", "fast_medium", "medium_fast", "medium"}
 
 
@@ -46,31 +46,6 @@ def matchup_kind(kind: str | None, arm: str | None) -> str | None:
     if kind in PACE:
         return "left_pace" if arm == "left" else "pace"
     return kind
-
-
-def centred(MA: dict, ME: dict, MN: dict) -> dict:
-    hands = sorted({h for h, _ in MA})
-    kinds = sorted({k for _, k in MA})
-    out: dict = {}
-    for j, name in enumerate(METRICS):
-        r, w = {}, {}
-        for hk in MA:
-            e, a, n = ME[hk][j], MA[hk][j], MN[hk]
-            k = SHRINK_BALLS * (e / n) if n else 0.0
-            r[hk] = (a + k) / (e + k) if e + k > 0 else 1.0
-            w[hk] = e
-        for _ in range(50):
-            for group, other, mk in ((kinds, hands, lambda g, o: (o, g)), (hands, kinds, lambda g, o: (g, o))):
-                for g in group:
-                    cells = [mk(g, o) for o in other if mk(g, o) in r]
-                    tot = sum(w[c] for c in cells)
-                    if tot:
-                        avg = sum(r[c] * w[c] for c in cells) / tot
-                        for c in cells:
-                            r[c] /= avg
-        for (h, kd), v in r.items():
-            out.setdefault(h, {}).setdefault(kd, {})[name] = round(v, 4)
-    return out
 
 
 def fit() -> dict:
@@ -124,8 +99,8 @@ def fit() -> dict:
                     wk += fts.outs(d)
                 gone += 1
             team_runs[team] += runs
-    return {"format": "test", "metrics": list(METRICS), "shrink_balls": SHRINK_BALLS,
-            "matchup": centred(MA, ME, MN), "balls": {f"{h}|{k}": n for (h, k), n in sorted(MN.items())}}
+    return {"format": "test", "metrics": list(METRICS), "shrink_balls": MATCHUP_SHRINK_BALLS,
+            "matchup": matchup_table(MA, ME, MN, METRICS), "balls": {f"{h}|{k}": n for (h, k), n in sorted(MN.items())}}
 
 
 def main() -> int:

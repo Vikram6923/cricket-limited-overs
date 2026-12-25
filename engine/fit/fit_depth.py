@@ -22,7 +22,8 @@ import json
 import math
 from collections import defaultdict
 
-from engine.fit.fit_situation import CFG, OUT, ROOT, bucket, iter_matches, load_ratings, phase_of
+from engine.data import phase_of
+from engine.fit.fit_situation import CFG, OUT, ROOT, bucket, iter_matches, load_ratings
 from engine.situation import Situation
 
 METRICS = ("runs", "wkt", "dot", "four", "six")
@@ -45,7 +46,6 @@ def quality(R: dict) -> dict:
 
 def fit(fmt: str) -> dict:
     cfg = CFG[fmt]
-    N = cfg["overs"] * 6
     base, bat, bowl, _ = load_ratings(fmt)
     R = json.loads((ROOT / "data" / f"ratings_{fmt}.json").read_text(encoding="utf-8"))
     q = quality(R)
@@ -77,7 +77,7 @@ def fit(fmt: str) -> dict:
             runs = wk = legal = 0
             prev_nb = False
             for ov in inn["overs"]:
-                ph = phase_of(ov["over"], cfg)
+                ph = phase_of(ov["over"], fmt)
                 bp = brow.get(ph)
                 for d in ov["deliveries"]:
                     bid, nid, wid = reg.get(d["batter"]), reg.get(d["non_striker"]), reg.get(d["bowler"])

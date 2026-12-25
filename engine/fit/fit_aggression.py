@@ -77,7 +77,7 @@ def fit(fmt: str) -> dict:
             runs = wk = legal = 0
             prev_nb = False
             for ov in inn["overs"]:
-                ph = phase_of(ov["over"], cfg)
+                ph = phase_of(ov["over"], fmt)
                 bp = brow.get(ph)
                 for d in ov["deliveries"]:
                     bid, wid = reg.get(d["batter"]), reg.get(d["bowler"])

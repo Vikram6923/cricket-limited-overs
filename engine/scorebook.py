@@ -23,6 +23,20 @@ def over_balls(inn) -> list:
     return [b["sym"] for b in log[-24:] if b["over"] == log[-1]["over"]] if log else []
 
 
+def unseen_balls(seen: dict, name: str, inn, innings: list, most: int) -> list:
+    """The balls a side's captain hasn't been shown yet (at most `most`), for the field replay: those of `inn` since
+    the last question, led by the end of the previous innings when it finished after that question. seen: side ->
+    (innings number, balls shown), brought up to date here. Presentation only."""
+    last = seen.get(name)
+    if last and last[0] == inn.number:
+        out = inn.ball_log[last[1]:]
+    else:
+        prev = next((i for i in innings if i is not inn and last and i.number == last[0]), None)
+        out = (prev.ball_log[last[1]:] if prev else []) + inn.ball_log
+    seen[name] = (inn.number, len(inn.ball_log))
+    return out[-most:]
+
+
 def take_seen(innings: list, seen) -> None:
     """What the person was shown of some balls (webui/captain.js sends it with an answer): where the ball pitched and
     where the shot went, as the 3D view played it ("3d") or the highlights drew it ("hl"). Kept with the delivery, so

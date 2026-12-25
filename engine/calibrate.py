@@ -27,13 +27,12 @@ from datetime import datetime
 from pathlib import Path
 
 from .data import FORMATS, phase_of
+from .history import FULL_MEMBERS as FULL
 from .match import simulate_match
 
 ROOT = Path(__file__).resolve().parent.parent
 RAW = ROOT / "data" / "raw"
 OUT = ROOT / "data" / "engine"
-FULL = {"Afghanistan", "Australia", "Bangladesh", "England", "India", "Ireland", "New Zealand", "Pakistan",
-        "South Africa", "Sri Lanka", "West Indies", "Zimbabwe"}
 
 SUITES = {
     "t20i": {"fmt": "t20", "zip": "t20s_male_json.zip", "comp": "t20i_full", "years": (2021, 2026), "full": True},
@@ -82,18 +81,17 @@ def fixtures(suite: dict) -> list[dict]:
                 ids = [reg[x] for x in info["players"][t]]
                 specs.append({"name": t, "players": ids, "order": order.get(t, [])})
             tw = info.get("toss", {}).get("winner")
-            dec = info.get("toss", {}).get("decision")
             # replay the real batting order of the innings (who batted first), whatever the toss said
             first = inns[0]["team"]
             toss = "a" if tw == teams[0] else "b"
             decision = "bat" if (tw == first) else "bowl"
             out.append({"id": n, "year": yr, "a": specs[0], "b": specs[1], "toss": toss, "decision": decision,
                         "venue": info.get("venue"),
-                        "real": summarize_real(inns, reg, fmt, oc, first)})
+                        "real": summarize_real(inns, reg, fmt, oc)})
     return out
 
 
-def summarize_real(inns: list, reg: dict, fmt: str, oc: dict, first: str) -> dict:
+def summarize_real(inns: list, reg: dict, fmt: str, oc: dict) -> dict:
     res = []
     for k, inn in enumerate(inns):
         s = new_summary()
@@ -105,7 +103,6 @@ def summarize_real(inns: list, reg: dict, fmt: str, oc: dict, first: str) -> dic
                 s["runs"] += d["runs"]["total"]
                 s["ph_runs"][ph] += d["runs"]["total"]
                 if "wides" not in ex and "noballs" not in ex:
-                    s["balls"] += 1
                     s["ph_balls"][ph] += 1
                 s["extras"] += d["runs"]["extras"]
                 br = d["runs"]["batter"]
@@ -132,7 +129,7 @@ def summarize_real(inns: list, reg: dict, fmt: str, oc: dict, first: str) -> dic
 
 
 def new_summary() -> dict:
-    return {"runs": 0, "wkts": 0, "balls": 0, "extras": 0, "fours": 0, "sixes": 0,
+    return {"runs": 0, "wkts": 0, "extras": 0, "fours": 0, "sixes": 0,
             "ph_runs": defaultdict(int), "ph_wkts": defaultdict(int), "ph_balls": defaultdict(int)}
 
 
@@ -140,11 +137,10 @@ def summarize_sim(card: dict, fmt: str) -> dict:
     res = []
     for i in card["innings"]:
         s = new_summary()
-        s["runs"], s["wkts"], s["balls"] = i["runs"], i["wickets"], i["balls"]
+        s["runs"], s["wkts"] = i["runs"], i["wickets"]
         s["extras"] = sum(i["extras"].values())
         s["fours"] = sum(b["fours"] for b in i["batting"])
         s["sixes"] = sum(b["sixes"] for b in i["batting"])
-        cum_w = 0
         for o in i["overs_log"]:
             ph = phase_of(o["over"] - 1, fmt)
             s["ph_runs"][ph] += o["runs"]

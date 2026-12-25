@@ -22,13 +22,11 @@ import zipfile
 from collections import Counter, defaultdict
 from pathlib import Path
 
+from ..history import FULL_MEMBERS as FULL
 from ..leagues import HOME
 
 ROOT = Path(__file__).resolve().parents[2]
 RAW = ROOT / "data" / "raw"
-FULL = {"Afghanistan", "Australia", "Bangladesh", "England", "India", "Ireland", "New Zealand", "Pakistan",
-        "South Africa", "Sri Lanka", "West Indies", "Zimbabwe"}
-LEAGUE_HOME = HOME
 
 
 def matches(zpath: Path):
@@ -109,7 +107,7 @@ def first_innings_states(m: dict, sched: int) -> tuple[int, list] | None:
 def main() -> None:
     for fmt, zips in (("odi", [(RAW / "odis_male_json.zip", None)]),
                       ("t20", [(RAW / "t20s_male_json.zip", None)] +
-                       [(RAW / "leagues" / f"{k}_json.zip", k) for k in LEAGUE_HOME])):
+                       [(RAW / "leagues" / f"{k}_json.zip", k) for k in HOME])):
         sched = 50 if fmt == "odi" else 20
         rows, venue_teams = [], defaultdict(Counter)
         for z, league in zips:
@@ -128,12 +126,12 @@ def main() -> None:
         venue_country = {v: c.most_common(1)[0][0] for v, c in venue_teams.items() if c}
         by = defaultdict(lambda: {"n": 0, "profiles": []})
         for v, league, year, p in rows:
-            c = LEAGUE_HOME[league] if league else venue_country.get(v)
+            c = HOME[league] if league else venue_country.get(v)
             for key in ([c] if c else []) + ["all"]:
                 by[key]["n"] += 1
                 if p:
                     by[key]["profiles"].append(p)
-        out = {"venue_country": venue_country, "league_home": LEAGUE_HOME,
+        out = {"venue_country": venue_country, "league_home": HOME,
                "countries": {k: {"n": v["n"], "p": round(len(v["profiles"]) / v["n"], 4), "profiles": v["profiles"]}
                              for k, v in by.items() if v["n"] >= 30}}
         path = ROOT / "data" / "engine" / f"rain_{fmt}.json"

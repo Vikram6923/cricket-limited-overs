@@ -35,11 +35,13 @@ import json
 import math
 import random
 import zlib
+from collections import Counter
 from functools import lru_cache
 
 from . import belief
-from .auction import MIN_PRICE, PURSE, Auction, _lot, first_cap, league_data
-from .data import DATA, METRICS, player as base_player, ratings, scale_indexes
+from .auction import MIN_PRICE, PURSE, Auction, _lot, first_cap, league_data, seen_balls
+from .data import DATA, METRICS, baseline, player as base_player, ratings, scale_indexes
+from .periods import load_years
 
 FMT = "t20"
 OPENING = 0.95                   # opening squads cost at most this share of the purse
@@ -55,40 +57,47 @@ def tables() -> dict:
 
 
 @lru_cache(maxsize=None)
-def _year_rows() -> dict:
-    return json.loads((DATA / "ratings_t20_years.json").read_text(encoding="utf-8"))
-
-
-@lru_cache(maxsize=None)
 def _births() -> dict:
     st = json.loads((DATA / "raw_stats" / "styles.json").read_text(encoding="utf-8"))
     return {pid: int(r["dob"][:4]) for pid, r in st.items() if (r.get("dob") or "")[:4].isdigit()}
 
 
-def log_f(side: str, m: str, age: int) -> float:
-    t = tables()
+def log_f(side: str, m: str, age: int, t: dict | None = None) -> float:
+    """Log of the age curve at an age (t: the fitted tables, here the T20 ones)."""
+    t = t or tables()
     lo, hi = t["ages"]
     return math.log(t["curve"][side][m][str(min(hi, max(lo, age)))])
 
 
-def profile(pid: str, fallback_year: int) -> tuple[int, dict]:
-    """(birth year, typical log age factor per side and metric) of a real player."""
-    rows = _year_rows()
-    years = sorted({int(y) for side in ("bat", "bowl") for y in (rows[side].get(pid) or {})})
-    born = _births().get(pid)
-    if born is not None and years and years[0] - born > LATE_DEBUT:
-        born = None                  # a T20 debut past 34: usually a namesake's date of birth on Wikipedia
-    if born is None:
-        born = (years[0] if years else fallback_year) - tables()["debut_age"]
+def rated_years(rows: dict, pid: str) -> list[int]:
+    """The years a player's rating comes from (rows: periods.load_years)."""
+    return sorted({int(y) for side in ("bat", "bowl") for y in (rows[side].get(pid) or {})})
+
+
+def age_ref(rows: dict, pid: str, born: int, t: dict) -> dict:
+    """side -> metric -> his typical log age factor: the exposure-weighted mean over the years his rating comes
+    from."""
     ref = {}
     for side in ("bat", "bowl"):
         ref[side] = {}
         ys = rows[side].get(pid) or {}
         for k, m in enumerate(METRICS):
-            w = [(r[2 + 2 * k], log_f(side, m, int(y) - born)) for y, r in ys.items() if r[2 + 2 * k] > 0]
+            w = [(r[2 + 2 * k], log_f(side, m, int(y) - born, t)) for y, r in ys.items() if r[2 + 2 * k] > 0]
             tot = sum(e for e, _ in w)
             ref[side][m] = round(sum(e * v for e, v in w) / tot, 5) if tot else 0.0
-    return born, ref
+    return ref
+
+
+def profile(pid: str, fallback_year: int) -> tuple[int, dict]:
+    """(birth year, typical log age factor per side and metric) of a real player."""
+    rows = load_years(FMT)
+    years = rated_years(rows, pid)
+    born = _births().get(pid)
+    if born is not None and years and years[0] - born > LATE_DEBUT:
+        born = None                  # a T20 debut past 34: usually a namesake's date of birth on Wikipedia
+    if born is None:
+        born = (years[0] if years else fallback_year) - tables()["debut_age"]
+    return born, age_ref(rows, pid, born, tables())
 
 
 def _seasons(league: str) -> list[dict]:
@@ -326,7 +335,20 @@ class Career:
         return True
 
     def _add_stats(self, res: dict) -> None:
-        """A played season's batting and bowling into the career statistics; who played for whom."""
+        """A played season into the career statistics; who played for whom."""
+        self._book_stats(res)
+        seen = set()
+        for t in self.franchises:
+            for pid in self.squads[t]:
+                self.players[pid].setdefault(self.TEAMS_KEY, {})[self.season_label] = t
+                if pid in self.stats and pid not in seen:
+                    self.stats[pid]["seasons"] += 1
+                    seen.add(pid)
+                    if t == res["winner"]:
+                        self.stats[pid]["titles"] += 1
+
+    def _book_stats(self, res: dict) -> None:
+        """A played season's batting and bowling into the career statistics."""
         batted = {b["id"] for b in res["batting"]}
         for b in res["batting"]:
             s = self._stat(b["id"], b["name"])
@@ -345,15 +367,6 @@ class Career:
                 bw, br = map(int, w["best"].split("/"))
                 if (bw, -br) > (s["best"][0], -s["best"][1]):
                     s["best"] = [bw, br]
-        seen = set()
-        for t in self.franchises:
-            for pid in self.squads[t]:
-                self.players[pid].setdefault(self.TEAMS_KEY, {})[self.season_label] = t
-                if pid in self.stats and pid not in seen:
-                    self.stats[pid]["seasons"] += 1
-                    seen.add(pid)
-                    if t == res["winner"]:
-                        self.stats[pid]["titles"] += 1
 
     def _stat(self, pid: str, name: str) -> dict:
         return self.stats.setdefault(pid, {"name": name, "seasons": 0, "titles": 0, "matches": 0, "inns": 0,
@@ -480,7 +493,6 @@ class Career:
         return out
 
     def _base(self) -> dict:
-        from .data import baseline
         return baseline(FMT, self.league, self.cond_year())
 
     def auction(self, seed: int | None = None) -> Auction:
@@ -526,11 +538,12 @@ class Career:
                          "overseas": r["overseas"], "price": price, "made_up": r["made_up"],
                          "bat_avg": b.get("avg"), "bat_sr": b.get("sr"),
                          "econ": w.get("econ") if p.rated_bowl else None, "bowl_avg": w.get("avg") if p.rated_bowl else None,
-                         "seasons": (self.stats.get(pid) or {}).get("seasons", 0), "seen": belief.seen_balls(seen)})
+                         "seasons": (self.stats.get(pid) or {}).get("seasons", 0), "seen": seen_balls(seen)})
         return sorted(rows, key=lambda r: -r["price"])
 
     def leaders(self, n: int = 15) -> dict:
-        rows = [dict(s, id=pid, active=self.players[pid]["retired"] is None) for pid, s in self.stats.items()]
+        rows = [dict(s, id=pid, active=pid in self.players and self.players[pid]["retired"] is None)
+                for pid, s in self.stats.items()]
         for r in rows:
             outs = r["inns"] - r["not_outs"]
             r["avg"] = round(r["runs"] / outs, 1) if outs else None
@@ -540,9 +553,7 @@ class Career:
         return {"runs": sorted(rows, key=lambda r: -r["runs"])[:n], "wkts": sorted(rows, key=lambda r: -r["wkts"])[:n]}
 
     def state(self) -> dict:
-        titles = {}
-        for h in self.history:
-            titles[h["champion"]] = titles.get(h["champion"], 0) + 1
+        titles = dict(Counter(h["champion"] for h in self.history))
         return {"name": self.name, "league": self.league, "league_label": self.league_label, "user": self.user,
                 "start": self.start_season, "season": self.season_label, "year": self.year, "phase": self.phase,
                 "auction_kind": self.auction_kind, "mega_every": self.mega_every, "teams": self.franchises,

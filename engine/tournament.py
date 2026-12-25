@@ -272,13 +272,12 @@ def tournament_stats(cards: list[dict], team_wins: dict) -> dict:
     """Batting, bowling and fielding tables, records and MVP rankings over the given matches (super overs
     excluded from all player figures, as in official statistics)."""
     bat, bowl, field = {}, {}, {}
-    team_of, name_of = {}, {}
+    name_of = {}
     apps = {}
     for c in cards:
         for team, xi in match_players(c).items():
             for p in xi:
                 apps[(p["id"], team)] = apps.get((p["id"], team), 0) + 1
-                team_of.setdefault(p["id"], team)
                 name_of[p["id"]] = p["name"]
         for inn in c["innings"]:
             for b in inn["batting"]:
@@ -393,7 +392,7 @@ def records(cards: list[dict], n: int = 10) -> dict:
 def mvp(cards: list[dict], batting: list, bowling: list, fielding: list, team_wins: dict) -> dict:
     """Two rankings.
     official: the engine's own measure, win probability added summed over matches (1.0 = one whole win's worth);
-              it also picks the player of the match and of the series.
+              it also picks the player of the series.
     balanced: 1 point per run + 25 per wicket + 5 per catch/stumping + 25 per team win, plus a strike-rate bonus
               (half the runs scored above the tournament's average rate) and an economy bonus (half the runs
               saved below it)."""
@@ -420,12 +419,11 @@ def mvp(cards: list[dict], batting: list, bowling: list, fielding: list, team_wi
         p = get(f["id"], f["team"], f["name"])
         p["catches"] = f["catches"] + f["stumpings"]
         p["field_pts"] = 5 * p["catches"]
-    team_of_id = {(pid, t) for (pid, t) in people}
     for c in cards:
         teams = {p["id"]: t for t, xi in match_players(c).items() for p in xi}
         for pid, v in (c.get("impact") or {}).items():
             t = teams.get(pid)
-            if t and (pid, t) in team_of_id:
+            if t and (pid, t) in people:
                 people[(pid, t)]["impact"] += v
     out_bal, out_off = [], []
     for p in people.values():
@@ -624,14 +622,11 @@ def _knockouts(run: "_Runner", by_name: dict, tables: dict, labels: list[str], k
             f1, f2 = (seeds[0][0], seeds[1][0]) if len(labels) != 2 else (q[labels[0]][0], q[labels[1]][0])
             out["champion"], out["runner_up"] = ko_match(f1, f2, "Final")
         elif knockout == "semis":
-            if len(labels) == 1:
-                s = q[labels[0]]
-                pairs = [(s[0], s[3]), (s[1], s[2])]
-            elif len(labels) == 2:
+            if len(labels) == 2:
                 A, B = q[labels[0]], q[labels[1]]
                 pairs = [(A[0], B[1]), (B[0], A[1])]
             else:
-                # more groups: rank the qualifiers by their group standing, then points and NRR
+                # one league: the table; more groups: their standing in the group, then points and NRR
                 s = [t for t, _ in seeds[:4]]
                 pairs = [(s[0], s[3]), (s[1], s[2])]
             w1, _ = ko_match(*pairs[0], "Semi-final 1")
@@ -694,9 +689,8 @@ def _knockouts(run: "_Runner", by_name: dict, tables: dict, labels: list[str], k
     rank = {t: i for i, (t, _) in enumerate(sl_seeds)}
     A, B = (sl_tables[x] for x in sl_labels)
     if knockout == "super_league":
-        a, b = A[0], B[0]
-        f1, f2 = (a, b) if (-a["points"], -a["nrr"]) <= (-b["points"], -b["nrr"]) else (b, a)
-        out["champion"], out["runner_up"] = ko_match(f1["team"], f2["team"], "Final")
+        f1, f2 = sorted((A[0]["team"], B[0]["team"]), key=rank.get)
+        out["champion"], out["runner_up"] = ko_match(f1, f2, "Final")
     else:
         w1, _ = ko_match(A[0]["team"], B[1]["team"], "Semi-final 1")
         w2, _ = ko_match(B[0]["team"], A[1]["team"], "Semi-final 2")

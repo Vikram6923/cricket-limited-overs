@@ -106,8 +106,9 @@ def _rng(*parts: str) -> random.Random:
 
 
 @lru_cache(maxsize=None)
-def nation(pid: str) -> str:
-    """his national side where any format's ratings know one, else his main league's country, else ''"""
+def _side(pid: str) -> tuple[str, bool]:
+    """(his national side where any format's ratings know one, else his main league's country, else ''; whether it is
+    only the league's)"""
     league = ""
     for fmt in ("test", "odi", "t20"):
         try:
@@ -117,28 +118,20 @@ def nation(pid: str) -> str:
         if t.startswith("league:"):
             league = league or t
         elif t and t != "unknown":
-            return t
-    return LEAGUE_NATION.get((league.split(":") + [""])[1], "")       # "league:ipl", "league:sma:Kerala"
+            return t, False
+    return LEAGUE_NATION.get((league.split(":") + [""])[1], ""), True       # "league:ipl", "league:sma:Kerala"
+
+
+def nation(pid: str) -> str:
+    return _side(pid)[0]
 
 
 def _weights(pid: str) -> list[float]:
-    n = nation(pid)
+    n, guess = _side(pid)
     w = REGIONS[NATION_REGION.get(n, "mixed")]
-    if n and n in LEAGUE_NATION.values() and not _has_intl(pid):   # a league-only guess: half way to anyone
+    if n and guess:                                # half way to anyone
         w = [(a + b) / 2 for a, b in zip(w, REGIONS["mixed"])]
     return w
-
-
-@lru_cache(maxsize=None)
-def _has_intl(pid: str) -> bool:
-    for fmt in ("test", "odi", "t20"):
-        try:
-            t = (ratings(fmt)["players"].get(pid) or {}).get("team") or ""
-        except FileNotFoundError:
-            continue
-        if t and not t.startswith("league:") and t != "unknown":
-            return True
-    return False
 
 
 def bowl_action(p: Player) -> str | None:

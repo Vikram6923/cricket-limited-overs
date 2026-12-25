@@ -31,9 +31,10 @@ from collections import Counter
 from functools import lru_cache
 from pathlib import Path
 
+from .domestic import season_of
 from .leagues import FIRST_CLASS
 from .test_series import summary_card
-from .test_tournament import TestRunner
+from .test_tournament import TestRunner, fill_table, ordered
 from .tournament import team_spec
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -68,11 +69,7 @@ def competitions() -> dict:
 
 def season(comp: str, name: str | None = None) -> dict | None:
     """One season (the newest if name is None), with the competition's code and label."""
-    c = competitions().get(comp)
-    if not c:
-        return None
-    s = next((x for x in c["seasons"] if x["season"] == name), None) if name else c["seasons"][0]
-    return {**s, "comp": comp, "label": c["label"]} if s else None
+    return season_of(competitions(), comp, name)
 
 
 # ------------------------------------------------------------------------------------------------- points
@@ -108,49 +105,18 @@ def bonus_points(card: dict, r: dict) -> dict:
 
 
 def fc_table(cards: list[dict], teams: list[str], r: dict) -> list[dict]:
-    """A division's table: played, won, lost, drawn, tied, batting and bowling points, points; "nrr" holds the
-    runs-per-wicket ratio (the last tie-break), as in engine/test_tournament.test_table."""
-    rows = {t: {"team": t, "played": 0, "won": 0, "lost": 0, "drawn": 0, "tied": 0, "no_result": 0,
-                "bat_pts": 0.0, "bowl_pts": 0.0, "points": 0.0,
-                "runs_for": 0, "wkts_for": 0, "runs_against": 0, "wkts_against": 0} for t in teams}
-    for c in cards:
-        if not all(n in rows for n in c["teams"]):
-            continue
-        for inn in c["innings"]:
-            rows[inn["team"]]["runs_for"] += inn["runs"]
-            rows[inn["team"]]["wkts_for"] += inn["wickets"]
-            rows[inn["bowling_team"]]["runs_against"] += inn["runs"]
-            rows[inn["bowling_team"]]["wkts_against"] += inn["wickets"]
-        for t, (bat, bowl) in bonus_points(c, r).items():
+    """A division's table: as engine/test_tournament.fill_table, with batting and bowling points (r: rules())."""
+    def bonus(card: dict, rows: dict) -> None:
+        for t, (bat, bowl) in bonus_points(card, r).items():
             rows[t]["bat_pts"] += bat
             rows[t]["bowl_pts"] += bowl
             rows[t]["points"] += bat + bowl
-        res = c["result"]
-        for n in c["teams"]:
-            rows[n]["played"] += 1
-        if res.get("type") == "win":
-            rows[res["winner"]]["won"] += 1
-            rows[res["winner"]]["points"] += r["win"]
-            rows[res["loser"]]["lost"] += 1
-        else:
-            k = "tied" if res.get("type") == "tie" else "drawn"
-            for n in c["teams"]:
-                rows[n][k] += 1
-                rows[n]["points"] += r["tie" if k == "tied" else "draw"]
-    out = []
-    for x in rows.values():
-        f = x["runs_for"] / max(x["wkts_for"], 1)
-        a = x["runs_against"] / max(x["wkts_against"], 1)
-        x["nrr"] = round(f / a, 3) if a else 0.0
+
+    rows = fill_table(cards, teams, r, {"bat_pts": 0.0, "bowl_pts": 0.0, "points": 0.0}, bonus)
+    for x in rows:
         for k in ("bat_pts", "bowl_pts", "points"):
             x[k] = round(x[k], 2)
-        x["for"] = f"{x['runs_for']}/{x['wkts_for']}"
-        x["against"] = f"{x['runs_against']}/{x['wkts_against']}"
-        out.append(x)
-    out.sort(key=lambda x: (-x["points"], -x["won"], -x["nrr"], x["team"]))
-    for i, x in enumerate(out, 1):
-        x["pos"] = i
-    return out
+    return ordered(rows, "points")
 
 
 # ------------------------------------------------------------------------------------------------- fixtures
@@ -284,10 +250,3 @@ def play_first_class(s: dict, seed: int | None = None, on_match=None, control: d
             "winner": winner, "runner_up": runner_up,
             "player_of_series": stats["mvp"]["official"][0] if stats["mvp"]["official"] else None,
             "fixtures": [summary_card(x) for x in run.cards], "matches": run.cards, **stats}
-
-
-def real_table(s: dict, cards: list[dict]) -> dict:
-    """Helper for the presets script: tables of real matches (cards in the engine's shape)."""
-    r = rules(s["comp"], s["year"])
-    return {d: fc_table([c for c in cards if c.get("stage") == d], names, r) for d, names in s["divisions"].items()}
-

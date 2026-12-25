@@ -28,13 +28,16 @@ from __future__ import annotations
 import random
 import re
 import zlib
+from collections import Counter
 from functools import lru_cache
 
-from .career import FMT, OLDEST, Career, _year_rows, check_knowledge, profile, season_leaders, tables
+from .career import FMT, OLDEST, Career, _seasons, check_knowledge, profile, season_leaders, tables
 from .data import baseline, ratings
 from .domestic import competitions
 from .ipl_link import LinkedIpl
+from .periods import load_years
 from .selection import value_parts
+from .tournament import match_count, play_tournament
 
 COMP = "sma"
 SQUAD_MIN, SQUAD_MAX = 16, 22    # real presets: 13-23 players who played a season, 15-18 on average
@@ -60,7 +63,7 @@ def _label(year: int) -> str:
 
 
 def _first_year(pid: str, fallback: int) -> int:
-    rows = _year_rows()
+    rows = load_years(FMT)
     ys = [int(y) for side in ("bat", "bowl") for y in (rows[side].get(pid) or {})]
     return min(ys) if ys else fallback
 
@@ -188,7 +191,6 @@ class StateCareer(Career):
                 "seed": zlib.crc32(f"{self.seed}|season|{self.year}".encode())}
 
     def match_total(self) -> int:
-        from .tournament import match_count
         f = self.format
         return match_count(sum(f["sizes"]), 1, [list(g) for g in self.groups.values()], f["knockout"], f["advance"],
                            {"teams": len(self.plate), "knockout": f["plate_knockout"], "advance": f["plate_advance"]})
@@ -391,7 +393,6 @@ class StateCareer(Career):
 
     # ---------------------------------------------------------------- the IPL alongside
     def background_matches(self) -> int:
-        from .tournament import match_count
         return match_count(self.ipl.next_teams(), 2, None, "ipl") if self.ipl else 0
 
     def play_ipl(self, run: str | None = None, on_match=None, rain: bool = False) -> dict | None:
@@ -400,7 +401,6 @@ class StateCareer(Career):
         c = self.ipl
         if c is None or self.phase != "advance" or not self.history or "ipl" in self.history[-1]:
             return None
-        from .tournament import play_tournament
         state_of = {pid: st for st in self.franchises for pid in self.squads[st]}
 
         def who(pid):
@@ -475,7 +475,6 @@ class StateCareer(Career):
             return None
         if c.phase == "season":
             return c.season_label
-        from .career import _seasons
         ss = _seasons(c.league)
         return ss[c.real_i + 1]["season"] if c.real_i + 1 < len(ss) else str(c.year + 1)
 
@@ -494,9 +493,7 @@ class StateCareer(Career):
         return sorted(rows, key=lambda r: (-(r["seasons"] or 0), r["age"]))
 
     def state(self) -> dict:
-        titles: dict[str, int] = {}
-        for h in self.history:
-            titles[h["champion"]] = titles.get(h["champion"], 0) + 1
+        titles = dict(Counter(h["champion"] for h in self.history))
         return {"kind": "state", "name": self.name, "league": self.league, "league_label": self.league_label,
                 "user": self.user, "start": self.start_season, "season": self.season_label, "year": self.year,
                 "phase": self.phase, "teams": self.franchises, "groups": self.groups, "plate": self.plate,
@@ -510,9 +507,7 @@ class StateCareer(Career):
         c = self.ipl
         if not c:
             return None
-        titles: dict[str, int] = {}
-        for h in c.history:
-            titles[h["champion"]] = titles.get(h["champion"], 0) + 1
+        titles = dict(Counter(h["champion"] for h in c.history))
         held = c.contracted()
         return {"next": self.ipl_label(), "matches": self.background_matches(),
                 "last": c.history[-1] if c.history else None, "titles": titles, "contracted": len(held),

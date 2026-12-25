@@ -22,13 +22,14 @@ import json
 import statistics as st
 import time
 import zipfile
-import zlib
 from collections import Counter, defaultdict
 from datetime import datetime
 from functools import lru_cache
 from pathlib import Path
 
+from .calibrate import seed_for
 from .conditions import venue_key
+from .history import FULL_MEMBERS as FULL
 from .test_match import simulate_test
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -38,8 +39,6 @@ ZIP = "tests_male_json.zip"
 YEARS = (2015, 2026)
 COMP = "test_full"
 FC_YEARS = (2012, 2026)
-FULL = {"Afghanistan", "Australia", "Bangladesh", "England", "India", "Ireland", "New Zealand", "Pakistan",
-        "South Africa", "Sri Lanka", "West Indies", "Zimbabwe"}
 BOWLER_WICKETS = {"bowled", "caught", "caught and bowled", "lbw", "stumped", "hit wicket"}
 NOT_OUT = {"retired hurt", "retired not out"}
 KINDS = ("caught", "bowled", "lbw", "run out", "stumped")
@@ -72,28 +71,8 @@ GATES = [
 # ---------------------------------------------------------------------- hosts
 @lru_cache(maxsize=None)
 def hosts() -> dict:
-    """venue key -> the country whose ground it is. From the fitted table when it exists, else counted here:
-    the side that has played the most Tests on the ground, if it is alone at the top."""
-    p = OUT / "test_conditions.json"
-    if p.exists():
-        return json.loads(p.read_text(encoding="utf-8"))["hosts"]
-    return count_hosts()
-
-
-def count_hosts() -> dict:
-    by = defaultdict(Counter)
-    with zipfile.ZipFile(RAW / ZIP) as zf:
-        for n in zf.namelist():
-            if n.endswith(".json"):
-                info = json.loads(zf.read(n))["info"]
-                if info.get("gender") == "male":
-                    by[venue_key(info.get("venue"))].update(info["teams"])
-    out = {}
-    for v, c in by.items():
-        top = c.most_common(2)
-        if v and top[0][1] >= 2 and (len(top) == 1 or top[0][1] > top[1][1]):
-            out[v] = top[0][0]
-    return out
+    """venue key -> the country whose ground it is (engine/fit/fit_test_conditions.py)."""
+    return json.loads((OUT / "test_conditions.json").read_text(encoding="utf-8"))["hosts"]
 
 
 @lru_cache(maxsize=None)
@@ -385,10 +364,6 @@ def gate(name: str, kind: str | None, tol: float, real: float, sim: float) -> tu
 
 
 # ---------------------------------------------------------------------- run
-def seed_for(match_id: str, rep: int) -> int:
-    return zlib.crc32(f"{match_id}|{rep}".encode()) & 0x7FFFFFFF
-
-
 def _replay(task: tuple) -> dict:
     f, r, flags = task
     kw = dict(f.get("kw") or {})

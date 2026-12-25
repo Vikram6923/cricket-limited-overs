@@ -25,7 +25,6 @@ Writes data/engine/test_captain.json.   Run:  python -m engine.fit.fit_test_capt
 """
 from __future__ import annotations
 
-import bisect
 import json
 import math
 import sys
@@ -35,7 +34,8 @@ from pathlib import Path
 from ..test_captain import declare_x, follow_x, spell_x
 from ..test_situation import TestSituation
 from .fit_basics import bowl_types
-from .fit_test_situation import BOWLER_WICKETS, iter_tests, is_draw, load_ratings, match_overs, outs, overs_left
+from .fit_test_situation import (BOWLER_WICKETS, bucket, is_draw, iter_tests, load_ratings, match_overs, outs,
+                                 overs_left)
 
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / "data" / "engine"
@@ -45,10 +45,6 @@ REST_EDGES = [7, 13, 25]                          # overs since he last bowled: 
 OPM_EDGES = [1, 4, 10, 20, 30]                    # career overs per match
 OPM_FLOOR = 0.15                                  # a man who never bowls still has a weight
 FOLLOW_ON_LEAD = 200
-
-
-def bucket(x: float, edges: list) -> int:
-    return bisect.bisect_right(edges, x)
 
 
 def group_of(rec: dict | None) -> str:

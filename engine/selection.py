@@ -52,11 +52,11 @@ def _centre(vals: list[float], mask: list[bool]) -> list[float]:
     return [v - mu if k else 0.0 for v, k in zip(vals, mask)]
 
 
-def posterior_sd(p: Player, fmt: str) -> dict:
+def posterior_sd(p: Player, fmt: str, phase: str = "middle") -> dict:
     """Spread of the player's true log indexes given his data: sqrt((1 - confidence) x tau^2) / index."""
     t2 = ratings(fmt)["meta"]["tau2"]
     out = {}
-    for side, conf, idx in (("bat", p.bat_conf, p.bat["middle"]), ("bowl", p.bowl_conf, p.bowl["middle"])):
+    for side, conf, idx in (("bat", p.bat_conf, p.bat[phase]), ("bowl", p.bowl_conf, p.bowl[phase])):
         for m in ("runs", "wkt"):
             out[(side, m)] = math.sqrt(max(1.0 - conf, 0.0) * t2[m][side]) / max(idx[m], 0.3)
     return out
@@ -97,13 +97,10 @@ def runs_value(p: Player, fmt: str, base: dict, slot_balls: list[float], z: dict
 
 def value_parts(p: Player, fmt: str, base: dict, slot_balls: list[float] | None = None) -> tuple[float, float]:
     """(batting, bowling) runs value per match - the two parts of runs_value."""
+    from .impact import per_ball
     sb = slot_balls or (model(fmt) or {}).get("balls_by_slot") or [20.0] * 11
     total = runs_value(p, fmt, base, sb)
-    saved = p.bowl_overs_per_match
-    p.bowl_overs_per_match, p_sel = 0.0, p.sel_opm
-    p.sel_opm = 0.0
-    bat = runs_value(p, fmt, base, sb)
-    p.bowl_overs_per_match, p.sel_opm = saved, p_sel
+    bat = _slot_balls(p, sb) * per_ball(p, fmt, base, "bat")
     return bat, total - bat
 
 
@@ -135,45 +132,6 @@ def features(squad: list[Player], fmt: str, base: dict, venue_spin: float = 0.0,
 
 
 # ---------------------------------------------------------------- conditional logit helpers (used by the fit)
-
-def inclusion(w: list[float], k: int = XI) -> tuple[list[float], float]:
-    """P(i in S) under P(S) ~ prod w_i, |S| = k; and e_k (elementary symmetric polynomial)."""
-    n = len(w)
-    pre = [[1.0] + [0.0] * k]
-    for x in w:
-        prev = pre[-1]
-        pre.append([prev[0]] + [prev[j] + x * prev[j - 1] for j in range(1, k + 1)])
-    suf = [[1.0] + [0.0] * k for _ in range(n + 1)]
-    for i in range(n - 1, -1, -1):
-        nxt = suf[i + 1]
-        suf[i] = [nxt[0]] + [nxt[j] + w[i] * nxt[j - 1] for j in range(1, k + 1)]
-    ek = pre[n][k]
-    pi = []
-    for i in range(n):
-        e_wo = sum(pre[i][a] * suf[i + 1][k - 1 - a] for a in range(k))
-        pi.append(w[i] * e_wo / ek if ek > 0 else 0.0)
-    return pi, ek
-
-
-def sample(u: list[float], rng: random.Random, k: int = XI) -> list[int]:
-    """Exact draw from P(S) ~ exp(sum u_i) (no constraints)."""
-    n = len(u)
-    top = max(u)
-    w = [math.exp(x - top) for x in u]
-    suf = [[1.0] + [0.0] * k for _ in range(n + 1)]
-    for i in range(n - 1, -1, -1):
-        nxt = suf[i + 1]
-        suf[i] = [nxt[0]] + [nxt[j] + w[i] * nxt[j - 1] for j in range(1, k + 1)]
-    out, need = [], k
-    for i in range(n):
-        if need == 0:
-            break
-        p = w[i] * suf[i + 1][need - 1] / suf[i][need] if suf[i][need] > 0 else 1.0
-        if rng.random() < p:
-            out.append(i)
-            need -= 1
-    return out
-
 
 def utilities(rows: list[list[float]], beta: list[float]) -> list[float]:
     return [sum(b * x for b, x in zip(beta, r)) for r in rows]

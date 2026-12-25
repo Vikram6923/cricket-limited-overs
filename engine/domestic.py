@@ -24,15 +24,20 @@ def competitions() -> dict:
 
 
 def season(comp: str, name: str | None = None) -> dict | None:
-    """One season (the newest if name is None), with the competition's label."""
-    c = competitions().get(comp)
+    """One season (the newest if name is None), with the competition's code and label."""
+    return season_of(competitions(), comp, name)
+
+
+def season_of(comps: dict, comp: str, name: str | None) -> dict | None:
+    """`season` in a table of competitions (engine/first_class.py has its own)."""
+    c = comps.get(comp)
     if not c:
         return None
     s = next((x for x in c["seasons"] if x["season"] == name), None) if name else c["seasons"][0]
     return {**s, "comp": comp, "label": c["label"]} if s else None
 
 
-def tournament_args(s: dict, comp: str | None = None) -> dict:
+def tournament_args(s: dict) -> dict:
     """play_tournament keyword arguments for a season (add seed, control, skill, rain, on_match as needed)."""
     squads = {t["name"]: t["players"] for t in s["teams"]}
     f = s["format"]
@@ -40,7 +45,7 @@ def tournament_args(s: dict, comp: str | None = None) -> dict:
     def spec(name: str) -> dict:
         return {"name": name, "squad": squads[name]}
     elite = [n for g in f["groups"].values() for n in g]
-    args = {"teams": [spec(n) for n in elite], "fmt": "t20", "comp": comp or s.get("comp") or "sma",
+    args = {"teams": [spec(n) for n in elite], "fmt": "t20", "comp": s["comp"],
             "year": s["year"], "rounds": 1, "groups": [list(g) for g in f["groups"].values()],
             "advance": f["advance"], "knockout": f["knockout"], "win_points": f.get("win_points", 4),
             "venues": s.get("venues") or None, "knockout_venues": s.get("knockout_venues") or None}

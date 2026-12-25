@@ -1,8 +1,6 @@
 """Captaincy (design T0-5): batting order, keeper, toss decision and over-by-over bowling choice.
 
-Tier 0 keeps this deliberately simple: order by usual batting position, and each over goes to the eligible bowler
-with the lowest expected cost for that phase, subject to quotas, no consecutive overs, and a feasibility check that
-the remaining overs can still be bowled legally. Tier 1 (T1-6/T1-7) replaces this with real plans.
+Batting is by usual position; the bowling follows a plan for the whole innings (BowlingPlan).
 """
 from __future__ import annotations
 
@@ -12,7 +10,7 @@ import random
 from functools import lru_cache
 
 from .conditions import venue_key
-from .data import DATA, PHASES, Player, phases_for
+from .data import DATA, FORMATS, PHASES, Player, phases_for
 
 ROLE_ORDER = {"top": 2.0, "middle": 4.5, "lower": 6.5, "tail": 9.5}
 WICKET_VALUE = {"t20": 9.0, "odi": 22.0}   # rough runs-equivalent of a wicket, for ranking bowlers (T1 refits)
@@ -21,10 +19,9 @@ WICKET_VALUE = {"t20": 9.0, "odi": 22.0}   # rough runs-equivalent of a wicket, 
 def batting_order(players: list[Player]) -> list[Player]:
     """By usual batting position. More than two openers: the two best keep the top slots, the others drop into
     the middle order (an opener is usually a better No. 4 than a lower-order player)."""
-    pos = slot_position
     openers = sorted((p for p in players if p.opener_share >= 0.5), key=batting_value, reverse=True)
     demoted = {p.id for p in openers[2:]}
-    return sorted(players, key=lambda p: 4.0 if p.id in demoted else pos(p))
+    return sorted(players, key=lambda p: 4.0 if p.id in demoted else slot_position(p))
 
 
 def slot_position(p: Player) -> float:
@@ -45,7 +42,6 @@ def batting_value(p: Player) -> float:
 
 def player_capacity(p: Player, fmt: str) -> float:
     """Overs a player can be expected to bowl: a genuine bowler a full quota, others ~1.25x their usual overs."""
-    from .data import FORMATS
     quota = FORMATS[fmt]["quota"]
     return min(quota, max(p.bowl_overs_per_match * 1.25, quota if p.bowl_overs_per_match >= quota * 0.5 else 0))
 
@@ -56,7 +52,6 @@ def bowling_capacity(team: list[Player], keeper: Player | None, fmt: str) -> flo
 
 def xi_ok(xi: list[Player], squad: list[Player], fmt: str) -> bool:
     """Hard constraints on any XI: a keeper if the squad has one, and enough bowling for the overs."""
-    from .data import FORMATS
     keepers = [p for p in xi if p.keeper]
     if any(p.keeper for p in squad) and not keepers:
         return False
@@ -86,7 +81,6 @@ def select_xi(squad: list[Player], fmt: str, base: dict, rng: random.Random | No
 def rule_xi(squad: list[Player], fmt: str, base: dict) -> list[Player]:
     """Hand rule (design T2-9): a keeper, at least five genuine bowling options covering the overs (part-timers
     allowed to fill), and the best batters for the rest."""
-    from .data import FORMATS
     if len(squad) <= 11:
         return list(squad)
     overs, quota = FORMATS[fmt]["overs"], FORMATS[fmt]["quota"]
@@ -112,12 +106,9 @@ def rule_xi(squad: list[Player], fmt: str, base: dict) -> list[Player]:
     while len(xi) < 11 and pool:
         xi.append(pool.pop(0))
 
-    def capacity(team):
-        return sum(min(quota, max(p.bowl_overs_per_match * 1.25, quota if p.bowl_overs_per_match >= spec_opm else 0))
-                   for p in team if p is not xi[0])
     # not enough bowling: swap the weakest batter for the best remaining bowler
     spare = sorted((p for p in squad if p not in xi), key=bowl_val, reverse=True)
-    while capacity(xi) < overs and spare:
+    while bowling_capacity(xi, xi[0], fmt) < overs and spare:
         weakest = min((p for p in xi[1:] if p.bowl_overs_per_match < spec_opm), key=batting_value, default=None)
         if weakest is None:
             break
@@ -219,7 +210,6 @@ class BowlingPlan:
 
     def __init__(self, fielders: list[Player], keeper: Player, fmt: str, base: dict, max_overs: int,
                  quota: int, rng: random.Random, base_of=None):
-        self.fmt = fmt
         # Lists indexed by bowler and phase, not dicts keyed by Player: a plan is built twice a match and hashing
         # players dominated it. The arithmetic and its order are unchanged (same plans, same random draws).
         phases = phases_for(fmt, max_overs)
@@ -327,7 +317,6 @@ class BowlingPlan:
                 rem[pick][k] -= 1
                 seq.append(pick)
         self.seq: list[Player | None] = [None if b is None else bowlers[b] for b in seq]
-        self.alloc = {p: dict(zip(phs, alloc[b])) for b, p in enumerate(bowlers)}
 
     def bowler_for(self, over: int, last: Player | None, quota_left: dict) -> Player | None:
         if over < len(self.seq):

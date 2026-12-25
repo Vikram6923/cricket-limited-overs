@@ -354,10 +354,6 @@ def baseline(fmt: str, comp: str, year: int) -> dict:
     return out
 
 
-def competitions(fmt: str) -> list[str]:
-    return sorted(ratings(fmt)["baselines"])
-
-
 def resolve(fmt: str, name_or_id: str) -> str:
     """Cricsheet ID for a player given by ID or by exact name (case-insensitive; the most experienced player wins
     if two share a name). An ID rated only in another format is his (his ratings in fmt are estimated from it,

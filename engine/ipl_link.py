@@ -64,9 +64,6 @@ class LinkedIpl(Career):
         """A state player's cricket outside the IPL is the Trophy, which the state career observes itself."""
         return pid not in self.local
 
-    def to_json(self) -> dict:
-        return {k: getattr(self, k) for k in self.KEYS}
-
     def mega(self, year: int) -> bool:
         last = MEGA_YEARS[-1]
         return year in MEGA_YEARS or (year > last and (year - last) % self.mega_every == 0)

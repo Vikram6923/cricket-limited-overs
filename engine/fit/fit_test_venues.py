@@ -19,37 +19,11 @@ import sys
 
 from ..conditions import venue_key
 from ..test_match import simulate_test
-from .fit_test_situation import OUT, ROOT, iter_tests, outs
-from .fit_venues import fit_rows, seed_for
+from .fit_test_situation import OUT, ROOT, iter_tests
+from .fit_venues import fit_rows, match_spec, seed_for
 
 REPS = 3
 COMP = "test_full"
-
-
-def spec_of(m: dict):
-    """Replay spec of a real Test and its actual (runs, wickets, legal balls)."""
-    info = m["info"]
-    reg = info["registry"]["people"]
-    inns = [i for i in m.get("innings", []) if i.get("overs")]
-    order, runs, wk, balls = {}, 0, 0, 0
-    for inn in inns:
-        seen = []
-        for ov in inn["overs"]:
-            for d in ov["deliveries"]:
-                for nm in (d["batter"], d["non_striker"]):
-                    if nm not in seen:
-                        seen.append(nm)
-                ex = d.get("extras", {})
-                runs += d["runs"]["total"]
-                if "wides" not in ex and "noballs" not in ex:
-                    balls += 1
-                wk += outs(d)
-        order.setdefault(inn["team"], [reg[x] for x in seen])
-    teams = info["teams"]
-    specs = [{"name": t, "players": [reg[x] for x in info["players"][t]], "order": order.get(t, [])} for t in teams]
-    tw = info.get("toss", {}).get("winner")
-    first = inns[0]["team"] if inns else teams[0]
-    return specs, ("a" if tw == teams[0] else "b"), ("bat" if tw == first else "bowl"), (runs, wk, balls)
 
 
 def replay_rows() -> tuple[list, dict]:
@@ -61,7 +35,7 @@ def replay_rows() -> tuple[list, dict]:
     for n, m in enumerate(iter_tests()):
         info = m["info"]
         try:
-            specs, toss, dec, (ar, aw, ab) = spec_of(m)
+            specs, toss, dec, (ar, aw, ab) = match_spec(m)
         except KeyError:
             continue
         if ab < 600:                                   # a washed-out match says nothing about its pitch

@@ -102,7 +102,7 @@ def match_figures(cards: list[dict]) -> dict:
     return out
 
 
-def points(cards: list[dict], wins: dict) -> list[dict]:
+def points(cards: list[dict]) -> list[dict]:
     """The Test ranking by points: each match's balanced points summed (engine/test_match.py: runs weighted by
     how low-scoring the match was, a wicket worth the era's runs per wicket, 5 a catch or stumping, 25 for a
     win), with each player's impact over the series beside it (card["impact"]; 0 without the win / draw / loss
@@ -163,7 +163,7 @@ def test_stats(cards: list[dict], wins: dict) -> dict:
         r["ten_w"] = f.get("ten_w", 0)
         r["best_match_figures"] = f"{bm[0]}/{bm[1]}" if bm else None
         r["best_match_no"] = bm[2] if bm else None
-    rank = points(cards, wins)
+    rank = points(cards)
     if all("impact" in c for c in cards):
         by_score = sorted(rank, key=lambda p: (-p["score"], p["rank"]))
         st["mvp"] = {"official": [dict(p, rank=i) for i, p in enumerate(by_score, 1)], "balanced": rank,

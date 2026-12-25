@@ -32,10 +32,7 @@ def match_rows(fmt: str) -> list[dict]:
 
     def get(pid):
         if pid not in players:
-            try:
-                players[pid] = player(fmt, pid)
-            except Exception:
-                players[pid] = None
+            players[pid] = player(fmt, pid)
         return players[pid]
 
     bases: dict = {}

@@ -80,19 +80,12 @@ def _appearances(fmt: str, y1: int, y2: int, source: str) -> dict:
                     c = target.setdefault(pid, {})
                     for t, n in (rec.get("teams") or {}).items():
                         c[t] = c.get(t, 0) + n
-    if fmt == "odi":   # before Cricsheet (engine/history.py spreads Wikipedia totals over the years)
+    if fmt in ("odi", "test"):   # career totals spread over the years (engine/history.py): ODIs before Cricsheet, and
+        #                          Tests since 1877, the covered ones included
         from .history import _intl_years
         for pid, by in _intl_years(fmt).items():
             for y, teams in by.items():
-                if y1 <= y <= y2 and y < 2002:
-                    c = intl.setdefault(pid, {})
-                    for t, n in teams.items():
-                        c[t] = c.get(t, 0) + n
-    if fmt == "test":  # Tests since 1877: covered matches and career totals spread over the years (engine/history.py)
-        from .history import _intl_years
-        for pid, by in _intl_years(fmt).items():
-            for y, teams in by.items():
-                if y1 <= y <= y2:
+                if y1 <= y <= y2 and (y < 2002 or fmt == "test"):
                     c = intl.setdefault(pid, {})
                     for t, n in teams.items():
                         c[t] = c.get(t, 0) + n

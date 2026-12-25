@@ -15,6 +15,7 @@ batter (McGrath was the 68th lot of the 1990s). The draft ranks batting and bowl
 """
 from __future__ import annotations
 
+import math
 from functools import lru_cache
 
 from .data import Player, player, ratings
@@ -49,16 +50,19 @@ def bowler_place(base: dict) -> float:
     return INNINGS * (b0["runs"] / max(b0["wkt"], 1e-6)) * (1.0 - bowler_batting())
 
 
-def value_parts(p: Player, base: dict) -> tuple[float, float]:
-    """(batting, bowling) in runs a match above an average player. base: the era's baseline (engine.data)."""
+def value_parts(p: Player, base: dict, z: dict | None = None) -> tuple[float, float]:
+    """(batting, bowling) in runs a match above an average player. base: the era's baseline (engine.data); z shifts
+    his log indexes, by (side, metric) (engine/test_selection.py: the draw from rating uncertainty)."""
+    def index(ix: dict, side: str, m: str) -> float:
+        return ix[m] * math.exp(z[(side, m)]) if z else ix[m]
     b0 = base[PHASE]
     par = b0["runs"] / max(b0["wkt"], 1e-6)
     bat = 0.0
     if p.rated_bat:
         ix = p.bat[PHASE]
-        bat = INNINGS * par * (ix["runs"] / max(ix["wkt"], 0.2) - 1.0)
+        bat = INNINGS * par * (index(ix, "bat", "runs") / max(index(ix, "bat", "wkt"), 0.2) - 1.0)
     bowl = 0.0
     if p.rated_bowl:
         ix = p.bowl[PHASE]
-        bowl = 6 * p.bowl_overs_per_match * b0["runs"] * (ix["wkt"] - ix["runs"])
+        bowl = 6 * p.bowl_overs_per_match * b0["runs"] * (index(ix, "bowl", "wkt") - index(ix, "bowl", "runs"))
     return bat, bowl

@@ -22,14 +22,13 @@ from collections import defaultdict
 from pathlib import Path
 
 from ..conditions import venue_key
+from ..history import FULL_MEMBERS as FULL
 from ..leagues import CODES, zip_name
 from ..match import simulate_match
 
 ROOT = Path(__file__).resolve().parents[2]
 RAW = ROOT / "data" / "raw"
 OUT = ROOT / "data" / "engine"
-FULL = {"Afghanistan", "Australia", "Bangladesh", "England", "India", "Ireland", "New Zealand", "Pakistan",
-        "South Africa", "Sri Lanka", "West Indies", "Zimbabwe"}
 REPS = 3
 FIRST_YEAR = 2012
 SOURCES = {"t20": [("t20i", "t20s_male_json.zip")] + [(c, zip_name(c)) for c in CODES],
@@ -69,9 +68,10 @@ def real_matches(fmt: str):
 
 
 def match_spec(m: dict):
+    """Replay spec of a real match (either length of format) and its actual (runs, wickets, legal balls)."""
     info = m["info"]
     reg = info["registry"]["people"]
-    inns = [i for i in m["innings"] if not i.get("super_over")]
+    inns = [i for i in m.get("innings", []) if i.get("overs") and not i.get("super_over")]
     order = {}
     runs = wk = balls = 0
     for inn in inns:
@@ -86,10 +86,10 @@ def match_spec(m: dict):
                 if "wides" not in ex and "noballs" not in ex:
                     balls += 1
                 wk += sum(1 for w in d.get("wickets", []) if w["kind"] not in ("retired hurt", "retired not out"))
-        order[inn["team"]] = [reg[x] for x in seen]
+        order.setdefault(inn["team"], [reg[x] for x in seen])
     teams = info["teams"]
     specs = [{"name": t, "players": [reg[x] for x in info["players"][t]], "order": order.get(t, [])} for t in teams]
-    first = inns[0]["team"]
+    first = inns[0]["team"] if inns else teams[0]
     tw = info.get("toss", {}).get("winner")
     return specs, ("a" if tw == teams[0] else "b"), ("bat" if tw == first else "bowl"), (runs, wk, balls)
 
@@ -99,8 +99,7 @@ def replay_rows(fmt: str) -> tuple[list, dict]:
     cache = ROOT / "data" / "cache" / f"venue_rows_{fmt}.json"
     if cache.exists():
         d = json.loads(cache.read_text(encoding="utf-8"))
-        if d.get("method") == "match_total":
-            return [tuple(r) for r in d["rows"]], d["names"]
+        return [tuple(r) for r in d["rows"]], d["names"]
     rows, names = [], {}
     n = 0
     for comp, yr, mid, m in real_matches(fmt):

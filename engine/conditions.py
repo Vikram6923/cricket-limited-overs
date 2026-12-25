@@ -42,13 +42,12 @@ PITCH_COMPS = {"t20i_full", "t20i", "odi_full", "odi", "test_full", "test"}
 
 def draw_pitch(fmt: str, rng: random.Random, comp: str | None = None) -> dict:
     if comp not in PITCH_COMPS:
-        return {"runs": 1.0, "wkt": 1.0, "z_runs": 0.0}
+        return {"runs": 1.0, "wkt": 1.0}
     t = venue_table(fmt)
     p = (t.get("pitch_by_comp") or {}).get(comp or "") or t.get("pitch") or {}
     sr, sw, c = p.get("sd_runs", 0.0), p.get("sd_wkt", 0.0), p.get("corr", 0.0)
     z1, z2 = rng.gauss(0, 1), rng.gauss(0, 1)
-    return {"runs": math.exp(sr * z1), "wkt": math.exp(sw * (c * z1 + math.sqrt(max(1 - c * c, 0)) * z2)),
-            "z_runs": z1}
+    return {"runs": math.exp(sr * z1), "wkt": math.exp(sw * (c * z1 + math.sqrt(max(1 - c * c, 0)) * z2))}
 
 
 def pitch_report(runs: float, wkt: float) -> str:

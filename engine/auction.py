@@ -286,7 +286,6 @@ class Auction:
         self.squad_min = min(SQUAD_MIN, int(0.85 * len(self.lots) / len(self.teams)))
         if self.squad_min < 11:
             raise ValueError(f"Only {len(self.lots)} players for {len(self.teams)} teams: not enough for squads.")
-        self.overseas_max = OVERSEAS_MAX
         self.news: list[str] = []
         home = sum(not x.overseas for x in self.lots.values())
         if any(x.overseas for x in self.lots.values()) and home < (self.squad_min - OVERSEAS_MAX) * len(self.teams):
@@ -331,7 +330,6 @@ class Auction:
         self.pauses = {u: True for u in self.users}       # wishlist mode: stop before each set to change the list
         self.questions: dict[str, dict] = {}   # the open question of each user who has one
         self._seq = 0
-        self._started = False
         self._gen = self._flow()
         if start:
             self._advance(None)
@@ -344,11 +342,6 @@ class Auction:
     @property
     def user_auto(self) -> str | None:
         return self.autos.get(self.user)
-
-    @user_auto.setter
-    def user_auto(self, v) -> None:
-        if self.user is not None:
-            self.autos[self.user] = v
 
     @property
     def wish(self) -> dict:
@@ -469,7 +462,7 @@ class Auction:
 
     def can_buy(self, t: str, x: Lot) -> bool:
         return (len(self.squad[t]) < SQUAD_MAX
-                and (not x.overseas or sum(self.lots[i].overseas for i in self.squad[t]) < self.overseas_max))
+                and (not x.overseas or sum(self.lots[i].overseas for i in self.squad[t]) < OVERSEAS_MAX))
 
     def worth(self, t: str, x: Lot, noise: bool = True, rate: float | None = None) -> int:
         """The most team t would pay for x (lakh), within what it can afford (rate: the team's money rate, if
@@ -487,10 +480,9 @@ class Auction:
         """Resume the flow with msg = (user, answer) (None to start it). The flow yields {user: question} for
         everyone asked at this moment; a question that is the same as before keeps its number (seq)."""
         try:
-            qs = self._gen.send(msg) if self._started else next(self._gen)
+            qs = self._gen.send(msg)
         except StopIteration:
             qs = {}
-        self._started = True
         old, self.questions = self.questions, {}
         for u, q in (qs or {}).items():
             o = old.get(u)
@@ -740,10 +732,6 @@ class Auction:
         return sorted((x.id for x in self.lots.values() if x.prev == t and x.status == "pool"),
                       key=lambda i: -self.lots[i].est)
 
-    @staticmethod
-    def retain_cost(capped: int, uncapped: int) -> int:
-        return sum(CAPPED_COST[:capped]) + UNCAPPED_COST * uncapped
-
     def retain_error(self, t: str, ids: list[str]) -> str | None:
         cands = set(self.retain_candidates(t))
         if any(i not in cands for i in ids):
@@ -848,7 +836,6 @@ class Auction:
             if ask and not (leader is None and bidders):
                 # everyone asked at once; the first answer counts (two people: the first paddle up wins the bid)
                 u, a = yield {u: self._bid_question(u, x, nxt) for u in ask}
-                a = a or {}
                 if a.get("bid"):
                     lot["price"], lot["leader"] = nxt, u
                     lot["log"].append({"team": u, "price": nxt, "in": still})
@@ -892,7 +879,6 @@ class Auction:
         if ask_h:
             a = yield from self._ask_one(holder, {"kind": "rtm_use", "player": x.row(), "buyer": buyer, "price": price,
                                                   "advice": self.worth(holder, x, noise=False), "cards": self.rtm[holder]})
-            a = a or {}
             use = value(holder) >= price if a.get("auto") else bool(a.get("yes"))
         else:
             use = value(holder) >= price
@@ -905,7 +891,6 @@ class Auction:
             a = yield from self._ask_one(buyer, {"kind": "rtm_raise", "player": x.row(), "holder": holder,
                                                  "price": price, "cap": cap_b,
                                                  "advice": self.worth(buyer, x, noise=False)})
-            a = a or {}
             if not a.get("auto"):
                 new = int(a.get("amount") or price)
         if new is None:                       # the computer's raise: half way to what he is worth to the buyer
@@ -920,7 +905,6 @@ class Auction:
         elif ask_h and new > price:
             a = yield from self._ask_one(holder, {"kind": "rtm_match", "player": x.row(), "buyer": buyer,
                                                   "price": new, "advice": self.worth(holder, x, noise=False)})
-            a = a or {}
             match = value(holder) >= new if a.get("auto") else bool(a.get("yes"))
         elif ask_h:
             match = True
@@ -969,7 +953,7 @@ class Auction:
         """Open places in team t's best XI (keeper / bowler / other) and overseas places left in the squad."""
         _, picks = self._xi_pick(self.squad[t])
         out = {sl: sum(1 for s_, i in picks if s_ == sl and i is None) for sl in ("keeper", "bowler", "other")}
-        out["os_left"] = self.overseas_max - sum(self.lots[i].overseas for i in self.squad[t])
+        out["os_left"] = OVERSEAS_MAX - sum(self.lots[i].overseas for i in self.squad[t])
         return out
 
     def to_you(self, user: str | None = None) -> dict:
@@ -1003,7 +987,6 @@ class Auction:
             first[order[0]] += 1
             for t in order[:top]:
                 made[t] += 1
-        buys = [x for x in self.lots.values() if x.status == "sold" and x.price is not None and x.buyer]
         bought = [s_ for s_ in self.sales if s_["how"] in ("bid", "rtm")]
         by_bid = {s_["id"] for s_ in bought}
         deal = lambda x: {"name": x.name, "team": x.buyer, "role": x.role, "price": x.price, "est": x.est,
@@ -1024,7 +1007,7 @@ class Auction:
         teams.sort(key=lambda r: -(r["wins"] if sims else r["strength"]))
         for n, r in enumerate(sorted(teams, key=lambda r: -r["strength"])):
             r["rank"] = n + 1
-        bid = [x for x in buys if x.id in by_bid]
+        bid = [x for x in self.lots.values() if x.id in by_bid]
         return {"teams": teams, "top_n": top, "scale": scale,
                 "bargains": [deal(x) for x in sorted(bid, key=lambda x: x.price - x.est)[:8]],
                 "dearest": [deal(x) for x in sorted(bid, key=lambda x: x.est - x.price)[:8]]}
