@@ -319,8 +319,8 @@ impl<'d> TestMatch<'d> {
             "lead": inn.lead(), "margin": inn.margin_text(), "wdl": self.three_chances(inn, left),
             "ball_age": age, "new_ball_in": (NEW_BALL_OVERS - age).max(0), "mode": inn.mode,
             "previous": previous, "batters": batters, "bowlers": bowlers,
-            "partnership": inn.partnership(&self.pool), "over_runs": inn.over_runs(), "recent": recent,
-            "events": events, "day_log": days});
+            "partnership": inn.partnership(&self.pool), "over_runs": inn.over_runs(),
+            "over_balls": crate::scorebook::over_balls(&inn.ball_log), "recent": recent, "events": events, "day_log": days});
         let mut st = self.pre_state(inn.bat);
         if let (Value::Object(st), Value::Object(more)) = (&mut st, more) {
             st.extend(more);

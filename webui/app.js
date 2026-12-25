@@ -55,7 +55,7 @@ async function startUI() {
   } catch (err) {
     $('hero').innerHTML = `<div class="boot-state" role="alert"><strong>Could not load teams</strong><span>${esc(err.message)}</span><button class="btn go">Retry</button></div>`;
     $('hero').querySelector('button').onclick = () => {
-      $('hero').innerHTML = '<div class="boot-state" role="status">Loading teams…</div>';
+      $('hero').innerHTML = `<div class="boot-state" role="status">${MD.loader()}Loading teams…</div>`;
       startUI();
     };
   }

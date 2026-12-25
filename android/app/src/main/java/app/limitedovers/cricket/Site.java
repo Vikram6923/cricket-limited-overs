@@ -20,7 +20,8 @@ final class Site {
             Map.entry("html", "text/html"), Map.entry("css", "text/css"), Map.entry("js", "text/javascript"),
             Map.entry("json", "application/json"), Map.entry("wasm", "application/wasm"),
             Map.entry("png", "image/png"), Map.entry("jpg", "image/jpeg"), Map.entry("svg", "image/svg+xml"),
-            Map.entry("ktx2", "image/ktx2"));
+            Map.entry("ktx2", "image/ktx2"), Map.entry("webp", "image/webp"),
+            Map.entry("mp3", "audio/mpeg"), Map.entry("wav", "audio/wav"));
 
     private Site() {}
 

@@ -489,7 +489,8 @@ impl<'d> TestInnings<'d> {
         })
     }
 
-    /// One over. True: nothing was bowled, the person declared at its first ball.
+    /// One over. True: nothing was bowled, the person declared at its first ball (declared after that, the over is
+    /// closed where it stands).
     async fn play_over(&mut self, m: &mut TestMatch<'d>) -> bool {
         let n = self.overs.len() as i64;
         self.book.over_from = Some(self.book.runs);
@@ -538,7 +539,13 @@ impl<'d> TestInnings<'d> {
             let (mut shot, mut bowled) = (None, None);
             if m.cap.any() {
                 if m.ball_turn(self, bowler, &seq).await {
-                    return true;
+                    if seq.is_empty() {
+                        return true;
+                    }
+                    self.declare_event(m); // declared part-way: the over closes as it does when all out
+                    self.declared = true;
+                    self.end("declared");
+                    break;
                 }
                 shot = m.cap.shots[self.bat].take();
                 bowled = m.cap.balls[self.bowl].take();

@@ -1,14 +1,17 @@
-/* Sounds and vibration for the 3D batting view (webui/bat3d.js; docs/physics_play_research.md, 9.8). Everything is
-   made with WebAudio from noise and tones, so there are no sound files: the bat (a woody tock off the middle, a
-   tick off an edge, a dull knock for a block), the pad, the ball on the pitch, the stumps, the crowd (a low murmur, a
-   swell for a boundary or a wicket). Vibration (navigator.vibrate, Android) goes with the bat. Browsers start
-   audio only after a tap or a key, so the first ball wakes it. On by default; the 3D view's mute button and the
-   setting in its help panel switch it off (remembered). */
+/* Sounds and vibration for the 3D batting view (webui/bat3d.js; docs/sound.md).
+   The bat and the crowd are recordings (webui/sounds, made by scripts/build_sounds.py from free films of club cricket
+   and of crowds on Wikimedia Commons; CC BY-SA 4.0, credits in the README): middled shots, blocks, an edge, a
+   crowd's murmur, cheers, oohs, applause and a World Cup crowd's trumpets. The pad, the ball on the pitch, footsteps and
+   the stumps are made with WebAudio from noise and tones, and so are the bat and the crowd until the recordings have
+   arrived, or if they cannot be had. Vibration (navigator.vibrate, Android) goes with the bat. Browsers start audio
+   only after a tap or a key, so the first ball wakes it. On by default; the 3D view's mute button and the setting in
+   its help panel switch it off (remembered). */
 'use strict';
 
 const SND = (() => {
   const KEY = 'bat3d.sound';
-  let ctx = null, out = null, noise = null, amb = null, master = null, bed = null;
+  let ctx = null, out = null, stands = null, noise = null, amb = null, master = null, bed = null, BED = .045;
+  let rec = null, asked = false;                          // the recordings: {hits, crowd (buffers), cues}
   let level = 90;
   try {
     const saved = Number(localStorage.getItem(KEY + '.volume') ?? 90);
@@ -27,8 +30,8 @@ const SND = (() => {
     if (!bed) return;
     const now = ctx.currentTime;
     bed.cancelScheduledValues(now);
-    bed.setTargetAtTime(.013, now, .005);
-    bed.setTargetAtTime(.045, now + .14, .12);
+    bed.setTargetAtTime(BED * .3, now, .005);
+    bed.setTargetAtTime(BED, now + .14, .12);
   }
   let on = (() => { try { return localStorage.getItem(KEY) !== '0'; } catch (e) { return true; } })();
 
@@ -41,6 +44,7 @@ const SND = (() => {
     out.threshold.value = -10; out.ratio.value = 4;
     master = ctx.createGain(); master.gain.value = level / 100;
     out.connect(master); master.connect(ctx.destination);
+    stands = ctx.createGain(); stands.gain.value = 1; stands.connect(out);      // the crowd, all of it (hush)
     noise = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
     const d = noise.getChannelData(0);
     let s = 12345;                                       // the same noise every time
@@ -50,9 +54,41 @@ const SND = (() => {
   /* call from a tap or key handler (or soon after one): browsers keep audio suspended until then */
   function wake() {
     if (!on || !init()) return;
+    fetchRec();
     if (ctx.state === 'suspended') ctx.resume().catch(() => {});
   }
   const ready = () => on && ctx && ctx.state === 'running';
+
+  /* the recordings, fetched once, the first time there is a tap to play them after */
+  function fetchRec() {
+    if (asked || typeof fetch !== 'function') return;
+    asked = true;
+    const get = (f, as) => fetch('/ui/sounds/' + f).then(r => { if (!r.ok) throw new Error(f); return r[as](); });
+    const dec = b => new Promise((yes, no) => { const p = ctx.decodeAudioData(b, yes, no); if (p && p.catch) p.catch(no); });
+    Promise.all([get('cues.json', 'json'), get('hits.wav', 'arrayBuffer').then(dec), get('crowd.mp3', 'arrayBuffer').then(dec)])
+      .then(([cues, hits, crowd]) => {
+        rec = {cues, hits, crowd};
+        if (amb) { ambient(false); ambient(true); }              // the real murmur takes over from the made one
+      }).catch(() => { /* the made sounds stay */ });
+  }
+  const last = {};
+  /* one of the recordings of this kind, never the same one twice running; from: only those from here on in the list */
+  function pick(set, kind, from = 0, to = 99) {
+    const list = rec.cues[set][kind].slice(from, to), n = list.length;
+    let i = Math.floor(Math.random() * n);
+    if (n > 1 && list[i] === last[kind]) i = (i + 1) % n;
+    return last[kind] = list[i];
+  }
+  /* a recorded knock at time t: gain g, played at `rate` (its pitch), nothing much above `top` Hz */
+  function knock(t, cue, g, rate, top, low = 0) {
+    const src = ctx.createBufferSource(); src.buffer = rec.hits; src.playbackRate.value = rate;
+    let n = src;
+    const eq = (type, f) => { const b = ctx.createBiquadFilter(); b.type = type; b.frequency.value = f; b.Q.value = .5; n.connect(b); n = b; };
+    eq('lowpass', top); if (low) eq('highpass', low);
+    const env = ctx.createGain(); env.gain.value = g;
+    n.connect(env); env.connect(out);
+    src.start(t, cue[0], cue[1]);
+  }
 
   /* a burst of filtered noise: peak gain g, rising over a and falling away with time constant k (seconds) */
   function burst(t, type, f, q, g, a, k, dur = k * 6) {
@@ -82,6 +118,20 @@ const SND = (() => {
     env.gain.setValueAtTime(0.0001, t); env.gain.linearRampToValueAtTime(g, t + 0.0008); env.gain.setTargetAtTime(0.0001, t + 0.0008, k);
     o.connect(env); env.connect(out); o.start(t); o.stop(t + k * 8);
   }
+  /* the recorded bat. Off the middle: one of six real shots, the cleaner it is hit the louder and brighter (a harder hit
+     is a shorter contact, with more high notes in it), over a little of the blade's own thump, which a microphone
+     60 m away in a film does not hear and one in the stumps does. A block is a real block, softer. There is one real edge,
+     so each is played at its own pitch (a thin one is higher) with its bottom taken out. */
+  function recBat(kind, p, t) {
+    const r = Math.random();
+    if (kind === 'middle') {
+      knock(t, p > 0.72 ? pick('hits', 'middle', 0, 4) : pick('hits', 'middle'), 0.28 + 0.7 * p * p, 0.96 + 0.08 * r, 2500 + 11000 * p * p);
+      mode(t, 180 * (0.97 + 0.06 * r), 0.03 + 0.05 * p, 0.018);
+    } else if (kind === 'block') {
+      knock(t, pick('hits', 'block'), 0.3 + 0.25 * p, 0.92 + 0.1 * r, 2600);
+      mode(t, 150, 0.025, 0.015);
+    } else knock(t, pick('hits', 'edge'), 0.26 + 0.16 * p, 1 + 0.28 * r, 9000, 500);
+  }
   /* the bat on the ball. kind: middle (power 0-1: how well), edge, block; the pad.
      Leather on willow is a short, woody "tock", not a crack: the ball is on the face for about a millisecond, which
      gives a click with its energy below about 4 kHz (a harder hit is a shorter contact, so a brighter click), and
@@ -92,6 +142,7 @@ const SND = (() => {
     if (!ready()) return;
     const t = ctx.currentTime + 0.005, p = Math.max(0.2, Math.min(1, power));
     duck();
+    if (rec && kind !== 'pad') { recBat(kind, p, t); return; }
     const tune = 0.97 + 0.06 * Math.random();              // no two bats (nor two hits) quite the same
     if (kind === 'middle') {
       burst(t, 'bandpass', 1900 + 900 * p, 0.9, 0.55 + 0.35 * p, 0.0005, 0.0025);     // the contact click
@@ -138,9 +189,55 @@ const SND = (() => {
     burst(t, 'bandpass', 1900, 4, 0.7, 0.001, 0.03);
     for (const dt of [0.05, 0.11, 0.2]) burst(t + dt, 'bandpass', 2600 + 600 * Math.random(), 6, 0.25, 0.001, 0.015);
   }
-  /* the crowd. level 0-1: a boundary 0.6, a six 0.9, a wicket 1; how long it lasts (s) */
-  function crowd(level, dur = 2.2) {
+  /* a recording of the crowd at time t: gain g, for dur seconds (or all of it), from two places in the stands: the
+     second a moment later and at another pitch, which makes a wide crowd of a narrow one */
+  let up = [];                                             // what the crowd is doing: {gain, till}
+  function voices(t, cue, g, dur = cue[1], quick = false) {
+    const d = Math.min(dur, cue[1]), env = ctx.createGain(), end = Math.min(2.4, d * 0.5);
+    env.gain.setValueAtTime(g, t);
+    env.gain.setValueAtTime(g, t + d - end);
+    env.gain.setTargetAtTime(0.0001, t + d - end, end * 0.22);   // (dies away, as a crowd does)
+    const late = quick ? 0.03 : 0.06 + 0.08 * Math.random();
+    for (const [x, dt, rate] of [[-0.6, 0, 1.015], [0.6, late, 0.95 + 0.03 * Math.random()]]) {
+      const src = ctx.createBufferSource(); src.buffer = rec.crowd; src.playbackRate.value = rate;
+      const side = ctx.createGain(); side.gain.value = 0.72;
+      src.connect(side);
+      if (ctx.createStereoPanner) { const p = ctx.createStereoPanner(); p.pan.value = x; side.connect(p); p.connect(env); }
+      else side.connect(env);
+      src.start(t + dt, cue[0], cue[1]); src.stop(t + d + 0.2);
+    }
+    env.connect(stands);
+    up.push({gain: env.gain, till: t + d});
+  }
+  /* the crowd. level 0-1: a boundary 0.6, a six 0.9, a wicket 1; how long it lasts (s). what it does:
+     roar (a six, a wicket), cheer (a four), clap (a fifty, an innings' end), rise (the ball is in the air), ooh (an edge
+     or a miss that got away), appeal (a shout, cut short) */
+  function crowd(level, dur = 2.2, what = level >= 0.9 ? 'roar' : 'cheer') {
     if (!ready()) return;
+    if (!rec) { madeCrowd(level * (what === 'ooh' ? 0.5 : 1), dur); return; }
+    const now = ctx.currentTime, t = now + 0.08;             // the stands are 70 m off: a fifth of a second, less for feel
+    // a new noise takes over from the last: the hush of a ball in the air becomes the roar
+    up = up.filter(u => u.till > now);
+    for (const u of up) { u.gain.cancelScheduledValues(now); u.gain.setTargetAtTime(0.0001, now + 0.1, what === 'ooh' ? 0.15 : 0.35); u.till = now + 1.5; }
+    if (what === 'ooh') { voices(t + 0.1, pick('crowd', 'ooh'), 0.9 * level); return; }
+    if (what === 'rise') { voices(t, pick('crowd', 'rise'), 1.1 * level, dur + 1.2); return; }
+    if (what === 'appeal') { voices(t, rec.cues.crowd.cheer[0], 1.0 * level, dur, true); return; }
+    if (what === 'clap') {
+      voices(t, pick('crowd', 'clap'), 0.95 * level, dur + 3);
+      voices(t, pick('crowd', 'cheer'), 0.5 * level, dur + 0.5);
+      return;
+    }
+    if (what === 'cheer') {
+      voices(t, pick('crowd', 'cheer'), 1.5 * level, dur + 1.6);
+      voices(t + 0.5, pick('crowd', 'clap'), 0.7 * level, dur + 2.6);
+      return;
+    }
+    voices(t, pick('crowd', 'roar'), 1.7 * level, dur + 3.6);
+    voices(t + 0.2, pick('crowd', 'cheer'), 0.8 * level, dur + 1.8);
+    if (Math.random() < 0.6) voices(t + 0.7, pick('crowd', 'horns'), 0.35 * level, dur + 3);      // trumpets and whistles
+  }
+  /* the crowd until the recordings are here: noise, and hands clapping */
+  function madeCrowd(level, dur) {
     const t = ctx.currentTime + 0.05;
     const src = ctx.createBufferSource(); src.buffer = noise; src.loop = true;
     const fl = ctx.createBiquadFilter(); fl.type = 'bandpass'; fl.frequency.value = 900; fl.Q.value = 0.5;
@@ -149,19 +246,50 @@ const SND = (() => {
     env.gain.setValueAtTime(0.0001, t);
     env.gain.linearRampToValueAtTime(0.5 * level, t + 0.35);
     env.gain.setTargetAtTime(0.0001, t + 0.35 + dur * 0.4, dur * 0.3);
-    src.connect(fl); fl.connect(fl2); fl2.connect(env); env.connect(out);
+    src.connect(fl); fl.connect(fl2); fl2.connect(env); env.connect(stands);
     src.start(t, Math.random()); src.stop(t + dur * 2.5);
     const claps = Math.round(18 * level * dur);            // hands clapping in the stands
     for (let i = 0; i < claps; i++) burst(t + 0.2 + Math.random() * dur, 'bandpass', 1400 + Math.random() * 1600, 2, 0.05 + 0.05 * Math.random(), 0.001, 0.006);
   }
   /* the murmur of a crowd under everything while the view is up */
   function ambient(play) {
-    if (!play) { bed = null; if (amb) { try { amb.stop(); } catch (e) { /* stopped */ } amb = null; } return; }
+    if (!play) { bed = null; if (amb) { for (const x of amb) try { x.stop(); } catch (e) { /* stopped */ } amb = null; } return; }
     if (amb || !ready()) return;
-    const src = ctx.createBufferSource(); src.buffer = noise; src.loop = true;
-    const fl = ctx.createBiquadFilter(); fl.type = 'lowpass'; fl.frequency.value = 550;
-    const g = ctx.createGain(); bed = g.gain; bed.value = 0.045;
-    src.connect(fl); fl.connect(g); g.connect(out); src.start(); amb = src;
+    const g = ctx.createGain(); bed = g.gain; g.connect(stands);
+    if (rec) {                                             // the same loop on both sides, half of it apart
+      const [at, len] = rec.cues.crowd.bed[0];
+      BED = 0.17; amb = [];
+      for (const [x, k] of [[-0.8, 0], [0.8, 0.5]]) {
+        const src = ctx.createBufferSource(); src.buffer = rec.crowd; src.loop = true; src.loopStart = at; src.loopEnd = at + len;
+        if (ctx.createStereoPanner) { const p = ctx.createStereoPanner(); p.pan.value = x; src.connect(p); p.connect(g); } else src.connect(g);
+        src.start(0, at + k * len); amb.push(src);
+      }
+    } else {
+      const src = ctx.createBufferSource(); src.buffer = noise; src.loop = true;
+      const fl = ctx.createBiquadFilter(); fl.type = 'lowpass'; fl.frequency.value = 550;
+      BED = 0.045; src.connect(fl); fl.connect(g); src.start(); amb = [src];
+    }
+    bed.setValueAtTime(0.0001, ctx.currentTime); bed.setTargetAtTime(BED, ctx.currentTime, 0.4);
+  }
+  /* the crowd dips to `to` of itself for so many seconds, under the commentary (b3talk.js) */
+  function hush(dur, to = 0.5) {
+    if (!ready()) return;
+    const now = ctx.currentTime, g = stands.gain;
+    g.cancelScheduledValues(now);
+    g.setTargetAtTime(to, now, 0.07);
+    g.setTargetAtTime(1, now + dur, 0.3);
+  }
+  /* a recorded line (the bytes of a small MP3), as soon as it is decoded: a promise of the function that cuts it short */
+  function speech(bytes, g = 1) {
+    if (!ready()) return null;
+    return new Promise(yes => {
+      const play = buf => {
+        const src = ctx.createBufferSource(), env = ctx.createGain(); src.buffer = buf; env.gain.value = g;
+        src.connect(env); env.connect(out); src.start();
+        yes(() => { const t = ctx.currentTime; env.gain.setTargetAtTime(0.0001, t, 0.03); try { src.stop(t + 0.15); } catch (e) { /* over */ } });
+      };
+      const p = ctx.decodeAudioData(bytes, play, () => yes(null)); if (p && p.catch) p.catch(() => yes(null));
+    });
   }
   function vibrate(p) {
     if (!on || !p || !navigator.vibrate) return;
@@ -174,5 +302,5 @@ const SND = (() => {
     try { localStorage.setItem(KEY, on ? '1' : '0'); } catch (e) { /* private window */ }
     if (!on) ambient(false); else wake();
   }
-  return {wake, bat, bounce, step, stumps, crowd, ambient, set, setVolume, volume: () => level, isOn: () => on};
+  return {wake, bat, bounce, step, stumps, crowd, ambient, hush, speech, set, setVolume, volume: () => level, isOn: () => on};
 })();

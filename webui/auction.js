@@ -247,7 +247,7 @@ function retainHTML(q, st) {
   return `<h3>Retentions</h3>
     <p class="muted small" style="margin:4px 0 8px">Keep up to 6 players from your last squad: at most 5 capped (₹18, 14, 11, 18 and 14 cr in turn) and 2 uncapped (₹4 cr each).
     Each slot you don't use is a Right to Match card for the auction. Ticked: the computer's choice (players expected to fetch more than their slot costs).</p>
-    <table class="mini au-list"><tr><th></th><th class="nm">Player</th><th>Role</th><th></th><th>Expected price</th></tr>
+    <table class="mini au-list pick2"><tr><th></th><th class="nm">Player</th><th>Role</th><th></th><th>Expected price</th></tr>
     ${q.candidates.map(c => `<tr><td><input type="checkbox" class="au-ret" value="${esc(c.id)}" data-capped="${c.capped ? 1 : 0}" ${sug.has(c.id) ? 'checked' : ''}></td>
       <td class="nm">${esc(c.name)}${osTag(c)}</td><td>${esc(c.role)}</td><td>${c.capped ? 'capped' : 'uncapped'}</td><td>${cr(c.est)}</td></tr>`).join('')}</table>
     <div class="au-act"><button class="btn go" data-a="retain">Confirm retentions</button><span class="muted small" id="au-ret-cost"></span></div>`;
@@ -258,7 +258,7 @@ function releaseHTML(q, st) {
     <p class="muted small" style="margin:4px 0 8px">Keep any of your players at their contract prices (they come off your ₹120 cr purse), at most 25 and 8 overseas,
     or release them into the auction (no Right to Match on them).
     Ticked: the computer's choice (players now expected to fetch less than ${Math.round(75)}% of their contract). Ages and form have moved on since they were bought.</p>
-    <table class="mini au-list"><tr><th>Release</th><th class="nm">Player</th><th>Role</th><th>Contract</th><th>Expected now</th></tr>
+    <table class="mini au-list pick2"><tr><th>Release</th><th class="nm">Player</th><th>Role</th><th>Contract</th><th>Expected now</th></tr>
     ${q.squad.map(c => `<tr><td><input type="checkbox" class="au-rel" value="${esc(c.id)}" data-c="${c.contract || 0}" data-os="${c.overseas ? 1 : 0}" ${sug.has(c.id) ? 'checked' : ''}></td>
       <td class="nm">${esc(c.name)}${osTag(c)}</td><td>${esc(c.role)}</td><td>${cr(c.contract)}</td><td class="${c.est < c.contract ? 'l' : 'w'}">${cr(c.est)}</td></tr>`).join('')}</table>
     <div class="au-act"><button class="btn go" data-a="release">Confirm releases</button><span class="muted small" id="au-rel-cost"></span></div>`;

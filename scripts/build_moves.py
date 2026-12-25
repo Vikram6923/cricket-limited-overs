@@ -65,6 +65,14 @@ SH = {"L": np.array([0.2, 0.48, 0.0]), "R": np.array([-0.2, 0.48, 0.0])}   # the
 # last frame (he ends standing), 'low' under the lower ankle most of the time (a run))
 MOVES = {
     "roar": ("79_69", 0.9, 4.7, "face", "low"),           # the arms thrown up and shaken
+    "batSalute": ("141_16", 0, 0.37, "face", "low"),        # lift through the first peak of the wave
+    "gloveA": ("20_12", 0.4, 1.23, "face", "low"),
+    "gloveB": ("21_12", 0.4, 1.23, "face", "low"),          # same recording clock as A (touch at 0.83 s)
+    "appealReach": ("19_10", 11.67, 12.9, "face", "low"),  # emphatic upward gesture
+    "boundaryReact": ("19_10", 3.93, 5.13, "face", "low"), # reaches out, spreads arms, drops them
+    "edgeAppeal": ("18_10", 11.43, 12.53, "face", "low"),   # arms forward, palms towards the other performer
+    "ballSalute": ("20_11", 0.40, 1.20, "face", "low"),     # lift, before the follow-through across his body
+    "applause": ("80_43", 6.33, 7.60, "face", "low"),
     "getup": ("140_01", 1.9, 4.6, "head", "last"),        # face down after a dive, up on his feet
     # Trim the standing lead-in and the walk after stopping. The runtime
     # subtracts the horizontal root so the game's intercept remains authoritative.
@@ -79,6 +87,8 @@ MOVES = {
     "fieldStart": ("127_04", 2.3, 3.4, "face", "low"),
     "fieldRun": ("127_07", 0, 1.16, "face", "low"),
     "fieldBrake": ("127_19", 0.4, 1.6, "face", "low"),  # batter braking into the crease
+    "fieldDivePush": ("127_23", 0.22, 0.52, "face", "low"),  # drive off the turf, before the roll
+    "fieldSlide": ("128_09", 0.43, 0.83, "face", "low"),  # lower-body descent, before the roll
     "fieldStop": ("127_05", 0.4, 1.5, "face", "low"),
     "batterStart": ("143_03", 1.0, 1.95, "face", "low"),
 }

@@ -4,6 +4,7 @@
 // No browser, GPU, server, or changes to a match are required.
 import fs from 'node:fs';
 import vm from 'node:vm';
+import {execFileSync} from 'node:child_process';
 import * as T from '../webui/vendor/three/three.module.js';
 
 const read = file => fs.readFileSync(new URL('../webui/' + file, import.meta.url), 'utf8');
@@ -11,11 +12,12 @@ const context = vm.createContext({location:{search:''}, console, TextDecoder});
 for (const file of ['ballphys', 'hawkeye_data', 'hawkeye', 'b3shots', 'b3capture', 'b3ball', 'b3paint', 'b3body', 'b3flow'])
   vm.runInContext(read(file + '.js'), context, {filename:file + '.js'});
 // Expose the internal pose routines only in this in-memory copy.
-const src = read('bat3d.js');
+const baseline = process.argv[2]==='--baseline' ? process.argv[3] : null;
+const src = baseline ? execFileSync('git',['show',`${baseline}:webui/bat3d.js`],{encoding:'utf8'}) : read('bat3d.js');
 const end = src.lastIndexOf('  return {supported,');
 if (end < 0) throw new Error('Update the audit for the new BAT3D module layout');
 const {B3BODY:B, B3BALL:A, BP, B3SHOT:shots, BAT3D:game} = vm.runInContext(
-  src.slice(0,end) + 'return {bind(three,state){T=three; S=state;}, played, batPose, placeNsBat, move, ballInHand, keeperPose, fitPad, diveTiming, throwOrigin, bladeClear, placeBall, placeBat, gearParts};})();' +
+  src.slice(0,end) + 'return {bind(three,state){T=three; S=state;}, played, batPose, placeNsBat, move, ballInHand, keeperPose, people, fitPad, fieldRead:typeof fieldRead===\'function\'?fieldRead:null, appeal, partnerBeat:typeof partnerBeat===\'function\'?partnerBeat:null, boundaryBeat:typeof boundaryBeat===\'function\'?boundaryBeat:null, matchReactions:typeof matchReactions===\'function\'?matchReactions:null, diveTiming, boundarySlide:typeof boundarySlide===\'function\'?boundarySlide:null, throwOrigin, bladeClear, placeBall, placeBat, gearParts};})();' +
   '({B3BODY, B3BALL, BP, B3SHOT, BAT3D})',context,{filename:'bat3d.js'});
 B.init(T);
 const clips = JSON.parse(read('b3moves.json'));
@@ -47,6 +49,78 @@ function meshDistance(bat,world) {
   return min;
 }
 const report = {clips:Object.keys(clips.moves), percentiles:['median','p95','max']};
+
+if (game.fieldRead) {
+  const f=B.rig(), look=v(8,.45,7), delay=.17;
+  f.g.rotation.y=.4;
+  const sample=(post,reduce=false,index=0,wait=delay)=>{
+    B.stand(f,{hands:'ready',crouch:.28,look});
+    game.fieldRead(f,look,.45,index,true,post,wait,reduce);
+    return {spine:f.spine.quaternion.clone(),feet:[pos(f.ankleL),pos(f.ankleR)]};
+  };
+  const neutral=sample(null), early=sample(delay-.01), full=sample(delay+.18), reduced=sample(delay+.18,true);
+  sample(.95);
+  const seek=sample(delay+.18);
+  report.fieldRead={before:round(early.spine.angleTo(neutral.spine)),after:round(full.spine.angleTo(neutral.spine)),
+    reduced:round(reduced.spine.angleTo(sample(null,true).spine)), stagger:round(full.spine.angleTo(sample(delay+.18,false,1,delay+.09).spine)),
+    feet:round(Math.max(...full.feet.map((p,i)=>cm(p,neutral.feet[i])))),seek:round(full.spine.angleTo(seek.spine))};
+
+  const bowl=B.rig(), keep=B.rig(), ump=B.rig(), bat=B.rig(), ns=B.rig();
+  ump.g.position.set(0,0,-4);
+  bat.g.position.set(.6,0,-17); ns.g.position.set(-.6,0,-1);
+  bat.running={}; ns.running={};
+  game.bind(T,{figs:{bowl,keep,ump,bat,ns},bowlD:{arm:1},d:{hand:1},q:{non_striker:{hand:'left'}}});
+  for(const f of [bowl,keep,bat,ns]) B.stand(f);
+  const before=bowl.hR.getWorldPosition(v()), lower=bowl.hL.getWorldPosition(v());
+  const support=pos(bowl.ankleR);
+  game.appeal({},.16);
+  const lead=cm(before,pos(bowl.hR)), reply=cm(lower,pos(bowl.hL));
+  const free=pos(bat.hL), grip=pos(bat.hR), nonStrikerFree=pos(ns.hR);
+  game.partnerBeat({},.66);
+  report.gestures={lead:round(lead),reply:round(reply),appealBoot:round(cm(support,pos(bowl.ankleR))),
+    free:round(cm(free,pos(bat.hL))),partnerFree:round(cm(nonStrikerFree,pos(ns.hR))),grip:round(cm(grip,pos(bat.hR)))};
+  const ring=B.rig(), chaser=B.rig();
+  ring.g.position.set(54,0,-10);chaser.g.position.set(59,0,-10);
+  B.stand(ring);B.stand(chaser);
+  game.bind(T,{field:[{fig:ring},{fig:chaser}]});
+  const palm=pos(ring.hL), chaseHand=pos(chaser.hL), boot=pos(ring.ankleR);
+  game.boundaryBeat({sayT:1,moves:[{f:chaser}],path:[{t:1,p:[65,.05,-10],v:[4,0,0]}]},.46);
+  Object.assign(report.gestures,{boundary:round(cm(palm,pos(ring.hL))),chaser:round(cm(chaseHand,pos(chaser.hL))),
+    boundaryBoot:round(cm(boot,pos(ring.ankleR)))});
+  const P={wk:true,label:'LBW',moves:[],appealT:.1,sayT:.64};
+  const state={figs:{bowl,keep,ump,bat,ns},bowlD:{arm:1},d:{hand:1},ballM:{position:v(20,0,0)},field:[],post:P};
+  game.bind(T,state);
+  const appealAt=time=>{
+    for(const f of [bowl,keep,ump,bat,ns]) B.stand(f);
+    state.postT=time;game.matchReactions(P,true);
+    return pos(bowl.hR);
+  };
+  report.gestures.decisionSeam=round(cm(appealAt(P.sayT-.00001),appealAt(P.sayT+.00001)));
+}
+
+const pad=gearParts.pad;
+pad.computeBoundingBox();
+const padPosition=pad.attributes.position;
+report.battingPads=[.94,1,1.06].map(scale=>{
+  const f=B.rig(), mount=new T.Group();
+  f.kneeR.add(mount);f.g.scale.setScalar(scale);
+  const lower=()=>{
+    const m=mount.matrixWorld.elements;
+    let low=Infinity;
+    for(let i=0;i<padPosition.count;i++) low=Math.min(low,m[13]+m[1]*padPosition.getX(i)+m[5]*padPosition.getY(i)+m[9]*(padPosition.getZ(i)+.012));
+    return low;
+  };
+  const p=(...x)=>v(...x).multiplyScalar(scale);
+  B.batter(f,{front:'L',frontFoot:p(.13,.07,.27),backFoot:p(-.13,.07,-.32),top:p(.10,.68,.34),bot:p(.05,.59,.40),
+    kneel:1,weight:.52,yawBack:-.1});
+  f.g.updateMatrixWorld(true);
+  const before=lower(), boots=pos(f.ankleR);
+  game.fitPad(mount,padPosition,pad.boundingBox,.10);
+  const after=lower(), bootDrift=cm(boots,pos(f.ankleR)), lift=mount.position.length()*scale;
+  f.g.position.y=0;B.stand(f);
+  game.fitPad(mount,padPosition,pad.boundingBox);
+  return {scale,before:round(before),after:round(after),bootDrift:round(bootDrift),lift:round(lift),reset:round(mount.position.length())};
+});
 
 // Compare limits either side of phase boundaries. A 20 microsecond interval
 // separates a discontinuity from ordinary high velocity.
@@ -134,10 +208,15 @@ function chase(hz){
     if(i%(hz/10)===0) samples.push(...joints);
     prev=joints;
   }
-  return {samples,peak,captured:!!f.startPose && !!f.fieldPose};
+  const at=t=>{S.postT=t;game.move(m,0);return pos(f.ankleR);};
+  const strike=m.travel.end, planted=at(strike+.005);
+  let brakeDrift=0;
+  for(let i=1;i<=12;i++) brakeDrift=Math.max(brakeDrift,cm(planted,at(strike+.005+i*.006)));
+  return {samples,peak,brakeDrift:round(brakeDrift),captured:!!f.startPose && !!f.fieldPose};
 }
 const chases=[30,60,120].map(chase);
 report.pursuit={captured:chases.every(c=>c.captured),peakJointMps:stats(chases.map(c=>c.peak)),
+  brakeDriftCm:Math.max(...chases.map(c=>c.brakeDrift)),
   frameRateGapCm:stats(chases.flatMap(c=>c.samples.map((p,i)=>cm(p,chases[0].samples[i]))))};
 
 // Standard ground pickup. Stop where fieldIt() would stop a 4 m chase.
@@ -350,6 +429,49 @@ function fieldEvent(kind, scale=1, hz=120) {
 }
 report.receives=['high','cup','barrier','scoop','diveStop','diveL','diveR','diveCup'].flatMap(k=>[.94,1,1.06].map(s=>fieldEvent(k,s)));
 
+function boundarySave(angle, scale, height) {
+  const f=B.rig(), radius=BP.ROPE-1.10, out=v(Math.sin(angle),0,Math.cos(angle));
+  const approach=out.clone().applyAxisAngle(v(0,1,0),angle<0?0:angle<2?-.53:.57);
+  f.g.scale.setScalar(scale);
+  const target=out.clone().multiplyScalar(radius).add(v(0,height,BP.CENTRE_Z));
+  const home=target.clone().setY(0).addScaledVector(approach,-6);
+  const pick=1.7, release=2.85, aim=v(0,.9,.6);
+  const hit={t:pick,p:target.toArray()}, slide=game.boundarySlide?.(home,hit,release,false)??false;
+  const to=target.clone().setY(0).addScaledVector(approach,slide?-.93:-1.7);
+  const origin=game.throwOrigin(to,aim,f.g.scale,f);
+  const S={figs:{},ballM:{position:target.clone()}};
+  game.bind(T,S);
+  const m={f,from:home,to,t0:0,prof:BP.FIELDER,look:'ball',target,pickT:pick,pickLow:true,
+    dive:{slide,t:pick-(slide?.48:.36),up:release-.39},throwT:release,aim};
+  const sample=t=>{
+    S.postT=t; game.move(m,0);
+    return [pos(f.hR),pos(f.pelvis),pos(f.ankleL),pos(f.ankleR),pos(f.kneeL),pos(f.kneeR),pos(f.hL)];
+  };
+  let maxRadius=0,minAnkle=1,peak=0,previous;
+  const start=m.dive.t-.18;
+  for(let i=0;i<=240;i++) {
+    const t=start+(release-start)*i/240, points=sample(t);
+    if(previous) peak=Math.max(peak,...points.map((p,j)=>p.distanceTo(previous[j])*240/(release-start)));
+    previous=points;
+    if (t>=pick) {
+      minAnkle=Math.min(minAnkle,points[2].y,points[3].y);
+      for (const p of points) if(p.y<.11) maxRadius=Math.max(maxRadius,Math.hypot(p.x,p.z-BP.CENTRE_Z));
+    }
+  }
+  const push=sample(m.dive.t), pickup=sample(pick), ret=sample(release);
+  const seek=sample(pick);
+  const blocked = game.boundarySlide ? [game.boundarySlide(home,hit,release,true),
+    game.boundarySlide(home,{...hit,p:target.clone().setY(.5).toArray()},release,false),
+    game.boundarySlide(home,hit,pick+.4,false),
+    game.boundarySlide(home,{...hit,p:target.clone().addScaledVector(out,.8).toArray()},release,false)] : [];
+  return {angle,scale,height,slide,blocked,pickup:round(cm(pickup[0],target)),release:round(cm(ret[0],origin)),
+    travel:round(pickup[1].clone().sub(push[1]).dot(approach)),reachHip:round(pickup[1].y),
+    minAnkle:round(minAnkle),margin:round(BP.ROPE-maxRadius),peak:round(peak),
+    seek:round(Math.max(...pickup.map((p,i)=>cm(p,seek[i]))))};
+}
+report.boundarySaves=[-.7,1.15,2.8].flatMap(angle=>[.94,1,1.06].flatMap(scale=>
+  [.04,.16].map(height=>boundarySave(angle,scale,height))));
+
 
 // On-time strokes on a deterministic mix of seeds. Compare the final pose
 // with the intended grip and the blade location computed by strike().
@@ -532,11 +654,69 @@ function runningPair(hand, count, dismissed) {
       seams.push(round(Math.max(...a.map((p,j)=>cm(p,b[j])))));
     }
   }
-  return {hand,count,dismissed,arrivals,seams};
+  const contacts=[];
+  if(count===2 && !dismissed) for(const [side,role] of ['bat','ns'].entries()) {
+    const incoming=moves[side*count], last=moves[side*count+1];
+    const pivotBoot=incoming.turn.sign>0?2:3;
+    const brakeBoot=(role==='bat'?hand:-hand)>0?3:2;
+    for(const [start,end,boot,kind] of [[duration+.05,duration+.24,pivotBoot,'pivot'],
+      [last.t0+duration+.02,last.t0+duration+.13,brakeBoot,'brake']]) {
+      const first=sample(start)[side][boot];
+      const ankle=figs[role][boot===2?'ankleL':'ankleR'], q=new T.Quaternion();
+      const facing=ankle.getWorldQuaternion(new T.Quaternion());
+      const body=figs[role].g.quaternion.clone();
+      let drift=0,twist=0,turn=0;
+      for(let i=1;i<=20;i++) {
+        drift=Math.max(drift,cm(first,sample(start+(end-start)*i/20)[side][boot]));
+        twist=Math.max(twist,facing.angleTo(ankle.getWorldQuaternion(q)));
+        turn=Math.max(turn,body.angleTo(figs[role].g.quaternion));
+      }
+      contacts.push({role,kind,drift:round(drift),twist:round(twist*180/Math.PI),turn:round(turn*180/Math.PI)});
+    }
+  }
+  return {hand,count,dismissed,arrivals,seams,contacts};
 }
 report.runningPairs=[];
 for(const hand of [1,-1])for(const [count,dismissed] of [[1,null],[2,null],[3,null],[3,'bat'],[3,'ns']])
   report.runningPairs.push(runningPair(hand,count,dismissed));
+
+report.keeperShuffle=[];
+for(const shift of [-1.4,-.42,.42,1.4]) for(const spin of [false,true]) {
+  const f=B.rig(), height=spin?.42:.85, origin=v(0,0,.3);
+  f.g.position.copy(origin); f.g.rotation.y=Math.PI;
+  const d={spin,tc:.8,bounce:{t:.65},_keep:{x:shift,t:1.2}};
+  const ballM={position:v(),visible:true}, bowl=B.rig(), ns=B.rig();
+  const skip=new Set([bowl,ns]);
+  game.bind(T,{d,keeper:v(0,0,0),st:'flight',figs:{keep:f,ump:B.rig(),bowl,ns},ballM,field:[]});
+  const duration=.44+.14*Math.abs(shift), start=1.12-duration;
+  const sample=t=>{
+    const ball=v(shift,height,(t-1.2)*(spin?12:23));
+    ballM.position.copy(ball);
+    game.people(0,t,skip);
+    return {feet:[pos(f.ankleL),pos(f.ankleR)], hands:[pos(f.hL),pos(f.hR)], ball};
+  };
+  const steps=Math.ceil(Math.abs(shift)/.55), support=shift>0?0:1;
+  let planted=0, previous, peak=0, lift=0;
+  for(let k=0;k<steps*2;k++) {
+    const boot=(k%2)?1-support:support;
+    const at=(k+.06)/(steps*2), first=sample(start+duration*at).feet[boot];
+    for(let j=1;j<=12;j++) {
+      const current=sample(start+duration*(at+.88*j/(12*steps*2))).feet[boot];
+      planted=Math.max(planted,cm(first,current));
+    }
+  }
+  for(let i=0;i<=240;i++) {
+    const a=sample(start+(1.3-start)*i/240);
+    if(previous) peak=Math.max(peak,...a.hands.map((p,k)=>p.distanceTo(previous[k])*240/(1.3-start)));
+    previous=a.hands;
+    lift=Math.max(lift,...a.feet.map(p=>p.y-B.L.ankle));
+  }
+  const a=sample(1.2), midpoint=a.hands[0].clone().lerp(a.hands[1],.5);
+  const first=sample(start+.27*duration).feet;sample(1.3);
+  const rewind=sample(start+.27*duration).feet;
+  report.keeperShuffle.push({shift,spin,planted:round(planted),lift:round(lift),peak:round(peak),
+    gap:round(cm(midpoint,a.ball)),seek:round(Math.max(...first.map((p,i)=>cm(p,rewind[i]))))});
+}
 
 // Release roll and digit opening on the skinned hand, with and without
 // the optional action pack. Seeking must not integrate a previous wrist.

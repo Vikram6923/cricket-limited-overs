@@ -359,6 +359,9 @@ def compare(job) -> tuple:
         want.append((seed, [json.loads(json.dumps(q)) for q, _ in log], result))
         counts.update(q["q"]["kind"] for q, _ in log)
         counts["ball by ball in a Test"] += sum(bool(q["q"].get("by_ball")) for q, _ in log)
+        counts["declared part-way through an over"] += sum(
+            bool(q["q"].get("can_declare") and q["q"].get("this_over") and ((x or {}).get("choice") or {}).get("declare"))
+            for q, x in log if q["q"].get("by_ball"))
         counts["every shot's ball ready"] += sum("ready" in q["q"] for q, _ in log)
         spec = {t: {**({} if m is None else {"manual": m}), "ready": control[t].ready_balls} for t, m, _ in people}
         lines.append(json.dumps({"call": call, "args": dict(a, control=spec), "answers": [x for _, x in log]}))

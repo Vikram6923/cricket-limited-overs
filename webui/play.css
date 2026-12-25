@@ -109,6 +109,10 @@
 .b3-top>span:not(:has(>:not(:empty))):not(.b3-speed) {display:none}
 .b3-up {position:absolute; left:0; bottom:0; z-index:2; padding:6px 12px; font-weight:700; font-size:.85rem; color:#fff; background:#071222eb; pointer-events:none}
 .b3-up:empty,.b3-showing .b3-up {display:none}
+.b3-cap {position:absolute; left:50%; bottom:58px; transform:translateX(-50%); z-index:3; max-width:min(560px,calc(100% - 24px)); padding:5px 12px; border-radius:6px; font-size:.95rem; line-height:1.35; text-align:center; color:#fff; background:#071222d9; pointer-events:none}
+.b3-cap:empty {display:none}
+.b3-bowling .b3-cap {bottom:128px}
+@container b3 (max-width:820px) {.b3-cap {left:10px; transform:none; max-width:calc(100% - 100px); text-align:left}}
 .b3-say {position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%)}
 .b3-showing :is(.b3-top,.b3-hint,.b3-ctl,.b3-feet,.b3-bowl,.b3-rel,.b3-coach,.b3-trk,.b3-go,.b3-hk,.b3-sw) {visibility:hidden}
 

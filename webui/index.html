@@ -8,6 +8,7 @@
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 34 34%22%3E%3Crect x=%221%22 y=%221%22 width=%2232%22 height=%2232%22 rx=%229%22 fill=%22%230f1726%22 stroke=%22%2322d27a%22 stroke-width=%221.5%22/%3E%3Cpath d=%22M11.3 11v14M17 11v14M22.7 11v14%22 stroke=%22%2322d27a%22 stroke-width=%222.6%22 stroke-linecap=%22round%22/%3E%3Cpath d=%22M10.5 9h13%22 stroke=%22%23eaf0fa%22 stroke-width=%222%22 stroke-linecap=%22round%22/%3E%3Ccircle cx=%2226%22 cy=%2222%22 r=%223.2%22 fill=%22%23ff4061%22/%3E%3C/svg%3E">
 <link rel="stylesheet" href="/ui/style.css">
 <link rel="stylesheet" href="/ui/play.css">
+<link rel="stylesheet" href="/ui/matchday.css">
 </head>
 <body>
 <header class="top">
@@ -43,8 +44,9 @@
 
   <!-- Match / Series -->
   <div class="form on" id="f-series">
-    <div class="fg"><label>Team 1</label><select id="s-t1"></select><div class="roster" id="s-r1"></div></div>
-    <div class="fg"><label>Team 2</label><select id="s-t2"></select><div class="roster" id="s-r2"></div></div>
+    <div class="tie" id="s-tie"></div>
+    <div class="tie-ros"><div><select id="s-t1" class="picked"></select><div class="roster" id="s-r1"></div></div>
+      <div><select id="s-t2" class="picked"></select><div class="roster" id="s-r2"></div></div></div>
     <div class="fg"><label class="match-word">Matches</label><input type="number" id="s-n" value="3" min="1" max="10" data-chips="1,2,3,4,5,7,10"></div>
     <div class="fg test-only"><label>Played in</label><select id="s-host"><option value="home">Team 1's country (Team 1 at home)</option>
       <option value="away">Team 2's country (Team 2 at home)</option><option value="neutral">Neutral grounds (no home side)</option></select>
@@ -52,13 +54,14 @@
     <div class="fg test-only"><label>Length of a Test</label><select id="s-length"><option value="5">Five days</option><option value="4">Four days</option><option value="3">Three days</option><option value="6">Six days</option><option value="timeless">Timeless (played to a finish)</option></select></div>
     <div class="fg test-only"><div class="checks"><label><input type="checkbox" id="s-dn"> Day-night Tests (pink ball)</label></div>
       <div class="hint full-only" style="margin:4px 0 0">Wickets fall about a fifth faster, as they have in the 25 day-night Tests played so far.</div></div>
+    <div class="total" id="s-total"></div>
   </div>
 
   <!-- Two players (docs/multiplayer_design.md): Host or Join, then one pane -->
   <div class="form" id="f-mp" data-pane="">
     <div class="mp-split" id="mp-split">
-      <button class="card mp-big" id="mp-host-btn"><b>Host a game</b><span>You set it up, a friend joins</span></button>
-      <button class="card mp-big" id="mp-join-btn"><b>Join with a code</b><span>The 4 letters on your friend's screen</span></button>
+      <button class="card mp-big" id="mp-host-btn"><span class="mic big" style="--mc:#2ee88a"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg></span><b>Host a game</b><span>You set it up, a friend joins</span></button>
+      <button class="card mp-big" id="mp-join-btn"><span class="mic big" style="--mc:#3d8bff"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 4h9v16h-9M4 12h11M11 8l4 4-4 4"/></svg></span><b>Join with a code</b><span>The 4 letters on your friend's screen</span></button>
     </div>
     <div class="mp-pane" id="mp-host-pane">
       <button class="lnk mp-back" data-mp-pane="">&lsaquo; Back</button>
@@ -71,6 +74,7 @@
         <div class="hint full-only lo-only" style="margin:4px 0 0">A series stops as soon as it is decided. You can change it in the room.</div>
         <div class="hint test-only" style="margin:4px 0 0">A Test each with your own team. Every Test of a series is played, unless you choose in the room to stop once it is decided.</div></div>
     </div>
+    <div class="total" id="mp-total"></div>
     <div class="mp-pane" id="mp-join-pane">
       <button class="lnk mp-back" data-mp-pane="">&lsaquo; Back</button>
       <div class="box mp-joinbox"><div class="lbl">Join a game</div>
@@ -89,7 +93,8 @@
   <div class="form" id="f-tournament">
     <div class="fg"><label>Teams</label>
       <input type="text" id="t-search" placeholder="Filter teams…" style="margin-bottom:6px">
-      <div class="checklist" id="t-list"></div></div>
+      <div class="tile-kinds" id="t-kinds"></div>
+      <div class="checklist tiles" id="t-list"></div></div>
     <div class="fg"><label>Format</label><div class="picker chips" id="t-preset"></div></div>
     <details class="more" id="more-tournament"><summary>More options</summary>
     <div class="seg2">
@@ -104,7 +109,7 @@
   <!-- World Test Championship -->
   <div class="form" id="f-wtc">
     <p class="hint">Every side plays six series, three at home and three away (fewer with under seven sides), for 12 points a win, 4 a draw and 6 a tie. The two sides with the highest share of their points meet in the final at Lord's.</p>
-    <div class="fg"><label>Teams</label><div class="checklist" id="w-list"></div></div>
+    <div class="fg"><label>Teams</label><div class="checklist tiles" id="w-list"></div></div>
     <div class="fg"><label>Tests in each series</label><input type="number" id="w-n" min="1" max="6" value="2" data-chips="1,2,3,4,5,6"></div>
     <div class="fg"><label>Length of a Test</label><select id="w-length"><option value="5">Five days</option><option value="4">Four days</option><option value="3">Three days</option><option value="6">Six days</option><option value="timeless">Timeless (played to a finish)</option></select>
       <div class="hint full-only" style="margin:4px 0 0">Every Test of the cycle and the final. A timeless Test is played to a finish, with no declarations.</div></div>
@@ -123,8 +128,10 @@
       <li>A nation over a range of years, e.g. India 2007–2011.</li>
       <li>The squad is that period's most-capped players, rated on those years.</li>
       <li>Ratings are relative to each era, so any two eras meet fairly.</li></ul></details>
-    <div class="fg"><label>Team 1 (from, to, nation)</label><div id="cs-r1"></div></div>
-    <div class="fg"><label>Team 2 (from, to, nation)</label><div id="cs-r2"></div></div>
+    <div class="tie" id="cs-tie"></div>
+    <div class="tie-rows"><div class="fg"><label>Team 1 (from, to, nation)</label><div id="cs-r1"></div></div>
+    <div class="fg"><label>Team 2 (from, to, nation)</label><div id="cs-r2"></div></div></div>
+    <div class="total" id="cs-total"></div>
     <div class="fg"><label class="match-word">Matches</label><input type="number" id="cs-n" value="3" min="1" max="10" data-chips="1,2,3,4,5,7,10"></div>
     <div class="fg test-only"><label>Played in</label><select id="cs-host"><option value="home">Team 1's country (Team 1 at home)</option>
       <option value="away">Team 2's country (Team 2 at home)</option><option value="neutral">Neutral grounds (no home side)</option></select>
@@ -287,7 +294,7 @@
       <li>Then the squads play a league.</li></ul></details>
     <div class="fg"><label>Player pool years</label>
       <div class="era"><input type="number" id="d-ya" value="2015"><span class="to">to</span><input type="number" id="d-yb" value="2025"></div><div class="err" id="d-e"></div></div>
-    <div class="fg"><label>Number of teams</label><input type="number" id="d-k" value="6" min="2" max="16"></div>
+    <div class="fg"><label>Number of teams</label><input type="number" id="d-k" value="6" min="2" max="16" data-chips="2,3,4,5,6,7,8,10,12,14,16"></div>
     <div class="fg"><label>You draft for</label><select id="d-user"></select></div>
     <details class="more" id="more-draft"><summary>More options</summary>
     <div class="fg"><label>Team names</label><div id="d-names"></div></div>
@@ -399,6 +406,7 @@
       <option value="realistic">What the teams know before each season (realistic)</option>
       <option value="hindsight">Real ratings, with hindsight</option></select>
       <div class="hint full-only" style="margin:4px 0 0">Realistic: players' numbers in auctions, squads and matches are what the teams know: their record before the career, then what they did in it. Hindsight: how good each player really is.</div></div>
+    <div class="total" id="k-total"></div>
     <div class="fg"><label>Name (optional)</label><input type="text" id="k-name" maxlength="80" placeholder="e.g. Punjab Kings dynasty"></div>
     <div class="fg"><label>Replay code (optional)</label><input type="text" id="k-seed" placeholder="random"></div>
     </details>
@@ -473,7 +481,12 @@
 
   <!-- home: quick match, jump back in, every mode -->
   <section class="view on" id="v-home"><div class="wrap home2">
-    <div class="qh" id="hero"><div class="boot-state" role="status"><strong>Loading teams…</strong><span>Preparing match conditions</span></div></div>
+    <div class="stage" id="stage"><i class="md-bg on" data-g="night" style="background-image:url(/ui/ground/night.webp)"></i><i class="md-bg" data-g="day"></i><i class="md-bg" data-g="test"></i><div class="md-sparks" aria-hidden="true"></div>
+    <div class="qh" id="hero"><div class="boot-state" role="status"><svg class="md-load" viewBox="0 0 200 92" aria-hidden="true">
+    <ellipse class="md-sh" cx="100" cy="83" rx="92" ry="5"/>
+    <g class="md-st"><rect x="146" y="34" width="4.6" height="48" rx="2.3"/><rect class="mid" x="154" y="34" width="4.6" height="48" rx="2.3"/><rect x="162" y="34" width="4.6" height="48" rx="2.3"/></g>
+    <rect class="md-bail one" x="146" y="30" width="10" height="3" rx="1.5"/><rect class="md-bail two" x="157" y="30" width="10" height="3" rx="1.5"/>
+    <g class="md-ball"><g class="md-seam"><circle r="7.5"/><path d="M-3.2-6.8Q0 0-3.2 6.8M3.2-6.8Q0 0 3.2 6.8"/></g></g></svg><strong>Loading teams…</strong><span>Preparing match conditions</span></div></div></div>
     <div id="home-cont"></div>
     <div class="doors" id="home-doors"></div>
     <div class="full-only"><div class="sec-h"><h2>All modes</h2></div>
@@ -508,11 +521,16 @@
 
   <!-- running -->
   <section class="view" id="v-running"><div class="run-wrap card">
-    <div class="spin"></div>
+    <svg class="md-load" viewBox="0 0 200 92" aria-hidden="true">
+    <ellipse class="md-sh" cx="100" cy="83" rx="92" ry="5"/>
+    <g class="md-st"><rect x="146" y="34" width="4.6" height="48" rx="2.3"/><rect class="mid" x="154" y="34" width="4.6" height="48" rx="2.3"/><rect x="162" y="34" width="4.6" height="48" rx="2.3"/></g>
+    <rect class="md-bail one" x="146" y="30" width="10" height="3" rx="1.5"/><rect class="md-bail two" x="157" y="30" width="10" height="3" rx="1.5"/>
+    <g class="md-ball"><g class="md-seam"><circle r="7.5"/><path d="M-3.2-6.8Q0 0-3.2 6.8M3.2-6.8Q0 0 3.2 6.8"/></g></g></svg>
     <h2 id="run-title" style="margin-top:16px">Simulating…</h2>
     <div class="bar"><i id="run-bar"></i></div>
     <div class="muted small" id="run-count"></div>
-    <div style="margin-top:22px"><button class="btn stop" onclick="stopJob()">■ Stop</button></div>
+    <p class="run-fact" id="run-fact"></p>
+    <div style="margin-top:12px"><button class="btn stop" onclick="stopJob()">■ Stop</button></div>
   </div></section>
 
   <!-- manual captaincy -->
@@ -523,7 +541,7 @@
       <button class="btn sec" id="mp-leave" style="width:auto">Leave the room</button>
     </div>
     <div class="cap-panel" id="mp-links"></div>
-    <div class="mp-seats" id="mp-seats"></div>
+    <div class="tie" id="mp-seats"></div>
     <div class="cap-panel" id="mp-mine"></div>
   </section>
 
@@ -554,6 +572,7 @@
           <button class="btn sec" id="cap-over-btn">Sim over</button>
           <button class="btn sec" id="cap-more-btn">More &#9662;</button>
         </div>
+        <div class="md-inn" id="cap-inn"></div>
       </div>
     </div>
     <!-- the More sheet's contents, and the full scorecard, wait here while the sheet is shut -->
@@ -563,6 +582,7 @@
         <div class="sh-btns" id="cap-more-acts" hidden></div>
         <div class="sh-btns cap-skip">
           <button class="btn sec" id="cap-sim-wkt">Sim to next wicket</button>
+          <button class="btn sec" id="cap-sim-ses" style="display:none">Sim to end of session</button>
           <button class="btn sec" id="cap-sim-day" style="display:none">Sim to end of day</button>
           <button class="btn sec" data-skip="innings">Sim to end of innings</button>
           <button class="btn sec" data-skip="match">Sim to end of match</button>
@@ -650,21 +670,21 @@
 
   <!-- career dashboard -->
   <section class="view" id="v-career">
-    <div class="res-head"><h2 id="kc-title">Career</h2><span class="muted small" id="kc-sub"></span></div>
+    <div class="res-head kc-head" id="kc-head"><h2 id="kc-title">Career</h2><span class="muted small" id="kc-sub"></span></div>
     <div class="cap-grid">
       <div>
         <div class="cap-panel" id="kc-next"></div>
-        <h3>Honours</h3><div class="tbl"><table class="mini" id="kc-hist"></table></div>
+        <div id="kc-honours"><h3>Honours</h3><div class="kh-list" id="kc-hist"></div></div>
         <h3>Squad <select id="kc-team" style="width:auto;margin-left:8px"></select> <span class="muted small" id="kc-squad-sub"></span></h3>
         <div class="tbl" id="kc-squad"></div>
-        <h3>Most runs</h3><div class="tbl" id="kc-runs"></div>
-        <h3>Most wickets</h3><div class="tbl" id="kc-wkts"></div>
       </div>
       <div>
         <div class="cap-panel" id="kc-div" style="display:none"><h3 id="kc-div-h">This season</h3><div id="kc-groups"></div></div>
         <div class="cap-panel" id="kc-ipl" style="display:none"></div>
         <div class="cap-panel"><h3>Since last season</h3><ul class="kc-news" id="kc-news"></ul></div>
         <div class="cap-panel"><h3>Titles</h3><ul class="squad" id="kc-titles"></ul></div>
+        <div id="kc-lead"><h3>Most runs</h3><div class="tbl" id="kc-runs"></div>
+        <h3>Most wickets</h3><div class="tbl" id="kc-wkts"></div></div>
       </div>
     </div>
   </section>
@@ -753,6 +773,7 @@
 
   <!-- error -->
   <section class="view" id="v-error"><div class="wrap err-wrap">
+    <svg class="md-rain" viewBox="0 0 120 84" aria-hidden="true"><path fill="#8d9bb5" d="M34 48a17 17 0 0 1 2-34 24 24 0 0 1 45 5 15 15 0 0 1 3 29z"/><path class="d" d="M40 56v7"/><path class="d" d="M54 56v7"/><path class="d" d="M68 56v7"/><path class="d" d="M82 56v7"/></svg>
     <h2>This could not be played</h2>
     <div class="errmsg" id="e-text"></div>
     <details class="more" id="e-more"><summary>Technical details</summary><div class="errbox" id="e-detail"></div></details>
@@ -772,6 +793,7 @@
 <div id="popover"></div>
 <div class="coach" id="coach" role="dialog" aria-live="polite" hidden></div>
 <script src="/ui/teams.js"></script>
+<script src="/ui/matchday.js"></script>
 <script src="/ui/hawkeye_data.js"></script>
 <script src="/ui/hawkeye.js"></script>
 <script src="/ui/shotcharts.js"></script>
@@ -791,6 +813,7 @@
 <script src="/ui/b3fx.js"></script>
 <script src="/ui/b3cpu.js"></script>
 <script src="/ui/b3show.js"></script>
+<script src="/ui/b3talk.js"></script>
 <script src="/ui/b3scene.js"></script>
 <script src="/ui/bat3d.js"></script>
 <script src="/ui/captain.js"></script>
@@ -803,6 +826,7 @@
 <script src="/ui/base.js"></script>
 <script src="/ui/home.js"></script>
 <script src="/ui/setup.js"></script>
+<script src="/ui/fixture.js"></script>
 <script src="/ui/draft.js"></script>
 <script src="/ui/run.js"></script>
 <script src="/ui/results.js"></script>

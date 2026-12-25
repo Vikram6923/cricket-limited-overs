@@ -204,8 +204,8 @@ const B3SCENE = (() => {
     const LOW = f => [batSide(f) * 0.14, -0.96, 0.26];
     /* where the arms go (the spine's frame; s the bat's side). Held up a bat is not a pole over the head: the arms are
        wide, the elbows bent, the hands about as high as his head, the blade tipped back */
-    const UP = s => [s * 0.43, 0.8, 0.17], WIDE = s => [s * 0.56, 0.62, 0.16], DIP = s => [s * 0.44, 0.34, 0.27];
-    const BLADE = {up: s => [s * 0.2, 0.95, -0.24], wide: s => [s * 0.3, 0.92, -0.2], dip: s => [s * 0.42, 0.8, 0.42]};
+    const UP = s => [s * 0.43, 0.8, 0.17];
+    const BLADE = {up: s => [s * 0.2, 0.95, -0.24]};
     /* hands together and apart in front of the chest, each at his own pace */
     const clap = (t, i) => { const g = 0.03 + 0.12 * (0.5 + 0.5 * Math.cos(TAU * (2.1 + 0.23 * (i % 3)) * t + 1.7 * i)); return {L: [g, 0.34 + 0.03 * (i % 2), 0.38], R: [-g, 0.32 + 0.03 * (i % 2), 0.38], quick: 7, tuck: true}; };
     /* a point of the world, for a hand (the spine's frame) */
@@ -219,7 +219,14 @@ const B3SCENE = (() => {
       const home = parts[0] && parts[0].parent;
       if (!home) return null;
       const g = new T.Group();
-      home.getWorldScale(g.scale);
+      home.updateWorldMatrix(true, false);
+      home.matrixWorld.decompose(g.position, g.quaternion, g.scale);
+      const key = sideKey(-batSide(f));
+      f.lidPickup = {
+        time: C.t,
+        offset: g.position.clone().sub(f['h' + key].getWorldPosition(V())).applyQuaternion(f.g.quaternion.clone().invert()),
+        rotation: f.g.quaternion.clone().invert().multiply(g.quaternion),
+      };
       for (const o of parts) g.add(o);
       env.S().scene.add(g);
       f.lidGroup = g; f.lidHome = home; f.lidParts = parts;
@@ -233,14 +240,25 @@ const B3SCENE = (() => {
       f.lidGroup.removeFromParent();
       B3BODY.hairUp(f, false);
       f.lidGroup = f.lidHome = f.lidParts = null;
+      f.lidPickup = null;
     }
     /* carried by the peak in the hand on side s: the shell hangs under the fingers, or sits on the raised hand */
     function carryLid(f, s, up) {
       const g = f.lidGroup;
       if (!g) return;
       const hand = f['h' + sideKey(s)].getWorldPosition(V());
-      g.quaternion.copy(f.g.quaternion).multiply(new T.Quaternion().setFromEuler(new T.Euler(lerp(0.9, 0.15, up), 0, s * 0.15 * up)));
-      g.position.copy(hand).add(V(0, lerp(-0.1, 0.12, up), lerp(-0.05, -0.05, up)).applyQuaternion(f.g.quaternion));
+      const {time, offset, rotation} = f.lidPickup, k = ramp(C.t, time, time + 0.4);
+      const tilt = new T.Quaternion().setFromEuler(new T.Euler(lerp(0.9, 0.15, up), 0, s * 0.15 * up));
+      g.quaternion.copy(f.g.quaternion).multiply(rotation.clone().slerp(tilt, k));
+      g.position.copy(hand).add(offset.clone().lerp(V(0, lerp(-0.1, 0.12, up), -0.05), k).applyQuaternion(f.g.quaternion));
+    }
+
+    function salute(f, t, hold, energy) {
+      const w = ramp(t, 0, 0.18) * (1 - ramp(t, hold, hold + 0.4));
+      if (w <= 0) return;
+      const s = batSide(f), sample = Math.min(0.3, Math.max(0, t) * 0.66) + 0.04 * ramp(t, 0.54, hold + 0.18);
+      B3BODY.gestureArm(f, 'batSalute', sample, sideKey(s), w, 'R', null, 0,
+        V(s * 0.018, energy * ramp(t, 0.17, 0.55), -0.035));
     }
 
     /* walking or running to a place: true once he is there. Walking pace is the captured walk */
@@ -262,15 +280,22 @@ const B3SCENE = (() => {
       const d = o.g.position.clone().sub(f.g.position).setY(0), n = d.clone().normalize();
       return toHand(f, o.g.position.clone().addScaledVector(n, 0.1).addScaledVector(V(-n.z, 0, n.x), 0.05).setY(y * o.g.scale.y).addScaledVector(V(0, 0, -1).applyQuaternion(o.g.quaternion), 0.14));
     };
-    /* gloves: the free hands come together between them, twice, u seconds from the first touch */
+    /* Both halves of CMU's low-five share the same clock. Correct the captured
+       wrists at contact for the avatars' reach, free hands and batting gloves. */
     function gloves(a, b, u) {
-      const k = Math.max(ramp(u, -0.3, 0) * (1 - ramp(u, 0.1, 0.32)), ramp(u, 0.36, 0.52) * (1 - ramp(u, 0.62, 0.95)));
-      if (k <= 0) return;
-      const mid = a.g.position.clone().lerp(b.g.position, 0.5).setY(1.2);
-      for (const [f, o] of [[a, b], [b, a]]) {
-        const s = -batSide(f), key = sideKey(s), away = f.g.position.clone().sub(o.g.position).setY(0).normalize();
-        const to = f['h' + key].getWorldPosition(V()).lerp(mid.clone().addScaledVector(away, 0.075), k);
-        B3BODY.ik2(f['sh' + key], f['el' + key], to, V(s, -0.6, -0.4).applyQuaternion(f.g.quaternion), LEN.upper, LEN.fore);
+      const w = ramp(u, -0.43, -0.15) * (1 - ramp(u, 0.12, 0.40));
+      if (w <= 0) return;
+      const sa = a['sh' + sideKey(-batSide(a))].getWorldPosition(V());
+      const sb = b['sh' + sideKey(-batSide(b))].getWorldPosition(V());
+      const across = sb.clone().sub(sa).setY(0).normalize();
+      const mid = sa.clone().lerp(sb, 0.5).add(V(0, -0.19, 0));
+      const contact = ramp(u, -0.29, -0.035) * (1 - ramp(u, 0.055, 0.27));
+      for (const [f, clip, direction] of [[a, 'gloveA', -1], [b, 'gloveB', 1]]) {
+        const s = -batSide(f), key = sideKey(s), to = mid.clone().addScaledVector(across, direction * 0.09 * f.g.scale.y);
+        if (!B3BODY.gestureArm(f, clip, u + 0.43, key, w, 'R', to, contact)) {
+          B3BODY.ik2(f['sh' + key], f['el' + key], f['h' + key].getWorldPosition(V()).lerp(to, w * contact),
+            V(s, -0.6, -0.4).applyQuaternion(f.g.quaternion), LEN.upper, LEN.fore);
+        }
       }
       for (const f of [a, b]) f.g.updateMatrixWorld(true);
     }
@@ -291,150 +316,186 @@ const B3SCENE = (() => {
 
     // ---------------------------------------------------------------- the scenes: each returns what it does at t
     // shots: [from (s), lowest and highest thing in the picture (m), how far round (rad)]; a new one is a cut
-    /* his fifty or hundred. He strolls out of his run with the bat going up to the dressing room, lowers it, turns and
-       holds it up to the rest of the ground; for a hundred (and 150, 200) the helmet comes off first and is held out in
-       the other hand, and each man has his way: he looks up to the sky, kisses the badge on the helmet, leaps and
-       punches the air, or roars with his arms thrown up. Then his partner is there: gloves, or for a hundred an arm
-       round each other. */
+    /* A fifty is a brief bat salute and a glove touch. A century gets a
+       helmet lift, a turn to the stands and a pat on the shoulder. */
     function mark(c) {
       const S = env.S(), a = S.figs.bat, b = S.figs.ns, s = batSide(a), big = c.mark >= 100, style = hash(c.name) % (big ? 4 : 3), side = style === 1 ? -1 : 1;
-      const own = sideKey(s), free = sideKey(-s), roar = big && style === 3 && B3BODY.hasMove('roar'), leap = big && style === 2;
+      const own = sideKey(s), free = sideKey(-s), roar = big && style === 3 && B3BODY.hasMove('roar');
       place(a, at(-0.25 * side, -1.25), FACE + 0.35); place(b, at(2.9 * side, -2.6), FACE);
-      const walk = big ? 0.75 : 1.15, tLid = roar ? 1.75 : leap ? 1.35 : 1.05, tUp = big ? tLid + 0.35 : 0.15, tTurn = big ? tUp + 1.35 : 1.75, tMeet = big ? 4.7 : 3.15;
-      const near = big ? 0.5 : 0.92;
-      let there = false, spot = null;
+      const walk = big ? 0.58 : 0.72, tLid = roar ? 1.64 : 1.2, tUp = big ? tLid + 0.28 : 0.43;
+      const tLower = big ? 4.08 : 1.86, tMeet = big ? 4.84 : 3.05;
+      const near = big ? 0.74 : 0.9;
+      let there = false, spot = null, arrival = null;
       return {
         look: () => V().copy(a.g.position).lerp(b.g.position, 0.5 * ramp(C.t, tMeet - 0.75, tMeet - 0.1)), wide: C.t > tMeet - 0.7 ? 1.7 : 1.35,
-        shots: big ? [[0, 0.45, 2.5, -0.1], [tUp + 0.35, 0.98, 2.42, 0.24 * side], [tMeet - 0.75, 0.75, 2.05, -0.2 * side]] : [[0, 0.4, 2.55, -0.12], [1.55, 0.95, 2.45, 0.22 * side], [tMeet - 0.7, 0.62, 2.08, -0.15]],
+        shots: big ? [[0, 0.35, 2.66, -0.1], [tUp + 0.45, 0.84, 2.66, 0.24 * side], [tMeet - 0.48, 0.54, 2.13, -0.2 * side]] : [[0, 0.3, 2.58, -0.12], [tMeet - 0.67, 0.55, 2.14, -0.15]],
         step(t, dt) {
-          const going = t < walk, meet = ramp(t, tMeet - 0.5, tMeet - 0.05), lower = t > tMeet - 0.7;
-          // up to the dressing room, down as he turns, up again to the rest of the ground
-          const first = t > tUp && t < tTurn, dip = t >= tTurn && t < tTurn + 0.38, again = t >= tTurn + 0.38 && !lower;
-          const yaw = lerpYaw(FACE + (first || t < tUp ? 0.42 : -0.38) * side, yawTo(a.g.position, b.g.position), meet);
+          const going = t < walk, meet = ramp(t, tMeet - 0.69, tMeet - 0.08);
+          const lift = ramp(t, tUp, tUp + 0.5) * (1 - ramp(t, tLower, tLower + 0.4));
+          const turnToStand = big ? ramp(t, 2.62, 3.68) : ramp(t, 1.02, 1.88) * 0.38;
+          const yaw = lerpYaw(FACE + (0.42 - 0.80 * turnToStand) * side, yawTo(a.g.position, b.g.position), meet);
           turn(a, yaw, 1 - Math.exp(-dt * 3.6));
-          const arms = {}, high = big ? WIDE : UP, pump = again ? 0.045 * Math.sin(TAU * 1.5 * (t - tTurn)) : 0;
-          let blade = LOW(a), look = V().copy(eyes(a)).add(V(0, 0.3, 3).applyQuaternion(a.g.quaternion)), lean = 0.02, up = 0, crouch = 0, twist = 0;
-          if (first || again) { arms[own] = high(s); arms[own][1] += pump; blade = big ? BLADE.wide(s) : BLADE.up(s); lean = -0.07; twist = -0.12 * s; }
-          else if (dip) { arms[own] = DIP(s); blade = BLADE.dip(s); }
+          const arms = {}, lean = 0.02 - 0.09 * lift, twist = -0.12 * s * lift;
+          let blade = V(...LOW(a)).lerp(V(...BLADE.up(s)), lift).toArray();
+          const look = eyes(a).add(V(0, big && style === 0 ? 0.3 + 2.4 * lift : 0.12, 3).applyQuaternion(a.g.quaternion));
+          if (!B3BODY.hasMove('batSalute') && lift > 0) arms[own] = V(...REST(s)).lerp(V(...UP(s)), lift).toArray();
           if (big) {
-            // the free hand: to the helmet, down with it, out wide with it
-            if (t > tLid - 0.42 && t < tLid + 0.04) { arms[free] = [-s * 0.1, 0.8, 0.13]; arms.quick = 2.8; look.y -= 0.5; }
-            else if (t >= tLid) arms[free] = first || again ? [-s * 0.54, 0.56, 0.2] : dip ? [-s * 0.42, 0.18, 0.28] : [-s * 0.3, 0.02, 0.2];
-            if (t >= tLid) lidOff(a);
-            if (style === 0 && again && t < tTurn + 1.5) look = V().copy(eyes(a)).add(V(0, 3.4, 2.4).applyQuaternion(a.g.quaternion));      // up to the sky
-            if (style === 1 && t > tTurn + 0.1 && t < tTurn + 0.95) { arms[free] = [-s * 0.05, 0.6, 0.27]; look = V().copy(eyes(a)).add(V(0, -0.6, 2).applyQuaternion(a.g.quaternion)); }
-            if (leap) {                                               // a crouch, off the ground, the bat hand punching
-              crouch = 0.3 * ramp(t, walk - 0.1, walk + 0.12) * (1 - ramp(t, walk + 0.12, walk + 0.24)) + 0.2 * ramp(t, walk + 0.7, walk + 0.78) * (1 - ramp(t, walk + 0.8, walk + 1.05));
-              const j = clamp((t - walk - 0.2) / 0.52, 0, 1); up = j < 1 ? 0.36 * 4 * j * (1 - j) : 0;
-              if (t > walk + 0.05 && t < walk + 0.75) { arms[own] = [s * 0.3, 0.92, 0.2]; arms[free] = [-s * 0.3, 0.3, 0.3]; arms.quick = 3; blade = BLADE.up(s); lean = -0.12; }
+            if (t > tLid - 0.47 && !a.lidGroup) {
+              arms[free] = [-s * 0.24, 0.81, 0.22]; arms.quick = 3.2; look.y -= 0.38;
+            } else if (a.lidGroup) {
+              // Lift the peak off the face before bringing the helmet out to the side.
+              const out = ramp(t, tLid, tLid + 0.5);
+              arms[free] = V(-s * 0.27, 0.84, 0.29).lerp(V(-s * (0.35 + 0.17 * lift), 0.06 + (style === 1 ? 0.24 : 0.42) * lift, 0.26), out).toArray();
             }
-          } else if (again && style === 0) arms[free] = [s * 0.02, 0.3, 0.2];                      // a hand to the badge on his heart
-          else if (again && style === 1) arms[free] = [-s * 0.34, 0.62, 0.36];                      // pointing to someone up there
-          else if (again) { const j = Math.max(0, Math.sin(TAU * 1.5 * (t - tTurn - 0.4))); arms[free] = [-s * 0.26, 0.2 + 0.16 * j, 0.36]; arms.quick = 4; }   // a fist, shaken
+          } else if (style === 0 && lift > 0) arms[free] = V(...REST(-s)).lerp(V(-s * 0.05, 0.36, 0.21), lift * 0.68).toArray();
           if (going) {
             const v = 1.15 * (1 - 0.35 * ramp(t, walk - 0.4, walk));
             a.g.position.addScaledVector(V(0, 0, 1).applyQuaternion(a.g.quaternion), v * dt);
             stride(a, v, {...arms, look}, dt);
-          } else if (roar && t < tLid - 0.45 && t < walk + 1.9) {
-            doing(a, 'roar', () => B3BODY.play(a, 'roar', (t - walk) * 1.25 + 0.15, null, B3BODY.moveRoot('roar', 0.15)));
-            blade = BLADE.wide(s);
           } else {
-            if (meet > 0 && big) { arms[free] = round(a, b, 1.36); lean = 0.1 * meet; }
-            stand(a, {...arms, look: meet > 0 ? look.lerp(eyes(b), meet) : look, lean, twist, up, crouch}, dt);
+            stand(a, {...arms, look: look.lerp(eyes(b), meet), lean, twist}, dt);
           }
+          if (roar && t < tLid - 0.42) {
+            const w = ramp(t, walk, walk + 0.15) * (1 - ramp(t, tLid - 0.68, tLid - 0.42));
+            B3BODY.gestureArm(a, 'roar', 0.2 + Math.max(0, t - walk) * 1.6, own, w, 'R');
+            blade = V(...blade).lerp(V(...BLADE.up(s)), w * 0.85).toArray();
+          }
+          if (big && t >= tLid) lidOff(a);
+          salute(a, t - tUp, tLower - tUp, big ? 0.12 : 0.045);
           // his partner
           if (t > tMeet - 2.2) {
             spot ||= a.g.position.clone().addScaledVector(R, side * near).addScaledVector(F, -0.12);
             there = there || go(b, spot, 1.75, dt, {carry: carryKey(b), look: eyes(a)});
           }
           if (there || t <= tMeet - 2.2) {
-            const sb = batSide(b), hug = big && there;
             turn(b, yawTo(b.g.position, a.g.position), 1 - Math.exp(-dt * 7));
-            stand(b, {...(hug ? {[sideKey(-sb)]: round(b, a, 1.4), lean: 0.09} : {}), look: eyes(a)}, dt);
+            const arms = {};
+            if (big && there && t >= tMeet - 0.2) {
+              arrival ??= t;
+              const u = t - arrival, weight = ramp(u, 0, 0.29) * (1 - ramp(u, 0.47, 0.81));
+              const key = sideKey(-batSide(b)), toward = b.g.position.clone().sub(a.g.position).setY(0).normalize();
+              const shoulder = a['sh' + sideKey(Math.sign(toward.clone().transformDirection(a.g.matrixWorld.clone().invert()).x))];
+              const target = shoulder.getWorldPosition(V()).addScaledVector(toward, 0.11).add(V(0, -0.085, 0));
+              arms[key] = V(...REST(-batSide(b))).lerp(V(...toHand(b, target)), weight).toArray();
+            }
+            stand(b, {...arms, look: eyes(a)}, dt);
           }
-          if (!big && there) { C.met ??= t + 0.32; gloves(a, b, t - C.met); }
+          if (!big && there && t >= tMeet - 0.38) { C.met ??= t + 0.43; gloves(a, b, t - C.met); }
           wave(a, blade, dt);
           if (there || t <= tMeet - 2.2) wave(b, LOW(b), dt);
-          carryLid(a, -s, first || again ? 1 : 0);
+          carryLid(a, -s, lift);
         },
       };
     }
 
-    /* the partnership: the two walk to each other in the middle, touch gloves and have a word; for a hundred or more
-       both bats go up after it, one man's arm round the other */
+    /* The pair meet for one glove touch. At a hundred both bats go up once
+       they have made space and turned towards the stands. */
     function stands(c) {
       const S = env.S(), a = S.figs.bat, b = S.figs.ns, big = c.mark >= 100;
       place(a, at(-1.15, 0.25), FACE - 1.2); place(b, at(1.15, -0.2), FACE + 1.2);
-      const ta = at(-0.46, 0.06), tb = at(0.46, -0.06);
+      const ta = at(-0.41, 0.07), tb = at(0.41, -0.07);
       let ga = false, gb = false, met = null;
       return {
-        look: () => at(0, 0), wide: 1.75, shots: big ? [[0, 0.5, 2.05, -0.12], [2.35, 0.75, 2.45, 0.16]] : [[0, 0.5, 2.05, -0.12]],
+        look: () => at(0, 0), wide: C.t < 0.85 ? 3.15 : 2.25,
+        shots: big ? [[0, 0.34, 2.08, -0.12], [2.35, 0.75, 2.5, 0.16]] : [[0, 0.34, 2.08, -0.12]],
         step(t, dt) {
           ga = ga || go(a, ta, 1.5, dt, {carry: carryKey(a), look: eyes(b)}); gb = gb || go(b, tb, 1.4, dt, {carry: carryKey(b), look: eyes(a)});
-          if (ga && gb && met === null) met = t + 0.3;
-          const u = met === null ? -9 : t - met, k = big ? ramp(u, 0.95, 1.5) : 0;
-          // bats up to this side, a little shake of them, down a way as they turn, and up again to the other stand
-          const way = 0.22 + 0.62 * ramp(u, 2.45, 3.15), low = ramp(u, 2.3, 2.6) * (1 - ramp(u, 2.95, 3.3));
+          if (ga && gb && met === null) met = t + 0.47;
+          const u = met === null ? -9 : t - met, k = big ? ramp(u, 0.57, 1.32) : 0;
           for (const [f, o, there, w] of [[a, b, ga, -1], [b, a, gb, 1]]) {
             if (!there) continue;
-            const s = batSide(f), says = u > 0.9 && !k ? Math.max(0, Math.sin(4.2 * t + (w > 0 ? 0 : 2.6))) : 0, arms = {};
-            turn(f, lerpYaw(yawTo(f.g.position, o.g.position), FACE + 0.22 * w + (way - 0.22), k), 1 - Math.exp(-dt * 4));
-            const inner = Math.sign(o.g.position.clone().sub(f.g.position).dot(V(1, 0, 0).applyQuaternion(f.g.quaternion)));
-            if (k > 0) f.g.position.lerp(at(0.29 * w, 0.03 * w), 1 - Math.exp(-dt * 3.2)).setY(0);
-            if (k > 0) { const h = UP(s); h[1] += -0.34 * low + 0.045 * Math.sin(TAU * 1.5 * t + w) * k; h[2] += 0.16 * low; arms[sideKey(s)] = h; if (inner === -s) arms[sideKey(-s)] = round(f, o, 1.4); }
-            else if (says) arms[sideKey(-s)] = [-s * 0.24, 0.16 + 0.12 * says, 0.34];                  // the free hand talks too
-            stand(f, {...arms, lean: k ? -0.05 : 0.05, look: eyes(o).add(V(0, -0.1 * says, 0)).lerp(eyes(f).add(V(0, 0.4, 4).applyQuaternion(f.g.quaternion)), k)}, dt);
+            const s = batSide(f), delay = w > 0 ? 0.22 : 0;
+            const starts = 1.1 + delay, lifted = big ? ramp(u, starts, starts + 0.52) : 0;
+            turn(f, lerpYaw(yawTo(f.g.position, o.g.position), FACE + 0.16 * w, k), 1 - Math.exp(-dt * 5));
+            if (k > 0) f.g.position.lerp(at(0.59 * w, 0.08 * w), 1 - Math.exp(-dt * 3.2)).setY(0);
+            const nod = ramp(u, 0.42 + delay, 0.58 + delay) * (1 - ramp(u, 0.62 + delay, 0.94 + delay));
+            const look = eyes(o).add(V(0, -0.35 * nod, 0)).lerp(eyes(f).add(V(0, 0.4, 4).applyQuaternion(f.g.quaternion)), k);
+            const arms = !B3BODY.hasMove('batSalute') && lifted > 0 ? {[sideKey(s)]: UP(s)} : {};
+            stand(f, {...arms, lean: 0.04 - 0.09 * k, look}, dt);
+            if (big) salute(f, u - starts, 2.3, 0.055);
           }
-          if (ga && gb && !k) gloves(a, b, u);
-          for (const [f, there] of [[a, ga], [b, gb]]) if (there) wave(f, k > 0 ? BLADE.up(batSide(f)) : LOW(f), dt);
+          if (ga && gb) gloves(a, b, u);
+          for (const [f, there, delay] of [[a, ga, 0], [b, gb, 0.22]]) if (there) {
+            const lifted = big ? ramp(u, 1.1 + delay, 1.62 + delay) : 0;
+            // Swing through space in front of the pair. Raising sideways
+            // would sweep the blade across the partner with an inside bat hand.
+            const angle = lerp(0.265, Math.PI + 0.12, lifted);
+            wave(f, [batSide(f) * lerp(0.14, 0.07, lifted), -Math.cos(angle), Math.sin(angle)], dt);
+          }
         },
       };
     }
 
     /* the fielders for a shot: those nearest the middle, the keeper left out (his gloves and pads) */
     const mates = n => env.S().field.map(x => x.fig).filter(Boolean).sort((p, q) => p.g.position.distanceTo(O) - q.g.position.distanceTo(O)).slice(0, n);
-    /* the ball in his fingers, past the palm */
-    const inFingers = (f, key) => { env.S().ballM.scale.setScalar(0.62); const h = f['h' + key].getWorldPosition(V()), e = f['el' + key].getWorldPosition(V()); h.addScaledVector(h.clone().sub(e).normalize(), 0.055); placeBall([h.x, h.y, h.z]); };
+    function showBall(f, key) {
+      const ball = env.S().ballM, hand = f['h' + key];
+      const centre = hand.localToWorld(V(0, -0.050, 0.012));
+      placeBall(centre.toArray());
+      ball.scale.setScalar(0.62);
+      hand.getWorldQuaternion(ball.quaternion);
+      B3BODY.grip(f, 0.61, 0.58, key);
+    }
 
-    /* five wickets: he walks towards the crowd with the ball held up, stops and turns with it to the rest of them; the
-       others come up round him, clapping, one with an arm on his shoulder */
+    function applaud(f, t, i, look, dt) {
+      const weight = ramp(t, 0, 0.28);
+      if (!B3BODY.hasMove('applause')) {
+        stand(f, {...clap(t, i), look}, dt);
+        return;
+      }
+      const clip = B3BODY.moveTime('applause'), speed = 0.91 + 0.09 * i;
+      const phase = Math.max(0, t) * speed % (clip + 0.24);
+      const w = weight * ramp(phase, 0, 0.16) * (1 - ramp(phase, clip - 0.18, clip));
+      stand(f, {look, lean: 0.045}, dt);
+      for (const key of 'LR') {
+        const sign = key === 'L' ? 1 : -1;
+        B3BODY.gestureArm(f, 'applause', phase, key, w, key, null, 0, V(-sign * 0.023, 0.04, 0.08));
+      }
+      flat(f, w);
+    }
+
+    /* Five wickets: he slows before the first ball salute, lowers his hand
+       to step around, then acknowledges the other stand as teammates applaud. */
     function five() {
       const S = env.S(), f = S.figs.bowl, s = -S.d.arm, m = mates(4), key = sideKey(s);
       place(f, at(0, -1.7), FACE + 0.25);
-      const spots = [[-s * -0.62, -0.32], [s * 1.02, -0.62], [-0.42, -1.25], [0.5, -1.35]], from = [[-2.3, -3.4], [2.5, -3.2], [-1.1, -4.4], [1.4, -4.6]];
-      if (Math.sign(spots[0][0]) === Math.sign(spots[1][0])) spots[1][0] *= -1;
-      m.forEach((x, i) => { const w = from[i][0] * (Math.sign(from[i][0]) === Math.sign(spots[i][0]) ? 1 : -1); place(x, at(w, from[i][1]), FACE); });
-      const there = m.map(() => false), stop = 1.75;
+      const spots = [[-0.80, -0.50], [1.03, -0.64], [-0.55, -1.42], [0.64, -1.58]];
+      const from = [[-2.25, -3.4], [2.42, -3.2], [-1.55, -4.4], [1.7, -4.6]];
+      m.forEach((x, i) => place(x, at(...from[i]), FACE));
+      const arrived = [], stop = 0.99;
+      const ballScale = S.ballM.scale.clone();
       return {
-        look: () => f.g.position.clone(), wide: C.t > 1.9 ? 1.75 : 1.4, ball: true, shots: [[0, 0.45, 2.45, -0.15], [2.05, 0.95, 2.4, 0.2]],
+        look: () => f.g.position.clone().addScaledVector(F, -0.13),
+        wide: 2.3, ball: true, shots: [[0, 0.32, 2.32, -0.16], [2.15, 0.52, 2.33, 0.19]],
         step(t, dt) {
-          // up to the stand in front of him, down as he turns, up again to the far side, the free hand to his heart
-          const u = t - stop, dip = ramp(u, 1.05, 1.35) * (1 - ramp(u, 1.7, 2.0)), up = t > 0.3, bob = up ? 0.03 * Math.sin(TAU * 1.1 * t) : 0;
-          const arms = {[key]: up ? [s * (0.38 - 0.06 * dip), 0.88 + bob - 0.62 * dip, 0.15 + 0.2 * dip] : REST(s)};
-          if (u > 1.9) arms[sideKey(-s)] = [s * 0.02, 0.3, 0.2];
-          const look = eyes(f).add(V(0, 0.45, 3).applyQuaternion(f.g.quaternion));
+          const lower = ramp(t, 1.80, 2.37), second = ramp(t, 2.55, 3.25);
+          const raised = ramp(t, 0.61, 1.39) * (1 - lower) + 0.88 * second * (1 - 0.84 * ramp(t, 4.0, 4.58));
+          // Traverse the capture at its original speed on the first lift. Reverse
+          // the lift when lowering the ball so it never follows the high-five across the body.
+          const sample = 0.8 * (Math.min(1, Math.max(0, (t - 0.61) / 0.8)) * (1 - lower) + second * (0.88 - 0.67 * ramp(t, 4.0, 4.58)));
+          const look = eyes(f).add(V(0, 0.08 + 0.35 * raised, 3).applyQuaternion(f.g.quaternion));
+          const arms = B3BODY.hasMove('ballSalute') ? {} : {[key]: V(...REST(s)).lerp(V(...UP(s)), raised).toArray()};
+          turn(f, FACE + s * (0.25 - 0.84 * ramp(t, 2.0, 2.74)), 1 - Math.exp(-dt * 5));
           if (t < stop) {
-            const v = 1.05 * (1 - 0.4 * ramp(t, stop - 0.5, stop));
+            const v = 1.32 * (1 - 0.83 * ramp(t, stop - 0.48, stop));
             f.g.position.addScaledVector(V(0, 0, 1).applyQuaternion(f.g.quaternion), v * dt);
-            turn(f, FACE, 1 - Math.exp(-dt * 2)); stride(f, v, {...arms, look}, dt);
-          } else {
-            turn(f, FACE + s * (0.22 - 0.85 * ramp(u, 1.1, 1.9)), 1 - Math.exp(-dt * 4));
-            stand(f, {...arms, lean: -0.05, twist: -0.1 * s, look}, dt);
-          }
+            stride(f, v, {...arms, look}, dt);
+          } else stand(f, {...arms, lean: 0.035 - 0.09 * raised, twist: -0.09 * s * raised, look}, dt);
+          const w = ramp(t, 0.56, 0.82) * (1 - 0.55 * ramp(t, 4.37, 4.59));
+          B3BODY.gestureArm(f, 'ballSalute', sample, key, w, 'R', null, 0, V(s * 0.016, 0, 0.036));
           m.forEach((x, i) => {
             const to = f.g.position.clone().addScaledVector(R, spots[i][0]).addScaledVector(F, spots[i][1]);
-            if (t < stop) there[i] = false;
-            there[i] = there[i] || go(x, to, 2.1 + 0.12 * i, dt, {look: eyes(f)});
-            if (!there[i]) return;
-            turn(x, lerpYaw(yawTo(x.g.position, f.g.position), FACE, 0.3), 1 - Math.exp(-dt * 6));
-            const near = sideKey(Math.sign(f.g.position.clone().sub(x.g.position).dot(V(1, 0, 0).applyQuaternion(x.g.quaternion))) || 1);
-            // the nearest: a few pats on the back, then his arm stays there
-            const pat = i === 0 ? 0.1 * Math.max(0, Math.sin(TAU * 2 * u)) * (1 - ramp(u, 1.3, 1.6)) : 0, h = i === 0 ? round(x, f, 1.36) : null;
-            if (h) { h[1] += 0.6 * pat; h[2] -= pat; }
-            stand(x, i === 0 ? {[near]: h, look: eyes(f)} : {...clap(t, i), look: eyes(f)}, dt);
+            if (t < 0.11 + 0.13 * i) { stand(x, {look: eyes(f)}, dt); return; }
+            if (arrived[i] === undefined) {
+              if (!go(x, to, 1.74 + 0.12 * i, dt, {look: eyes(f)})) return;
+              arrived[i] = t;
+            }
+            turn(x, lerpYaw(yawTo(x.g.position, f.g.position), FACE, 0.24), 1 - Math.exp(-dt * 5));
+            applaud(x, t - arrived[i], i, eyes(f), dt);
           });
-          inFingers(f, key);
+          showBall(f, key);
         },
+        end() { S.ballM.scale.copy(ballScale); B3BODY.grip(f, 0.5, 0.4, key); },
       };
     }
     /* a hat-trick, or the match won in the field: he runs with an arm up, the others after him; they catch him up and
@@ -448,6 +509,10 @@ const B3SCENE = (() => {
       const there = all.map(() => false);
       const arms = dt => {                                          // both arms out like wings, or one flung up and the other pumping
         const q = mind(f), wing = z => [z * 0.7, 0.42 + z * 0.08 * Math.sin(5 * C.t), 0.02], key = -S.d.arm;
+        if (!style && B3BODY.hasMove('ballSalute')) {
+          B3BODY.gestureArm(f, 'ballSalute', Math.min(0.8, C.t * 1.1), sideKey(key), ramp(C.t, 0.04, 0.56), 'R');
+          return;
+        }
         const own = k => f.spine.worldToLocal(f['h' + k].getWorldPosition(V())).toArray();
         f.g.updateMatrixWorld(true);
         const want = style ? {L: wing(1), R: wing(-1)} : {[sideKey(key)]: [key * 0.44, 0.86, 0.12], [sideKey(-key)]: own(sideKey(-key))};
@@ -580,6 +645,7 @@ const B3SCENE = (() => {
       for (const f of C.hid) f.g.visible = true;
       for (const f of C.cast) f.g.position.y = 0;
       for (const f of [...flatted]) flat(f, 0);
+      C.do?.end?.();
       for (const b of [S.bat, S.nsBat]) if (b) b.visible = true;
       S.camera.fov = C.fov; S.camera.updateProjectionMatrix();
       C = null;

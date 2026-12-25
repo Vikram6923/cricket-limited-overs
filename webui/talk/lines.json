@@ -1,0 +1,460 @@
+{
+  "run.pace": {"mood": "calm", "lines": [
+    "In he comes.",
+    "Here he comes.",
+    "In again.",
+    "He turns, and in he comes.",
+    "Away he goes, in to bowl.",
+    "On his way.",
+    "Up he comes."]},
+  "run.spin": {"mood": "calm", "lines": [
+    "A few steps, and up he comes.",
+    "In he wanders.",
+    "No hurry about him at all.",
+    "Round comes the arm.",
+    "He takes his time over it."]},
+  "run.last": {"mood": "calm", "lines": [
+    "Last ball of the over.",
+    "One left in the over.",
+    "One more from him.",
+    "And the last of the over."]},
+  "start.first": {"mood": "calm", "lines": [
+    "Well, here we are. First ball.",
+    "Everybody's ready. So are we.",
+    "A hush around the ground. First ball.",
+    "And away we go."]},
+  "start.chase": {"mood": "calm", "lines": [
+    "They know what they need.",
+    "There's a target now. The sums begin here.",
+    "A target on the board, and a bit of thinking to do.",
+    "So. Can they get them?"]},
+  "new.bat": {"mood": "calm", "lines": [
+    "New man in.",
+    "His first ball.",
+    "He's taken guard. Now for the hard part.",
+    "A new face at the crease.",
+    "He'll feel better when he's off the mark.",
+    "Somebody new to think about."]},
+  "new.pace": {"mood": "calm", "lines": [
+    "A change of bowling.",
+    "Fresh legs from this end.",
+    "Let's see what he's got.",
+    "A new man to worry about."]},
+  "new.spin": {"mood": "calm", "lines": [
+    "Time for some spin.",
+    "On comes the spinner.",
+    "Slower, now. Not necessarily easier."]},
+  "after.four": {"mood": "calm", "lines": [
+    "Now, what does he do about that?",
+    "The last one went for four. He remembers.",
+    "He won't want to bowl that one again.",
+    "He'd like that one back."]},
+  "after.six": {"mood": "calm", "lines": [
+    "Now, where do you bowl to him?",
+    "He's just been hit for six. He may have noticed.",
+    "You need a short memory in this job.",
+    "That last one is probably still being passed back."]},
+  "dots": {"mood": "calm", "lines": [
+    "Nothing coming easily.",
+    "It's gone very quiet.",
+    "They've tied them down.",
+    "You can feel it building."]},
+  "near.fifty": {"mood": "calm", "lines": [
+    "He's nearly there. Fifty in sight.",
+    "A few short of fifty. Nobody's mentioned it.",
+    "Fifty is very close now."]},
+  "near.hundred": {"mood": "lively", "lines": [
+    "A few short of a hundred. This is the hard bit.",
+    "He can see the hundred from here.",
+    "Nearly a hundred. He knows. Everybody knows."]},
+  "hat.on": {"mood": "lively", "lines": [
+    "He's on a hat-trick!",
+    "Two in two. Can he make it three?",
+    "Here it is, then. The hat-trick ball."]},
+  "on.four": {"mood": "calm", "lines": [
+    "Four wickets already. He'd rather like another.",
+    "One more would give him five."]},
+  "free.hit": {"mood": "lively", "lines": [
+    "Free hit. He can swing as hard as he likes.",
+    "A free hit. The bowler is on his own here.",
+    "Free hit. Stand well back."]},
+  "chase.close": {"mood": "lively", "lines": [
+    "This is getting tight.",
+    "I couldn't tell you who wins this.",
+    "Every run matters now.",
+    "Nobody's leaving early."]},
+  "chase.easy": {"mood": "calm", "lines": [
+    "No need to rush from here.",
+    "They're strolling to this.",
+    "They've got this well in hand."]},
+  "chase.hard": {"mood": "calm", "lines": [
+    "They need something special.",
+    "The rate is climbing. That's rarely good news.",
+    "Somebody will have to take a risk.",
+    "It's slipping away from them."]},
+  "over.final": {"mood": "lively", "lines": [
+    "The last over. Here we go.",
+    "One over to go.",
+    "It all comes down to this."]},
+  "ball.final": {"mood": "big", "lines": [
+    "One ball left. One!",
+    "It's the last ball! Can you believe it!"]},
+  "go.straight": {"mood": "lively", "lines": [
+    "Hit straight.",
+    "Down the ground.",
+    "Back where it came from.",
+    "That's gone straight."]},
+  "go.cover": {"mood": "lively", "lines": [
+    "Into the covers.",
+    "Out towards cover.",
+    "Away on the off side."]},
+  "go.point": {"mood": "lively", "lines": [
+    "Square on the off side.",
+    "Out towards point.",
+    "Square of the wicket."]},
+  "go.third": {"mood": "lively", "lines": [
+    "Down to third man.",
+    "Fine, on the off side.",
+    "Behind square on the off side."]},
+  "go.on": {"mood": "lively", "lines": [
+    "Out towards mid on.",
+    "Played to the on side.",
+    "Down the ground, on the leg side."]},
+  "go.midwicket": {"mood": "lively", "lines": [
+    "Out to midwicket.",
+    "Into the leg side.",
+    "Midwicket way."]},
+  "go.square": {"mood": "lively", "lines": [
+    "Round towards square leg.",
+    "Behind square on the leg side.",
+    "Round the corner it goes."]},
+  "go.fine": {"mood": "lively", "lines": [
+    "Fine on the leg side.",
+    "Down towards fine leg.",
+    "Helped on its way."]},
+  "st.pull": {"mood": "lively", "lines": [
+    "Pulled!",
+    "Short, and he's pulled it.",
+    "He goes back, and pulls."]},
+  "st.cut": {"mood": "lively", "lines": [
+    "Cut!",
+    "Too much room, and he cuts.",
+    "Cut hard."]},
+  "st.sweep": {"mood": "lively", "lines": [
+    "Down on one knee. He sweeps.",
+    "Out comes the sweep.",
+    "Swept."]},
+  "st.reverse": {"mood": "lively", "lines": [
+    "Oh, the reverse sweep!",
+    "He's switched it round!",
+    "Reversed it! Cheeky."]},
+  "st.scoop": {"mood": "lively", "lines": [
+    "Oh, he's scooped it!",
+    "Over his own shoulder!",
+    "The ramp! The nerve of it!"]},
+  "edge": {"mood": "lively", "lines": [
+    "Edged!",
+    "There's an edge!",
+    "Off the edge!"]},
+  "air": {"mood": "big", "lines": [
+    "That's up in the air!",
+    "Up it goes!",
+    "He's hit that high!",
+    "Oh, that's gone up!",
+    "High! And higher!",
+    "In the air! Who's under it?",
+    "It's in the air!"]},
+  "appeal": {"mood": "big", "lines": [
+    "Big appeal!",
+    "They're all going up!",
+    "Hit him on the pad!",
+    "That looks very close!"]},
+  "dot.block": {"mood": "calm", "lines": [
+    "Defended.",
+    "Blocked.",
+    "Right behind it.",
+    "Solid.",
+    "Nothing doing.",
+    "Kept out.",
+    "Well played.",
+    "No nonsense about that."]},
+  "dot.field": {"mood": "calm", "lines": [
+    "Straight to the man.",
+    "No run.",
+    "Well stopped.",
+    "He's found the fielder.",
+    "Nothing there.",
+    "Not this time."]},
+  "dot.leave": {"mood": "calm", "lines": [
+    "Left alone.",
+    "No shot.",
+    "He wants nothing to do with that.",
+    "Through to the keeper.",
+    "Very wise."]},
+  "beaten": {"mood": "lively", "lines": [
+    "Beaten!",
+    "Past the bat!",
+    "Oh, that was close!",
+    "He had no idea about that.",
+    "How did that miss?",
+    "Too good for him."]},
+  "edge.safe": {"mood": "lively", "lines": [
+    "He gets away with it.",
+    "No harm done.",
+    "Not quite where he meant it.",
+    "Safe enough."]},
+  "one": {"mood": "calm", "lines": [
+    "Just the one.",
+    "They take the single.",
+    "One more.",
+    "An easy single.",
+    "One, and no fuss."]},
+  "two": {"mood": "calm", "lines": [
+    "Two more.",
+    "They come back for the second.",
+    "Quick between the wickets. Two.",
+    "Two, and well run."]},
+  "three": {"mood": "lively", "lines": [
+    "They'll get three!",
+    "Back for the third!",
+    "Three. That's hard work."]},
+  "air.safe": {"mood": "lively", "lines": [
+    "Safe.",
+    "It drops short.",
+    "Just out of reach!",
+    "Nobody can get there."]},
+  "four": {"mood": "lively", "lines": [
+    "Four.",
+    "That's four.",
+    "Four more.",
+    "And that's that. Four.",
+    "No need to run for those.",
+    "Lovely timing. Four.",
+    "It beats them all. Four.",
+    "Oh, that's a good shot!",
+    "It's four! Listen to them!",
+    "It's four! Listen to that crowd!"]},
+  "four.edge": {"mood": "lively", "lines": [
+    "Not off the middle. Still four.",
+    "He'll take it. Four.",
+    "It isn't pretty, but it's four.",
+    "Streaky! But they all count."]},
+  "four.air": {"mood": "big", "lines": [
+    "Over the top, and four!",
+    "It's safe! And it's four!",
+    "Nobody there! Four!",
+    "Up, over, and away for four!",
+    "Down it comes, and away over the rope!",
+    "Clears the infield, and away for four!"]},
+  "four.big": {"mood": "big", "lines": [
+    "Four! What a time to find it!",
+    "Four! Oh, that could be huge!",
+    "Four! What a time to find the boundary!",
+    "Four! That could be huge!"]},
+  "six": {"mood": "big", "lines": [
+    "Six!",
+    "Oh, that's six!",
+    "That's massive!",
+    "He's got all of that! Six!",
+    "It's gone! It's miles over the rope!",
+    "Oh, he's hit that a long, long way!",
+    "Into the crowd!",
+    "Up, up, and over the rope!",
+    "What a hit! Oh, what a hit!",
+    "He's cleared the lot!",
+    "That's six!",
+    "That is massive!",
+    "All the way! Six!",
+    "He's cleared the rope!",
+    "Gone! Miles over the rope!",
+    "What a hit! Six runs!",
+    "That has gone a long, long way!",
+    "Six! What a hit!"]},
+  "six.big": {"mood": "big", "lines": [
+    "Six! Would you believe it!",
+    "Oh, he's done it! Six!",
+    "It's six! This place has gone wild!",
+    "Six! He's done it when it mattered!"]},
+  "wide": {"mood": "calm", "lines": [
+    "Wide.",
+    "That's a wide.",
+    "Out go the arms. Wide.",
+    "Too far across. Wide."]},
+  "noball": {"mood": "lively", "lines": [
+    "No-ball!",
+    "That's a no-ball.",
+    "He's overstepped."]},
+  "bye": {"mood": "calm", "lines": [
+    "Past everyone. Byes.",
+    "The keeper won't enjoy that. Byes."]},
+  "legbye": {"mood": "calm", "lines": [
+    "Off the pad. They'll run.",
+    "Leg byes."]},
+  "out.bowled": {"mood": "big", "lines": [
+    "Bowled him!",
+    "Oh, he's bowled him!",
+    "Through him! Bowled!",
+    "The bails are off! He's bowled him!",
+    "He's missed it, and he's gone!",
+    "That's hit the stumps! He's out!",
+    "Knocked him over!",
+    "Clean bowled!",
+    "He's hit the stumps!",
+    "He's bowled him, and he's gone!",
+    "The bails are off, and so is he!",
+    "Bowled him! He's gone!"]},
+  "out.keeper": {"mood": "big", "lines": [
+    "Caught behind!",
+    "He's nicked it! He's gone!",
+    "Edged, and gone!",
+    "The keeper's got it!",
+    "He's nicked it, and he's gone!",
+    "Edged, and taken!",
+    "The keeper has it!"]},
+  "out.slip": {"mood": "big", "lines": [
+    "Edged! And taken at slip!",
+    "Taken in the slips! He's gone!",
+    "Edged, and caught in the slips!"]},
+  "out.caught": {"mood": "big", "lines": [
+    "Taken!",
+    "He's got him!",
+    "He's caught it! He's out!",
+    "Safe hands! He's gone!",
+    "Oh, he's taken it!",
+    "And he holds on! He's out!",
+    "Gone! He can't believe it!"]},
+  "out.bowler": {"mood": "big", "lines": [
+    "Caught and bowled!",
+    "He's caught it himself!",
+    "Straight back, and he's held it!"]},
+  "out.lbw": {"mood": "big", "lines": [
+    "He's given it! He's out!",
+    "Up goes the finger!",
+    "That's out! Leg before!"]},
+  "out.stumped": {"mood": "big", "lines": [
+    "Stumped!",
+    "He's out of his ground! He's gone!",
+    "Oh, that was quick! Stumped!"]},
+  "out.runout": {"mood": "big", "lines": [
+    "Run out!",
+    "He's short! He's short of his ground!",
+    "He's not going to make it! Run out!",
+    "That's run out! He has to go!"]},
+  "out.hitwicket": {"mood": "big", "lines": [
+    "Oh dear! He's hit his own stumps!",
+    "Hit wicket! Oh, dear me!"]},
+  "out.big": {"mood": "big", "lines": [
+    "He's gone! That's a huge wicket!",
+    "Got him! Oh, has that turned it?",
+    "That's the one they wanted! He's gone!",
+    "He's out! Listen to them!",
+    "That is a huge wicket!"]},
+  "x.bowled": {"mood": "expert", "lines": [
+    "You miss, they hit. It's as simple as that.",
+    "Good ball. Good reward.",
+    "He won't enjoy watching that again.",
+    "That's why you aim at the stumps."]},
+  "x.caught": {"mood": "expert", "lines": [
+    "He never quite got hold of it.",
+    "Good catch. Don't underrate that.",
+    "He'll be seeing that one again tonight.",
+    "The idea was fine. The shot wasn't.",
+    "He had to go for it. It just found the man."]},
+  "x.nick": {"mood": "expert", "lines": [
+    "Just enough to take the edge. That's all you need.",
+    "Lovely line. He had to play."]},
+  "x.lbw": {"mood": "expert", "lines": [
+    "He won't like the look of that.",
+    "Miss a straight one, and that's what happens."]},
+  "x.runout": {"mood": "expert", "lines": [
+    "There was never a run there.",
+    "Two men, two ideas, one wicket.",
+    "Sharp work in the field."]},
+  "x.stumped": {"mood": "expert", "lines": [
+    "He went looking for it, and it wasn't there.",
+    "Sharp work from the keeper."]},
+  "x.duck": {"mood": "expert", "lines": [
+    "A duck. It's a long walk back.",
+    "No runs, and plenty to think about."]},
+  "x.set": {"mood": "expert", "lines": [
+    "That's a fine innings. He can be proud of it.",
+    "That's the one they really wanted."]},
+  "x.six": {"mood": "expert", "lines": [
+    "He saw that early. Very early.",
+    "Bowl it there, and that's where it goes.",
+    "Look how still his head is.",
+    "Nothing wrong with that at all.",
+    "The bowler can't do much about that."]},
+  "x.four": {"mood": "expert", "lines": [
+    "Beautiful balance.",
+    "He found the gap. That's the art of it.",
+    "Good hands. No violence in it.",
+    "Not a bad ball. Just a better shot.",
+    "Lovely placement."]},
+  "x.edge": {"mood": "expert", "lines": [
+    "A bit of luck. You need that.",
+    "The bowler deserved better."]},
+  "mark.fifty": {"mood": "lively", "lines": [
+    "Fifty. Well played.",
+    "That's his fifty. He's earned it.",
+    "Up goes the bat. Fifty."]},
+  "mark.hundred": {"mood": "big", "lines": [
+    "That's his hundred! What an innings!",
+    "He's there! A hundred!",
+    "A hundred! Take a bow!"]},
+  "mark.more": {"mood": "big", "lines": [
+    "What an innings this is!",
+    "He just keeps going! Remarkable!"]},
+  "stand.fifty": {"mood": "lively", "lines": [
+    "Fifty between them.",
+    "That's the fifty partnership. Very handy."]},
+  "stand.more": {"mood": "lively", "lines": [
+    "What a partnership this is.",
+    "These two are taking it away from them."]},
+  "five": {"mood": "big", "lines": [
+    "Five wickets! What a spell!",
+    "That's five for him! Brilliant!"]},
+  "hat": {"mood": "big", "lines": [
+    "It's a hat-trick! Three in three!",
+    "He's done it! He's got the hat-trick!"]},
+  "over.maiden": {"mood": "expert", "lines": [
+    "A maiden. Superb.",
+    "Not a run from it. Very good."]},
+  "over.wicket": {"mood": "expert", "lines": [
+    "A wicket in it. They'll take that.",
+    "That's a big over for the fielding side."]},
+  "over.quiet": {"mood": "expert", "lines": [
+    "Tidy.",
+    "Well bowled. Not much to hit.",
+    "He's kept it tight."]},
+  "over.good": {"mood": "calm", "lines": [
+    "End of the over.",
+    "And that's the over.",
+    "Time to change ends."]},
+  "over.big": {"mood": "expert", "lines": [
+    "Expensive, that one.",
+    "He won't want to see that over again.",
+    "That's the over they were after."]},
+  "stumps": {"mood": "calm", "lines": [
+    "And that is stumps.",
+    "That's the close of play."]},
+  "innings": {"mood": "lively", "lines": [
+    "And that's the innings.",
+    "That's the end of the innings."]},
+  "allout": {"mood": "lively", "lines": [
+    "They're all out!",
+    "That's the last of them. All out."]},
+  "win.bat": {"mood": "big", "lines": [
+    "They've done it! They've won it!",
+    "That's it! The winning runs!",
+    "It's all over! What a chase!"]},
+  "win.bowl": {"mood": "big", "lines": [
+    "It's over! The bowlers have done it!",
+    "That's the match! They've won it!"]},
+  "win.close": {"mood": "big", "lines": [
+    "What a finish! Oh, what a finish!",
+    "You will not see many closer than that!"]},
+  "tie": {"mood": "big", "lines": [
+    "It's a tie! Nobody can separate them!",
+    "The scores are level! Unbelievable!"]}
+}

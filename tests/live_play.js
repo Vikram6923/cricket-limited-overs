@@ -25,25 +25,41 @@ const S = {q, wrap, mode:'bowl', st:'runup', runup:2, runStart:1000, ballM:{}, b
 S.flow = F.machine(S);
 let now = 2500, aborted = 0;
 const env = {S, B3FLOW:F, ...B, document:{hidden:false}, performance:{now:()=>now},
-  cancelAnimationFrame:noop, clearTimeout, idle:noop, loop:noop, SND:{ambient:noop, wake:noop},
+  cancelAnimationFrame:noop, clearTimeout, idle:noop, loop:noop, SND:{ambient:noop, wake:noop}, TALK:{stop:noop},
   batPose:noop, people:noop, relW:()=>.12, relStep:noop, bowlLens:noop,
-  letGo:()=>{ S.d = d; S.bowled = {speed:118.4}; }};
-vm.runInNewContext(['release','tick','hud','visibility','seamAt'].map(routine).join('\n'), env);
+  bowlBall:(ball, o)=>{ made.push(o); return {speed:118.4}; }, makeDelivery:()=>d, levelOf:()=>1, confK:()=>1,
+  B3BALL:{...B, bowledRecord:(ball, bowled)=>bowled},
+  letGo:()=>{ env.settleBall(); S.d = S.settled.d; S.bowled = S.settled.bowled; }};
+const made = [], sent = [];
+S.aim = {y:6, line:0, kind:'stock'}; S.onBall = ball => sent.push(ball);
+vm.runInNewContext(['release','settleBall','tick','hud','visibility','seamAt'].map(routine).join('\n'), env);
 for (const hz of [30,60,120]) {
   S.d = {speed:143 / 3.6};
-  S.bowled = S.relTap = null;
+  S.bowled = S.settled = S.relTap = null; made.length = sent.length = 0;
   S.flow.go('ready'); S.flow.go('runup');
   for (let i = 1; i < 1.65 * hz; ++i) env.tick(1/hz, 1000 + i * 1000/hz);
   // A 50+ ms gap after the last frame must not change the event's grade.
   env.release(2700);
   assert.equal(S.relTap, 0);
+  // The tap settles and sends the ball, while he still has it in his hand.
+  assert.equal(S.st, 'runup');
+  assert.equal(sent.length, 1);
   env.release(2900);
   assert.equal(S.relTap, 0);
   env.tick(1/hz, 3000);
   assert.equal(S.st, 'flight');
   assert.equal(nodes['.b3-speed'].textContent, '118 km/h');
   assert.equal(F.speedKmh(S.d), S.bowled.speed);
+  // Letting go shows that same ball: made once, sent once.
+  assert.equal(made.length, 1);
+  assert.equal(made[0].e, 0);
+  assert.equal(sent.length, 1);
 }
+// No tap: the ball is made and sent as it leaves his hand.
+S.bowled = S.settled = S.relTap = null; made.length = sent.length = 0;
+env.letGo();
+assert.equal(made[0].e, null);
+assert.equal(sent.length, 1);
 const last = F.completed(q, event, d, {speed:d.speed}, 'Wide');
 assert.equal(last.speed, 118.4);
 const next = {...q, striker:{name:'B'}, delivery_n:8};
@@ -163,12 +179,12 @@ function responses() {
   assert.equal(unmounted,2);
 }
 // the polling round a 3D ball: a match that ends on it waits for it to be seen; a ball with no result yet is asked
-// for quickly, for half a second only (and never faster in a two-player match)
+// for quickly, for 1.2 s only (and never faster in a two-player match)
 async function polling() {
   const [captain, run] = ['captain','run'].map(f => read(f).replace(/\r\n/g,'\n'));
   let results = 0, wait = null, st = {status:'done'};
   const CAP = {b3:{st:'show'}, sentAt:Date.now()};
-  const ctx = {CAP, Date, PRE:{}, LIVE_AWAY:false, two:false, mpOn:()=>ctx.two, mpPoll:noop, api:async()=>st,
+  const ctx = {CAP, MD:{played:noop}, Date, PRE:{}, LIVE_AWAY:false, two:false, mpOn:()=>ctx.two, mpPoll:noop, api:async()=>st,
     clearTimeout:noop, setTimeout:(f,ms)=>{wait = ms;}, livePill:noop, showView:noop, capRender:noop,
     seenFlush:async()=>{}, showResults:()=>results++, showError:noop, $:()=>({style:{}})};
   vm.runInNewContext('let POLL_T = null;\n' + captain.slice(captain.indexOf('const b3Waiting ='),captain.indexOf('/* what this shot makes')) +
@@ -178,7 +194,8 @@ async function polling() {
   CAP.b3.st = 'done'; await ctx.poll(); assert.equal(results,1);
   st = {status:'running', captain:{pending:null}};
   CAP.b3 = {st:'wait'}; await ctx.poll(); assert.equal(wait,15);
-  CAP.sentAt = Date.now() - 600; await ctx.poll(); assert.equal(wait,200);
+  CAP.sentAt = Date.now() - 600; await ctx.poll(); assert.equal(wait,15);
+  CAP.sentAt = Date.now() - 1300; await ctx.poll(); assert.equal(wait,200);
   CAP.sentAt = Date.now(); assert.equal(ctx.b3Waiting(),true);
   ctx.two = true; assert.equal(ctx.b3Waiting(),false); ctx.two = false;
   CAP.b3 = null; await ctx.poll(); assert.equal(wait,200);
@@ -188,14 +205,15 @@ async function retry() {
   const src = read('app');
   let attempts = 0;
   const button = {}, hero = {querySelector:()=>button};
-  const context = {esc:String, $:()=>hero, init:async()=>{
+  const MD = vm.runInNewContext(read('matchday') + '\nMD', {document:{title:''}});
+  const context = {MD, esc:String, $:()=>hero, init:async()=>{
     if (++attempts === 1) throw Error('offline');
   }};
   vm.runInNewContext(src.slice(src.indexOf('async function startUI()'),src.lastIndexOf('startUI();')),context);
   await context.startUI();
   assert.match(hero.innerHTML,/Retry/);
   button.onclick();
-  assert.match(hero.innerHTML,/Loading teams/);
+  assert.match(hero.innerHTML,/md-ball.*Loading teams/s);
   assert.equal(attempts,2);
 }
 responses();

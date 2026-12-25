@@ -666,7 +666,7 @@ impl Match<'_> {
             "win_prob": (!inn.super_over).then(|| py::round(self.wp_batting(inn), 3)),
             "previous": previous, "batters": batters, "bowlers": bowlers,
             "partnership": inn.partnership(&self.pool), "super_over": inn.super_over, "over_runs": inn.over_runs(),
-            "recent": recent, "events": events});
+            "over_balls": crate::scorebook::over_balls(&inn.ball_log), "recent": recent, "events": events});
         if let (Value::Object(st), Value::Object(more)) = (&mut st, more) {
             st.extend(more);
         }

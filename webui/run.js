@@ -19,7 +19,7 @@ function drawSaved() {
       <span class="muted small">${esc(s.title || '')}${s.winner ? ' · winner: ' + esc(s.winner) : ''} · saved ${esc(s.saved)}</span>
       <div class="sv-btns"><button class="btn sec" data-a="open">Open</button><button class="btn sec" data-a="rename">Rename</button>
       <button class="btn sec" data-a="delete">Delete</button></div></div>`).join('')
-    : '<div class="muted small">Nothing saved yet. Open a run\'s results and press “Save this run”.</div>';
+    : MD.empty('Nothing on the board yet', 'Play a match or a season, then press “Save this run” on its results.', '<button class="btn go" data-nav="home">Play a match</button>');
   $('sv-list').querySelectorAll('.sv-item').forEach(el => {
     const id = el.dataset.id, s = list.find(x => x.id === id);
     el.querySelector('[data-a="open"]').onclick = () => showResults(id);
@@ -153,7 +153,7 @@ async function poll() {
     $('run-bar').style.width = (st.total ? Math.round(100 * st.done / st.total) : 0) + '%';
     $('run-count').textContent = `${st.done} of ${st.total} ${/Test/.test(st.title || '') || (CAR && CAR.kind === 'test' && /season/.test(st.title || '')) ? 'Tests' : 'matches'} · ${fmtTime(st.elapsed)} elapsed`;
     POLL_T = setTimeout(poll, 500);
-  } else if (st.status === 'done') { $('last-btn').style.display = ''; if (typeof seenFlush === 'function') await seenFlush(null); showResults(); }
+  } else if (st.status === 'done') { $('last-btn').style.display = ''; if (typeof seenFlush === 'function') await seenFlush(null); MD.played(st.captain && CAP.q ? CAP.q.team : null); showResults(); }
   else if (st.status === 'error') showError(st);
   else if (st.status === 'stopped') { toast('Simulation stopped.'); goHome(); }
 }

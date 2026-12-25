@@ -1029,3 +1029,41 @@ Test and finds each as foretold; `rust_captain.py` 135 and then, from other seed
 **The site and the app:** `webui/offline/` needed no change. The site is 53 MB (159 files), the app 21.6 MB with the same files. In the
 built-in browser 173 balls of a T20 and a Test were the ones foretold, and the new 3D view showed a ball on the Rust
 engine. Not tried again: the app on a phone, simulated or real.
+
+### `main` merged again: declaring after any ball, the match-day look, sounds (2026-12-25)
+
+Nine commits of `main` (4fcffa3 to 2aff7f1), nearly all of them pages and the 3D view. The golden file and the engine tables have
+not changed. Ported:
+
+| `engine/` | What is new | `rust/cricket-core/src/` |
+|---|---|---|
+| `test_balls.py`, `test_match.py` | a side played ball by ball may declare after any ball; the over closes where it stands | `test_balls.rs`, `test_match.rs` |
+| `scorebook.py` (`over_balls`), `match.py`, `test_control.py` | a pause carries all the balls of the last over | `scorebook.rs`, `decisions.rs`, `test_control.rs` |
+
+- **Not needed by Rust:** the new file type in `server/core.py` (`.webp`). `scripts/serve_web.py` and the app (`Site.java`) have it
+  too, and the app the types of the two sound files.
+- Conflicts: `webui/auction.js` (the retention and release lists have both sides' classes) and `webui/home.js` (both sides' calls).
+  The fixes of "Problems" above are all still there (`git diff main -- engine server` shows them and nothing else).
+- The engine's version is 0.1.3, as a match can go differently: one kept half played by 0.1.2 is dropped.
+- `scripts/rust_captain.py` counts the declarations part-way through an over; a new Rust test makes one.
+- **To settle before publishing:** the recordings in `webui/sounds/` are CC BY-SA 4.0, made from others' recordings. They are credited
+  in the README, but not in the app or on the site, where people who only have those would see it.
+
+**Checklist of section 6:**
+
+1. Every changed runtime function is ported (table above), or named as not needed.
+2. No engine table changed its fields.
+3. Golden matches in Python: ok (63 and 26 Tests).
+4. Golden matches in Rust: ok (63 and 26 Tests).
+5. Traces of the golden matches, ball by ball: 53 of 53 single matches identical.
+6. `rust/SYNCED_WITH` = 2aff7f18e0ece72a32bc61c774b7b1cd8cf1871d.
+
+**Other checks**, *measured*: Python suite 53 of 53; the Rust tests; `rust_captain.py` 112 of 112 runs of all 50 cases, and 64 of 64 more
+Tests played ball by ball (34,498 questions in all, 33 declarations part-way through an over); `rust_app.py` 25 of 25 cases (6,235
+calls); `rust_tests.py` 66 of 66 Tests; `rust_manage.py --n 1` 24 of 24.
+
+**The site and the app:** `webui/offline/` needed no change: the new pictures, sounds and spoken lines are in the list of files kept for
+when there is no network. The site is 54 MB (172 files), the app 23.7 MB with the same files, byte for byte. In the built-in browser:
+a Test ball by ball on the Rust engine, India's declaration after 7.3 overs (25/3d) from the page's own button with the 3D view on,
+the same match after loading the page again, and the auction's two merged lists at a phone's width. Not tried again: the app on a
+phone, simulated or real.

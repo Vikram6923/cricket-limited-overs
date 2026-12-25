@@ -153,6 +153,7 @@ def league_format_error(n_teams: int, rounds: int, groups: int, ko: str) -> str 
 
 # ES modules (webui/vendor/three) are refused unless served as JavaScript; some Windows set-ups map .js to text/plain
 mimetypes.add_type("text/javascript", ".js")
+mimetypes.add_type("image/webp", ".webp")
 app = Flask(__name__, static_folder=None)
 # MULTI (set by --public): every browser is its own visitor. Otherwise everyone shares LOCAL (one person, maybe
 # with a phone on the same Wi-Fi), with the folders above.

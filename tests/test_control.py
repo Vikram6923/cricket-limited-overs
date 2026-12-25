@@ -99,6 +99,26 @@ def test_skip_and_auto():
     assert s.n == 2                              # the first bowler question, the rest skipped, then the result
 
 
+def test_a_pause_shows_the_whole_over():
+    """Three balls played one by one and the rest of the over simmed: the next pause still shows all of it."""
+    a, b = ipl_teams()
+
+    class Sims(Controller):
+        checked = 0
+
+        def decide(self, q):
+            if q["kind"] == "ball":
+                return {"until": "over"} if q["ball"] == 4 else {}
+            if q["kind"] == "bowler" and q["over"] > 1:
+                legal = [x for x in q["state"]["over_balls"] if "wd" not in x and "nb" not in x]
+                assert len(legal) == 6, q["state"]["over_balls"]
+                self.checked += 1
+            return None
+    me = Sims(a["name"], {"bowler", "ball"})
+    simulate_match(a, b, fmt="t20", comp="ipl", year=2024, seed=3, control={a["name"]: me}, toss="a", decision="bowl")
+    assert me.checked >= 12, me.checked
+
+
 def test_key_moments_pause():
     """Pause "key" (a Key-moments match): the person is asked on exactly the first over, the 6 balls after each
     wicket and the last 3 overs of each innings, and picks bowlers only for overs that start in a key moment."""

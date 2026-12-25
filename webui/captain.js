@@ -48,7 +48,8 @@ function capRender(st) {
   CAP.total = st.total;
   if (!q) {
     if (CAP.qid === 'sent' && Date.now() - CAP.sentAt < 1500) return;   // the next ball is a moment away
-    if (CAP.qid !== 'wait') { CAP.qid = 'wait'; capWait('Playing on…'); }
+    // (two players: mpPlaying has said whom we wait for; drawing over it at every poll would start its fade again)
+    if (CAP.qid !== 'wait' && !(mpOn() && CAP.qid === 'mpwait')) { CAP.qid = 'wait'; capWait('Playing on…'); }
     return;
   }
   if (q.id === CAP.qid) return;
@@ -171,10 +172,9 @@ function liveState(q) {
   $('cap-cards').innerHTML = cardsHTML(q);
   if (q.kind === 'wait') return;              // two players, the other side choosing: this over stays as it was
   let balls = q.this_over;
-  if (!balls || q.unit === 'over') {          // a Test's bars come before an over: show the one just bowled                               // between balls: the over so far, from the balls just shown
-    const evs = (q.since || []).filter(e => e.innings === s.innings), last = evs[evs.length - 1];
-    balls = last ? evs.filter(e => e.over === last.over).map(e => e.sym) : [];
-  }
+  // between overs, and before a Test's (its bars come before an over): the whole of the over just bowled, not only
+  // the balls since the last question, which begin where he chose to sim the rest
+  if (!balls || q.unit === 'over') balls = s.over_balls || [];
   const legal = balls.filter(b => !/wd|nb/.test(b)).length;
   $('cap-over').innerHTML = balls.map((b, i) => i === balls.length - 1 && (q.since || []).length
     ? chip(b, true).replace('class="ball', 'class="ball pop') : chip(b, true)).join('')
@@ -187,7 +187,10 @@ function liveState(q) {
     if (CAP.striker && CAP.striker !== q.striker.id) say.push(`<b>${esc(sur(q.striker.name))}</b> on strike: ${BAT_WORD[q.striker.bars]}`);
     CAP.striker = q.striker.id;
   }
-  if (say.length) liveToast(say.join('<br>'), lb ? (lb.bowled ? 3200 : 1800) : 1100);
+  MD.title(s); $('cap-inn').innerHTML = MD.innings(s);
+  const mile = MD.milestone(s);                         // (the 3D view has its own cards for these)
+  if (mile && !b3PrefOf(q)) liveToast(mile, 2600);
+  else if (say.length) liveToast(say.join('<br>'), lb ? (lb.bowled ? 3200 : 1800) : 1100);
   if (q.kind !== 'ball') $('cap-bars').innerHTML = '';
 }
 function liveToast(html, ms = 1100) {
@@ -230,7 +233,7 @@ function actMain(label, fn, sim) {
 function capWait(msg) {
   CAP.keys = null;
   if ($('v-captain').classList.contains('live')) { actMain(`<span class="cl-wait">${msg}</span>`, null, false); if (CAP.sheetKind !== 'more' && CAP.sheetKind !== 'card') closeSheet(); }
-  else $('cap-q').innerHTML = `<div class="muted">${msg}</div>`;
+  else $('cap-q').innerHTML = `<div class="cap-waiting" role="status">${MD.loader()}<b>${msg}</b></div>`;
 }
 /* the score without a question (two players: the other side is choosing; watching) */
 function capShowState(state, team) {
@@ -428,7 +431,7 @@ function qPick(q, kind) {
     if (kind === 'bowler') {
       const f = fig(p);
       return `<button class="bopt ${sug ? 'sug' : ''}" data-id="${esc(p.id)}">${kindIcon(p.kind)}<div class="bo-m"><b>${esc(p.name)}${osTag(p)}${tag}</b>
-        <span class="fig">${f.overs}-${f.maidens}-${f.runs}-${f.wkts}</span>
+        <span class="fig">${+f.overs || f.runs ? `${f.overs}-${f.maidens}-${f.runs}-${f.wkts}` : 'Yet to bowl'}</span>
         <span class="full-only small">${esc(p.kind || p.role)} · expected econ${ph ? ' (' + ph + ')' : ''} ${n1(p.phase_econ)} · ${p.est ? 'est.' : 'career'} ${bowlFig(p).replace('bowl avg', 'avg')}</span></div>
         <span class="left"><b>${esc(p.quota_left)}</b> left</span></button>`;
     }
@@ -575,6 +578,7 @@ function qBall(q) {
   if (b3On(q)) b3Ready(q);
   $('cap-over-btn').textContent = test ? 'Sim session' : 'Sim over';
   $('cap-over-btn').onclick = () => send(test ? 'session' : 'over');
+  $('cap-sim-ses').onclick = () => { closeSheet(); send('session'); };
   $('cap-sim-day').onclick = () => { closeSheet(); send('day'); };
   // he was playing the balls of this Test: a new innings (or the play after a day skipped) goes on ball by ball
   if (test && q.can_play && CAP.testBalls === q.match_key && b3PrefOf(q) && !B3_FAILED) { send('balls'); return; }
@@ -761,8 +765,8 @@ function b3Ready(q) {
     if (CAP.q === q) { main.disabled = false; focusDecision(); }
   });
 }
-/* a 3D ball is at the bat with no result yet, and it was sent within the last half second (then the usual pace) */
-const b3Waiting = () => !mpOn() && !!CAP.b3 && CAP.b3.st === 'wait' && Date.now() - CAP.sentAt < 500;
+/* a 3D ball is at the bat with no result yet, and it was sent within the last second or so (then the usual pace) */
+const b3Waiting = () => !mpOn() && !!CAP.b3 && CAP.b3.st === 'wait' && Date.now() - CAP.sentAt < 1200;
 /* what this shot makes of the coming ball, from the results the engine worked out beforehand for every shot (the
    question's `ready`; engine/match.py: ready_balls, ready_key, and ballmodel.py: q_step, which this follows): the
    same dice roll the ball when the shot arrives, so it is the ball that will be scored. Null: wait for the server. */
@@ -917,12 +921,14 @@ function moreSheet() {
   const ball = CAP.q && CAP.q.kind === 'ball' && CAP.qid === CAP.q.id;
   $('cap-sim-wkt').style.display = ball ? '' : 'none';
   // over the full screen the page's own buttons are out of reach: the ones that apply now, first
-  const acts = !ball || !BAT3D.isFull() ? [] : ['cap-over-btn', 'cap-declare', 'cap-change', ...(CAP.q.by_ball ? ['cap-b3'] : [])].filter(id => $(id));
+  // (Declare in every view: the chip beside the bars is easily missed)
+  const full = BAT3D.isFull(), test = capTest(CAP.q);
+  const acts = !ball ? [] : [...(full && !(test && !CAP.q.by_ball) ? ['cap-over-btn'] : []), 'cap-declare',
+    ...(full ? ['cap-change', ...(CAP.q.by_ball ? ['cap-b3'] : [])] : [])].filter(id => $(id));
   $('cap-more-acts').hidden = !acts.length;
   $('cap-more-acts').innerHTML = acts.map(id => `<button class="btn sec" data-act="${id}">${id === 'cap-b3' ? 'Over by over, from the next over' : esc($(id).textContent)}</button>`).join('');
   $('cap-more-acts').querySelectorAll('button').forEach(b => b.onclick = () => { closeSheet(); $(b.dataset.act).click(); });
-  const test = capTest(CAP.q);
-  $('cap-sim-day').style.display = ball && test ? '' : 'none';
+  $('cap-sim-ses').style.display = $('cap-sim-day').style.display = ball && test ? '' : 'none';
   $('cap-more').querySelector('.cap-len [data-l=all]').textContent = test && !CAP.q.by_ball ? 'Every over' : 'Every ball';
   $('cap-more').querySelector('.cap-len [data-l=key]').title = test
     ? 'You play the first over of an innings and a session, the over after a wicket, the new ball and the last hour'

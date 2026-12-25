@@ -17,6 +17,12 @@ from .data import Player
 SEEN_WORDS = ("yorker", "full", "good", "short")
 
 
+def over_balls(inn) -> list:
+    """The balls of the over last bowled in an innings, whole: a pause shows them, whoever chose the first of them."""
+    log = inn.ball_log
+    return [b["sym"] for b in log[-24:] if b["over"] == log[-1]["over"]] if log else []
+
+
 def take_seen(innings: list, seen) -> None:
     """What the person was shown of some balls (webui/captain.js sends it with an answer): where the ball pitched and
     where the shot went, as the 3D view played it ("3d") or the highlights drew it ("hl"). Kept with the delivery, so

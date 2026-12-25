@@ -82,7 +82,10 @@ screen without scrolling (on a desktop the field sits on the left). Who bowls, w
 and the result open as sheets over it, with the suggestion first; *More* holds Sim to the next wicket / end of the
 innings / end of the match, the length (Key moments / Every ball), the highlights level, *My decisions*, the full
 scorecard, Show tips again and Stop. The rest of the site
-also works on a phone, with a tab bar at the bottom. A **Simple / Full stats** switch in the top bar
+also works on a phone, with a tab bar at the bottom. The pages stand on the game's own stadium: under lights for a
+T20, by day for an ODI, with a white sight screen for a Test, in the two sides' colours. A ball into the stumps marks
+a wait, a run in progress rolls a ball up the pitch, milestones are called out on the live screen and the winner gets
+confetti ([docs/ui_match_day.md](docs/ui_match_day.md)); all of it stands still if the device asks for less motion. A **Simple / Full stats** switch in the top bar
 decides how much you see: Simple (the default) keeps the screens to scores, names and plain words; Full stats adds
 the model's numbers (expected economy and strike rate, how settled a batter is, the replay code, the MVP formula).
 Each setup screen shows at most four choices (the teams, how many matches as 1 / 3 / 5 / 7 chips, a tournament's
@@ -156,7 +159,7 @@ on a phone too. Modes:
     innings or a session, the over after a wicket, the new ball, the last hour), the next wicket, or the end of
     the session, the day or the innings. Your calls: the toss and the XI; **declare** (asked at the start of a
     session once real captains would, whenever the computer's captain would, and from a Declare button beside
-    the bars); **the follow-on**; **the new ball**; the bowler at each change (with a Change bowler button in
+    the bars or under More, after any ball when you play ball by ball); **the follow-on**; **the new ball**; the bowler at each change (with a Change bowler button in
     between); the next batter and **the nightwatchman**. Declarations and the follow-on show the chances either
     way from the win / draw / loss table. In a Test the batting bars trade time, not runs: over 60 Tests each,
     India scored 2.98 an over at bar 1 and 4.21 at bar 9 with 29 to 31 runs a wicket throughout. Your bowlers
@@ -217,8 +220,8 @@ on a phone too. Modes:
     slower balls and full tosses at the death, a quick's own pace kept from ball to ball), and the highlights send
     fours, sixes and singles where real ones go (see Credits). A wide is a ball you see go wide: the 3D view draws
     it at the bowler's rate, behind your legs or past the guideline, and the engine takes its call.
-    Bat, ball, stumps and crowd make sounds (made in the
-    page, no sound files; M mutes), phones vibrate on contact, a good shot freezes for an instant, and after each
+    The bat and the crowd are real recordings (club
+    matches and big crowds; docs/sound.md), the rest is made in the page (M mutes), a commentator calls the big moments without giving the result away (docs/commentary_design.md; computer-made voices, recorded with Google's Gemini; words on screen if you like), phones vibrate on contact, a good shot freezes for an instant, and after each
     ball you are told your timing in ms. *Measure my timing* under *?* sets the time offset for a laggy screen
     by having you swipe to a beat (or set it by hand); until then it allows for the screen's own delay, worked out
     from how fast the view is drawing, so a slow phone's first match is fair too. *Show the pitching spot* helps a beginner read the length,
@@ -313,12 +316,17 @@ on a phone too. Modes:
     if he made none), and each over ends with a summary. The 2D field shows the cards too. Now and then a small
     panel shows the chase, the partnership, the bowlers or, in a series, league or career, the season so far
     ("412 runs this season"). A round map shows where the fielders are.
-  - **Celebrations** in the 3D view: the picture cuts to the players for a fifty (bat raised), a hundred (helmet off,
-    in one of four ways, the partner's arm round him), a 50 or 100 partnership (gloves, then both bats up), five wickets (the ball held up), a
-    hat-trick and the win. A tap moves on; a switch turns the shots off. See
+  - **Celebrations** in the 3D view: the picture cuts to the players for a fifty (bat raised, a glove touch), a hundred (helmet
+    off, bat and helmet raised to the stands, his partner's pat on the shoulder), a 50 or 100 partnership (gloves, then
+    both bats up), five wickets (the ball held up to both sides, the others clapping), a hat-trick and the win. During
+    play the bowler, keeper and close fielders appeal, the batters acknowledge each other after a run, and a fielder
+    beaten to the rope shows it. A tap moves on; a switch turns the shots off. See
     [docs/celebrations.md](docs/celebrations.md). A rain break brings a shower over the ground before play goes on.
   - **The ground**: a painted wall with its rail and gates under the stands, boundary boards that stay readable
     under lights, and sun shadows for every player by day, on phones' Fast graphics too. At night the crowd shows under the lights. See [docs/bowling_plan.md](docs/bowling_plan.md).
+  - **Running and fielding** in the 3D view: feet stay planted as batters brake and turn at the crease and as the keeper
+    moves across, a run-out is a quick pick-up and throw at every length of run, and a batter who is out walks off
+    from the shot he played.
     How the players' movement was checked against films is in [docs/movement_checks.md](docs/movement_checks.md), how fast
     the view is, and what more speed would cost, in [docs/graphics_speed.md](docs/graphics_speed.md).
   - **Full screen**: choosing the next batter or bowler, declaring, skipping ahead and the end of the match all
@@ -816,7 +824,7 @@ python scripts/build_first_class_presets.py # County Championship, Sheffield and
 python scripts/build_surfaces.py       # the 3D view's real sky and the relief on the pitch, grass, pads and bat -> webui/b3tex/ (Poly Haven's CC0 assets; needs Node)
 blender -b --factory-startup --python scripts/build_gear.py  # the 3D view's helmet, cap, umpire's hat, bat, pads, stumps and bails -> webui/b3gear.bin (modelled from numbers; Blender 5.x, the portable zip will do)
 python scripts/build_body.py           # the 3D view's people -> webui/b3model.bin + webui/b3tex/ (MakeHuman's CC0 assets, downloaded by hand into data/raw/makehuman/)
-python scripts/fetch_mocap.py          # free motion capture for fielding and running (58 CMU clips, ~25 MB) -> data/raw/mocap/cmu/
+python scripts/fetch_mocap.py          # free motion capture for fielding and running (65 CMU clips, ~25 MB) -> data/raw/mocap/cmu/
 blender -b --factory-startup --python scripts/fbx_to_bvh.py  # the bowling pack's FBX -> data/raw/mocap/unity_bowling/bvh/ (only with the pack: see Credits)
 python scripts/build_moves.py          # the motion-capture moves the 3D view plays (after the lines above) -> webui/b3moves.json, and webui/b3bowl.json with the pack
 python scripts/build_hawkeye.py        # ball-tracking tables for the 3D view and highlights -> webui/hawkeye_data.js (downloads ~145 MB into data/raw/hawkeye/ first)
@@ -877,6 +885,7 @@ python tests/test_arms.py              # 3D poses: no arm inside the chest or th
 python tests/test_season_book.py       # the players' numbers so far in a series, season or career
 python tests/test_test_balls.py        # a Test played ball by ball by the person
 python tests/test_animation.py         # 3D poses: the bat meets the ball, the bowler's release, fielders' runs and pickups, running between the wickets
+python tests/test_run_outs.py          # 3D run-outs and singles: a real pick-up and throw every time, nobody standing about with the ball (needs Node)
 ```
 
 Optional checks: `python scripts/validate_ratings.py` (out-of-sample test of the ratings) and
@@ -897,7 +906,8 @@ statistics and records, historical teams, the text scorecard and match report (p
 question a person is asked and every answer, ball by ball, one side or both (phase 6); and Test matches: series,
 tournaments, the World Test Championship and captaining them (phase 7); and first-class seasons, drafts, auctions and
 careers in leagues, state cricket and Tests (phase 8). It matches the engine of the `main` commit named in
-`rust/SYNCED_WITH`: also Tests ball by ball and every shot's result worked out while the bowler runs in. To build it you need Rust
+`rust/SYNCED_WITH`: also Tests ball by ball, a declaration after any ball,
+and every shot's result worked out while the bowler runs in. To build it you need Rust
 (https://rustup.rs) and, on Windows, the Visual Studio Build Tools' C++ workload:
 
 ```
@@ -1006,17 +1016,18 @@ server/            the Flask server by mode: core.py (app, visitors, storage), r
                    draft.py, auction.py, rooms.py (two players), careers.py, saved.py, usage.py (the hosted site's counts)
 webui/             the page: index.html, style.css, one script per screen (base, home, setup, draft, run, results,
                    matchcentre, stats, builder, app) and per room (captain, auction, career, two players),
-                   teams.js (team colours, badges); hawkeye.js (draws from the ball-tracking tables in
+                   teams.js (team colours, badges); matchday.js / .css (the stadium behind the pages, loaders, milestones, confetti;
+                   its pictures are in ground/); hawkeye.js (draws from the ball-tracking tables in
                    hawkeye_data.js: lengths, lines, speeds, wagon wheels); shotcharts.js (the match centre's wagon
                    wheel and pitch map, drawn from each innings' deliveries and the tracking tables); ballphys.js (ball flight, bounce, roll, pitches, running and
                    fielding), bat3d.js (the 3D batting view, Play shots, its replays and nets, and
                    Bowl yourself), b3ball.js (its ball: from the bowler, or from where you aimed), b3cpu.js
-                   (the computer's batter when you bowl), b3flow.js (its states), b3show.js (its score bar and TV cards), b3scene.js (its
+                   (the computer's batter when you bowl), b3flow.js (its states), b3show.js (its score bar and TV cards), b3talk.js (its commentary: the lines and any recordings are in talk/), b3scene.js (its
                    celebration shots), b3arms.js (keeps arms out of the chest),
                    b3shots.js (its strokes: which one for a ball and a swipe, and its shape), b3body.js (its people: joints, IK, the
                    run cycle, the bowling action, the batter's stance and stride, and the skinned body from
-                   b3model.bin) and b3sound.js (its sounds, made
-                   with WebAudio), with three.js kept in vendor/three; no scripts or fonts loaded
+                   b3model.bin) and b3sound.js (its sounds: recordings
+                   in sounds/, and some made with WebAudio), with three.js kept in vendor/three; no scripts or fonts loaded
                    from the internet
 scripts/           data pipeline: download, raw stats, Afghanistan, pre-2002 players, Test career totals,
                    styles, ratings, league presets, validation
@@ -1078,6 +1089,12 @@ rust/              the Rust port of the engine (see "Rust port" above): cricket-
 - [x] UI simplification phase 6: Key moments match length (the engine's `until: "key"` pause plays on between
       the first over, the 6 balls after a wicket and the last 3 overs; a summary line after each stretch) and
       three coach marks in the first captained match, plus one on the bowler sheet
+- [x] Match-day look: the stadium behind home, set-up and results, cricket loaders, a mown 2D field, milestones,
+      partnership and last overs on the live screen (docs/ui_match_day.md)
+- [x] Inner pages: a podium for the best players, tables, results, careers and auction lists that fit a phone
+      (docs/ui_match_day.md)
+- [x] Set-up forms: two sides face to face, team tiles, a start bar that says what is played; the two-player room
+      as a fixture and a card for each season of a career (docs/ui_match_day.md)
 - [x] First-visit tips on every screen (home, pre-match, setup, Two players and the room, draft and auction rooms,
       results, career, team builder) and a fourth match tip on *More*; Skip tips turns all off, Show tips again
       (home or More) resets them, per browser
@@ -1155,6 +1172,13 @@ Featured player faces incorporate [Infinite, 3D Head Scan](https://sketchfab.com
   The other strokes are adapted from those nine. Each clip's source video is listed in `webui/b3capture.js`.
   Because the motion is derived from CC BY-SA footage, **`webui/b3capture.js` is licensed CC BY-SA 4.0, not MIT.**
   The videos themselves stay in `data/raw/mocap/` (git-ignored). Thanks to Acabashi for releasing them.
+- **Bat and crowd sounds**, cut, cleaned and mixed by `scripts/build_sounds.py` from recordings on Wikimedia Commons: the
+  bat from ten films of club cricket by [Acabashi](https://commons.wikimedia.org/wiki/User:Acabashi)
+  ([CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)); the crowd from
+  [Football, Austria v Sweden](https://commons.wikimedia.org/wiki/File:WWS_FootballAustriavs.Sweden.ogg) by Work With Sounds / Torsten Nilsson
+  ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)), [India v Pakistan, 30 March 2011](https://commons.wikimedia.org/wiki/File:2011-03-30_-_India_v_Pakistan.ogv)
+  by Veronica Lee ([CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)), and applause by thore and an "ohhh" by starlite (public domain).
+  Each file and what it is used for is in `docs/sound.md`. **The files in `webui/sounds/` are licensed CC BY-SA 4.0, not MIT.**
 - **Bowling actions: "Cricket Bowling Animations"** by Hamza Khan, a free pack on the Unity Asset Store (eight
   actions: fast, medium, finger and wrist spin, both arms). The Asset Store's licence lets a game ship it but not
   a public repository, so it is not in this one: add it to your own Unity account, download it in the Unity
@@ -1169,6 +1193,6 @@ Featured player faces incorporate [Infinite, 3D Head Scan](https://sketchfab.com
   `scripts/build_hawkeye.py`: length, line and speed mixes and wagon wheels); the per-ball files are downloaded
   into `data/raw/hawkeye/`, which git ignores, and are never published.
 
-Code licence: [MIT](LICENSE), except `webui/b3capture.js` (CC BY-SA 4.0, see above). Data keeps the licences of its sources above.
+Code licence: [MIT](LICENSE), except `webui/b3capture.js` and `webui/sounds/` (CC BY-SA 4.0, see above). Data keeps the licences of its sources above.
 
 This is a fan project. It is not affiliated with the ICC, any board, league or team.

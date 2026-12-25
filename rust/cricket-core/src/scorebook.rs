@@ -205,6 +205,18 @@ pub struct Scorebook {
     pub stamp: Option<(i64, i64)>,
 }
 
+/// `over_balls`: the balls of the over last bowled, whole, from an innings's `ball_log`: a pause shows them, whoever
+/// chose the first of them.
+pub(crate) fn over_balls(log: &[Value]) -> Vec<Value> {
+    let Some(last) = log.last() else {
+        return Vec::new();
+    };
+    let of_it = log[log.len().saturating_sub(24)..]
+        .iter()
+        .filter(|b| b["over"] == last["over"]);
+    of_it.map(|b| b["sym"].clone()).collect()
+}
+
 impl Scorebook {
     /// `order`: the batting order of this innings.
     pub fn new(bat: usize, bowl: usize, number: i64, order: &[Pid]) -> Scorebook {

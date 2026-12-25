@@ -49,6 +49,10 @@ function renderMVP() {
   const pts = '<b>Runs</b> (worth more in a low-scoring match) <b>+ a wicket at the era\'s runs per wicket + 5 per catch or stumping + 25 for a win</b>, added up over the series.';
   const el = $('p-mvp'), alt = tp || MVP_KIND === 'balanced';
   const rows = (alt ? R.mvp.balanced : R.mvp.official) || [];
+  const val = r => tp || alt ? r.balanced.toFixed(0) : tt ? r.score.toFixed(0) : (r.impact >= 0 ? '+' : '') + r.impact.toFixed(2);
+  const did = r => [r.runs ? `${r.runs} runs` : '', r.wickets ? `${r.wickets} wkt${r.wickets === 1 ? '' : 's'}` : ''].filter(Boolean).join(' · ');
+  const podium = rows.length < 3 ? '' : `<ol class="podium">${rows.slice(0, 3).map((r, i) => `<li class="p${i + 1}" style="${tStyle(r.team)}">
+    ${avatar(r.name, r.team, i ? '' : 'xl')}<b>${esc(r.name)}</b><span class="muted">${esc(did(r))}</span><div class="step"><i>${i + 1}</i><strong>${val(r)}</strong><small>${tp || alt ? 'points' : tt ? 'score' : 'wins added'}</small></div></li>`).join('')}</ol>`;
   const formula = tp ? pts + ' It picks the player of each match and of the series.' : tt && alt ? pts + ' An alternative view; the player of the series is picked by the official measure.'
     : tt ? 'The score that picks the player of each match, added up over the series: <b>the points plus impact</b>. Impact is the chance of winning plus half the chance of a draw that a player added, over every ball he batted or bowled (1.00 = one whole Test won; saving a draw counts half), turned into runs. It picks the player of the series.' : alt
     ? '<b>1 point per run + 25 per wicket + 5 per catch or stumping + 25 per team win</b>, plus a strike-rate bonus (half the runs scored above the tournament\'s average rate) and an economy bonus (half the runs saved below it). An alternative view; the player of the series is picked by the official measure.'
@@ -61,6 +65,7 @@ function renderMVP() {
     <div class="mvp-why muted small simple-only" id="mvp-why" hidden>${tp ? '<div>Points for runs, wickets, catches and wins.</div>' : `<div><b>Official:</b> how much each player swung the result.</div>
       <div><b>Balanced:</b> points for runs, wickets, catches and team wins.</div>`}</div>
     <p class="muted small full-only" style="margin:10px 0 12px">${formula} ${legend}</p>
+    ${podium}
     <div class="filters"><input type="text" id="mvp-q" placeholder="Search player…"><select id="mvp-team"></select></div>
     <div class="tbl" id="mvp-table"></div>`;
   el.querySelectorAll('#mvp-kind button').forEach(b => b.onclick = () => { MVP_KIND = b.dataset.k; renderMVP(); });

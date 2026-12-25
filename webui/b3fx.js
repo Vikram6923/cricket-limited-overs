@@ -70,9 +70,10 @@ const B3FX = (() => {
       gl_FragColor = t;
     }`;
   // the picture's light above the threshold, four 2 x 2 averages: every pixel of the quarter-size block counts
+  // (max first: a pixel whose light could not be worked out counts as dark, not as the brightest there is)
   const BRIGHT_FS = `
     uniform sampler2D map; uniform vec2 px; uniform float least; varying vec2 vUv;
-    vec3 over(vec2 o){ vec3 c = min(texture2D(map, vUv + o * px).rgb, vec3(24.0)); float v = dot(c, vec3(0.2126, 0.7152, 0.0722)); return c * smoothstep(least, least + 0.01, v); }
+    vec3 over(vec2 o){ vec3 c = min(max(texture2D(map, vUv + o * px).rgb, vec3(0.0)), vec3(24.0)); float v = dot(c, vec3(0.2126, 0.7152, 0.0722)); return c * smoothstep(least, least + 0.01, v); }
     void main(){ gl_FragColor = vec4((over(vec2(-1.0, -1.0)) + over(vec2(1.0, -1.0)) + over(vec2(-1.0, 1.0)) + over(vec2(1.0, 1.0))) * 0.25, 1.0); }`;
   const DOWN_FS = `
     uniform sampler2D map; uniform vec2 px; varying vec2 vUv;

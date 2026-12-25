@@ -39,7 +39,7 @@ import bisect
 
 from . import test_captain
 from .data import Player
-from .scorebook import take_seen
+from .scorebook import over_balls, take_seen
 from .stand_in import estimate_info
 from .situation import SHOT_BARS
 from .test_balls import BallDesk
@@ -172,7 +172,7 @@ class Desk(BallDesk):
             "partnership": {"runs": inn.pship["runs"], "balls": inn.pship["balls"],
                             "split": [[inn.pship["a"].p.name, inn.pship["a_runs"]],
                                       [inn.pship["b"].p.name, inn.pship["b_runs"]]]},
-            "over_runs": inn.runs - getattr(inn, "over_from", inn.runs),
+            "over_runs": inn.runs - getattr(inn, "over_from", inn.runs), "over_balls": over_balls(inn),
             "recent": [{"over": o["over"], "bowler": o["bowler"], "balls": o["balls"], "runs": o["runs"]}
                        for o in inn.overs[-4:]],
             "events": [e["over"] + " " + e["text"] for e in inn.events[-6:]],

@@ -309,3 +309,45 @@ fn a_test_ball_by_ball_is_as_foretold() {
     assert_eq!(checked, 60);
     assert_eq!(card["format"], "test");
 }
+
+/// A side may declare after any ball: the over closes where it stands, and the pause before it shows its balls.
+#[test]
+fn a_declaration_part_way_through_an_over_ends_the_innings_there() {
+    let data = data();
+    let (a, b) = ("India Test 2025", "Australia Test 2025");
+    let spec: TestSpec = serde_json::from_value(
+        json!({"team_a": squad(a), "team_b": squad(b), "fmt": "test", "year": 2025, "seed": 4,
+               "control": {a: {"manual": ["ball"]}}}),
+    )
+    .unwrap();
+    let (mut run, mut answers, mut declared) = (start_test(&data, &spec).unwrap(), vec![], None);
+    let card = loop {
+        let qs = match run.step(answers).unwrap() {
+            Step::Ask(qs) => qs,
+            Step::Done(card) => break card,
+            _ => panic!("a match says nothing between questions"),
+        };
+        let q = &qs[0].q;
+        let choice = if declared.is_some() {
+            json!({"until": "innings"})
+        } else if q["unit"] == "over" {
+            json!({"until": "balls"})
+        } else if q["side"] == "bat" && q["over"] == 6 && q["ball"] == 4 {
+            assert_eq!(q["can_declare"], true);
+            assert_eq!(q["this_over"], q["state"]["over_balls"]);
+            declared = Some(q["state"]["innings"].as_u64().unwrap() as usize - 1);
+            json!({"declare": true})
+        } else {
+            json!({"until": "ball"})
+        };
+        answers = vec![Answer {
+            choice,
+            ..Default::default()
+        }];
+    };
+    let i = &card["innings"][declared.expect("the sixth over was batted")];
+    assert_eq!(
+        (&i["declared"], &i["ended"], &i["balls"]),
+        (&json!(true), &json!("declared"), &json!(33))
+    );
+}

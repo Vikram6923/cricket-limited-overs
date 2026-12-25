@@ -28,7 +28,7 @@ function mpForget() {
   Object.assign(MP, {token: null, code: null, active: false, built: false, team: null, linksHTML: null});
   try { sessionStorage.removeItem(MP_KEY); } catch (e) { /* private mode */ }
   try { localStorage.removeItem(MP_KEY); } catch (e) { /* private mode */ }
-  document.body.classList.remove('mp-on');
+  document.body.classList.remove('mp-on', 'mp-wait');
 }
 function mpSaved() {
   for (const get of [() => sessionStorage, () => localStorage]) {
@@ -148,6 +148,7 @@ async function mpPoll() {
   try { st = await api(mpQ()); } catch (e) { POLL_T = setTimeout(mpPoll, 1500); return; }
   MP.you = st.you;
   document.body.classList.toggle('mp-on', st.phase === 'playing');
+  if (st.phase !== 'playing' || st.you === 'spectator') document.body.classList.remove('mp-wait');
   const running = st.phase === 'playing';
   livePill(running, {captain: running});
   if (st.phase === 'none') { toast('The room was closed.', true); mpForget(); showView('v-home'); return; }
@@ -223,11 +224,8 @@ function mpLobby(st) {
   const rec = st.record || {matches: [0, 0], series: [0, 0], played: 0, titles: [0, 0]};
   const titles = rec.titles || [0, 0];
   const recLine = i => rec.matches[0] + rec.matches[1] + titles[0] + titles[1] === 0 ? '' : `<div class="h2h">Won here: <b>${rec.matches[i]}</b> match${rec.matches[i] === 1 ? '' : 'es'}${rec.played ? ` · <b>${rec.series[i]}</b> series` : ''}${titles[0] + titles[1] ? ` · <b>${titles[i]}</b> league title${titles[i] === 1 ? '' : 's'}` : ''}</div>`;
-  $('mp-seats').innerHTML = st.seats.map((x, i) => `<div class="mp-seat ${i === me ? 'me' : ''}" ${x.label ? `style="${tStyle(x.label)}"` : ''}>
-    <div class="who">${x.player ? esc(x.player) : `Player ${i + 1}`}${i === 0 ? ' (host)' : ''}${i === me ? ' · you' : ''}</div>
-    <div class="team">${x.label ? `${badge(x.label, 'sm')} ${esc(x.label)}` : x.joined ? `<span class="muted">${mpNamed(s) ? 'naming their team…' : s.teams === 'auction' ? 'choosing a franchise…' : 'picking a team…'}</span>` : '<span class="muted">not joined yet</span>'}</div>
-    <div class="small ${x.ready ? 'ok' : 'wait'}">${!x.joined ? '' : x.ready ? '✓ ready' : 'not ready'}${x.joined && !x.here ? ' · <span class="muted">away</span>' : ''}</div>
-    ${recLine(i)}</div>`).join('');
+  const seats = seatsHTML(st, me, mpNamed(s) ? 'Naming their team…' : s.teams === 'auction' ? 'Choosing a franchise…' : 'Picking a team…', recLine);
+  if (MP.seatsHTML !== seats || !$('mp-seats').firstChild) { MP.seatsHTML = seats; $('mp-seats').innerHTML = seats; }
   if (me === 'spectator') {
     $('mp-mine').innerHTML = '<div class="sb-line">You are watching. The match shows here when both players are ready.</div>';
     $('mp-leave').textContent = 'Stop watching';
@@ -238,7 +236,7 @@ function mpLobby(st) {
   if (!MP.built || MP.builtTeams !== mpBuildKey(s)) mpBuildMine(st, mine);
   mpSyncHost(s);
   $('mp-ready').textContent = mine.ready ? 'Not ready yet' : "✓ I'm ready";
-  $('mp-ready').className = 'btn ' + (mine.ready ? 'sec' : 'go');
+  $('mp-ready').className = 'btn big mp-rdy ' + (mine.ready ? 'sec' : 'go');
   const other = st.seats[1 - me];
   $('mp-ready-note').textContent = mine.ready ? (other.ready ? 'Starting…' : 'Waiting for the other player to be ready.')
     : s.teams === 'draft' ? 'The draft starts when both players are ready.'
@@ -589,20 +587,24 @@ function mpPlaying(st) {
   capRender({done: st.job.done, total: st.job.total, captain: {pending: me.pending, manual: me.manual}});
   if ($('cap-progress').innerHTML !== serLine) $('cap-progress').innerHTML = serLine;
   // the other player: what they are doing, and a hand-over if they have gone
-  let o = `${esc(dn(opp.team))}: ${opp.computer ? 'the computer is playing their side' : opp.choosing ? MP_DOING[opp.choosing] + '…' : 'playing'}`;
+  let o = `<i class="dot ${opp.gone > 15 && !opp.computer ? 'off' : ''}"></i>${esc(dn(opp.team))}: ${opp.computer ? 'the computer is playing their side' : opp.choosing ? MP_DOING[opp.choosing] + '…' : 'playing'}`;
   if (opp.gone > 15 && !opp.computer) o += ` · <span style="color:var(--amber)">no contact for ${opp.gone} s</span>`;
   if (opp.can_take) o += ` <button class="btn sec" id="mp-take" style="width:auto;padding:3px 8px">Hand their side to the computer</button>`;
   if (o !== MP.oppHTML) {
     MP.oppHTML = o; $('cap-opp').innerHTML = o;
     if ($('mp-take')) $('mp-take').onclick = () => mpControl('opponent');
   }
+  document.body.classList.toggle('mp-wait', !me.pending);
   $('cap-back').style.display = me.skip || me.manual.length < me.home.length ? '' : 'none';
   if (!me.pending) {
     if (CAP.qid !== 'sent' || Date.now() - CAP.sentAt > 1500) capShowState(st.latest, me.team);
     const w = me.skip ? `Skipping to the end of the ${me.skip === 'innings' ? 'innings' : 'match'}: the computer plays your side.`
       : !me.manual.length ? 'The computer is playing your side.'
-      : opp.choosing && !opp.computer ? `Waiting for ${esc(dn(opp.team))} - ${MP_DOING[opp.choosing]}…` : 'Playing on…';
-    if ((w !== MP.waitHTML || CAP.qid !== 'mpwait') && (CAP.qid !== 'sent' || Date.now() - CAP.sentAt > 1500)) { MP.waitHTML = w; CAP.qid = 'mpwait'; capWait(w); }
+      : opp.choosing && !opp.computer ? `Waiting for ${esc(dn(opp.team))} <small>${MP_DOING[opp.choosing]}…</small>` : 'Playing on…';
+    const live = $('v-captain').classList.contains('live'), key = live + w;       // (the message has a place on each screen)
+    if ((key !== MP.waitHTML || CAP.qid !== 'mpwait') && (CAP.qid !== 'sent' || Date.now() - CAP.sentAt > 1500)) { MP.waitHTML = key; CAP.qid = 'mpwait';
+      // (on the live screen the line above the score says what they are doing: the button only says who)
+      capWait(live && opp.choosing && !opp.computer && !me.skip && me.manual.length ? `Waiting for ${esc(dn(opp.team))}…` : w); }
     MP.deadline = null;
   } else {
     MP.waitHTML = '';

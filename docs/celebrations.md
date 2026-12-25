@@ -16,10 +16,10 @@ moves on when the ball's result is on the screen, not before.
 |---|---|---|---|
 | Out | name, how, runs (balls), fours, sixes, strike rate, partnership, bowler | he walks off, head down, his bat trailing (a captured walk), looking up at the screen for a moment, the fielders together behind him; from 50 up he lifts his bat | 3 |
 | Out for none | the same, as DUCK or GOLDEN DUCK (first ball) | the same, and our own duck walks along the card | 3.4 |
-| Fifty | balls, fours, sixes, strike rate | bat up to the dressing room, down as he turns, up again to the rest of the ground, then gloves with his partner | 4.4 |
-| 100, 150, 200 ... | the same | helmet off in one hand, bat in the other, then one of four ways by his name: looks to the sky with a hand on the badge, points to someone up there, leaps and punches the air, a roar with the arms thrown up (captured); then his partner's arm round him | 6 |
-| Partnership 50, 100 ... | runs, balls, each batter's share | they walk to each other, touch gloves and have a word; from 100 both bats go up | 3.6 / 4.4 |
-| Five wickets | figures, overs, economy | he holds the ball up to the crowd, the others clap | 4.6 |
+| Fifty | balls, fours, sixes, strike rate | a short bat salute towards the dressing room, then one glove touch with his partner | 4.4 |
+| 100, 150, 200 ... | the same | the helmet comes off, then the bat and helmet go up as the batter turns to the stands. The name controls details such as looking skyward or an early flourish. The partner gives him a brief shoulder pat | 6 |
+| Partnership 50, 100 ... | runs, balls, each batter's share | they approach, touch gloves and exchange a nod. At 100 and above they step apart, turn to the stands and raise their bats a beat apart | 3.6 / 4.4 |
+| Five wickets | figures, overs, economy | he slows to raise the match ball, lowers it through the turn and salutes the second stand as teammates arrive and applaud | 4.6 |
 | Hat-trick | the same | he runs with his arms out or one flung up, the others run in and the group closes round him | 5 |
 | Match won | by how much | the pair meet, arms up; or the fielding side as for a hat-trick | 5 |
 | A Test lost with an innings to spare | "by an innings and N runs" | the fielding side as for a win | 5 |
@@ -53,8 +53,55 @@ them), these were changed in `webui/b3scene.js`:
   `scripts/build_moves.py` LOOPS), the walks made to close so that they loop without a jump;
 - each moment has two or three camera cuts, the second closer or from the other side.
 
-- the five wickets and the hundred partnership have two parts: ball or bats up to one stand, down as they turn, up again
-  to the other side. The others clap with their elbows down and palms together (`clap`, `flat`).
+- for five wickets the bowler salutes both sides with the ball. The others clap with their elbows down and palms
+  together (`clap`, `flat`).
+
+## Captured milestone and live reactions
+
+The [CMU Graphics Lab Motion Capture Database](https://mocap.cs.cmu.edu/) allows use in commercial products and
+prohibits direct resale of the data. The BVH downloads use Bruce Hahne's conversion. Source IDs and trim times
+are recorded in `scripts/fetch_mocap.py`, `scripts/build_moves.py` and the generated motion bundle.
+
+| Source | Game use |
+|---|---|
+| `141_16`, Wave Hello | Captured arm lift for the bat salute. The rig adds the hold, release and bat orientation. |
+| `20_12` and `21_12`, paired low-five | Both performers' arm motions for milestones, with a shared contact clock and wrist alignment for batting gloves. The live acknowledgment borrows the reaches with the batters still at their respective ends. |
+| `19_10`, acted exchange | Two trimmed gestures for appeals, supporting wicket reactions and frustration after a conceded boundary. Only the selected arms are retargeted, so the live stance, running and ball handling stay in control. |
+| `18_10`, other performer in the acted exchange | A forward-facing appeal for caught behind, with the bowler leading the slip cordon. |
+| `20_11`, high-five approach | The rising arm arc for both bowling hands in a five-for, and a raised-arm hat-trick variant. The match ball is attached to the bowler's grip during the salute. |
+| `80_43`, happy | The final burst of applause for teammates arriving at the five-for celebration. |
+
+Cricket footage and reporting informed the staging, including the [bat salute at fifty](https://www.cricket.com.au/news/3294871/maxwell-reveals-story-behind-fifty-celebration)
+and [helmet removal before a century salute](https://www.wisden.com/amp/series/icc-mens-cricket-world-cup-2023-24/cricket-news/atch-rohit-sharma-hilariously-mimics-shreyas-iyer-ind-vs-nz).
+The [PlayerMotion cricket pack](https://playermotion.games/animations/cricket/category/celebrations-and-appeals)
+lists specific cricket animations and requires paid downloads. The integrated data comes from general-purpose human
+capture, with cricket-specific bat, helmet and glove positioning applied in the game.
+
+Each milestone was triggered through gameplay (two completed runs) in the real WebGL scene, with the bat grip and the
+glove touch measured and the helmet checked to be back on for the next ball. The measured gap between wrist joints at glove contact was 18 cm, with no measured bat-handle drift. For the four
+handedness combinations at a hundred partnership, the closest distance between a blade centreline and the other
+batter's helmet mount was 49 cm in the sampled frames.
+
+## Bowling milestones and appeals
+
+Cricket Australia's [James Anderson five-for](https://www.youtube.com/watch?v=XRviyt1lioA) and
+[Nathan Lyon appeal](https://www.cricket.com.au/videos/3231844/vijay-survives-big-lbw-appeal)
+are visual references. [Glenn McGrath explains the match-ball salute](https://www.abac.org.au/wp-content/uploads/2020/01/3-20-Determination-30-January-2020.pdf#page=4).
+Acabashi's [Hatfield Heath LBW appeal on Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Hatfield_Heath_CC_v_Potter_Street_%26_Church_Langley_CC_Video_3_LBW_appeal.webm)
+is a real match clip licensed [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). The source download
+returned HTTP 429 during evaluation, so the game uses no pose data extracted from that clip.
+The published game data comes from the CMU recordings above. PlayerMotion's
+[cricket collection](https://playermotion.games/collections/cricket-animations) describes its previews as authored animations.
+
+The caught-behind shout starts after the catch and the stumping shout starts when the bails come off. The brief pause
+before the verdict is presentation timing. Ball paths, glove takes and dismissal outcomes use the same match events.
+When the keeper is holding or gathering the ball, he looks to the umpire while his gloves continue their existing pose.
+LBW uses the earlier upward appeal.
+
+Checked in play: the five-for with both bowling arms, the match-ball grip, the raised-arm hat-trick, the order of catch
+or stumping, appeal and decision, and the caught-behind replay.
+The ball centre reached 21 cm and 20 cm above the bowler's head joint in the right- and left-arm fixtures,
+with no measurable drift in hand space. Both dismissal fixtures made it through replay and returned to ready.
 
 ## Panels
 

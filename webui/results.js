@@ -29,6 +29,7 @@ async function showResults(run) {
   setDisplayTeams(RTEAMS);
   const lead = R.kind === 'series' ? (R.winner || '') : R.winner;
   $('r-hero').setAttribute('style', lead ? tStyle(lead) : '');
+  MD.ground(R.format); MD.result(lead);
   const single = R.fixtures.length === 1;
   const fc = R.first_class;                         // a first-class season: four-day matches, not Tests
   $('r-kick').textContent = fc ? `First-class · ${compName(R.format, R.competition)} ${fc.season} · ${R.fixtures.length} four-day matches`
@@ -65,8 +66,16 @@ async function showResults(run) {
 function openTab(id) {
   document.querySelectorAll('.tab').forEach(t => t.classList.toggle('on', t.dataset.pane === id));
   document.querySelectorAll('.pane').forEach(p => p.classList.toggle('on', p.id === id));
+  // a phone: the chosen tab in sight, and under the other tabs of a series a header of one line
+  const tabs = $('r-tabs'), on = tabs.querySelector('.tab.on');
+  if (on) tabs.scrollTo({left: on.offsetLeft - tabs.offsetLeft - (tabs.clientWidth - on.offsetWidth) / 2});
+  tabsEdge();
+  $('r-hero').classList.toggle('slim', id !== 'p-summary' && !!R && R.fixtures.length > 1);
   if (id === 'p-matches') showMatch(CUR_MATCH);
 }
+/* tabs that run off the right edge fade out there, until they are scrolled to */
+function tabsEdge() { const t = $('r-tabs'); t.classList.toggle('more', t.scrollLeft + t.clientWidth < t.scrollWidth - 4); }
+$('r-tabs').onscroll = tabsEdge;
 let RTEAMS = [];
 const teamCell = t => `<span class="tcell">${badge(t, 'sm')}<span>${esc(dn(t))}</span></span>`;
 const dnt = s => dnText(s, RTEAMS);
@@ -256,7 +265,7 @@ async function showMatch(i) {
   i = Math.max(0, Math.min(M.length - 1, i)); CUR_MATCH = i;
   const f = M[i];
   $('m-sel').value = i; $('m-prev').disabled = i === 0; $('m-next').disabled = i === M.length - 1;
-  $('m-body').innerHTML = '<div class="muted">Loading…</div>';
+  $('m-body').innerHTML = '<div class="md-wait" role="status">Loading the match…</div>';
   const cache = MCACHE;
   const current = () => cache === MCACHE && CUR_MATCH === i;
   const pending = cache[f.match_no] ??= api('/api/match/' + f.match_no + runQ());

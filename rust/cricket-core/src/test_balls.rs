@@ -105,11 +105,9 @@ impl<'d> TestMatch<'d> {
                 json!({"id": x.id, "name": x.name, "keeper": Some(*p) == field.keeper, "look": looks(*p)})
             })
             .collect();
-        // a declaration and a change of bowler come between overs
+        // a change of bowler comes between overs; a side may declare after any ball (the bars question's own)
         let more = json!({
             "ball": py::modulo(inn.legal, 6) + 1, "this_over": seq, "delivery_n": inn.ball_log.len(),
-            "can_declare": q["can_declare"] == true && first,
-            "advice": if first { q["advice"].take() } else { Value::Null },
             "can_change": q["can_change"] == true && first, "by_ball": true, "field": field});
         put(&mut q, more);
         if batting && self.desk.ready(&self.teams[team].name) {
@@ -126,7 +124,7 @@ impl<'d> TestMatch<'d> {
             }
             let ans = self.ask_ball(team, inn, bowler, seq).await;
             let declare = ans.get("declare").is_some_and(truthy);
-            if declare && team == inn.bat && seq.is_empty() && inn.number < 4 && self.declare_on {
+            if declare && team == inn.bat && inn.number < 4 && self.declare_on {
                 let adv = self.declare_advice(inn, self.clock.left());
                 let delta = self.delta(&adv, true, false);
                 let when = inn.when(self);

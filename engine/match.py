@@ -20,7 +20,7 @@ from .data import FORMATS, Player, baseline, basics, phase_at, player
 from .stand_in import estimate_info
 from .ballmodel import winning_delivery
 from .scorebook import (BatInns, BowlFig, Scorebook, ball_symbol, dismissal_text, how_out,  # noqa: F401  (re-exported)
-                        take_seen)
+                        over_balls, take_seen)
 from .situation import NORMAL_BARS, SHOT_BARS, Situation, ball_of, bat_quality, depth_table, shot_of, shot_q
 from .look import look
 
@@ -995,6 +995,7 @@ class Match:
                             "split": [[inn.pship["a"].p.name, inn.pship["a_runs"]],
                                       [inn.pship["b"].p.name, inn.pship["b_runs"]]]},
             "super_over": bool(inn.super_over), "over_runs": inn.runs - getattr(inn, "over_from", inn.runs),
+            "over_balls": over_balls(inn),
             "recent": [{"over": o["over"], "bowler": o["bowler"], "balls": o["balls"], "runs": o["runs"]}
                        for o in inn.overs[-4:]],
             "events": [e["over"] + " " + e["text"] for e in inn.events[-6:]],
