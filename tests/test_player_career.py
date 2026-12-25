@@ -105,6 +105,36 @@ def prices(k: int) -> tuple:
             all(a.watched for a in got))
 
 
+def one_day() -> str:
+    """One-day cricket: a man is himself in it (a real one-day record where there is one), what is thought of him goes
+    with him, and a very good man plays the state trophy, India's series and is counted apart from T20."""
+    from engine.belief import level
+    from engine.data import player, ratings
+    c = make("opener", 3, start=88, ceiling=95, age=22, at_state=True)
+    w = c.world
+    c.rec["obs"] = {"bat": [4000, 5600, 4000 * 1.3, 90, 180, 1400, 1500, 500, 400, 250, 180, 7000]}      # they have seen it all
+    known = next(p for p, r in w.players.items() if r["src"] in ratings("odi")["players"] and p != PC.ME)
+    p, src = c.one_day(known), player("odi", w.players[known]["src"])
+    f = w.factors(known)["bat"]["runs"]
+    assert abs(p.bat["middle"]["runs"] - src.bat["middle"]["runs"] * f) < 1e-9
+    a = level(w.engine_player(known), "bat")["runs"], level(w.seen_player(known), "bat")["runs"]
+    b = level(c.one_day(known), "bat")["runs"], level(c.one_day(known, True), "bat")["runs"]
+    assert abs(a[1] / a[0] - b[1] / b[0]) < 1e-6, (a, b)
+    guess = next(p for p in w.squads[c.state] if p != PC.ME and w.players[p]["src"] not in ratings("odi")["players"])
+    assert c.one_day(guess).estimated_from == "t20"
+    for n, ids in PC.pathway.odi_squads().items():
+        assert len(ids) >= 14 and any(player("odi", i).keeper for i in ids), n
+    squad = c.india("odi")
+    assert len({r["id"] for r in squad}) == 15 and any(r["group"] == "wk" for r in squad)
+    while c.key() != "spring":
+        c.answer({"choice": 0}) if c.todo()["kind"] != "comp" else c.play({}, matches=None)
+    overs = max(b[2] for r in c.log if r["c"] in PC.FORMAT for b in r["bowl"] or [[0, 0, 0]])
+    m = {k: c.totals.get(k, {}).get("m", 0) for k in PC.FORMAT}
+    assert m["oneday"] >= 4 and overs <= 60 and any(x[1] > 40 for r in c.log if r["c"] == "oneday" for x in r["bat"]), (m, overs)
+    assert "odis" in {h["comp"] for h in c.history} and c.picked["india_odi"] and "odiwc" not in {h["comp"] for h in c.history}
+    return f"one-day: {m['oneday']} state matches, {m['odis']} for India"
+
+
 def web() -> str:
     import web_ui
     web_ui.LOCAL.root = Path(tempfile.mkdtemp())
@@ -164,7 +194,7 @@ def web() -> str:
 
 def main() -> None:
     with ProcessPoolExecutor(5) as ex:
-        jobs = [ex.submit(resume), ex.submit(web)]
+        jobs = [ex.submit(resume), ex.submit(web), ex.submit(one_day)]
         got = [ex.submit(seasons, t) for t in ((74, 1), (74, 2), (30, 3))]
         cost = [ex.submit(prices, k) for k in (0, 2)]
         for j in jobs:

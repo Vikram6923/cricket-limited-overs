@@ -37,6 +37,31 @@ def t20_squads() -> dict:
     return out
 
 
+ODI_YEARS = 3                                   # a one-day player of a nation: ODIs in its last three years of data
+
+
+@lru_cache(maxsize=1)
+def odi_squads() -> dict:
+    """nation -> 15 of its players of the last ODI_YEARS years: the XI the engine would pick, then the next best. They
+    do not age either."""
+    from .data import baseline, player
+    from .periods import load_years
+    from .selection import choose, value_parts
+    rows, rec = load_years("odi"), ratings("odi")["players"]
+    last = max(int(y) for side in ("bat", "bowl") for r in rows[side].values() for y in r)
+    base, out = baseline("odi", "odi", last), {}
+    for n in T20_SIDES:
+        ids = [p for p, r in rec.items() if r.get("team") == n
+               and any(int(y) > last - ODI_YEARS for side in ("bat", "bowl") for y in rows[side].get(p) or {})]
+        ids = ids if len(ids) >= 15 else t20_squads()[n]         # Afghanistan: no ball-by-ball ODIs in the data
+        men = sorted((player("odi", p) for p in ids), key=lambda p: -sum(value_parts(p, "odi", base)))[:30]
+        if not any(p.keeper for p in men):
+            men += [p for p in (player("odi", i) for i in ids) if p.keeper][:1]
+        xi = [p.id for p in choose(men, "odi", base) or men[:11]]
+        out[n] = xi + [p.id for p in men if p.id not in xi][:15 - len(xi)]
+    return out
+
+
 @lru_cache(maxsize=None)
 def nation_names(nation: str) -> tuple:
     return tuple(sorted(r["name"] for r in ratings("t20")["players"].values()

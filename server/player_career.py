@@ -210,7 +210,7 @@ def api_pc_play():
         how = d.get("how")
         ev = c.event
         job = v.job = Job(f"{ev['label']}" + (f" - {c.name}, {ev['team']}" if ev["team"] else ""), ev["total"])
-        job.fmt, job.done, job.career = "t20", ev["played"], _safe(d["id"])
+        job.fmt, job.done, job.career = PC.FORMAT.get(ev["comp"], "t20"), ev["played"], _safe(d["id"])
         job.player_career = _safe(d["id"])
         if how == "play" and ev["team"]:
             job.controller = CareerMan(ev["team"], PC.ME, {"ball"})
