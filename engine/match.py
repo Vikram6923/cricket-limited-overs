@@ -594,7 +594,8 @@ class Match:
         # manual captaincy (engine/control.py): team name -> controller, for the sides a person captains
         self.control = {t.name: control[t.name] for t in self.teams if control and t.name in control}
         self.key = f"{self.seed}|{self.teams[0].name}|{self.teams[1].name}"
-        self.captain_log = {t.name: [] for t in self.teams if t.name in self.control}   # the person's calls, valued
+        self.captain_log = {t.name: [] for t in self.teams        # the person's calls, valued
+                            if t.name in self.control and self.control[t.name].captains}
         # aggression dials (docs/match_play_design.md): team -> player id -> bars, for the person's side only;
         # everyone else plays at NORMAL_BARS (the engine as calibrated). pace: how far to play before the next
         # ball-by-ball pause ({"until": "over" | "wicket" | "innings" | "key", ...})
@@ -850,7 +851,10 @@ class Match:
         """The balls `team`'s captain hasn't been shown yet (at most 18), for the field replay: those of `inn` since
         the last question, led by the end of the previous innings when it finished after that question.
         Presentation only."""
-        return unseen_balls(self.seen, team.name, inn, self.innings_so_far(), 18)
+        ctl = self.control.get(team.name)
+        if ctl is None or ctl.captains:
+            return unseen_balls(self.seen, team.name, inn, self.innings_so_far(), 18)
+        return ctl.shown(unseen_balls(self.seen, team.name, inn, self.innings_so_far(), 400))
 
     def bars_of(self, team: Team, p: Player, inn: "Innings | None" = None) -> int:
         """A player's aggression bars; NORMAL_BARS when ball by ball is the computer's (left to it, or skipped)."""
@@ -867,14 +871,15 @@ class Match:
         items = []
         sit = self.sit
         for team in (inn.bat, inn.bowl):
-            if team.name not in self.control or not self.manual(team, "ball", inn):
+            ctl = self.control.get(team.name)
+            if ctl is None or not ctl.his_ball(self, inn, bowler) or not self.manual(team, "ball", inn):
                 continue
             pc = self.pace.get(team.name)
             if pc and pc["inn"] == inn.number and (
                     pc["until"] == "innings"
                     or (pc["until"] == "over" and pc["over"] == inn.legal // 6)
                     or (pc["until"] == "wicket" and inn.wkts == pc["wkts"])
-                    or (pc["until"] == "key" and not self.key_moment(inn))):
+                    or (pc["until"] in ("key", "big") and not ctl.key_moment(self, inn, pc["until"] == "big"))):
                 continue
             batting = team is inn.bat
             mine = self.bars[team.name]
@@ -918,7 +923,7 @@ class Match:
                 # fielders as themselves, with their names and looks
                 "field": [{"id": p.id, "name": p.name, "keeper": p is inn.bowl.keeper, "look": look(p)}
                           for p in inn.bowl.players if p is not bowler],
-                "default": None}, inn))
+                **ctl.extra(self, inn, bowler), "default": None}, inn))
         for (team, _, _, _), ans in zip(items, self.ask_all(items)):
             mine = self.bars[team.name]
             ans = ans if isinstance(ans, dict) else {}
@@ -935,7 +940,7 @@ class Match:
             if ball:
                 self.balls[team.name] = ball
             u = ans.get("until")
-            self.pace[team.name] = None if u not in ("over", "wicket", "innings", "key") else {
+            self.pace[team.name] = None if u not in ("over", "wicket", "innings", "key", "big") else {
                 "until": u, "inn": inn.number, "over": inn.legal // 6, "wkts": inn.wkts}
 
     def control_of(self, bowler: Player, ph: str) -> float:
@@ -956,10 +961,15 @@ class Match:
         n = inn.legal
         if n < 6 * KEY_FIRST_OVERS or n >= 6 * (inn.max_overs - KEY_LAST_OVERS):
             return True
-        if inn.fow:                               # "4.3": the legal balls bowled when the last wicket fell
-            o, b = inn.fow[-1]["over"].split(".")
-            return n - (6 * int(o) + int(b)) < KEY_AFTER_WICKET
-        return False
+        return self.after_wicket(inn)
+
+    @staticmethod
+    def after_wicket(inn: "Innings") -> bool:
+        """Has a wicket fallen in the last KEY_AFTER_WICKET balls?"""
+        if not inn.fow:                           # "4.3": the legal balls bowled when the last wicket fell
+            return False
+        o, b = inn.fow[-1]["over"].split(".")
+        return inn.legal - (6 * int(o) + int(b)) < KEY_AFTER_WICKET
 
     def key_skip(self, team: Team, inn: "Innings") -> bool:
         """Key moments: the person's side plays on through this ball (and its over's bowler question)."""
@@ -1326,7 +1336,7 @@ class Match:
         for c in self.control.values():        # the full scorecard, while the result waits
             c.last_card = card
         # both people see the result at once (two players), each says when to go on
-        self.ask_all([(t, "result", pause, self.innings[-1]) for t in self.teams if t.name in self.control])
+        self.ask_all([(t, "result", {**pause, **self.control[t.name].result(card)}, self.innings[-1]) for t in self.teams if t.name in self.control])
         for t in self.teams:                   # with no such pause, the match's last ball is still shown (webui/run.js)
             if t.name in self.control:
                 self.control[t.name].last_balls = self.since(t, self.innings[-1])

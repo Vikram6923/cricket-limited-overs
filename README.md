@@ -146,6 +146,12 @@ on a phone too. Modes:
   for first-innings runs and wickets as that competition gives them; that competition's own conditions. Captain
   any side with the Test decisions (declarations, follow-on, new ball, nightwatchman, the bars) or just watch.
   Details: [`docs/first_class_design.md`](docs/first_class_design.md).
+- **Play as one player (a match, a series, a tournament, a league or Mushtaq Ali Trophy season; T20 and ODI):** pick your
+  side, then *Play as* one of its players. You play only his balls: the ones he faces, in 3D or with the bars, and the
+  ones he bowls. The computer captains, and tells you before each ball what it wants of him and why ("3 down. Bat
+  through to over 12, then go."). Under More: every ball of his, his *Key moments* (the start of an innings or spell,
+  after a wicket, near a milestone, the last overs), or *Only when it matters*. A No. 4 in a T20 is asked about 33, 18
+  or 7 times a match. The balls you leave are played at his own rating (`engine/one_player.py`).
 - **Captain a team (every mode except Team Builder):** pick one side and make its calls in its matches while the computer
   plays everything else: the toss, the XI in batting order with the keeper (and the 5 Impact substitutes), the
   bowler for every over, the next batter at every wicket, and when to use the Impact Player. Each screen shows a

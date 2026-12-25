@@ -47,6 +47,7 @@ class Cancelled(Exception):
 
 class Controller:
     """Base controller: makes every decision the computer's way (useful for tests and as the interface)."""
+    captains = True            # the side's captain; False: one man of it (engine/one_player.py), whose calls are not valued
     ready_balls = False        # send each ball's result for every shot with the question (match.py: ready_balls)
 
     def __init__(self, team: str, manual: set | None = None):
@@ -71,6 +72,22 @@ class Controller:
             if s["match"] == match_key and (s["scope"] == "match" or s["innings"] == innings):
                 return False
         return True
+
+    def his_ball(self, match, inn, bowler) -> bool:
+        """Is the coming ball this person's to play? A captain's side's balls all are."""
+        return True
+
+    def key_moment(self, match, inn, big: bool = False) -> bool:
+        """Is the coming ball one a Key moments match stops at?"""
+        return match.key_moment(inn)
+
+    def extra(self, match, inn, bowler) -> dict:
+        """What a ball's question carries besides the ball."""
+        return {}
+
+    def result(self, card: dict) -> dict:
+        """What the result's pause carries for this person besides the result."""
+        return {}
 
     def numbers(self, question: dict) -> dict:
         """{"so_far": {"striker": .., "bowler": ..}}: their season (and career) before this match, for the screen."""

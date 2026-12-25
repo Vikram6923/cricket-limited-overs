@@ -46,7 +46,8 @@ const optText = id => { const o = $(id) && $(id).selectedOptions[0]; return o ? 
 function setupLines() {
   if (!META) return;
   const fmt = $('c-fmt').value, many = n => `${n} ${fmtLabel(fmt)}${n === 1 ? '' : 's'}`;
-  const cap = () => { const o = $('g-captain').selectedOptions[0]; return o && o.value !== '' ? ` · you captain ${pickName(o.text, capSides())}` : ''; };
+  const cap = () => { const o = $('g-captain').selectedOptions[0]; const m = $('g-as').value ? $('g-as').selectedOptions[0].text.split(' · ')[0] : '';
+    return !o || o.value === '' ? '' : m ? ` · you are ${m} (${pickName(o.text, capSides())})` : ` · you captain ${pickName(o.text, capSides())}`; };
   const put = (id, s) => { if ($(id).textContent !== s) $(id).textContent = s; };
   if (MODE === 'series') { drawTie(); const names = teamsFor(fmt);
     put('s-total', `${pickName($('s-t1').value, names)} v ${pickName($('s-t2').value, names)} · ${many(+$('s-n').value || 1)}${cap()}`); }

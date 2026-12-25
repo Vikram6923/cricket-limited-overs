@@ -6,6 +6,7 @@ from .core import *  # noqa: F401,F403
 from . import usage
 from engine.conditions import venue_key
 from engine.season_book import SeasonBook
+from engine.one_player import OnePlayer
 
 # ------------------------------------------------------------------------------------------------ job
 
@@ -44,6 +45,8 @@ class Job:
         if c:
             d["captain"] = {"team": c.team, "manual": sorted(c.manual_kinds), "pending": c.pending,
                             "skip": (c.skip or {}).get("scope")}
+            if not c.captains:                 # one man of the side, not its captain (engine/one_player.py)
+                d["captain"]["player"] = {"id": c.player, "name": player_names().get(c.player, c.player)}
             if self.status == "done":
                 d["captain"]["last"] = c.last_balls
         return d
@@ -660,15 +663,58 @@ def api_run():
             except (ValueError, IndexError):
                 return jsonify(error="Choose a team from this run to captain."), 400
             title += f" - you captain {cap}"
+        one = str(p.get("player") or "").strip() if cap else ""       # he is one man of the side, not its captain
+        if one:
+            if test:
+                return jsonify(error="You can play as one player in T20s and ODIs."), 400
+            if p.get("mode") not in ("series", "tournament", "league", "domestic"):
+                return jsonify(error="You cannot play as one player in this mode."), 400
+            if one not in {x["id"] for x in side_players(p, cap, v)}:
+                return jsonify(error=f"Choose a player of {cap}."), 400
+            title = title.replace(f" - you captain {cap}", f" - you are {player_names().get(one, one)} ({cap})")
         job = v.job = Job(title, total)
         if p.get("mode") == "career":
             job.career = _safe(p.get("career"))
         if cap:
             manual = set(p["manual"]) & set(KINDS) if isinstance(p.get("manual"), list) else set(DEFAULT_KINDS)
-            job.controller = WaitingController(cap, manual)
+            job.controller = (OnePlayer(cap, one, {"ball", "result"} if total > 1 else {"ball"}) if one
+                              else WaitingController(cap, manual))
             job.controller.ready_balls = True   # the 3D view shows a shot's result without waiting
         threading.Thread(target=_run, args=(job, p, v), daemon=True).start()
     return jsonify(ok=True)
+
+
+def side_players(p: dict, name: str, v=None) -> list[dict]:
+    """The players of one side of the run p describes: [{id, name, role}], batters first, as the format rates them."""
+    fmt = p.get("fmt") or "t20"
+    if p.get("mode") in ("league", "domestic"):
+        s = league_season(p.get("league"), p.get("season")) if p["mode"] == "league" else \
+            domestic.season(p.get("cup") or "sma", p.get("season"))
+        ids = next((t["players"] for t in (s or {}).get("teams", []) if t["name"] == name), [])
+    else:
+        entries = [p.get("team1"), p.get("team2"), *(p.get("teams") or [])]
+        e = next((e for e in entries if e and (history.team_name(e["nation"], int(e["y1"]), int(e["y2"]))
+                                               if isinstance(e, dict) else e) == name), None)
+        if e is None:
+            return []
+        size = None if str(p.get("squad_size")) == "all" else int(p.get("squad_size") or history.SQUAD_SIZE)
+        sp = team_spec(e, fmt, size, p.get("years_mode") or "blend", v)
+        ids = sp.get("squad") or sp.get("players") or []
+    ids = [i["id"] if isinstance(i, dict) else i for i in ids]
+    names, role = player_names(), {r["id"]: r["role"] for r in players(fmt)}
+    order = ["Batter", "WK", "All-rounder", "Spin", "Pace"]
+    rows = [{"id": i, "name": names.get(i, i), "role": role.get(i, "")} for i in ids]
+    return sorted(rows, key=lambda r: order.index(r["role"]) if r["role"] in order else 9)
+
+
+@app.post("/api/side")
+def api_side():
+    """The players of the side named `side` in the run the form describes, to play as one of them."""
+    p = request.get_json(force=True) or {}
+    try:
+        return jsonify(players=side_players(p, str(p.get("side") or ""), V()))
+    except (ValueError, KeyError, TypeError) as e:
+        return jsonify(error=str(e)), 400
 
 
 @app.get("/api/status")

@@ -69,6 +69,9 @@ function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* privat
 /* match length when you play ball by ball: Key moments (default) or Every ball */
 const LEN_KEY = 'lo.len';
 const capLen = () => lsGet(LEN_KEY) === 'all' ? 'all' : 'key';
+/* the same for a match played as one man: his key moments (default), every ball of his, or only when it matters */
+const ONE_LEN_KEY = 'lo.len.one';
+const oneLen = () => ['all', 'big'].includes(lsGet(ONE_LEN_KEY)) ? lsGet(ONE_LEN_KEY) : 'key';
 function setLen(v) {
   lsSet(LEN_KEY, v === 'all' ? 'all' : 'key');
   document.querySelectorAll('#pre-len button').forEach(b => {

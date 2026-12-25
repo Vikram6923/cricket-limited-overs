@@ -50,7 +50,7 @@ function payload() {
   if (MODE === 'league') {
     const lf = $('l-fmt').value;
     return {mode: 'league', fmt: lf, league: $('l-league').value, season: $('l-season').value, seed: $('l-seed').value.trim(), venues: [],
-      rain: lf !== 'test' && $('l-rain').checked, captain: $('l-captain').value, opponents: $('l-opp').value,
+      rain: lf !== 'test' && $('l-rain').checked, captain: $('l-captain').value, player: $('l-as').value, opponents: $('l-opp').value,
       length: $('l-length').value, day_night: lf === 'test' && $('l-dn').checked,
       manual: [...$('l-manual').querySelectorAll('input:checked')].map(i => i.value)
         .filter(k => k !== 'impact' || (CAP.impact && lf === 't20')).filter(k => lf === 'test' || !TEST_ONLY_KINDS.includes(k))};
@@ -59,7 +59,7 @@ function payload() {
     seed: $('fc-seed').value.trim(), venues: [], rain: false, captain: $('fc-captain').value, opponents: $('fc-opp').value,
     manual: [...$('fc-manual').querySelectorAll('input:checked')].map(i => i.value)};
   if (MODE === 'domestic') return {mode: 'domestic', cup: 'sma', season: $('dm-season').value, seed: $('dm-seed').value.trim(),
-    venues: [], rain: $('dm-rain').checked, captain: $('dm-captain').value, opponents: $('dm-opp').value,
+    venues: [], rain: $('dm-rain').checked, captain: $('dm-captain').value, player: $('dm-as').value, opponents: $('dm-opp').value,
     manual: [...$('dm-manual').querySelectorAll('input:checked')].map(i => i.value)};
   if (MODE === 'classic') return {...base, mode: 'series', team1: $('cs-r1').firstChild.entry(),
     team2: $('cs-r2').firstChild.entry(), matches: +$('cs-n').value, host: $('cs-host').value,
@@ -96,10 +96,11 @@ function capBoxes() {
   $('g-manual-box').style.display = $('g-captain').value ? '' : 'none';
   CAP.impact = $('c-comp').value === 'ipl' && +$('c-year').value >= 2023;
   $('g-impact-opt').style.display = CAP.impact ? '' : 'none';
+  playAs('g');
 }
 function capPayload() {
   const i = $('g-captain').value;
-  return i === '' ? {} : {captain_i: MODE === 'draft' ? DRAFT.teams.indexOf(DRAFT.user) : +i, opponents: $('g-opp').value,
+  return i === '' ? {} : {player: $('g-as').value, captain_i: MODE === 'draft' ? DRAFT.teams.indexOf(DRAFT.user) : +i, opponents: $('g-opp').value,
     manual: [...$('g-manual').querySelectorAll('input:checked')].map(x => x.value).filter(k => k !== 'impact' || CAP.impact)
       .filter(k => $('c-fmt').value === 'test' || !TEST_ONLY_KINDS.includes(k))};
 }

@@ -74,7 +74,36 @@ function condTeams() {
 function captainPick(id, sides) {
   const sel = $(id + '-captain'), show = () => { $(id + '-manual-box').style.display = sel.value ? '' : 'none'; };
   fillSelect(sel, [{v: '', t: 'None - the computer plays everything'}, ...sides], true);
-  sel.onchange = show; show();
+  sel.onchange = () => { show(); playAs(id); }; show(); playAs(id);
+}
+/* "Play as": the side's captain, or one of its players (engine/one_player.py): then only his balls are asked, and
+   the captain's decisions are not. id: the form's prefix (g: the conditions panel's captain box). */
+const AS = {};                                 // the last list asked for, per form: a slower answer to an older one is dropped
+async function playAs(id) {
+  const box = $(id + '-as-box'), sel = $(id + '-as'), cap = $(id + '-captain'), side = cap.value === '' ? '' : cap.options[cap.selectedIndex].text.replace(/ \(Plate\)$/, '');
+  const test = document.body.classList.contains('fmt-test');
+  const on = side && !test && ['series', 'classic', 'tournament', 'classic_t', 'league', 'domestic'].includes(MODE);
+  box.style.display = on ? '' : 'none';
+  if (!on) { AS[id] = ''; sel.innerHTML = ''; asBoxes(id); return; }
+  const body = {...payload(), side}, key = JSON.stringify([side, body.fmt, body.league, body.season, body.years_mode, body.squad_size]);
+  if (AS[id] === key) { asBoxes(id); return; }
+  AS[id] = key;
+  const keep = sel.value;
+  fillSelect(sel, [{v: '', t: 'The captain: every decision'}]);
+  sel.onchange = () => asBoxes(id);
+  try {
+    const d = await api('/api/side', body);
+    if (AS[id] !== key) return;
+    fillSelect(sel, [{v: '', t: 'The captain: every decision'}, ...d.players.map(p => ({v: p.id, t: `${p.name}${p.role ? ' · ' + p.role : ''}`}))]);
+    if (d.players.some(p => p.id === keep)) sel.value = keep;
+  } catch (e) { AS[id] = ''; }                 // no list: he can still captain
+  asBoxes(id);
+}
+function asBoxes(id) {
+  const one = !!$(id + '-as').value;
+  $(id + '-as-hint').hidden = !one;
+  $(id + '-manual-box').classList.toggle('one', one);
+  syncSum();
 }
 function condYears() {
   const rows = MODE === 'classic' ? [$('cs-r1').firstChild, $('cs-r2').firstChild] : MODE === 'classic_t' ? [...$('ct-rows').children] : [];

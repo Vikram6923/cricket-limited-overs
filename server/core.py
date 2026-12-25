@@ -619,6 +619,12 @@ def _role(r: dict) -> str:
 
 
 @lru_cache(maxsize=None)
+def player_names() -> dict:
+    """{player id: name} over every format's ratings."""
+    return {pid: r["name"] for f in reversed(FMTS) for pid, r in ratings(f)["players"].items()}
+
+
+@lru_cache(maxsize=None)
 def players(fmt: str) -> list[dict]:
     from engine.data import basics
     keepers = set(basics(fmt).get("keepers", []))
