@@ -29,7 +29,7 @@ import zlib
 from pathlib import Path
 
 from .. import test_era
-from ..pool import workers
+from ..pool import default_jobs, workers
 from ..test_match import simulate_test
 
 OUT = Path(__file__).resolve().parent.parent.parent / "data" / "engine" / "test_era.json"
@@ -87,5 +87,5 @@ def main(jobs: int = 4) -> None:
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--jobs", type=int, default=4)
+    ap.add_argument("--jobs", type=int, default=default_jobs(4))
     main(ap.parse_args().jobs)

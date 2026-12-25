@@ -27,6 +27,7 @@ import argparse
 import json
 import time
 import zlib
+from contextlib import nullcontext
 from datetime import datetime
 import random
 from functools import lru_cache
@@ -35,6 +36,7 @@ from pathlib import Path
 
 from . import history
 from .data import _keepers, player
+from .pool import default_jobs, workers
 from .test_match import simulate_test
 from .test_value import is_bowler
 
@@ -127,16 +129,12 @@ def _play(task: tuple) -> dict:
             "balls": sum(i["balls"] for i in inns), "draw": c["result"]["type"] == "draw"}
 
 
-def run_decade(decade: int, tests: int, jobs: int = 1, classic: bool = False) -> dict | None:
+def run_decade(decade: int, tests: int, pool=None, classic: bool = False) -> dict | None:
+    """The decade's Tests, on a pool's processes (engine/pool.py) or in this one."""
     if len(nations(decade)) < MIN_SIDES:
         return None
     tasks = plan(decade, tests, classic)
-    if jobs > 1:
-        from .pool import workers
-        with workers(jobs) as ex:
-            ms = list(ex.map(_play, tasks, chunksize=8))
-    else:
-        ms = [_play(t) for t in tasks]
+    ms = list(pool.map(_play, tasks, chunksize=8)) if pool else [_play(t) for t in tasks]
     r = real(decade)
     sim = {"runs per wicket": sum(m["runs"] for m in ms) / max(sum(m["wkts"] for m in ms), 1),
            "run rate": 6 * sum(m["runs"] for m in ms) / max(sum(m["balls"] for m in ms), 1)}
@@ -149,7 +147,8 @@ def run_decade(decade: int, tests: int, jobs: int = 1, classic: bool = False) ->
 def run(tests: int = 240, jobs: int = 1, label: str = "", save: bool = True, decades: tuple = DECADES,
         classic: bool = False) -> dict:
     t = time.time()
-    rows = [r for d in decades if (r := run_decade(d, tests, jobs, classic))]
+    with workers(jobs) if jobs > 1 else nullcontext() as pool:       # one pool: each process loads the ratings once
+        rows = [r for d in decades if (r := run_decade(d, tests, pool, classic))]
     print(f"\n=== test eras [{label}]: {tests} Tests a decade in {time.time() - t:.0f}s")
     print(f"   {'decade':8}{'sides':>6}  runs per wicket real/sim   diff    run rate real/sim   diff   drawn% real/sim  gate")
     for r in rows:
@@ -171,7 +170,7 @@ def run(tests: int = 240, jobs: int = 1, label: str = "", save: bool = True, dec
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--tests", type=int, default=240, help="Tests a decade")
-    ap.add_argument("--jobs", type=int, default=4)
+    ap.add_argument("--jobs", type=int, default=default_jobs(4))
     ap.add_argument("--label", default="")
     ap.add_argument("--no-save", action="store_true")
     ap.add_argument("--classic", action="store_true", help="the most-capped players of each nation (biased high)")

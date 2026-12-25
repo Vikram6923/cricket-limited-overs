@@ -16,7 +16,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import statistics as st
 import sys
 import time
@@ -28,6 +27,7 @@ from pathlib import Path
 
 from .data import FORMATS, phase_of
 from .match import simulate_match
+from .pool import default_jobs, workers
 
 ROOT = Path(__file__).resolve().parent.parent
 RAW = ROOT / "data" / "raw"
@@ -205,18 +205,12 @@ def _replay(task: tuple) -> dict:
     return summarize_sim(card, fmt)
 
 
-def default_jobs() -> int:
-    """Worker processes for the replays: the cores but one, at most 8 (each loads the ratings: ~300 MB)."""
-    return max(1, min(8, (os.cpu_count() or 2) - 1))
-
-
 def simulate_all(fx: list[dict], reps: int, fmt: str, comp: str, flags: dict, jobs: int = 1) -> list[dict]:
     """Summaries of every replay, in fixture order whatever the number of processes (so the result is the same)."""
     tasks = [({k: f[k] for k in ("id", "year", "a", "b", "toss", "decision", "venue")}, r, fmt, comp, flags)
              for f in fx for r in range(reps)]
     if jobs <= 1 or len(tasks) < 2 * jobs:
         return [_replay(t) for t in tasks]
-    from .pool import workers
     with workers(jobs) as ex:
         return list(ex.map(_replay, tasks, chunksize=max(1, min(32, len(tasks) // (jobs * 4)))))
 
