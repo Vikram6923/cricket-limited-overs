@@ -752,7 +752,9 @@ def clean_name(s) -> str:
 
 def created_record(p: dict, seed: int = 0, **kw) -> dict:
     """The record of the player the form describes; ValueError in words when it cannot be."""
+    from engine.home_league import HOME
     pts = p.get("points") if isinstance(p.get("points"), dict) else {}
+    kw.setdefault("nation", p["nation"] if p.get("nation") in HOME else "India")
     return growth.create(clean_name(p.get("name")), str(p.get("type") or ""), str(p.get("hand") or "right"),
                          str(p.get("arm") or "right"), p.get("strength") or None, pts, p.get("bowl_kind"), seed, face=max(0, min(10 ** 9, int(p.get("face") or 0))), **kw)
 

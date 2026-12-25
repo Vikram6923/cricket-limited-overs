@@ -180,6 +180,12 @@ on a phone too. Modes:
   play at home may not play there): then up to three leagues a year, of MLC, LPL, CPL, SA20, ILT20, BBL and BPL, may
   sign him as an overseas player, and his state, the IPL and India go on without him (`engine/abroad.py`; the sides
   are those of each league's last season in the data and do not age).
+  He need not be Indian. A man from Australia, Bangladesh, England, New Zealand, Pakistan, South Africa, Sri Lanka or the
+  West Indies plays for a side of his country's own league (BBL, BPL, T20 Blast, Super Smash, PSL, SA20, LPL, CPL)
+  where the Indian has his state, then for his country in all three formats; he is an overseas player in the IPL (not a
+  Pakistani) and may play in the leagues abroad whenever his own is not on. His world is `engine/home_league.py`: it
+  starts from the league's last season in the data and keeps its squads from year to year, without the real drafts.
+  He has no domestic one-day or first-class competition, and money is in rupees everywhere.
   Around the cricket there is a small life (`engine/life.py`): a few decisions each season out of 32, each with a
   cost and an effect, none twice within two seasons; injuries; goals from the coach and one of your own; a friend and
   a rival who are players of the same world; and money for a coach, a physio or a bat maker. From 26 he can retire
@@ -960,6 +966,7 @@ engine/            match engine (library)
   growth.py        made players: skills, ratings from skills, growth with age, what teams believe of them
   life.py          the life around it: decisions, injuries, goals, people, money
   abroad.py        the leagues abroad in a career as one player: who signs him, for which side
+  home_league.py   the world of a player who is not Indian: his country's league in place of the states
   player_career.py a career as one player inside a state career: the year, selection, trust, auction, India
   pathway.py       made-up district and Under-19 sides
   ipl_link.py      the IPL played by the computer alongside a state career, sharing its players

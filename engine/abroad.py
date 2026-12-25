@@ -1,7 +1,7 @@
 """Playing abroad in a career as one player: the franchise leagues of other countries.
 
 An Indian who still plays in India may not play in them (the board's rule), so going is a decision for the end of a
-season and for good: he leaves his state, the IPL and India, whose seasons go on without him. From then on up to three
+season and for good (a man of another country simply goes, when his own league is not on): he leaves his state, the IPL and India, whose seasons go on without him. From then on up to three
 leagues a year (WINDOWS) may sign him as one of a side's overseas men, in the place of the weakest of them of his kind,
 if he is thought better than that man and than ENTRY of those the league has.
 
@@ -33,6 +33,22 @@ def sides() -> dict:
     return {k: data[k]["seasons"][0]["teams"] for ks in WINDOWS.values() for k in ks}
 
 
+# where the home league is played: a man cannot be in two places
+BUSY = {"bbl": "away_winter", "sat": "away_winter", "bpl": "away_winter", "ssm": "away_winter", "ntb": "away_summer", "lpl": "away_summer",
+        "cpl": "away_autumn"}
+
+
+def known(c) -> bool:
+    return sum(c.totals.get(k, {}).get("m", 0) for k in ("state", "ipl")) >= MATCHES
+
+
+def windows(c) -> list[str]:
+    """The parts of the year in which he may be in a league abroad. Only India keeps its players at home."""
+    if c.foreign:
+        return [w for w in WINDOWS if w != BUSY.get(c.world.league)] if known(c) else []
+    return list(WINDOWS) if c.abroad else []
+
+
 def offers(c, window: str) -> list[dict]:
     """The leagues of this part of the year that would sign him, the best paid first:
     {"league", "team", "out": the man whose place he takes, "pay"}."""
@@ -50,8 +66,7 @@ def offers(c, window: str) -> list[dict]:
 
 
 def may_go(c) -> bool:
-    return not c.abroad and c.age >= AGE and sum(c.totals.get(k, {}).get("m", 0) for k in ("state", "ipl")) >= MATCHES \
-        and any(offers(c, w) for w in WINDOWS)
+    return not c.foreign and not c.abroad and c.age >= AGE and known(c) and any(offers(c, w) for w in WINDOWS)
 
 
 def go(c) -> None:
@@ -69,7 +84,7 @@ def go(c) -> None:
 
 def sign(c, window: str) -> bool:
     """A part of the year with leagues in it: does one of them sign him? Asked once (PlayerCareer._select)."""
-    got = offers(c, window) if c.abroad else []
+    got = offers(c, window) if window in windows(c) else []
     if not got:
         return False
     deal = c.picked[window] = got[0]

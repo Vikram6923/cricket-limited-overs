@@ -1,0 +1,131 @@
+"""A career as one player outside India: the leagues abroad (engine/abroad.py) and men of other countries, whose own
+league takes the place of the states (engine/home_league.py).
+
+    python tests/test_player_abroad.py"""
+from __future__ import annotations
+
+import json
+import sys
+from concurrent.futures import ProcessPoolExecutor
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from engine import growth  # noqa: E402
+from engine import player_career as PC  # noqa: E402
+from test_player_career import again, make  # noqa: E402
+
+
+def leagues_abroad() -> str:
+    """An old hand leaves for the leagues abroad: he is one of a side's overseas men, never more than it may have, his
+    pay is counted once, India's seasons go on without him, and he cannot come back."""
+    from engine import abroad
+    c = make("fast", 3, start=80, ceiling=85, age=31, at_state=True)
+    assert not abroad.may_go(c)                     # nobody has heard of him
+    c.scouted(4000)
+    c.totals.update(state={"m": 40}, ipl={"m": 80})        # selectors count experience
+    c.ipl.squads[c.ipl.franchises[0]][PC.ME] = 200
+    c.step = PC.STEPS.index("end")
+    while c.todo()["kind"] == "event":
+        c.answer({"choice": 1})
+    assert c.todo()["report"]["may_go"]
+    c.answer({"abroad": True})
+    assert c.abroad and not c.in_state() and not c.team() and not c.eligible(), c.team()
+    legs, paid, where = {}, 0, set()
+    while c.key() != "end":
+        t = c.todo()
+        if t["kind"] != "comp":
+            c.answer({"choice": 0})
+            continue
+        if t["comp"] != "abroad":
+            assert t["team"] is None, t
+            c.play({}, matches=None)
+            continue
+        d = dict(abroad.deal(c))
+        where.add(d["league"])
+        paid += d["pay"]
+        cards, done = {}, False
+        while not done:
+            done = c.play(cards)
+            c = again(c)
+        legs[d["league"]] = sum(PC.ME in {p["id"] for p in x["xi"][d["team"]]} for x in cards.values() if d["team"] in x["teams"])
+        side = next(s for s in abroad.sides()[d["league"]] if s["name"] == d["team"])
+        away = (set(side["overseas"]) - {d["out"]}) | {PC.ME}
+        for x in cards.values():
+            if d["team"] in x["teams"]:
+                xi = {p["id"] for p in x["xi"][d["team"]]}
+                assert len(xi & away) <= side["max_overseas"] and d["out"] not in xi
+    assert legs and sum(legs.values()) == c.totals["abroad"]["m"] >= 15, (legs, c.totals.get("abroad"))
+    assert c.life["earned"] >= paid > 0 and {"state", "ipl"} <= {h["comp"] for h in c.history if not h["team"]}
+    year = c.year
+    while c.year == year:
+        c.answer({"choice": 0})
+    assert c.life["stuck"] == 0 and c.abroad and PC.ME not in {p for s in c.world.squads.values() for p in s}
+    json.dumps(c.view())
+    return f"abroad: {legs}, paid {paid} lakh"
+
+
+def other_worlds() -> str:
+    """The world of every other nation, years on: full sides, the overseas men replaced and never too many, the
+    newcomers of the right country, and a national squad to pick."""
+    from engine import home_league as H
+    for n in H.HOME:
+        w = H.HomeLeague(n, seed=3)
+        c = PC.PlayerCareer(growth.create("Sam Test", "opener", seed=3, nation=n), w.franchises[0], seed=3, nation=n, world=w)
+        for _ in range(6):
+            w.advance()
+        c = again(c)
+        w = c.world
+        assert type(w) is H.HomeLeague and w.year == 2031 and c.foreign
+        away = set(w.away)
+        for t in w.franchises:
+            sq = w.squads[t]
+            assert len(sq) >= 16 and sum(p in away for p in sq) >= w.want[t], (n, t, len(sq))
+            assert all(w.players[p]["nation"] == n for p in sq if p.startswith("hx") and p not in away)
+        assert len(c.india()) == 15 and all(w.players[r["id"]]["nation"] == n for r in c.india())
+        assert not {"oneday", "ranji"} & set(c.steps()) and ("ipl" in c.steps()) == (n != "Pakistan")
+    return f"other worlds: {len(H.HOME)} countries, 6 years on"
+
+
+def foreigner(n: str) -> str:
+    """A season of a man who is not Indian: a local man in his own league, an overseas one in the IPL, and he plays for
+    his country."""
+    from engine import home_league as H
+    side = H.sides(n)[0]
+    c = PC.PlayerCareer(growth.create("Sam Test", "opener", seed=4, start=86, ceiling=90, nation=n), side, seed=4, age=22, at_state=True, nation=n)
+    c.scouted(3000)
+    c.ipl.squads[c.ipl.franchises[0]][PC.ME] = 100
+    c.step = PC.STEPS.index("camp")
+    seen = {}
+    while c.key() != "end":
+        t = c.todo()
+        if t["kind"] != "comp":
+            c.answer({"choice": 0})
+            continue
+        cards, team = {}, t["team"]
+        c.play(cards, matches=None)
+        seen[t["comp"]] = team
+        if t["comp"] in ("state", "ipl"):
+            away = set(c.world.away) if t["comp"] == "state" else {p for p, r in c.world.players.items() if r["overseas"]}
+            most = c.world.max_overseas if t["comp"] == "state" else 4
+            assert (PC.ME in away) == (t["comp"] == "ipl")
+            for x in cards.values():
+                for s in x["xi"].values():
+                    assert len({p["id"] for p in s} & away) <= most, (t["comp"], x["match_no"])
+        c = again(c)
+    assert seen["state"] == side and seen["ipl"] == c.ipl.franchises[0], seen
+    assert c.totals["state"]["m"] >= 6 and c.totals["ipl"]["m"] >= 6 and c.view()["comps"]["state"] == c.world.league_label
+    assert set(PC.FOR_INDIA) & set(seen) and all(seen[k] == n for k in PC.FOR_INDIA if k in seen), seen
+    return f"{n}: " + ", ".join(f"{k} {v['m']}" for k, v in c.totals.items() if "|" not in k)
+
+
+def main() -> None:
+    with ProcessPoolExecutor(4) as ex:
+        for j in [ex.submit(leagues_abroad), ex.submit(other_worlds), ex.submit(foreigner, "Australia"), ex.submit(foreigner, "England")]:
+            print(j.result())
+    print("All checks passed.")
+
+
+if __name__ == "__main__":
+    main()

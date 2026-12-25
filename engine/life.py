@@ -15,6 +15,7 @@ GAP = 3                          # seasons before the same decision can come aga
 CHANCE = 0.72                    # that a step of the year brings a decision, if one fits
 MOST = 9                         # a season
 FEES = {"district": 0.02, "u19": 0.1, "state": 0.5, "oneday": 0.6, "ranji": 2.4, "u19wc": 0.5, "odis": 6.0, "odiwc": 6.0, "tests": 15.0, "series": 3.0, "worldcup": 3.0, "ipl": 7.5, "abroad": 0.0}    # lakh a match
+HOME_FEE = 4.0                   # a match in the league of another country
 STAFF = {"coach": ("A personal coach", 6, "He improves 8% faster."), "physio": ("A physio", 4, "A third fewer injuries."),
          "bats": ("A bat maker", 2, "The middle of the bat is a little bigger: 2 points of power while you pay him.")}
 BATS = 2
@@ -49,7 +50,7 @@ def pick_people(c) -> None:
     gone = r and (w.players[r["id"]]["retired"] is not None or r["id"] not in w.squads[c.state])
     if not r or gone:
         L["rival"] = None
-        rows = c.rows([p for p in w.squads[c.state]] + ([] if c.in_state() else [_me()]))
+        rows = c.rows(c.locals(c.state) + ([] if c.in_state() else [_me()]))
         me = next(x for x in rows if x["id"] == _me())
         kind = [x for x in rows if x["group"] == me["group"] and x["id"] != me["id"] and w.age(x["id"]) <= c.age + 9]
         if kind:
@@ -99,7 +100,7 @@ def hurt(c, what: str | None = None, matches: int | None = None, rng=None) -> No
 def after_match(c, row: dict) -> None:
     """Money, and the risk every match brings."""
     L = c.life
-    fee = FEES[row["c"]]
+    fee = HOME_FEE if c.foreign and row["c"] == "state" else FEES[row["c"]]
     L["money"], L["earned"] = round(L["money"] + fee, 2), round(L["earned"] + fee, 2)
     kind = c.me["type"]
     risk = RISK * L["risk"] * {"fast": 1.7, "swing": 1.4, "bowl_ar": 1.3}.get(kind, 1.0) * (0.67 if "physio" in L["staff"] else 1.0)
@@ -167,7 +168,7 @@ def goal_options(c) -> list[dict]:
     bats = "bat" in growth.TYPES[c.me["type"]]["main"]
     bowls = growth.TYPES[c.me["type"]].get("bowls", 0) >= 1.5
     k = _where(c)
-    name = {"abroad": "the leagues abroad", "ipl": "the IPL", "state": "the Mushtaq Ali Trophy", "district": "the district league"}[k]
+    name = {"abroad": "the leagues abroad", "ipl": "the IPL", "state": f"the {c.labels['state']}", "district": "the district league"}[k]
     out = []
     was = [v for key, v in c.totals.items() if key.startswith(k + "|")][-1:]
     m = was[0]["m"] if was else 7
@@ -390,11 +391,11 @@ EVENTS = [
          text=lambda c: "The board brings in a running test. You are close to the line.",
          options=lambda c: [("Train for it alone", "Fitness, but no cricket", {"skill": {"fitness": 6.0}, "boost": .95}, "You pass with a little to spare."),
                             ("Hope for the best", "You train cricket as usual", [(.55, {"trust": 1}, "You pass, just."), (.45, {"trust": -6}, "You fail it, and have to do it again in front of everybody.")], "")]),
-    dict(id="move", title="Another state", first=2, when=("summer", "trials", "end"), **{"if": lambda c: not c.abroad and c.life["stuck"] >= 3 and c.age >= 19 and not c.team() and bool(c.weaker())},
+    dict(id="move", title="Another side", first=2, when=("summer", "trials", "end"), **{"if": lambda c: not c.abroad and c.life["stuck"] >= 3 and c.age >= 19 and not c.team() and bool(c.weaker())},
          text=lambda c: f"{c.life['stuck']} seasons, and no place in the {c.state} squad. {c.weaker()} would take you: their side is weaker, and they need {'a batter' if _bats(c) else 'a bowler'}.",
          options=lambda c: [(f"Move to {c.weaker()}", "A better chance of a place, new people", {"move": c.weaker(), "trust": -4}, "A new room, a new dressing room, a new start."),
                             (f"Stay in {c.state}", "They know how much you want it", {"trust": 6, "work": .10}, "You stay, and train harder.")]),
-    dict(id="big_move", title="An offer from a stronger state", when=("summer", "end"), **{"if": lambda c: c.in_state() and c.age >= 22 and bool(c.stronger())},
+    dict(id="big_move", title="An offer from a stronger side", when=("summer", "end"), **{"if": lambda c: c.in_state() and c.age >= 22 and bool(c.stronger())},
          text=lambda c: f"{c.stronger()} ask you to play for them. A better side, more people watching, and more men for your place.",
          options=lambda c: [(f"Join {c.stronger()}", "Stronger cricket; you must win your place again", {"move": c.stronger(), "work": .15, "money": 5.0}, "You leave as a known man and arrive as one of many."),
                             (f"Stay with {c.state}", "Your captain is grateful", {"trust": 7}, "They will remember it.")]),

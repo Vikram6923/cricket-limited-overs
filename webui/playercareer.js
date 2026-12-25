@@ -4,7 +4,7 @@
 
 const PCR = {id: '', s: null, opts: null, form: null, focus: 'all', effort: 'normal', did: null, tab: 'season'};
 const PC_WHAT = {summer: ['Summer training', 'Three months before the first match. What do you work on?'],
-  camp: ['Training camp', 'Six weeks until the state season.'], spring: ['Nets before the IPL', 'Two months to get ready.']};
+  camp: ['Training camp', 'Six weeks until the season.'], spring: ['Spring nets', 'Two months to get ready.']};
 const nth = n => n + (n % 100 > 10 && n % 100 < 14 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th');
 const crore = v => v >= 100 ? `₹${(v / 100).toFixed(2)} cr` : `₹${Math.round(v)} lakh`;
 
@@ -40,11 +40,23 @@ async function pcNew(world) {
   $('pn-msg').textContent = '';
   try { await mkOpts(); PCR.opts = await api('/api/pc'); } catch (e) { $('pn-msg').textContent = e.message; return; }
   if (!PCR.form) PCR.form = makerForm($('pn-form'), {}, {career: true});
-  fillSelect($('pn-state'), PCR.opts.states, true);
+  const old = PCR.world && PCR.s && PCR.s.nation;                 // the same world: the same country
+  fillSelect($('pn-nation'), PCR.opts.nations.map(n => ({v: n.id, t: n.id})), true);
+  if (old) $('pn-nation').value = old;
+  $('pn-nation').disabled = !!old;
+  pcNation();
   fillSelect($('pn-pace'), PCR.opts.paces.map(p => ({v: p.id, t: p.label})), true);
   if (!pcNew.set) { $('pn-pace').value = 'normal'; $('pn-state').value = 'Kerala'; pcNew.set = true; }
   $('pn-skip-box').hidden = !PCR.opts.skip;
   $('pn-world').hidden = !PCR.world;
+}
+/* the sides of the country chosen */
+function pcNation() {
+  const n = PCR.opts.nations.find(x => x.id === $('pn-nation').value) || PCR.opts.nations[0], india = n.id === 'India';
+  fillSelect($('pn-state'), n.sides, true);
+  $('pn-slabel').textContent = india ? 'His state' : 'His side';
+  $('pn-nhint').textContent = india ? 'States, the IPL and India. The leagues abroad only after he leaves Indian cricket.'
+    : `The ${n.league}, then ${n.id}${n.ipl ? ', the IPL as an overseas player' : ''} and the leagues abroad.`;
 }
 /* fn() with a word on what is happening when it takes more than a moment */
 async function pcWait(words, fn) {
@@ -56,7 +68,7 @@ async function pcWait(words, fn) {
 async function pcStart() {
   $('pn-msg').textContent = ''; $('pn-go').disabled = true;
   try {
-    const d = await pcWait('Setting up the states and the IPL', () => api('/api/pc/new', {...PCR.form.value(), state: $('pn-state').value,
+    const d = await pcWait('Setting up his world', () => api('/api/pc/new', {...PCR.form.value(), nation: $('pn-nation').value, state: $('pn-state').value,
       pace: $('pn-pace').value, skip: $('pn-skip').checked && PCR.opts.skip, world: PCR.world}));
     PCR.form = null; pcShow(d);
   } catch (e) { $('pn-msg').textContent = e.message; }
@@ -78,7 +90,7 @@ function pcShow(d, last) {
     `<i class="${k === s.todo.step ? 'on' : i < s.steps.indexOf(s.todo.step) ? 'done' : ''}" title="${esc(pcStep(k))}"></i>`).join('') + `<span>${esc(pcStep(s.todo.step))}</span>`;
   pcTodo(last); pcSide(); pcBook();
 }
-const pcStep = k => (PC_WHAT[k] || [])[0] || PCR.s.comps[k] || {trials: 'State trials', away_summer: 'Leagues abroad: summer', away_autumn: 'Leagues abroad: autumn', away_winter: 'Leagues abroad: winter', auction: 'IPL auction', end: 'End of the season'}[k] || k;
+const pcStep = k => (PC_WHAT[k] || [])[0] || PCR.s.comps[k] || {trials: PCR.s.nation === 'India' ? 'State trials' : 'Squad trials', away_summer: 'Leagues abroad: summer', away_autumn: 'Leagues abroad: autumn', away_winter: 'Leagues abroad: winter', auction: 'IPL auction', end: 'End of the season'}[k] || k;
 
 function pcTodo(last) {
   const s = PCR.s, t = s.todo, el = $('pc-todo');
@@ -258,7 +270,8 @@ async function pcDone(st) {
 }
 function initPlayerCareer() {
   $('pc-new').onclick = () => pcNew(); $('pn-go').onclick = pcStart;
+  $('pn-nation').onchange = pcNation;
   $('pn-back').onclick = $('pc-back').onclick = () => navTo('careers');
-  $('pn-look').onclick = () => makerLook(PCR.form, 'v-pcnew', $('pn-state').value);
+  $('pn-look').onclick = () => makerLook(PCR.form, 'v-pcnew', $('pn-state').value, $('pn-nation').value);
   pcDrawList();
 }

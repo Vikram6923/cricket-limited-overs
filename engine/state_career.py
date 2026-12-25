@@ -381,12 +381,13 @@ class StateCareer(Career):
         """Squads over SQUAD_MAX drop their least valuable players older than PROSPECT."""
         base = baseline(FMT, COMP, self.cond_year())
         held = self.ipl.contracted() if self.ipl else {}
+        away = set(getattr(self, "away", ()))      # a home league's overseas men (engine/home_league.py)
         mine = []
         for st in self.franchises:
             extra = len(self.squads[st]) - SQUAD_MAX
             if extra <= 0:
                 continue
-            cands = [pid for pid in self.squads[st] if self.age(pid) > PROSPECT and pid not in held and pid != ME]
+            cands = [pid for pid in self.squads[st] if self.age(pid) > PROSPECT and pid not in held and pid != ME and pid not in away]
             val = {pid: sum(value_parts(self.seen_player(pid), FMT, base)) for pid in cands}
             for pid in sorted(cands, key=lambda q: val[q])[:extra]:
                 self._leave(pid, "dropped")
@@ -553,4 +554,7 @@ class StateCareer(Career):
 
 def load(d: dict) -> Career:
     """A saved career of either kind."""
+    if d.get("kind") == "home":
+        from .home_league import HomeLeague
+        return HomeLeague.from_json(d)
     return (StateCareer if d.get("kind") == "state" else Career).from_json(d)

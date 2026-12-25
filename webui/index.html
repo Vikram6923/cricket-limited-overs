@@ -777,11 +777,13 @@
     <h2>A new career</h2>
     <p class="muted">He is 16 and plays for a district side. How far he gets is up to you, and a little to luck.</p>
     <div class="card pad"><div id="pn-form"></div>
-      <div class="seg2"><div class="fg"><label for="pn-state">His state</label><select id="pn-state"></select>
-        <div class="hint" style="margin:4px 0 0">A strong state is harder to get into.</div></div>
-      <div class="fg"><label for="pn-pace">How fast he improves</label><select id="pn-pace"></select></div></div>
+      <div class="seg2"><div class="fg"><label for="pn-nation">His country</label><select id="pn-nation"></select>
+        <div class="hint" id="pn-nhint" style="margin:4px 0 0"></div></div>
+      <div class="fg"><label for="pn-state" id="pn-slabel">His state</label><select id="pn-state"></select>
+        <div class="hint" style="margin:4px 0 0">A strong side is harder to get into.</div></div></div>
+      <div class="fg"><label for="pn-pace">How fast he improves</label><select id="pn-pace"></select></div>
       <p class="small" id="pn-world" hidden>He starts in the world of the career before him: the same players and records, years later.</p>
-      <div class="checks" id="pn-skip-box" hidden><label><input type="checkbox" id="pn-skip"> Skip the early years: start at 19 in the state squad</label></div>
+      <div class="checks" id="pn-skip-box" hidden><label><input type="checkbox" id="pn-skip"> Skip the early years: start at 19 in its squad</label></div>
       <div class="lk-act"><button class="btn go" id="pn-go">Start his career</button><button class="btn sec" id="pn-look">His look</button></div>
       <div class="err small" id="pn-msg" role="status"></div></div>
   </div></section>

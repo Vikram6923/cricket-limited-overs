@@ -10,6 +10,7 @@ from flask import make_response
 from .runs import *  # noqa: F401,F403
 from .careers import SEASON_ON
 from engine import player_career as PC
+from engine.leagues import LEAGUES
 
 
 class CareerMan(PC.Man, WaitingController):
@@ -130,8 +131,11 @@ def api_pc():
     from engine import domestic as D
     s = D.season("sma", max(start_seasons()))
     got = players_list()
-    return jsonify(careers=got, states=sorted(t["name"] for t in s["teams"]), skip=any(h["reached_state"] for h in got),
-                   paces=[{"id": "fast", "label": "Quick: he improves faster"}, {"id": "normal", "label": "Normal: about one in three reach the IPL"},
+    from engine import home_league as H
+    nations = [{"id": "India", "league": "Mushtaq Ali Trophy", "sides": sorted(t["name"] for t in s["teams"])}] + \
+        [{"id": n, "league": LEAGUES[k].label, "sides": H.sides(n), "ipl": n not in H.NO_IPL} for n, k in H.HOME.items()]
+    return jsonify(careers=got, nations=nations, skip=any(h["reached_state"] for h in got),
+                   paces=[{"id": "fast", "label": "Quick: he improves faster"}, {"id": "normal", "label": "Normal: about one Indian in three reaches the IPL"},
                           {"id": "slow", "label": "Hard: he improves slowly"}])
 
 
@@ -146,10 +150,11 @@ def api_pc_new():
         seed = replay_code(d)
         seed = random.randrange(1 << 30) if seed is None else seed
         later = bool(d.get("skip")) and any(h["reached_state"] for h in players_list())
-        rec = created_record(d, seed, **({"start": 42} if later else {}))
+        world = load_player(str(d["world"])) if d.get("world") else None
+        nation = world.nation if world else str(d.get("nation") or "India")
+        rec = created_record({**d, "nation": nation}, seed, **({"start": 42} if later else {}))
         c = PC.PlayerCareer(rec, str(d.get("state") or ""), seed=seed, pace=d.get("pace") or "normal", age=19 if later else PC.START_AGE,
-                            at_state=later,
-                            world=load_player(str(d["world"])).next_world() if d.get("world") else None)
+                            at_state=later, nation=nation, world=world.next_world() if world else None)
         c.rec["look"] = look_of(d)
     except (ValueError, TypeError, FileNotFoundError) as e:
         return jsonify(error=str(e) or "Could not start the career."), 400
@@ -243,7 +248,7 @@ def api_pc_look():
         try:
             c.rec["look"] = look_of(d)
             if d.get("face"):
-                c.me["face"] = f"{max(1, min(10 ** 9, int(d['face'])))}@India"
+                c.me["face"] = f"{max(1, min(10 ** 9, int(d['face'])))}@{c.nation}"
         except (ValueError, TypeError) as e:
             return jsonify(error=str(e)), 400
         save_player(d["id"], c)

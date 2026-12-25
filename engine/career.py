@@ -224,7 +224,9 @@ class Career:
     def _player(self, pid: str, form: bool):
         r = self.players[pid]
         if r.get("made"):                      # a created player (engine/growth.py): his skills, not a copied profile
-            return growth.engine_player(r["made"], FMT, self.age(pid), r["form"] if form else None, pid, r.get("look"))
+            p = growth.engine_player(r["made"], FMT, self.age(pid), r["form"] if form else None, pid, r.get("look"))
+            p.overseas = r["overseas"]
+            return p
         p = base_player(FMT, r["src"])
         p.id, p.name, p.overseas = pid, r["name"], r["overseas"]
         scale_indexes(p, self.factors(pid, form))

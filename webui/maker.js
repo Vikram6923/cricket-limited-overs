@@ -75,9 +75,9 @@ function makerForm(el, d, {career = false} = {}) {
 }
 
 /* his look, in the player creator; `back` is the screen to return to */
-function makerLook(f, back, team) {
+function makerLook(f, back, team, nation) {
   const v = f.value();
-  openLook({id: 'new', name: v.name || 'New player', team: team || 'India'}, {body: {...v, team}, back, done: rec => { f.look = rec; f.face = LOOK.own.body.face; }});
+  openLook({id: 'new', name: v.name || 'New player', team: team || 'India'}, {body: {...v, team, nation}, back, done: rec => { f.look = rec; f.face = LOOK.own.body.face; }});
 }
 
 async function openMaker() {

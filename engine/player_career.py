@@ -20,7 +20,7 @@ import json
 import random
 import zlib
 
-from . import abroad, growth, life, pathway, test_selection, test_value
+from . import abroad, growth, home_league, life, pathway, test_selection, test_value
 from .captain import WICKET_VALUE
 from .career import FMT
 from .control import Controller
@@ -44,6 +44,7 @@ COMP_LABEL = {"district": "District League", "u19": "State Under-19 T20 Cup", "s
               "tests": "Test series", "series": "T20 series", "worldcup": "T20 World Cup", "ipl": "IPL", "abroad": "Leagues abroad"}
 STANDARD = {"district": 27, "u19": 37, "state": 48, "oneday": 48, "ranji": 48, "u19wc": 50, "odis": 76, "odiwc": 77, "tests": 76, "series": 76, "worldcup": 77, "ipl": 69, "abroad": 67}
 TRAIN = ("summer", "camp", "spring")
+HOME_ENTRY = 0.25            # STATE_ENTRY in a country whose league has a few sides, each full of good men
 START_AGE = 16
 STOP_AGE, LAST_AGE = 26, 41  # he may retire from this age; nobody plays on after this one
 FRIEND_UP = 41               # the friend goes to the state side at this level
@@ -51,6 +52,7 @@ U19_AGE = 19                 # plays Under-19 cricket up to this age
 IPL_AGE = 19                 # or a state debut
 INDIA_AGE, PACE_BOWLERS = 37, 3  # the oldest man India picks; the fast bowlers a squad has at least
 STATE_ENTRY = 0.5            # to get into a squad he must be thought better than this share of its men of his kind
+HOME_NAMES = 4               # men of a foreign league who enter the IPL auction each year
 SHORTLIST, NOTICED = 0.35, 60 # see shortlisted()
 LOOKING = 2                  # states a year that would take a man from outside who has no place at home
 MOVE_ENTRY = 0.9             # and he must be better than this share of its men of his kind: it has its own youngsters
@@ -121,7 +123,7 @@ class PlayerCareer:
             "report", "work", "clubs", "u19", "picked", "history", "flags", "over", "name", "nation", "life", "best")
 
     def __init__(self, me: dict, state: str, season: str | None = None, seed: int | None = None, pace: str = "normal",
-                 age: int = START_AGE, at_state: bool = False, world: StateCareer | None = None, _blank: bool = False):
+                 age: int = START_AGE, at_state: bool = False, world: StateCareer | None = None, nation: str = "India", _blank: bool = False):
         self._live = []
         if _blank:
             return
@@ -130,18 +132,22 @@ class PlayerCareer:
         if pace not in PACE:
             raise ValueError("Unknown pace.")
         self.pace = pace
-        self.world = world or StateCareer(season, seed=self.seed, ipl=True, name=me["name"])
+        if nation != "India" and nation not in home_league.HOME:
+            raise ValueError("Unknown country.")
+        self.nation = nation
+        self.world = world or (StateCareer(season, seed=self.seed, ipl=True, name=me["name"]) if nation == "India" else
+                               home_league.HomeLeague(nation, seed=self.seed, name=me["name"]))
         if state not in self.world.franchises:
-            raise ValueError("Choose a state.")
-        self.state, self.name, self.nation = state, me["name"], "India"
-        me = {k: v for k, v in me.items() if k != "look"} | {"nation": "India"}
+            raise ValueError("Choose a side.")
+        self.state, self.name = state, me["name"]
+        me = {k: v for k, v in me.items() if k != "look"} | {"nation": nation}
         self.world.players[ME] = {
-            "id": ME, "src": ME, "name": me["name"], "nation": "India", "born": self.world.year - age,
-            "ref": {s: {m: 0.0 for m in ("runs", "wkt", "dot", "four", "six")} for s in ("bat", "bowl")}, "overseas": False,
+            "id": ME, "src": ME, "name": me["name"], "nation": nation, "born": self.world.year - age,
+            "ref": {s: {m: 0.0 for m in ("runs", "wkt", "dot", "four", "six")} for s in ("bat", "bowl")}, "overseas": nation != "India",
             "cap_year": None, "joined": self.world.year, "made_up": False, "form": {}, "retired": None, "teams": {}, "obs": {},
             "made": me, "look": None}
         self.world._draw_form()
-        self.clubs = pathway.district(self._rng("district"), self._names(state), self.world.year)
+        self.clubs = pathway.district(self._rng("district"), self._names(state), self.world.year, nation)
         self.club = self._rng("club").choice(list(self.clubs))
         self.step, self.event, self.trust, self.form, self.owe = 0, None, 50.0, [], 0
         self.log, self.totals, self.news, self.report, self.work = [], {}, [], None, 0.0
@@ -180,11 +186,32 @@ class PlayerCareer:
 
     def _names(self, st: str) -> list[str]:
         w = self.world
+        if self.foreign:
+            return list(pathway.nation_names(self.nation))
         out = [w.players[p]["name"] for p in w.squads[st] if p != ME and " " in w.players[p]["name"]]
         return sorted(out) if len(out) >= 6 else sorted(r["name"] for r in w.players.values() if " " in r["name"] and r["nation"] in ("India", ""))
 
     def _base(self, fmt: str = FMT) -> dict:
-        return baseline(fmt, {FMT: COMP, "odi": "odi", "test": "test"}[fmt], self.world.cond_year())
+        return baseline(fmt, {FMT: self.world.league, "odi": "odi", "test": "test"}[fmt], self.world.cond_year())
+
+    @property
+    def foreign(self) -> bool:
+        """Not Indian: his country's league is what the states are to an Indian (engine/home_league.py)."""
+        return self.nation != "India"
+
+    @property
+    def labels(self) -> dict:
+        """The competitions' names in his country."""
+        return {**COMP_LABEL, "state": self.world.league_label, "u19": "Under-19 T20 Cup"} if self.foreign else COMP_LABEL
+
+    def locals(self, side: str) -> list[str]:
+        """The men of a state side he competes with: all but its overseas men, where there are any."""
+        away = set(getattr(self.world, "away", ()))
+        return [p for p in self.world.squads[side] if p not in away]
+
+    def standard(self, k: str) -> int:
+        """The level of cricket."""
+        return home_league.STANDARD[self.world.league] if self.foreign and k == "state" else STANDARD[k]
 
     def say(self, text: str, big: bool = False) -> None:
         self.news.append({"season": self.world.season_label, "age": self.age, "text": text, **({"big": True} if big else {})})
@@ -290,7 +317,7 @@ class PlayerCareer:
         return SIDE_OF.get(self.key()) in self.life["leads"]
 
     def side_name(self, side: str) -> str:
-        return {"state": self.state, "ipl": self.team() or "his IPL side", "india": "India"}[side]
+        return {"state": self.state, "ipl": self.team() or "his IPL side", "india": self.nation}[side]
 
     def lose_lead(self, side: str, why: str) -> None:
         self.life["leads"].remove(side)
@@ -356,12 +383,12 @@ class PlayerCareer:
         return {s: round((ref.get(s) or {}).get("seen_balls") or 0) for s in main}
 
     def _in_side(self, where: str) -> bool:
-        return self.abroad or where == self.team() or (where == self.state and self.in_state()) or where == self.club \
+        return bool(abroad.deal(self)) or where == self.team() or (where == self.state and self.in_state()) or where == self.club \
             or where in self.picked.get("sides", ())
 
     def _next_side(self) -> tuple[str, list]:
-        if self.abroad:
-            d = abroad.deal(self)
+        d = abroad.deal(self)
+        if d or self.abroad:
             return (d["team"], [*abroad.squad(d), ME]) if d else ("", [])
         if self.team():
             return self.team(), list(self.ipl.squads[self.team()])
@@ -392,8 +419,10 @@ class PlayerCareer:
         """Is there anything to do or see at this step?"""
         wc = (self.year + 1) % 2 == 0
         if k in abroad.WINDOWS:
-            return self.abroad and self._select(k)
+            return k in abroad.windows(self) and self._select(k)
         if self.abroad and k in ("district", "trials", "u19", "u19wc", *FOR_INDIA):
+            return False
+        if k in ("auction", "ipl") and self.nation in home_league.NO_IPL:
             return False
         if k == "district":
             return not self.team() and not self.flags.get("no_district")
@@ -406,7 +435,7 @@ class PlayerCareer:
         if k == "worldcup":
             return wc and self._select("worldcup")
         if k in ("oneday", "ranji"):
-            return self.in_state()
+            return self.in_state() and not self.foreign
         if k in ("odis", "tests"):
             return self._select(k)
         if k == "odiwc":
@@ -487,9 +516,9 @@ class PlayerCareer:
     def _trials(self) -> dict:
         """October: the state picks its squad and its Under-19 side."""
         w, was = self.world, self.in_state()
-        rows = self.rows(list(dict.fromkeys([*w.squads[self.state], ME])))
+        rows = self.rows(list(dict.fromkeys([*self.locals(self.state), ME])))
         mine = next(r for r in rows if r["id"] == ME)
-        ok = self.good_enough(rows, mine, was)
+        ok = self.good_enough(rows, mine, was, HOME_ENTRY if self.foreign else None)
         if ok and not was:
             w.squads[self.state][ME] = 0
             if len(w.squads[self.state]) > 22:
@@ -519,13 +548,13 @@ class PlayerCareer:
 
     def shortlisted(self) -> bool:
         """Is his name read out: he is in the IPL already, did well at the Trophy (the state career's own rule), or is
-        thought to be better than SHORTLIST of the Indians of his kind who are in the IPL."""
+        thought to be better than SHORTLIST of the Indians (for a foreigner: the overseas men) of his kind in the IPL."""
         if not self.eligible():
             return False
-        if self.team() or ME in self.world._noticed()[:NOTICED]:
+        if self.team() or not self.foreign and ME in self.world._noticed()[:NOTICED]:
             return True
         w, me = self.world, self.rows([ME])[0]
-        ids = [p for t in self.ipl.franchises for p in self.ipl.squads[t] if not w.players[p]["overseas"]]
+        ids = [p for t in self.ipl.franchises for p in self.ipl.squads[t] if w.players[p]["overseas"] == self.foreign]
         vals = sorted(r["value"] for r in self.rows(ids) if r["group"] == me["group"])
         return bool(vals) and me["value"] > vals[int(len(vals) * SHORTLIST)]
 
@@ -536,6 +565,8 @@ class PlayerCareer:
             self.flags.setdefault("ipl_news", [])
             return {"title": f"IPL {c.season_label}", "text": "The squads for this IPL are already full. The next auction is in a year.", "lot": None}
         put = (ME,) if self.shortlisted() else ()
+        if self.foreign:                       # the league's best of the year put their names in too
+            put += tuple(p for p in self.world._noticed()[:HOME_NAMES] if p != ME and self.world.players[p]["nation"] == self.nation)
         price = c.squads[before].get(ME) if before else None
         self.flags["ipl_news"] = self.world.ipl_auction(put, ME)
         now, lot = self.team(), c.watched
@@ -553,9 +584,9 @@ class PlayerCareer:
             out["text"] = f"{now} keep you at {money(paid)}."
         elif self.abroad:
             out["text"] = "The auction goes on without you: you have left Indian cricket."
-        elif not put and self.eligible():
+        elif ME not in put and self.eligible():
             out["text"] = "You put your name in, but no team asked for it to be read out. They want to see more of you first."
-        elif not put:
+        elif ME not in put:
             out["text"] = f"You can put your name in from the age of {IPL_AGE}, or once you have played for {self.state}."
         elif before:
             out["text"] = f"{before} let you go, and nobody bid for you."
@@ -568,11 +599,11 @@ class PlayerCareer:
 
     # ---------------------------------------------------------------- India
     def indians(self, fmt: str = FMT) -> list[dict]:
-        """The Indians the national selectors look at, the best first: of everybody in the IPL, or capped, the best of
+        """The men the national selectors (India's, or his country's) look at, the best first: of everybody in the IPL, or capped, the best of
         each kind (never only the best forty: they could all be batters)."""
         w = self.world
-        ids = {p for t in self.ipl.franchises for p in self.ipl.squads[t]} | {p for p, r in w.players.items() if r["cap_year"] is not None}
-        ids = [p for p in ids if w.players[p]["retired"] is None and w.players[p]["nation"] == "India" and not w.players[p]["overseas"]
+        ids = {p for t in self.ipl.franchises for p in self.ipl.squads[t]} | {p for s in w.franchises if self.foreign for p in w.squads[s]} | {p for p, r in w.players.items() if r["cap_year"] is not None}
+        ids = [p for p in ids if w.players[p]["retired"] is None and w.players[p]["nation"] == self.nation and w.players[p]["overseas"] == self.foreign
                and w.age(p) <= INDIA_AGE and not (p == ME and self.abroad)]
         rows = [r for r in self.rows(sorted(set(ids) | ({ME} if self.team() or self.in_state() else set())), fmt)]
         most, out = {"wk": 6, "bat": 14, "ar": 10, "bowl": 16}, []
@@ -598,10 +629,10 @@ class PlayerCareer:
         if k in abroad.WINDOWS:
             return abroad.sign(self, k)
         if k == "u19wc":
-            men = self.rows([*pathway.players(self._u19_men("India"), self.year), ME])
+            men = self.rows([*pathway.players(self._u19_men(self.nation), self.year), ME])
             ok = self.good_enough(men, next(r for r in men if r["id"] == ME))
             if ok:
-                self.mark("u19wc", "Picked for India Under-19 at the World Cup.")
+                self.mark("u19wc", f"Picked for {self.nation} Under-19 at the World Cup.")
             return ok
         fmt = FORMAT.get(k, FMT)
         key = "india" if fmt == FMT else f"india_{fmt}"
@@ -609,7 +640,7 @@ class PlayerCareer:
         if ids is None:
             ids = self.picked[key] = [r["id"] for r in self.india(fmt)]
             if ME in ids:
-                self.mark("india", "Picked for India.")
+                self.mark("india", f"Picked for {self.nation}.")
         return ME in ids
 
     # ---------------------------------------------------------------- the sides
@@ -621,11 +652,11 @@ class PlayerCareer:
         if side not in self._u19_cache:
             rng = self._rng("u19", *key)
             if side in pathway.U19_NATIONS:
-                pool = self._names(self.state) if side == "India" else pathway.nation_names(side)
+                pool = self._names(self.state) if side == self.nation else pathway.nation_names(side)
                 std = (pathway.U19_NATION[0] + pathway.U19_NATIONS[side], pathway.U19_NATION[1])
                 nation = side
             else:
-                pool, nation = self._names(side), "India"
+                pool, nation = self._names(side), self.nation
                 std = (pathway.U19_STATE[0] - (4 if side in self.world.plate else 0), pathway.U19_STATE[1])
             self._u19_cache[side] = pathway.side(rng, pool, std, self.year, f"u{self.year}-{side}-", nation=nation)
         return self._u19_cache[side]
@@ -651,7 +682,7 @@ class PlayerCareer:
     def _open(self, k: str) -> None:
         """A competition begins."""
         rng = self._rng("draw", self.year, k)
-        ev = {"comp": k, "played": 0, "seen": [], "team": None, "label": f"{COMP_LABEL.get(k, k)} {self.world.season_label}",
+        ev = {"comp": k, "played": 0, "seen": [], "team": None, "label": f"{self.labels.get(k, k)} {self.world.season_label}",
               "seed": zlib.crc32(f"{self.seed}|{k}|{self.year}".encode()), "mine": [], "next": None, "table": None}
         if k == "district":
             ev.update(team=self.club, total=29)
@@ -660,11 +691,11 @@ class PlayerCareer:
             rng.shuffle(others)
             teams = [self.state, *others[:U19_TEAMS - 1]]
             rng.shuffle(teams)
-            ev.update(team=f"{self.state} Under-19", teams=teams, total=33)
+            ev.update(team=f"{self.state} Under-19", teams=teams, total=len(teams) * (len(teams) - 2) // 4 + 3 if len(teams) % 2 == 0 else (len(teams) - 1) ** 2 // 4 + 3)
         elif k == "u19wc":
-            teams = ["India", *rng.sample([n for n in pathway.U19_NATIONS if n != "India"], 7)]
+            teams = [self.nation, *rng.sample([n for n in pathway.U19_NATIONS if n != self.nation], 7)]
             rng.shuffle(teams)
-            ev.update(team="India Under-19", teams=teams, total=15, label=f"Under-19 World Cup {self.year + 1}")
+            ev.update(team=f"{self.nation} Under-19", teams=teams, total=15, label=f"Under-19 World Cup {self.year + 1}")
         elif k == "state":
             ev.update(team=self.state if self.in_state() else None, total=self.world.match_total())
         elif k == "oneday":
@@ -676,15 +707,15 @@ class PlayerCareer:
         elif k in abroad.WINDOWS:
             ev.update(abroad.event(self, self.picked[k]))
         elif k in SERIES:
-            sides = pathway.TEST_SIDES if k == "tests" else pathway.T20_SIDES
+            sides = pathway.opponents(self.nation, FORMAT.get(k, FMT))
             opp = sides[(self.year + 3 * (k == "odis") + self._rng("tour").randrange(len(sides))) % len(sides)]
-            teams = ["India", opp] if k != "tests" or self.year % 2 else [opp, "India"]          # Tests: home and away in turn
-            ev.update(team="India", teams=teams, total=SERIES[k],
+            teams = [self.nation, opp] if k != "tests" or self.year % 2 else [opp, self.nation]          # Tests: home and away in turn
+            ev.update(team=self.nation, teams=teams, total=SERIES[k],
                       label=f"{teams[0]} v {teams[1]}, {({'odis': 'ODIs, ', 'tests': 'Tests, '}).get(k, '')}{self.year + 1}")
         elif k in ("worldcup", "odiwc"):
-            teams = ["India", *pathway.T20_SIDES]
+            teams = [self.nation, *pathway.opponents(self.nation, FMT)]
             rng.shuffle(teams)
-            ev.update(team="India", teams=teams, total=15, label=f"{COMP_LABEL[k]} {self.year + 1}")
+            ev.update(team=self.nation, teams=teams, total=15, label=f"{COMP_LABEL[k]} {self.year + 1}")
         self.event = ev
 
     def _one_day_teams(self, k: str = "oneday", n: int = ONE_DAY[0] * ONE_DAY[1]) -> list[str]:
@@ -703,9 +734,9 @@ class PlayerCareer:
 
     def _nation(self, n: str, fmt: str = FMT) -> dict:
         if fmt != FMT:
-            return {"name": n, "squad": [self._format_man(pid, fmt) for pid in self.picked[f"india_{fmt}"]] if n == "India" else
+            return {"name": n, "squad": [self._format_man(pid, fmt) for pid in self.picked[f"india_{fmt}"]] if n == self.nation else
                     [rated_player(fmt, pid) for pid in (pathway.odi_squads() if fmt == "odi" else pathway.test_squads())[n]]}
-        if n == "India":
+        if n == self.nation:
             return {"name": n, "squad": [self._me() if pid == ME else self.world.match_player(pid) for pid in self.picked["india"]]}
         return {"name": n, "squad": [rated_player(FMT, pid) for pid in pathway.t20_squads()[n]]}
 
@@ -714,7 +745,7 @@ class PlayerCareer:
         ev, w, self._live = self.event, self.world, []
         k, fmt = ev["comp"], FORMAT.get(ev["comp"], FMT)
         common = {"fmt": fmt, "seed": ev["seed"]}
-        dom = {**common, "comp": COMP, "year": w.cond_year(), "win_points": 4}
+        dom = {**common, "comp": w.league, "year": w.cond_year(), "win_points": 4}
         intl = {**common, "comp": {FMT: "t20i_full", "odi": "odi", "test": "test"}[fmt], "year": w.cond_year()}
         if k == "oneday":
             specs = [{"name": s, "squad": [self._format_man(pid, fmt) for pid in w.squads[s]]} for s in ev["teams"]]
@@ -734,7 +765,7 @@ class PlayerCareer:
                 specs.append(self._made_side(club, men, mine))
             return play_tournament, {**dom, "teams": specs, "knockout": "final"}
         if k in ("u19", "u19wc"):
-            home = self.state if k == "u19" else "India"
+            home = self.state if k == "u19" else self.nation
             specs = [self._made_side(f"{t} Under-19", self._u19_men(t), t == home) for t in ev["teams"]]
             return play_tournament, {**(dom if k == "u19" else intl), "teams": specs, "groups": U19_GROUPS, "knockout": "semis"}
         if k in ("state", "ipl"):
@@ -870,7 +901,7 @@ class PlayerCareer:
         ways = (1 if won else -1.2) if lead else self._followed(told, m)      # a captain is judged on results
         row["trust"] = round(growth.clamp(ways * 1.5 + (0.5 if won else 0) + (1 if row["mark"] > 8 else -0.5 if row["mark"] < -8 else 0), -4, 5), 1)
         self.trust = round(growth.clamp(self.trust + row["trust"] - (self.trust - 50) * 0.02, 0, 100), 1)
-        self.work += 0.045 * growth.clamp(1 + (STANDARD[k] - growth.overall(self.me)) / 30, 0.4, 1.6)
+        self.work += 0.045 * growth.clamp(1 + (self.standard(k) - growth.overall(self.me)) / 30, 0.4, 1.6)
         life.after_match(self, row)
         self._refresh()                        # the selectors saw it too
         self.log.append(row)
@@ -886,7 +917,7 @@ class PlayerCareer:
         fmt = FORMAT.get(self.event["comp"]) if self.event else None
         for p in self._live:
             p.seen_as = self.in_format(ME, fmt, True) if fmt else self.for_match()
-            p.overseas = p.seen_as.overseas = bool(self.event) and self.event["comp"] == "abroad"
+            p.overseas = p.seen_as.overseas = bool(self.event) and self.event["comp"] in (("abroad", "ipl") if self.foreign else ("abroad",))
 
     def _followed(self, told: list[dict], m: dict) -> int:
         """Did he do what his captain asked, whatever came of it? A count over what he was told."""
@@ -931,10 +962,10 @@ class PlayerCareer:
                 t["w5" if w >= 5 else "w4"] += w >= 4
                 if t["best"] == [0, 0] or (w, -r) > (t["best"][0], -t["best"][1]):
                     t["best"] = [w, r]
-        k, where = row["c"], COMP_LABEL[row["c"]]
+        k, where = row["c"], self.labels[row["c"]]
         vs = f"against {row['opp']}"
-        firsts = {"state": f"State debut for {self.state}, {vs}.", "ipl": f"IPL debut for {row['team']}, {vs}.",
-                  "series": f"India debut, {vs}.", "worldcup": f"World Cup debut, {vs}.",
+        firsts = {"state": f"{'D' if self.foreign else 'State d'}ebut for {self.state}, {vs}.", "ipl": f"IPL debut for {row['team']}, {vs}.",
+                  "series": f"{self.nation} debut, {vs}.", "worldcup": f"World Cup debut, {vs}.",
                   "oneday": f"One-day debut for {self.state}, {vs}.", "odis": f"ODI debut, {vs}.",
                   "abroad": f"A first match abroad, for {row['team']}, {vs}.", "ranji": f"Ranji Trophy debut for {self.state}, {vs}.", "tests": f"Test debut, {vs}.", "odiwc": f"ODI World Cup debut, {vs}."}
         if k in firsts:
@@ -994,7 +1025,7 @@ class PlayerCareer:
         """What a man of his level makes of a match at this level: runs, against an ordinary man of it."""
         fmt = FORMAT.get(k, FMT)
         p = self.world.engine_player(ME) if fmt == FMT else self.in_format(ME, fmt)
-        return ((self.value(p, fmt) - self._level_value(STANDARD[k], fmt)) * (LONG_MARK if fmt == "test" else 1), 2.0)
+        return ((self.value(p, fmt) - self._level_value(self.standard(k), fmt)) * (LONG_MARK if fmt == "test" else 1), 2.0)
 
     def _level_value(self, lvl: float, fmt: str = FMT) -> float:
         d = lvl - growth.overall(self.me)
@@ -1031,14 +1062,14 @@ class PlayerCareer:
                 if pid != ME:
                     growth.grow(r["made"], w.age(pid), 1.0)
         w.advance()
-        left = pathway.district_year(self.clubs, self._rng("clubs", self.year), self._names(self.state), self.year,
+        left = pathway.district_year(self.clubs, self._rng("clubs", self.year), self._names(self.state), self.year, nation=self.nation, keep=
                                      tuple(x for x in (self.flags.get("friend", {}).get("id"),) if x))
         friend = next((m for m in self.clubs[self.club] if m["id"] == self.life["friend"]["id"]), None)
         if friend and growth.overall(friend) >= FRIEND_UP:     # he goes up too, when he is good enough
             left = [friend] + left
             self.clubs[self.club].remove(friend)
             self.clubs[self.club].append(pathway.man(self._rng("friend", self.year), friend["type"], self._names(self.state), set(),
-                                                     28, 17, self.year, f"df-{self.year}"))
+                                                     28, 17, self.year, f"df-{self.year}", self.nation))
         self._joined(left)
         self.picked, self.u19, self.work = {}, False, min(self.work, 0.2)
         life.new_year(self)
@@ -1053,7 +1084,7 @@ class PlayerCareer:
             self._st_key, self._st = (self.year, self.step, self.state), []
             me = self.rows([ME])[0]
             for s in self.world.franchises:
-                rows = self.rows([p for p in self.world.squads[s] if p != ME])
+                rows = self.rows([p for p in self.locals(s) if p != ME])
                 top = [r["value"] for r in rows][:13]
                 self._st.append((s, sum(top) / max(1, len(top)), self.good_enough([*rows, me], me, entry=MOVE_ENTRY)))
         return self._st
@@ -1080,7 +1111,7 @@ class PlayerCareer:
             if "state" in self.life["leads"]:
                 self.life["leads"].remove("state")
             self.mark("state_squad", f"Picked in the {to} squad for the first time.")
-        self.clubs = pathway.district(self._rng("district", to, self.year), self._names(to), self.year)
+        self.clubs = pathway.district(self._rng("district", to, self.year), self._names(to), self.year, self.nation)
         for i, m in enumerate(m for men in self.clubs.values() for m in men):
             m["id"] = f"dm{self.year}-{i:03d}"
         self.club = self._rng("club", to, self.year).choice(list(self.clubs))
@@ -1122,7 +1153,7 @@ class PlayerCareer:
             raise ValueError("His career is not over yet.")
         n = 1 + sum(p.startswith("was-me-") for p in self.world.players)
         text = json.dumps(self.world.to_json()).replace(f'"{ME}"', f'"was-me-{n}"')
-        w = StateCareer.from_json(json.loads(text))
+        w = type(self.world).from_json(json.loads(text))
         w.advance()
         return w
 
@@ -1138,7 +1169,7 @@ class PlayerCareer:
             if mine:
                 for k in ("runs", "wkts"):
                     if mine[k]:
-                        ranks[f"{COMP_LABEL['state'] if name != 'IPL' else 'IPL'} {'runs' if k == 'runs' else 'wickets'}"] = \
+                        ranks[f"{self.labels['state'] if name != 'IPL' else 'IPL'} {'runs' if k == 'runs' else 'wickets'}"] = \
                             [1 + sum(x[k] > mine[k] for _, x in rows), mine[k]]
         g = lambda k, f: t.get(k, {}).get(f, 0)
         cups = sum(bool(h.get("won")) for h in self.history)
@@ -1181,12 +1212,19 @@ class PlayerCareer:
                 "todo": t, "card": self.card() if not self.over else None, "trust": round(self.trust), "form": self.log[-FORM_N:],
                 "form_runs": round(self.form_runs(), 1), "news": self.news[-40:][::-1], "totals": real, "seasons":
                 {k: v for k, v in self.totals.items() if "|" in k}, "log": self.log[-60:][::-1], "history": self.history[::-1],
-                "life": self._life(), "comps": COMP_LABEL, "pace": self.pace, "over": self.over, "abroad": self.abroad,
-                "steps": [k for k in STEPS if (k not in abroad.WINDOWS if not self.abroad else k in abroad.WINDOWS or k in (*TRAIN, "end"))],
+                "life": self._life(), "comps": self.labels, "nation": self.nation, "pace": self.pace, "over": self.over, "abroad": self.abroad,
+                "steps": self.steps(),
                 "training": {"focus": [{"id": k, "label": v} for k, v in growth.FOCUS_LABEL.items()
                                        if kinds.get("bowls") or k not in ("bowling", "death", "new_ball")],
                              "effort": [{"id": "easy", "label": "Take it easy"}, {"id": "normal", "label": "Normal"}, {"id": "hard", "label": "Work hard"}]},
                 "look": {"rec": self.rec.get("look"), "face": me["face"]}}
+
+    def steps(self) -> list[str]:
+        """The parts of a year that can come up for him."""
+        ways = abroad.windows(self)
+        never = ("oneday", "ranji") if self.foreign else ()
+        never += ("auction", "ipl") if self.nation in home_league.NO_IPL else ()
+        return [k for k in STEPS if (k in ways if k in abroad.WINDOWS else k in (*TRAIN, "end") if self.abroad else k not in never)]
 
     # ---------------------------------------------------------------- storage
     def to_json(self) -> dict:

@@ -24,6 +24,9 @@ MORE = ("middle", "fast")                       # a squad of 15
 DISTRICT, U19_STATE, U19_NATION = (27, 6.5), (37, 6.0), (50, 5.5)      # level: mean and spread
 U19_NATIONS = {"India": 2, "Australia": 1, "England": 0, "Pakistan": 0, "South Africa": -1, "Bangladesh": -2,
                "New Zealand": -3, "Sri Lanka": -3, "West Indies": -3, "Afghanistan": -3}
+SIDES = {"t20": ("India", "Australia", "England", "South Africa", "Pakistan", "New Zealand", "West Indies", "Afghanistan"),
+         "test": ("India", "Australia", "England", "South Africa", "Pakistan", "New Zealand", "West Indies", "Sri Lanka", "Bangladesh")}
+SIDES["odi"] = SIDES["t20"]
 T20_SIDES = ("Australia", "England", "South Africa", "Pakistan", "New Zealand", "West Indies", "Afghanistan")
 
 
@@ -50,7 +53,7 @@ def odi_squads() -> dict:
     rows, rec = load_years("odi"), ratings("odi")["players"]
     last = max(int(y) for side in ("bat", "bowl") for r in rows[side].values() for y in r)
     base, out = baseline("odi", "odi", last), {}
-    for n in T20_SIDES:
+    for n in SIDES["odi"]:
         ids = [p for p, r in rec.items() if r.get("team") == n
                and any(int(y) > last - ODI_YEARS for side in ("bat", "bowl") for y in rows[side].get(p) or {})]
         ids = ids if len(ids) >= 15 else t20_squads()[n]         # Afghanistan: no ball-by-ball ODIs in the data
@@ -69,7 +72,7 @@ TEST_SIDES = ("Australia", "England", "South Africa", "Pakistan", "New Zealand",
 def test_squads() -> dict:
     """nation -> its Test squad of today (the "Test 2025" sides of data/teams_default.json). They do not age either."""
     rows = {t["name"]: t for t in json.loads((DATA / "teams_default.json").read_text(encoding="utf-8"))}
-    return {n: [p["id"] for p in rows[f"{n} Test 2025"]["players"]] for n in TEST_SIDES}
+    return {n: [p["id"] for p in rows[f"{n} Test 2025"]["players"]] for n in SIDES["test"]}
 
 
 test_squads.__test__ = False
@@ -119,17 +122,23 @@ def players(recs: list[dict], year: int) -> list[Player]:
 LEAVE_AT, TOO_GOOD = 33, 46                     # a district man stops at this age, or leaves for the state side
 
 
-def district(rng: random.Random, pool, year: int) -> dict:
+def opponents(nation: str, fmt: str) -> list[str]:
+    """The national sides this nation plays: seven for a T20 or one-day World Cup, eight in Tests."""
+    return [n for n in SIDES[fmt] if n != nation][:8 if fmt == "test" else 7]
+
+
+def district(rng: random.Random, pool, year: int, nation: str = "India") -> dict:
     """The clubs as a career finds them: club -> its men."""
     out, taken = {}, set()
     for c, club in enumerate(CLUBS):
         out[f"{club} District"] = [
-            man(rng, k, pool, taken, min(rng.gauss(*DISTRICT), TOO_GOOD - 2), rng.randint(17, 30), year, f"d{c}-{year}-{i:02d}")
+            man(rng, k, pool, taken, min(rng.gauss(*DISTRICT), TOO_GOOD - 2), rng.randint(17, 30), year, f"d{c}-{year}-{i:02d}",
+                nation)
             for i, k in enumerate(SIDE)]
     return out
 
 
-def district_year(clubs: dict, rng: random.Random, pool, year: int, keep: tuple = ()) -> list[dict]:
+def district_year(clubs: dict, rng: random.Random, pool, year: int, keep: tuple = (), nation: str = "India") -> list[dict]:
     """A year passes in the district: the men grow, the old and the best leave, boys of 16 and 17 come in. keep:
     ids that stay whatever happens. Returns the men who left for better cricket."""
     gone, taken = [], {m["name"] for ms in clubs.values() for m in ms}
@@ -143,6 +152,6 @@ def district_year(clubs: dict, rng: random.Random, pool, year: int, keep: tuple 
             if lvl >= TOO_GOOD:
                 gone.append(m)
             start = rng.gauss(growth.START - 1, 4)
-            men[i] = man(rng, m["type"], pool, taken, start, rng.randint(16, 17), year, f"d{c}-{year}-{i:02d}",
+            men[i] = man(rng, m["type"], pool, taken, start, rng.randint(16, 17), year, f"d{c}-{year}-{i:02d}", nation,
                          ceiling=max(start + 1, rng.gauss(36, 8)))
     return gone
