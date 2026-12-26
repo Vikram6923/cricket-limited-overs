@@ -1099,7 +1099,8 @@ class PlayerCareer:
         told, played = card.setdefault("told", list(getattr(man, "told", ()))), ME in xi
         if man is not None:
             man.told.clear()
-        won = card["result"].get("winner") == ev["team"]
+        winner = card["result"].get("winner")
+        won = winner == ev["team"]
         opp = next(t for t in card["teams"] if t != ev["team"])
         row = {"s": self.world.season_label, "c": k, "no": card["match_no"], "stage": card["stage"], "team": ev["team"], "opp": opp,
                "won": won, "text": card["result"]["text"], "in": played}
@@ -1120,7 +1121,7 @@ class PlayerCareer:
         self.form.append(row["mark"])
         del self.form[:-FORM_N]
         lead = self.leads_now()
-        ways = (1 if won else -1.2) if lead else self._followed(told, m)      # a captain is judged on results
+        ways = (1 if won else -1.2 if winner else 0) if lead else self._followed(told, m)      # a captain is judged on results; a draw is neither
         row["trust"] = round(growth.clamp(ways * 1.5 + (0.5 if won else 0) + (1 if row["mark"] > 8 else -0.5 if row["mark"] < -8 else 0), -4, 5), 1)
         self.trust = round(growth.clamp(self.trust + row["trust"] - (self.trust - 50) * 0.02, 0, 100), 1)
         self.work += 0.045 * growth.clamp(1 + (self.standard(k) - growth.overall(self.me)) / 30, 0.4, 1.6) * self.share(k)
