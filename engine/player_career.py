@@ -758,12 +758,14 @@ class PlayerCareer:
     # ---------------------------------------------------------------- India
     def indians(self, fmt: str = FMT) -> list[dict]:
         """The men the national selectors (India's, or his country's) look at, the best first: of everybody in the IPL, or capped, the best of
-        each kind (never only the best forty: they could all be batters)."""
+        each kind (never only the best forty: they could all be batters). He is looked at from the IPL, from his state's T20
+        side, and in a format he plays for his state."""
         w = self.world
+        known = self.team() or self.in_state() or self.place(fmt) == "state"
         ids = {p for t in self.ipl.franchises for p in self.ipl.squads[t]} | {p for s in w.franchises if self.foreign for p in w.squads[s]} | {p for p, r in w.players.items() if r["cap_year"] is not None}
         ids = [p for p in ids if w.players[p]["retired"] is None and w.players[p]["nation"] == self.nation and w.players[p]["overseas"] == self.foreign
                and w.age(p) <= INDIA_AGE and not (p == ME and self.abroad)]
-        rows = [r for r in self.rows(sorted(set(ids) | ({ME} if self.team() or self.in_state() else set())), fmt)]
+        rows = [r for r in self.rows(sorted(set(ids) | ({ME} if known else set())), fmt)]
         most, out = {"wk": 6, "bat": 14, "ar": 10, "bowl": 16}, []
         for r in rows:
             if most[r["group"]] or r["id"] == ME:

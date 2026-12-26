@@ -149,6 +149,15 @@ def long_game() -> str:
         assert len(ids) == 15 and any(player("test", i).keeper for i in ids), n
     squad = c.india("test")
     assert len({r["id"] for r in squad}) == 15 and sum(r["group"] == "bowl" for r in squad) >= 4
+    flags, team, mine = dict(c.flags), c.team, c.world.squads[c.state].pop(PC.ME, None)      # only the four-day side has him
+    c.team, c.flags["place"] = (lambda: None), {"odi": None, "test": "state"}
+    looked = {f: PC.ME in {r["id"] for r in c.indians(f)} for f in PC.FORMATS}
+    c.flags["place"] = {"odi": "u23", "test": None}
+    none = [f for f in PC.FORMATS if PC.ME in {r["id"] for r in c.indians(f)}]
+    c.flags, c.team = flags, team
+    if mine is not None:
+        c.world.squads[c.state][PC.ME] = mine
+    assert looked == {"t20": False, "odi": False, "test": True} and not none, (looked, none)
     c.totals["ipl"] = {"m": 80}                     # selectors count experience: he has some
     c.step = PC.STEPS.index("ranji")                # straight to it: the rest of the year is tested elsewhere
     c.event = None

@@ -174,8 +174,8 @@ on a phone too. Modes:
   Below the state side he plays all three formats too: his local league in T20, a one-day cup and a two-day league (first
   innings of 80 overs at most; a draw goes to the side that led), then the state's Under-19 side (T20, one-day, four-day)
   and its Under-23 side (one-day, four-day). At the trials the state picks each format by itself, at the same bar, and his
-  results in a format count for it: a man can be in the Ranji side and not in the T20 one. India still looks at those
-  in the T20 squads. The career page adds his figures up as T20, List A, first-class, and local and youth cricket.
+  results in a format count for it: a man can be in the Ranji side and not in the T20 one. India looks at him
+  in a format he plays for his state: a Ranji man can win a Test cap without a T20 side. The career page adds his figures up as T20, List A, first-class, and local and youth cricket.
   A state man also plays the one-day trophy (16 states, his own among them), and India plays an ODI series each winter
   and an ODI World Cup every fourth year, with a squad picked for one-day cricket. Most state players have no one-day
   record in the data; theirs is estimated from T20 (`engine/stand_in.py`).
