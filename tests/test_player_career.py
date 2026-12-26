@@ -51,7 +51,7 @@ def resume() -> str:
         over = b.play(cards)
         n += 1
     assert a.log == b.log and len(a.log) >= 7, (len(a.log), len(b.log))
-    assert a.totals == b.totals and a.key() == b.key() == "trials"
+    assert a.totals == b.totals and a.key() == b.key() == "district_od"
     t = a.totals["district"]
     assert t["m"] == len(a.log) and t["won"] == sum(r["won"] for r in a.log), t
     days = [r["no"] for r in a.log]
@@ -174,6 +174,61 @@ def long_game() -> str:
     return f"long game: {m['ranji']} Ranji matches, {m['tests']} Tests, {c.totals['ranji']['runs']} runs"
 
 
+def every_format(_=None) -> str:
+    """A boy of 16 plays all three formats: local, then Under-19 and Under-23 where he is picked; the state picks each
+    format by itself; his figures add up; the rest of the year is news; a career saved before all this goes on."""
+    c = make("opener", 4, start=34, ceiling=60)
+    seen, trials = {}, []
+    while c.age < 18:
+        t = c.todo()
+        if t["kind"] == "comp":
+            k, cards, over = t["comp"], {}, False
+            if k == "district_long" and c.age == 16:       # match by match, loaded again each time
+                while not over:
+                    over = (c := again(c)).play(cards)
+            else:
+                c.play(cards, matches=None)
+            h = c.history[-1]
+            assert len(cards) == t["total"], (k, len(cards), t["total"])
+            if h["team"]:
+                seen.setdefault(k, []).append((h["m"], h["of"], cards))
+            else:
+                assert any(h["label"] in n["text"] for n in c.news[-3:]), "one line of news"
+            continue
+        if t["kind"] == "info":
+            assert t["step"] != "auction" or c.eligible() or c.team(), "nothing for him there yet"
+            if t["step"] == "trials":
+                trials.append(t["report"]["places"])
+        json.dumps(c.view())
+        c.answer({"choice": 0})
+    assert {"district", "district_od", "district_long", "u19_od", "u19_long"} <= set(seen), set(seen)
+    long = [x for _, _, cards in seen["district_long"] for x in cards.values()]
+    assert all(x["scheduled_days"] == 2 and all(len(i["overs"]) <= PC.FIRST_OVERS for i in x["innings"][:2]) for x in long)
+    assert sum(bool(x["result"].get("winner")) for x in long) >= 0.6 * len(long), "a two-day match is won on first innings, unless it rains"
+    assert all(m == of >= 4 for m, of, _ in seen["district_od"]) and trials and all(len(p) == 3 for p in trials)
+    b = {x["name"]: x for x in c.books()}
+    assert set(b) == {"Local and youth"} and b["Local and youth"]["m"] == sum(v["m"] for k, v in c.totals.items() if "|" not in k)
+    # his results in a format move him in its queue, and only there
+    log, c.log = c.log, [{**r, "mark": 12.0 if PC.FORMAT.get(r["c"]) == "test" else -4.0} for r in c.log]
+    up = c.level_in("test"), c.level_in("odi")
+    c.log = [{**r, "mark": 0.0} for r in log]
+    flat = c.level_in("test"), c.level_in("odi")
+    c.log = log
+    assert flat[0] + 2 < up[0] <= flat[0] + PC.RECORD_MAX + .1 and up[1] < flat[1], (up, flat)
+    # a man may be wanted for four days and not for T20, and the state's sides are picked so
+    c.flags["place"] = {"odi": None, "test": "state"}
+    assert not c.in_state() and c.any_state() and PC.ME in c.squad_of(c.state, "test") and PC.ME not in c.squad_of(c.state, "odi")
+    assert c.applies("ranji") and not c.applies("oneday") and not c.applies("district_long")
+    # saved as version 1, at the auction
+    old = json.loads(json.dumps(make().to_json()))
+    old.update(version=1, step=PC.STEPS_1.index("auction"))
+    d = PC.PlayerCareer.from_json(old)
+    assert d.key() == "auction" and not d.applies("district_long") and d.version == PC.VERSION
+    d.flags["formats_from"] -= 1
+    assert d.applies("district_long")
+    return "every format: " + ", ".join(f"{k} {sum(x[0] for x in v)}" for k, v in seen.items())
+
+
 def web() -> str:
     import web_ui
     web_ui.LOCAL.root = Path(tempfile.mkdtemp())
@@ -225,7 +280,7 @@ def web() -> str:
         if how == "play":
             assert len(d["log"]) == 1 and d["todo"]["step"] == "district"
     assert asked["play"] and not asked["sim"] and not asked["rest"], asked
-    assert d["todo"]["step"] == "trials" and len(d["log"]) >= 7
+    assert d["todo"]["step"] == "district_od" and len(d["log"]) >= 7
     r = c.get(f"/api/pc/card?id={pid}&comp=district&no={d['log'][0]['no']}").get_json()
     assert "Arjun Test" in json.dumps(r["card"]["xi"])
     assert [x["id"] for x in c.get("/api/pc").get_json()["careers"]] == [pid]
@@ -237,7 +292,7 @@ def web() -> str:
 
 def main() -> None:
     with ProcessPoolExecutor(5) as ex:
-        jobs = [ex.submit(resume), ex.submit(web), ex.submit(one_day), ex.submit(long_game)]
+        jobs = [ex.submit(resume), ex.submit(web), ex.submit(one_day), ex.submit(long_game), ex.submit(every_format)]
         got = [ex.submit(seasons, t) for t in ((74, 1), (74, 2), (30, 3))]
         cost = [ex.submit(prices, k) for k in (0, 2)]
         for j in jobs:

@@ -912,7 +912,7 @@ def totals_rating(fmt: str, totals: dict, y0: int, y1: int, r: dict, bat_group: 
 
 def _style_fields(st: dict) -> dict:
     b = st.get("bowl") or {}
-    return {"dob": st.get("dob"), "bat_hand": st.get("bat_hand"), "bowl_type": b.get("type"),
+    return {**({"full_name": st["name"]} if st.get("name") else {}), "dob": st.get("dob"), "bat_hand": st.get("bat_hand"), "bowl_type": b.get("type"),
             "bowl_kind": b.get("kind"), "bowl_arm": b.get("arm")}
 
 

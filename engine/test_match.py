@@ -190,7 +190,10 @@ class TestInnings(HandBalls, Scorebook):
             if not self.done:
                 if self.legal % 6 == 0:
                     self.striker, self.non_striker = self.non_striker, self.striker
-                if self.number < 4 and m.declare_on:
+                if m.first_overs and self.number <= 2:         # nobody gives away overs he is sure of
+                    if len(self.overs) >= m.first_overs:
+                        self.close_declared(f"the {m.first_overs} overs are up")
+                elif self.number < 4 and m.declare_on:
                     self.declaration()
             m.over_done(self, clock.spend(1))
         self.done = True
@@ -355,8 +358,9 @@ class TestInnings(HandBalls, Scorebook):
         if call:
             self.close_declared()
 
-    def close_declared(self) -> None:
-        self.event(f"{self.bat.captain.name} declares at {self.score_str()}"
+    def close_declared(self, why: str | None = None) -> None:
+        """why: the innings is closed by the competition's rule, not by the captain."""
+        self.event((f"{why[0].upper()}{why[1:]}: {self.bat.name} close at {self.score_str()}" if why else f"{self.bat.captain.name} declares at {self.score_str()}")
                    + (f", {self.margin_text()}" if self.margin_text() else ""), "declaration")
         self.declared, self.ended, self.done = True, "declared", True
 
@@ -401,7 +405,7 @@ class TestMatch:
                  use_weather: bool = True, use_home: bool = True, use_wdl: bool = True,
                  control: dict | None = None, skill: dict | None = None, era: dict | bool = True,
                  use_matchups: bool = True, use_tail: bool = True, day_night: bool = False, timeless: bool = False,
-                 last_hour: bool = True, injuries: bool = True):
+                 last_hour: bool = True, injuries: bool = True, first_overs: int | None = None):
         """toss: "a" | "b" (who wins it); decision: "bat" | "bowl"; days, day_overs: the match's length
         (default 5 x 90); declare: False = nobody declares; follow_on: True / False = always / never enforced when
         it is on offer, None = the captain's (fitted) choice; nightwatchman: False = never used; host: the
@@ -464,6 +468,7 @@ class TestMatch:
         self.use_matchups = use_matchups
         self.use_tail = use_tail and tail_table() is not None      # batting with the tail, as real sides do
         self.tail_wkts = tail_table()["wickets"][0] if self.use_tail else 99
+        self.first_overs = first_overs          # each side's first innings is closed after this many overs (two-day cricket)
         self.declare_on, self.follow_on_spec, self.nightwatchman = declare and not timeless, follow_on, nightwatchman
         # each side's XI from its squad: its own stream, so the balls of the match are drawn as before
         self.teams = [make_team(sp, self.base, random.Random(zlib.crc32(f"test-xi|{self.seed}|{k}".encode())),

@@ -636,7 +636,7 @@ def players(fmt: str) -> list[dict]:
         years = [(c.get("first") or "")[:4] for c in (r.get("career") or {}).values() if c.get("first")]
         lasts = [(c.get("last") or "")[:4] for c in (r.get("career") or {}).values() if c.get("last")]
         rr = dict(r, keeper=pid in keepers)
-        out.append({"id": pid, "name": r["name"], "team": r.get("team") or "", "role": _role(rr),
+        out.append({"id": pid, "name": r["name"], "full": r.get("full_name") or "", "team": r.get("team") or "", "role": _role(rr),
                     "kind": (r.get("bowl_kind") or "").replace("_", " "), "hand": r.get("bat_hand") or "",
                     "bat_balls": b.get("balls", 0), "bat_avg": (b.get("ref") or {}).get("avg"),
                     "bat_sr": (b.get("ref") or {}).get("sr"),

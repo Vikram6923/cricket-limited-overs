@@ -260,7 +260,13 @@ fn player(data: &Data, a: &Value, out: Out) -> Result<(), String> {
             }
             keep(Ok(json!([over, cards.values().last()])));
         } else if op["reload"] == true {
-            c = PlayerCareer::from_json(&c.to_json())?;
+            let mut file = c.to_json();
+            if let Some(step) = op.get("version_1") {
+                // a file from before one-day and longer cricket below the state sides
+                (file["version"], file["step"]) = (1.into(), step.clone());
+                file["flags"].as_object_mut().map(|f| f.shift_remove("place"));
+            }
+            c = PlayerCareer::from_json(&file)?;
         } else if op.get("next").is_some() {
             c = make(&op["next"], Some(c.next_world(data)?), &side(&op["next"]))?;
         }

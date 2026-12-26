@@ -253,9 +253,10 @@ def career_case(r: random.Random, kind: str, seasons: int, late: bool = False) -
 # ------------------------------------------------------------------------------------------------ one player's career
 
 def player_case(r: random.Random, steps: int, level: float | None = None, age: int = 16, nation: str = "India",
-                asks: bool = False, then: bool = False) -> tuple[dict, list]:
+                asks: bool = False, then: bool = False, old: bool = False) -> tuple[dict, list]:
     """A career as one player for this many steps with something to do. level: made as good as this, in the state side;
-    asks: somebody plays his balls now and then; then: to the end, and a second career in the world it leaves."""
+    asks: somebody plays his balls now and then; then: to the end, and a second career in the world it leaves;
+    old: loaded again once from a file of version 1, when the year had fewer parts."""
     from rust_captain import Person
 
     class Him(PC.Man, Person):
@@ -295,9 +296,13 @@ def player_case(r: random.Random, steps: int, level: float | None = None, age: i
                 PC.life.staff(c, op["staff"])
             except ValueError as e:
                 err = str(e)
-        elif x < 0.16:
-            op = {"reload": True, "world": True}
-            c = PC.PlayerCareer.from_json(plain(c.to_json()))
+        elif x < 0.16 or old and n > 2 and c.key() in PC.STEPS_1:
+            op, file = {"reload": True, "world": True}, plain(c.to_json())
+            if old and c.key() in PC.STEPS_1:
+                op["version_1"], old = PC.STEPS_1.index(c.key()), False
+                file.update(version=1, step=op["version_1"])
+                file["flags"].pop("place", None)
+            c = PC.PlayerCareer.from_json(file)
             cards = {int(k): v for k, v in plain(cards).items()}
         elif t["kind"] == "comp":
             # to his next match, some of the way, or to the end
@@ -357,6 +362,7 @@ CASES = {
     "career_test": lambda r: career_case(r, "test", 3),
     "career_test_late": lambda r: career_case(r, "test", 3, True),
     "player_16": lambda r: player_case(r, 60),
+    "player_version_1": lambda r: player_case(r, 40, old=True),
     "player_asked": lambda r: player_case(r, 30, asks=True),
     "player_state": lambda r: player_case(r, 45, 55, 20),
     "player_ipl": lambda r: player_case(r, 60, 74, 22),

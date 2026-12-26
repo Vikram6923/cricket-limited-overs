@@ -27,7 +27,7 @@ function drawBuilderPool() {
   const P = PLAYERS[$('b-fmt').value];
   if (!P) return;
   const q = $('bp-search').value.toLowerCase(), t = $('bp-team').value, role = $('bp-role').value, chosen = new Set(BSEL.map(p => p.id));
-  const rows = P.filter(p => !chosen.has(p.id) && (!q || p.name.toLowerCase().includes(q)) && (!t || p.team === t) && (!role || p.role === role));
+  const rows = P.filter(p => !chosen.has(p.id) && (!q || p.name.toLowerCase().includes(q) || (p.full || '').toLowerCase().includes(q)) && (!t || p.team === t) && (!role || p.role === role));
   const full = BSEL.length >= 15;
   table($('bp-table'), [
     {k: 'add', label: '', nosort: true, html: () => `<button class="pick" data-act="add" ${full ? 'disabled' : ''}>Add</button>`},

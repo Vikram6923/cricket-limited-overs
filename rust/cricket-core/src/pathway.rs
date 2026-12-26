@@ -22,6 +22,7 @@ const SIDE: [&str; 13] = [
 /// level: mean and spread
 const DISTRICT: (f64, f64) = (27.0, 6.5);
 pub const U19_STATE: (f64, f64) = (37.0, 6.0);
+pub const U23_STATE: (f64, f64) = (43.0, 6.0);
 pub const U19_NATION: (f64, f64) = (50.0, 5.5);
 pub const U19_NATIONS: [(&str, f64); 10] = [
     ("India", 2.0),
@@ -199,11 +200,19 @@ pub fn man(rng: &mut PyRandom, pool: &[&str], taken: &mut HashSet<String>, w: Wh
 }
 
 /// `side`: a side of 13 of the Under-19 cricket.
-pub fn side(rng: &mut PyRandom, pool: &[&str], standard: (f64, f64), year: i64, pid: &str, nation: &str) -> Vec<Man> {
+pub fn side(
+    rng: &mut PyRandom,
+    pool: &[&str],
+    standard: (f64, f64),
+    year: i64,
+    pid: &str,
+    ages: (i64, i64),
+    nation: &str,
+) -> Vec<Man> {
     let mut taken = HashSet::new();
     let one = |(i, kind): (usize, &&str)| {
         let level = py::min2(rng.gauss(standard.0, standard.1), standard.0 + 14.0);
-        let age = rng.randint(16, 19).expect("ages");
+        let age = rng.randint(ages.0, ages.1).expect("ages");
         let pid = format!("{pid}{i:02}");
         let who = Who {
             kind,
@@ -220,9 +229,9 @@ pub fn side(rng: &mut PyRandom, pool: &[&str], standard: (f64, f64), year: i64, 
 }
 
 /// `players`
-pub fn players(data: &Data, men: &[&Man], year: i64) -> Vec<Player> {
+pub fn players(data: &Data, men: &[&Man], year: i64, fmt: Fmt) -> Vec<Player> {
     men.iter()
-        .map(|r| growth::engine_player(data, r, Fmt::T20, Some(year - r.born), None, &r.id, None))
+        .map(|r| growth::engine_player(data, r, fmt, Some(year - r.born), None, &r.id, None))
         .collect()
 }
 

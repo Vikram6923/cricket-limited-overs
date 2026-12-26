@@ -112,6 +112,7 @@ class TestRunner(_Runner):
         super().__init__(FMT, comp, year, seed, venues, home_venues, knockout_venues, False, control, skill)
         self.hosted: Counter = Counter()       # home Tests so far, by side (its grounds in rotation)
         self.match_kw = dict(match_kw or {})   # every Test's conditions: days, timeless, day_night (test_match)
+        self.first_innings = self.match_kw.pop("first_innings", False)     # a drawn league match goes to the side that led on first innings
 
     def table(self, cards, names, win_points):
         return test_table(cards, names)
@@ -121,6 +122,18 @@ class TestRunner(_Runner):
 
     def summary(self, card):
         return summary_card(card)
+
+    def settle(self, card: dict) -> dict:
+        """In local and age-group cricket a draw is won on first-innings lead."""
+        if not self.first_innings or card["result"].get("winner") or len(card["innings"]) < 2:
+            return card
+        a, b = card["innings"][:2]             # ahead with the second innings still open is ahead too
+        lead = first_innings_lead(card) or (b["team"] if b["runs"] > a["runs"] else None)
+        if lead:
+            r = card["result"]
+            card["result"] = {**r, "winner": lead, "loser": next(t for t in card["teams"] if t != lead), "by": r["type"], "type": "win",
+                              "text": f"{r['text']} - {lead} win on first-innings lead"}
+        return card
 
     def play_league(self, fixtures: list[tuple]) -> None:
         if self.played is not None:            # match by match (a career as one player)
@@ -182,6 +195,8 @@ class TestRunner(_Runner):
             why = "on first-innings lead" if lead else "as the higher-placed side"
             card["result"] = {**r, "winner": w, "loser": b["name"] if w == a["name"] else a["name"], "by": r["type"],
                               "text": f"{r['text']} - {w} go through {why}"}
+        elif not knockout:
+            self.settle(card)
         card["match_no"], card["stage"], card["knockout"] = no, stage, knockout
         self.cards.append(card)
         if self.on_match:

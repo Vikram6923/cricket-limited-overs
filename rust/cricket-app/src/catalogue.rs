@@ -77,6 +77,7 @@ struct Span {
 #[serde(default)]
 struct Row {
     name: String,
+    full_name: Option<String>,
     team: Option<String>,
     bat_role: Option<String>,
     bowl_role: Option<String>,
@@ -213,7 +214,8 @@ impl<H: Host> App<H> {
             };
             let count = |s: &SideRow| if s.balls.is_null() { json!(0) } else { s.balls.clone() };
             out.push(
-                json!({"id": id, "name": r.name, "team": r.team.as_deref().unwrap_or(""), "role": role,
+                json!({"id": id, "name": r.name, "full": r.full_name.as_deref().unwrap_or(""),
+                "team": r.team.as_deref().unwrap_or(""), "role": role,
                 "kind": r.bowl_kind.as_deref().unwrap_or("").replace('_', " "),
                 "hand": r.bat_hand.as_deref().unwrap_or(""),
                 "bat_balls": count(b), "bat_avg": b.refs["avg"], "bat_sr": b.refs["sr"],

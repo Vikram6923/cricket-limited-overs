@@ -57,6 +57,9 @@ fn players_and_baselines_build() {
     assert!(d.baseline(Fmt::T20, "no-such-league", 2019).is_err());
     assert_eq!(d.resolve(Fmt::T20, "DA Warner").unwrap(), "dcce6f09");
     assert!(d.resolve(Fmt::T20, "Nobody Atall").is_err());
+    // by his full name too
+    let hits = d.search(Fmt::T20, "Virat", 2);
+    assert_eq!((hits[0].1.as_str(), hits[1].1.as_str()), ("V Kohli", "Virat Singh"));
 }
 
 #[test]

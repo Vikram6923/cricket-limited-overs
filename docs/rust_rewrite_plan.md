@@ -1162,3 +1162,52 @@ built-in browser: a career begun from the page, a match of his with the captain'
 again, his 15 (18) counted in the career, and the rest of the year simulated, 12 s in all; and, after the last commit, a career
 from 16 to 34, where the page says what age has taken. The 3D view was seen, but no ball played
 in it to its end: that pane draws no frames while it is hidden. Not tried again: the app on a phone, simulated or real.
+
+### `main` merged a fifth time: birth dates, and three formats in every player's career (2026-12-26)
+
+Three commits of `main` (4a5368c to 3a6fa05), no conflicts:
+
+1. Birth dates put right, and a batting hand, bowling type or birth date for men who had none.
+2. One-day and longer cricket from the first year of a player's career: a local one-day cup and two-day league, Under-19 and
+   Under-23 one-day and four-day cups, and trials that pick each format by itself.
+3. The one-day cup and first-class competition of every other country in the career of a man who is not Indian.
+
+| `engine/`, `server/` | What is new | `rust/` |
+|---|---|---|
+| `data.py` (`search`) | a player is found by his full name too | `cricket-core/src/data.rs` |
+| `server/core.py` (`/api/players`) | the full name, `full`, for the team builder's search | `cricket-app/src/catalogue.rs` |
+| `test_match.py` (`first_overs`) | first innings closed after so many overs, by rule and not by a captain | `cricket-core/src/test_match.rs` |
+| `test_tournament.py` (`first_innings`, `settle`) | a drawn league match goes to the side that led on first innings | `cricket-core/src/test_tournament.rs` |
+| `pathway.py` | Under-23 sides: ages, standard, any format | `cricket-core/src/pathway.rs` |
+| `home_league.py` (`PLAYS_FOR`, `LONGER`, `division`) | which side a franchise's men play longer cricket for, the competitions, England's divisions | `cricket-core/src/home_league.rs` |
+| `life.py` | match fees, injuries and events of the new competitions | `cricket-core/src/life.rs` |
+| `player_career.py` | the longer year, trials by format, the new competitions, books of figures, files of version 1 | `cricket-core/src/player_career.rs` |
+| `data/ratings_*.json`, `data/raw_stats/styles.json` | the details | no code: the files are read as they are |
+
+- **Not needed by Rust:** `fetch_details.py`, `apply_details.py`, `fetch_styles.py`, `build_ratings.py`, `wikiutil.py`, and the new
+  files `birth_dates.json` and `player_details.json`, which only those scripts read. The website's data leaves both out.
+- The engine's version is 0.1.6: men's bowling types changed, so a match kept half played by 0.1.5 is dropped, as it might go on
+  differently. Careers are kept: one saved before goes on where it was, as in Python.
+- `scripts/rust_manage.py` has a new case, `player_version_1`: a career loaded from a file of version 1, from when the year had
+  fewer parts.
+
+**Checklist of section 6:**
+
+1. Every changed runtime function is ported (table above), or named as not needed.
+2. No engine table changed. The ratings have one new field, `full_name`, in `data.rs` and `catalogue.rs`.
+3. Golden matches in Python: ok (63 and 26 Tests).
+4. Golden matches in Rust: ok (63 and 26 Tests).
+5. Traces, ball by ball: 66 of 66 single matches identical.
+6. `rust/SYNCED_WITH` = 3a6fa05cac6359a543a107bd622a09d6ea31a4ab.
+
+**Other checks**, *measured*: `rust_manage.py` 24 of 24 drafts, auctions and careers with a team, and 30 careers as one player: every case
+with two seeds, those abroad with six, so that every country is among them; `rust_app.py` 33 of 33 cases (7,629 calls);
+`rust_captain.py` 112 of 112 runs of all 67 cases (14,837 questions); `rust_players.py` 150,392 of 150,392 players; `rust_tests.py` 66 of
+66 Tests; the Rust tests (new: a year with the three local competitions, and a file of version 1). No difference was found.
+Python suite: 64 of 65. `test_multiplayer.py` failed once with the computer fully loaded and passed when run alone; nothing it tests
+was changed. It asks for the state of the two players one after the other, which can miss the moment when both show a result.
+
+**The site:** 55 MB (178 files), its data 34.3 MB (7.3 MB gzipped), the engine 6.1 MB (1.9 MB gzipped). In the built-in browser: a
+career begun with the build of the merge before went on with this one, through a whole season with the local, Under-19 and two-day
+competitions, and the trials' table on a page as wide as a phone. Not seen there: a county's or state's one-day and first-class
+season, which the comparisons cover. The Android app was not built again: the one there is still from the merge before.

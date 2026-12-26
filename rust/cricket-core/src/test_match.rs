@@ -137,6 +137,9 @@ pub struct TestSpec {
     pub last_hour: bool,
     #[serde(default = "yes")]
     pub injuries: bool,
+    /// each side's first innings is closed after this many overs (two-day cricket)
+    #[serde(default)]
+    pub first_overs: Option<i64>,
 }
 
 // ------------------------------------------------------------------------------------------------ the clock
@@ -374,7 +377,14 @@ impl<'d> TestInnings<'d> {
                 if py::modulo(self.legal, 6) == 0 {
                     self.swap_ends();
                 }
-                if self.number < 4 && m.declare_on && self.declaration(m).await {
+                if let Some(n) = m.first_overs.filter(|_| self.number <= 2) {
+                    // nobody gives away overs he is sure of
+                    if self.overs.len() as i64 >= n {
+                        self.overs_up(m, n);
+                        self.declared = true;
+                        self.end("declared");
+                    }
+                } else if self.number < 4 && m.declare_on && self.declaration(m).await {
                     self.declared = true;
                     self.end("declared");
                 }
@@ -777,6 +787,20 @@ impl<'d> TestInnings<'d> {
         self.event_at(&m.clock, text, "declaration", &[]);
     }
 
+    /// The innings is closed by the competition's rule, not by the captain.
+    fn overs_up(&mut self, m: &TestMatch, n: i64) {
+        let mut text = format!(
+            "The {n} overs are up: {} close at {}",
+            m.teams[self.bat].name,
+            self.score_str()
+        );
+        let margin = self.margin_text();
+        if !margin.is_empty() {
+            text = format!("{text}, {margin}");
+        }
+        self.event_at(&m.clock, text, "declaration", &[]);
+    }
+
     /// `next_batter`: end the innings, or bring in who comes next.
     async fn next_batter(&mut self, m: &mut TestMatch<'d>, out: usize) -> Option<usize> {
         if self.wkts >= 10 || self.next_in >= self.cards.len() {
@@ -872,6 +896,7 @@ pub struct TestMatch<'d> {
     pub(crate) day_night: bool,
     last_hour: bool,
     last_hour_called: bool,
+    first_overs: Option<i64>,
     pub(crate) clock: Clock,
     pub pool: Vec<Player>,
     pub teams: [Team; 2],
@@ -1095,6 +1120,7 @@ impl<'d> TestMatch<'d> {
             day_night: spec.day_night,
             last_hour: spec.last_hour,
             last_hour_called: false,
+            first_overs: spec.first_overs.filter(|n| *n != 0),
             clock: Clock::new(days, day_overs),
             key: format!("{seed}|{}|{}", names[0], names[1]),
             cap: TestCaptaincy::new(data, &desk, names.map(String::as_str)),

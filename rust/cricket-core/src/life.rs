@@ -4,7 +4,7 @@
 use crate::career::Rec;
 use crate::data::Data;
 use crate::growth::{self, Man, overall};
-use crate::player_career::{PlayerCareer, Row, Who};
+use crate::player_career::{PlayerCareer, Row, Who, share};
 use crate::py;
 use crate::pyrand::PyRandom;
 use crate::state_career::ME;
@@ -66,10 +66,13 @@ pub(crate) const CAPTAINS: [&str; 6] = [
 /// lakh a match
 fn fee(comp: &str) -> f64 {
     match comp {
-        "district" => 0.02,
-        "u19" => 0.1,
+        "district" | "district_od" => 0.02,
+        "district_long" => 0.03,
+        "u19" | "u19_od" => 0.1,
+        "u23_od" => 0.2,
+        "u19_long" => 0.3,
         "state" | "u19wc" => 0.5,
-        "oneday" => 0.6,
+        "oneday" | "u23_long" => 0.6,
         "ranji" => 2.4,
         "odis" | "odiwc" => 6.0,
         "tests" => 15.0,
@@ -211,8 +214,7 @@ impl PlayerCareer {
         self.life.event = None;
         self.heal(weeks(step));
         // played without him
-        let away = (["state", "oneday", "ranji"].contains(&step) && !self.in_state())
-            || (step == "ipl" && self.team().is_none());
+        let away = (step == "state" && !self.in_state()) || (step == "ipl" && self.team().is_none());
         if away || self.life.injury.is_some() || self.rec().retired.is_some() || self.life.count >= MOST {
             return;
         }
@@ -279,6 +281,7 @@ impl PlayerCareer {
             _ => 1.0,
         };
         let mut risk = RISK * l.risk * by_kind * if l.pays("physio") { 0.67 } else { 1.0 };
+        risk *= share(comp);
         risk *= 1.3 - fitness / 200.0 + (age - 31).max(0) as f64 * 0.08;
         let mut rng = self.rng(&format!("injury|{}|{comp}|{no}", self.year()));
         if self.life.injury.is_none() && rng.random() < risk {
@@ -342,7 +345,7 @@ impl PlayerCareer {
         l.goals.clear();
         l.said = Value::Null;
         self.leads_check();
-        let placed = self.in_state() || self.team().is_some();
+        let placed = self.any_state() || self.team().is_some();
         self.life.stuck = if placed { 0 } else { self.life.stuck + 1 };
         self.pick_people(data);
     }
@@ -951,7 +954,10 @@ static EVENTS: [Event; 35] = [
         id: "scout",
         title: "Somebody is watching",
         first: 0,
-        when: |k| matches!(k, "district" | "state" | "u19"),
+        when: |k| {
+            matches!(k, "district" | "district_od" | "district_long" | "state")
+                || matches!(k, "u19" | "u19_od" | "u19_long" | "u23_od" | "u23_long")
+        },
         fits: |c, _| c.team().is_none(),
         text: |_, _| {
             "A scout has written down your name and asks whether you would come to a trial on your free day.".into()

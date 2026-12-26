@@ -7,7 +7,7 @@ use crate::career::{Club, FMT, Players, Rec, season_leaders, sort_desc, taken_na
 use crate::data::{Data, Player};
 use crate::state_career::{SQUAD_MIN, StateCareer, label_of};
 use crate::tournament::{int, list, match_count, s, strings};
-use crate::{ipl_link, leagues, pathway, py};
+use crate::{first_class, ipl_link, leagues, pathway, py};
 use indexmap::IndexMap;
 use serde_json::{Map, Value, json};
 use std::collections::HashSet;
@@ -27,6 +27,149 @@ pub const HOME: [(&str, &str); 8] = [
 pub const NO_IPL: &str = "Pakistan";
 /// a league this big plays in two groups, once each, then quarter-finals
 const GROUPS_FROM: usize = 11;
+
+/// The side of a country's one-day and first-class cricket for which the men of a T20 side play, where it is another
+/// (`PLAYS_FOR`): (nation, T20 side, side).
+const PLAYS_FOR: [(&str, &str, &str); 42] = [
+    ("Australia", "Adelaide Strikers", "South Australia"),
+    ("Australia", "Brisbane Heat", "Queensland"),
+    ("Australia", "Hobart Hurricanes", "Tasmania"),
+    ("Australia", "Melbourne Renegades", "Victoria"),
+    ("Australia", "Melbourne Stars", "Victoria"),
+    ("Australia", "Perth Scorchers", "Western Australia"),
+    ("Australia", "Sydney Sixers", "New South Wales"),
+    ("Australia", "Sydney Thunder", "New South Wales"),
+    ("Bangladesh", "Chattogram Royals", "Chattogram Division"),
+    ("Bangladesh", "Dhaka Capitals", "Dhaka Division"),
+    ("Bangladesh", "Noakhali Express", "Khulna Division"),
+    ("Bangladesh", "Rajshahi Warriors", "Rajshahi Division"),
+    ("Bangladesh", "Rangpur Riders", "Rangpur Division"),
+    ("Bangladesh", "Sylhet Titans", "Sylhet Division"),
+    ("Pakistan", "Hyderabad Kingsmen", "Hyderabad"),
+    ("Pakistan", "Islamabad United", "Islamabad"),
+    ("Pakistan", "Karachi Kings", "Karachi Blues"),
+    ("Pakistan", "Lahore Qalandars", "Lahore Whites"),
+    ("Pakistan", "Multan Sultans", "Multan"),
+    ("Pakistan", "Peshawar Zalmi", "Peshawar"),
+    ("Pakistan", "Quetta Gladiators", "Quetta"),
+    ("Pakistan", "Rawalpindiz", "Rawalpindi"),
+    ("South Africa", "Durban's Super Giants", "Dolphins"),
+    ("South Africa", "Joburg Super Kings", "Lions"),
+    ("South Africa", "MI Cape Town", "Western Province"),
+    ("South Africa", "Paarl Royals", "Boland"),
+    ("South Africa", "Pretoria Capitals", "Titans"),
+    ("South Africa", "Sunrisers Eastern Cape", "Warriors"),
+    ("Sri Lanka", "Colombo Kaps", "Colombo"),
+    ("Sri Lanka", "Dambulla Sixers", "Dambulla"),
+    ("Sri Lanka", "Galle Gallants", "Galle"),
+    ("Sri Lanka", "Jaffna Kings", "Jaffna"),
+    ("Sri Lanka", "Kandy Royals", "Kandy"),
+    ("West Indies", "Antigua and Barbuda Falcons", "Leeward Islands"),
+    ("West Indies", "Barbados Tridents", "Barbados"),
+    ("West Indies", "Barbados Royals", "Barbados"),
+    ("West Indies", "Guyana Amazon Warriors", "Guyana"),
+    ("West Indies", "Jamaica Kingsmen", "Jamaica"),
+    ("West Indies", "Jamaica Tallawahs", "Jamaica"),
+    ("West Indies", "St Kitts and Nevis Patriots", "Leeward Islands"),
+    ("West Indies", "St Lucia Kings", "Windward Islands"),
+    ("West Indies", "Trinbago Knight Riders", "Trinidad and Tobago"),
+];
+
+/// A country's one-day and first-class competitions (`LONGER`).
+pub(crate) struct Longer {
+    nation: &'static str,
+    pub one_day: &'static str,
+    pub first_class: &'static str,
+    /// how the first-class one is decided
+    pub end: &'static str,
+    /// whose scoring the data has
+    pub scoring: &'static str,
+}
+
+const LONGER: [Longer; 8] = [
+    Longer {
+        nation: "Australia",
+        one_day: "One-Day Cup",
+        first_class: "Sheffield Shield",
+        end: "final",
+        scoring: "ssh",
+    },
+    Longer {
+        nation: "Bangladesh",
+        one_day: "One-Day Cup",
+        first_class: "National Cricket League",
+        end: "none",
+        scoring: "test",
+    },
+    Longer {
+        nation: "England",
+        one_day: "One-Day Cup",
+        first_class: "County Championship",
+        end: "none",
+        scoring: "cch",
+    },
+    Longer {
+        nation: "New Zealand",
+        one_day: "Ford Trophy",
+        first_class: "Plunket Shield",
+        end: "none",
+        scoring: "pks",
+    },
+    Longer {
+        nation: "Pakistan",
+        one_day: "One-Day Cup",
+        first_class: "Quaid-e-Azam Trophy",
+        end: "final",
+        scoring: "test",
+    },
+    Longer {
+        nation: "South Africa",
+        one_day: "One-Day Cup",
+        first_class: "4-Day Series",
+        end: "final",
+        scoring: "test",
+    },
+    Longer {
+        nation: "Sri Lanka",
+        one_day: "One-Day Cup",
+        first_class: "Four-Day League",
+        end: "final",
+        scoring: "test",
+    },
+    Longer {
+        nation: "West Indies",
+        one_day: "Super50 Cup",
+        first_class: "West Indies Championship",
+        end: "none",
+        scoring: "test",
+    },
+];
+/// the least a side has for them: made-up men fill it
+pub(crate) const LONG_SQUAD: usize = 14;
+
+/// `LONGER[nation]`; none for India.
+pub(crate) fn longer(nation: &str) -> Option<&'static Longer> {
+    LONGER.iter().find(|x| x.nation == nation)
+}
+
+/// The one-day and first-class side of a T20 side's men.
+pub(crate) fn plays_for<'a>(nation: &str, side: &'a str) -> &'a str {
+    let x = PLAYS_FOR.iter().find(|x| x.0 == nation && x.1 == side);
+    x.map_or(side, |x| x.2)
+}
+
+/// His division of the County Championship and its sides, as in the data's last season.
+pub(crate) fn division(data: &Data, side: &str, all_sides: Vec<String>) -> (String, Vec<String>) {
+    let season = first_class::season(data, "cch", None).unwrap_or_default();
+    for (name, names) in season["divisions"].as_object().into_iter().flatten() {
+        let mut names = strings(Some(names));
+        if names.iter().any(|n| n == side) {
+            names.retain(|n| all_sides.contains(n));
+            return (name.clone(), names);
+        }
+    }
+    (String::new(), all_sides)
+}
 
 pub fn league_of(nation: &str) -> Option<&'static str> {
     HOME.iter().find(|h| h.0 == nation).map(|h| h.1)

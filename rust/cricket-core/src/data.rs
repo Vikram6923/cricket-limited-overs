@@ -323,6 +323,8 @@ pub struct Rec {
     #[serde(default)]
     pub bat_hand: Option<String>,
     #[serde(default)]
+    pub full_name: Option<String>,
+    #[serde(default)]
     pub bowl_type: Option<String>,
     #[serde(default)]
     pub bowl_kind: Option<String>,
@@ -1021,13 +1023,15 @@ impl Data {
         c
     }
 
-    /// (id, name, team) of rated players whose name contains `text`, case ignored, most balls first (`search`).
+    /// (id, name, team) of rated players whose name, or full name where it is known, contains `text`, case ignored, most
+    /// balls first (`search`).
     pub fn search(&self, fmt: Fmt, text: &str, limit: usize) -> Vec<(String, String, String)> {
         let t = text.to_lowercase();
+        let has = |name: &str| name.to_lowercase().contains(&t);
         let players = &self.ratings(fmt).players;
         let mut hits: Vec<(&String, &Rec)> = players
             .iter()
-            .filter(|(_, r)| r.name.to_lowercase().contains(&t))
+            .filter(|(_, r)| has(&r.name) || has(r.full_name.as_deref().unwrap_or("")))
             .collect();
         let balls = |r: &Rec| {
             r.bat.as_ref().and_then(|s| s.balls).unwrap_or(0) + r.bowl.as_ref().and_then(|s| s.balls).unwrap_or(0)

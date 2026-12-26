@@ -69,8 +69,7 @@ fn on(c: &mut PlayerCareer) {
     }
 }
 
-#[test]
-fn a_career_goes_on_from_its_file() {
+fn career() -> PlayerCareer {
     let start = StartPlayer {
         me: create(made("opener")).unwrap(),
         state: "Kerala".into(),
@@ -82,7 +81,12 @@ fn a_career_goes_on_from_its_file() {
         world: None,
         nation: "India".into(),
     };
-    let mut c = PlayerCareer::new(data(), start).unwrap();
+    PlayerCareer::new(data(), start).unwrap()
+}
+
+#[test]
+fn a_career_goes_on_from_its_file() {
+    let mut c = career();
     let mut steps = 0;
     while c.age() == START_AGE && steps < 40 {
         on(&mut c);
@@ -99,5 +103,31 @@ fn a_career_goes_on_from_its_file() {
     }
     assert_eq!(c.age(), START_AGE + 1, "a year went by in {steps} steps");
     let v = c.view(data()).unwrap();
-    assert_eq!(v["totals"]["district"]["m"].as_i64().map(|m| m > 0), Some(true));
+    for comp in ["district", "district_od", "district_long"] {
+        assert!(
+            v["totals"][comp]["m"].as_i64().is_some_and(|m| m > 0),
+            "he played in {comp}"
+        );
+    }
+    let books = v["books"].as_array().unwrap();
+    assert_eq!(books.len(), 1, "no T20, List A or first-class figures yet");
+    assert_eq!(books[0]["name"], "Local and youth");
+}
+
+#[test]
+fn a_file_of_version_1_goes_on_where_it_was() {
+    // the year had 21 parts: the auction was the ninth
+    let mut file = career().to_json();
+    (file["version"], file["step"]) = (1.into(), 8.into());
+    let c = PlayerCareer::from_json(&file).unwrap();
+    let v = c.to_json();
+    assert_eq!(c.key(), "auction");
+    assert_eq!(v["version"], 2);
+    let next_year = v["world"]["year"].as_i64().unwrap() + 1;
+    assert_eq!(
+        v["flags"]["formats_from"], next_year,
+        "the new cricket starts next season"
+    );
+    file["step"] = 40.into();
+    assert!(PlayerCareer::from_json(&file).is_err());
 }

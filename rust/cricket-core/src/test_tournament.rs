@@ -117,6 +117,29 @@ fn first_innings_lead(card: &Value) -> Option<String> {
     }
 }
 
+/// `settle`: in local and age-group cricket a draw is won on first-innings lead.
+fn settle(card: &mut Value) {
+    if truthy(card["result"].get("winner")) {
+        return;
+    }
+    let [a, b, ..] = list(&card["innings"]) else {
+        return;
+    };
+    // ahead with the second innings still open is ahead too
+    let ahead = || (int(&b["runs"]) > int(&a["runs"])).then(|| s(&b["team"]));
+    let Some(lead) = first_innings_lead(card).or_else(ahead) else {
+        return;
+    };
+    let loser = list(&card["teams"]).iter().find(|t| **t != lead.as_str()).cloned();
+    let r = &mut card["result"];
+    let text = format!("{} - {lead} win on first-innings lead", s(&r["text"]));
+    r["winner"] = lead.into();
+    r["loser"] = loser.into();
+    r["by"] = r["type"].clone();
+    r["type"] = "win".into();
+    r["text"] = text.into();
+}
+
 /// What a runner of Tests keeps besides (`TestRunner`).
 pub(crate) struct Tests {
     /// first-class sides: each one's grounds in rotation, and the country they are all in
@@ -127,15 +150,19 @@ pub(crate) struct Tests {
     hosted: IndexMap<String, usize>,
     /// every Test's conditions: days, timeless, day_night
     pub(crate) match_kw: Map<String, Value>,
+    /// a drawn league match goes to the side that led on first innings
+    first_innings: bool,
 }
 
 impl Tests {
-    pub(crate) fn new(data: &Data, match_kw: Map<String, Value>) -> Self {
+    pub(crate) fn new(data: &Data, mut match_kw: Map<String, Value>) -> Self {
+        let first_innings = truthy(match_kw.shift_remove("first_innings").as_ref());
         Tests {
             own_grounds: None,
             grounds: home_grounds(data),
             hosted: IndexMap::new(),
             match_kw,
+            first_innings,
         }
     }
 
@@ -222,6 +249,8 @@ impl Runner<'_> {
             r["loser"] = loser.into();
             r["by"] = r["type"].clone();
             r["text"] = text.into();
+        } else if !knockout && self.tests.as_ref().is_some_and(|t| t.first_innings) {
+            settle(&mut card);
         }
         card["match_no"] = no.into();
         card["stage"] = stage.into();

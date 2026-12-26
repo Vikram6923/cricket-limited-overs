@@ -21,8 +21,44 @@ HOME = {"Australia": "bbl", "Bangladesh": "bpl", "England": "ntb", "New Zealand"
         "South Africa": "sat", "Sri Lanka": "lpl", "West Indies": "cpl"}
 # the level (engine/growth.py) of the middle local man of each league, measured like the states' 50
 STANDARD = {"bbl": 62, "bpl": 55, "ntb": 57, "ssm": 54, "psl": 62, "sat": 64, "lpl": 60, "cpl": 58}
+# The sides of each country's one-day and first-class cricket. Where the T20 sides are not the ones that play it, the men
+# of a franchise play for the side it belongs to (ASSUMED: in life a franchise's men come from all over). England's
+# counties and New Zealand's provinces are the same sides in every format.
+PLAYS_FOR = {
+    "Australia": {"Adelaide Strikers": "South Australia", "Brisbane Heat": "Queensland", "Hobart Hurricanes": "Tasmania", "Melbourne Renegades": "Victoria",
+                  "Melbourne Stars": "Victoria", "Perth Scorchers": "Western Australia", "Sydney Sixers": "New South Wales", "Sydney Thunder": "New South Wales"},
+    "Bangladesh": {"Chattogram Royals": "Chattogram Division", "Dhaka Capitals": "Dhaka Division", "Noakhali Express": "Khulna Division",
+                   "Rajshahi Warriors": "Rajshahi Division", "Rangpur Riders": "Rangpur Division", "Sylhet Titans": "Sylhet Division"},
+    "Pakistan": {"Hyderabad Kingsmen": "Hyderabad", "Islamabad United": "Islamabad", "Karachi Kings": "Karachi Blues", "Lahore Qalandars": "Lahore Whites",
+                 "Multan Sultans": "Multan", "Peshawar Zalmi": "Peshawar", "Quetta Gladiators": "Quetta", "Rawalpindiz": "Rawalpindi"},
+    "South Africa": {"Durban's Super Giants": "Dolphins", "Joburg Super Kings": "Lions", "MI Cape Town": "Western Province", "Paarl Royals": "Boland",
+                     "Pretoria Capitals": "Titans", "Sunrisers Eastern Cape": "Warriors"},
+    "Sri Lanka": {"Colombo Kaps": "Colombo", "Dambulla Sixers": "Dambulla", "Galle Gallants": "Galle", "Jaffna Kings": "Jaffna", "Kandy Royals": "Kandy"},
+    "West Indies": {"Antigua and Barbuda Falcons": "Leeward Islands", "Barbados Tridents": "Barbados", "Barbados Royals": "Barbados",
+                    "Guyana Amazon Warriors": "Guyana", "Jamaica Kingsmen": "Jamaica", "Jamaica Tallawahs": "Jamaica",
+                    "St Kitts and Nevis Patriots": "Leeward Islands", "St Lucia Kings": "Windward Islands", "Trinbago Knight Riders": "Trinidad and Tobago"}}
+# their competitions: the one-day one, the first-class one, how that is decided, and whose scoring the data has
+LONGER = {"Australia": ("One-Day Cup", "Sheffield Shield", "final", "ssh"), "Bangladesh": ("One-Day Cup", "National Cricket League", "none", "test"),
+          "England": ("One-Day Cup", "County Championship", "none", "cch"), "New Zealand": ("Ford Trophy", "Plunket Shield", "none", "pks"),
+          "Pakistan": ("One-Day Cup", "Quaid-e-Azam Trophy", "final", "test"), "South Africa": ("One-Day Cup", "4-Day Series", "final", "test"),
+          "Sri Lanka": ("One-Day Cup", "Four-Day League", "final", "test"), "West Indies": ("Super50 Cup", "West Indies Championship", "none", "test")}
+LONG_SQUAD = 14                  # the least a side has for them: made-up men fill it
 NO_IPL = ("Pakistan",)           # its players are not in the IPL
 GROUPS_FROM = 11                 # a league this big plays in two groups, once each, then quarter-finals
+
+
+def plays_for(nation: str, side: str) -> str:
+    """The one-day and first-class side of a T20 side's men."""
+    return PLAYS_FOR.get(nation, {}).get(side, side)
+
+
+def division(side: str, all_sides: list[str]) -> tuple[str, list[str]]:
+    """His division of the County Championship and its sides, as in the data's last season."""
+    from .first_class import season
+    for name, names in season("cch")["divisions"].items():
+        if side in names:
+            return name, [n for n in names if n in all_sides]
+    return "", all_sides
 
 
 def sides(nation: str) -> list[str]:
