@@ -403,10 +403,10 @@ def resolve(fmt: str, name_or_id: str) -> str:
 
 
 def search(fmt: str, text: str, limit: int = 10) -> list[tuple[str, str, str]]:
-    """(id, name, team) of rated players whose name contains `text` (case-insensitive)."""
+    """(id, name, team) of rated players whose name, or full name where it is known, contains `text` (case-insensitive)."""
     t = text.lower()
     hits = [(pid, r["name"], r.get("team") or "") for pid, r in ratings(fmt)["players"].items()
-            if t in r["name"].lower()]
+            if t in r["name"].lower() or t in (r.get("full_name") or "").lower()]
     hits.sort(key=lambda h: -((ratings(fmt)["players"][h[0]].get("bat") or {}).get("balls", 0)
                               + (ratings(fmt)["players"][h[0]].get("bowl") or {}).get("balls", 0)))
     return hits[:limit]

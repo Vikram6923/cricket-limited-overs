@@ -127,10 +127,13 @@ def candidates(min_matches: int) -> dict[str, str]:
         for p in json.loads(afg.read_text(encoding="utf-8")):
             if p.get("cricsheet_id") and p.get("cricinfo_id"):
                 out[p["cricsheet_id"]] = p["cricinfo_id"]
-    return out
+    from fetch_details import NOT_HIS_NUMBER
+    return {k: v for k, v in out.items() if k not in NOT_HIS_NUMBER}
 
 
 def main(argv: list[str] | None = None) -> int:
+    from apply_details import merge
+    from fetch_details import birth
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--min-matches", type=int, default=10)
     args = ap.parse_args(argv)
@@ -154,7 +157,7 @@ def main(argv: list[str] | None = None) -> int:
         if len({r["item"] for r in rows}) == 1:  # ambiguous mappings are skipped rather than guessed
             if arts:
                 title_of[cs] = requests.utils.unquote(arts[0].rsplit("/wiki/", 1)[1]).replace("_", " ")
-            if dobs:
+            if len(dobs) == 1:                       # several: Wikidata does not know which; the article may
                 dob_of[cs] = dobs[0]
     print(f"  {len(title_of)} have an English Wikipedia article")
 
@@ -166,6 +169,7 @@ def main(argv: list[str] | None = None) -> int:
                "role": None, "list_a": None, "t20": None, "first_class": None, "odi": None, "t20i": None}
         fb = infobox_fields(wikitext_of(arts.get(title_of.get(cs, ""))))
         if fb:
+            rec["dob"] = birth(fb.get("birth_date")) or rec["dob"]
             rec["bat_hand"] = classify_batting(clean(fb.get("batting")))
             rec["bowling_text"] = clean(fb.get("bowling")) or None
             # classify the displayed text: "Right-arm [[Fast bowling|medium]]" is a medium pacer
@@ -177,6 +181,9 @@ def main(argv: list[str] | None = None) -> int:
             rec["odi"] = wiki_career(fb, "ODI")    # needed to subtract ODIs from List A totals
             rec["t20i"] = wiki_career(fb, "T20I")
         out[cs] = rec
+    details = STATS / "player_details.json"           # the men this script does not reach (scripts/fetch_details.py)
+    if details.exists():
+        out = merge(out, json.loads(details.read_text(encoding="utf-8")), {})
     (STATS / "styles.json").write_text(json.dumps(out, indent=1, ensure_ascii=False), encoding="utf-8")
     n_b = sum(1 for r in out.values() if r["bowl"]["type"])
     n_h = sum(1 for r in out.values() if r["bat_hand"])

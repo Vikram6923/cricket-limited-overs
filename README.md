@@ -869,6 +869,8 @@ python scripts/fetch_cricsheet.py      # downloads Cricsheet zips into data/raw/
 python scripts/build_raw_stats.py      # per-player raw stats with phase splits (ODI, T20, leagues, Tests)
 python scripts/build_afghanistan.py    # Afghanistan players from Wikipedia (Cricsheet withholds their matches)
 python scripts/fetch_styles.py         # batting hand, bowling type, domestic records from Wikipedia (cached, ~10 min first time)
+python scripts/fetch_details.py        # the same facts for everybody else in the newest squads, by Cricinfo number (~4 min)
+python scripts/apply_details.py        # puts them into the ratings without fitting them again
 python scripts/build_pre2002.py        # pre-2002 ODI players' career totals from Wikipedia lists
 python scripts/fetch_wiki_matches.py   # ODI match summaries (top scorers' runs and balls), cached
 python scripts/build_pre_tests.py      # Test career totals since 1877 and the era table; needs the old Test
