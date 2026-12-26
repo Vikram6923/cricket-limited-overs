@@ -66,6 +66,27 @@ def leagues_abroad() -> str:
     return f"abroad: {legs}, paid {paid} lakh"
 
 
+def one_county() -> str:
+    """No side is in a league season twice under two names (Warwickshire and Birmingham Bears, 2026), and the builder
+    makes one of such a pair, under the name it has most."""
+    from engine.auction import league_data
+    from scripts.build_league_presets import one_name
+    n = 0
+    for lg, d in league_data().items():
+        for s in d["seasons"]:
+            sides = [(t["franchise"], set(t["players"])) for t in s["teams"]]
+            for i, (a, x) in enumerate(sides):
+                for b, y in sides[i + 1:]:
+                    assert len(x & y) <= 3, (lg, s["season"], a, b, len(x & y))        # a few men change sides in a season
+            n += 1
+    assert len(league_data()["ntb"]["seasons"][0]["teams"]) == 18
+    games = [{"players": {"A": [1], "C": [2]}, "_swaps": {}}, {"players": {"B": [3], "C": [4]}, "_swaps": {"B": (3, 5)}},
+             {"players": {"C": [6], "B": [7]}, "_swaps": {}}]
+    one_name(games, ("A", "B"))
+    assert [sorted(g["players"]) for g in games] == [["B", "C"]] * 3 and games[0]["players"]["B"] == [1] and games[1]["_swaps"] == {"B": (3, 5)}
+    return f"one county: {n} league seasons, no side twice"
+
+
 def local_sides() -> str:
     """Eight different real names below every side of every country and every Indian state, a career that uses those of
     his own side, and new ones when he moves; a career saved with the old names goes on with them."""
@@ -149,7 +170,7 @@ def foreigner(n: str) -> str:
 
 def main() -> None:
     with ProcessPoolExecutor(4) as ex:
-        for j in [ex.submit(local_sides), ex.submit(leagues_abroad), ex.submit(other_worlds), ex.submit(foreigner, "Australia"), ex.submit(foreigner, "England")]:
+        for j in [ex.submit(one_county), ex.submit(local_sides), ex.submit(leagues_abroad), ex.submit(other_worlds), ex.submit(foreigner, "Australia"), ex.submit(foreigner, "England")]:
             print(j.result())
     print("All checks passed.")
 

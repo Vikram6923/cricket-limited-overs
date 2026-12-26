@@ -28,6 +28,7 @@ LEAGUES = {c: (lg.label, lg.home, lg.start) for c, lg in ALL_LEAGUES.items()   #
 MIN_TEAMS, MIN_MATCHES = 4, 10
 SEASONS = ROOT / "data" / "league_seasons.json"
 ANNOUNCED = ROOT / "data" / "announced_squads.json"
+ONE_SIDE = {"ntb": ("Birmingham Bears", "Warwickshire")}     # two names of one side: Cricsheet has both in 2026
 
 
 def season_of(date: str, start_month: int) -> str:
@@ -36,6 +37,16 @@ def season_of(date: str, start_month: int) -> str:
         return str(y)
     y0 = y if m >= start_month else y - 1
     return f"{y0}-{str(y0 + 1)[-2:]}"
+
+
+def one_name(games: list[dict], names: tuple) -> None:
+    """A side that is in a season's matches under two names gets the one it has in most of them."""
+    n = Counter(t for i in games for t in i["players"] if t in names)
+    if len(n) > 1:
+        to = n.most_common(1)[0][0]
+        for i in games:
+            i["players"] = {to if t in names else t: xi for t, xi in i["players"].items()}
+            i["_swaps"] = {to if t in names else t: sw for t, sw in i["_swaps"].items()}
 
 
 def league_seasons(key: str, rated: set, nation: dict) -> list[dict]:
@@ -56,6 +67,7 @@ def league_seasons(key: str, rated: set, nation: dict) -> list[dict]:
             by.setdefault(season_of(i["dates"][0], start), []).append(i)
     out = []
     for season, games in by.items():
+        one_name(games, ONE_SIDE.get(key, ()))
         apps: dict = {}
         grounds: dict = {}            # team -> Counter of venues played at (home ground = the most used)
         xi_os = Counter()             # overseas players on the field, per XI
