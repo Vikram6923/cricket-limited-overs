@@ -1093,7 +1093,8 @@ class PlayerCareer:
         ev["seen"].append(card["match_no"])
         xi = {p["id"] for ps in card["xi"].values() for p in ps} | {v.get(x) for v in (card.get("impact_player") or {}).values() if v
                                                                      for x in ("in_id", "out_id")}
-        told, played = list(getattr(man, "told", ())), ME in xi
+        # kept on the card: a match counted again after a stop is judged on what he was told then
+        told, played = card.setdefault("told", list(getattr(man, "told", ()))), ME in xi
         if man is not None:
             man.told.clear()
         won = card["result"].get("winner") == ev["team"]
