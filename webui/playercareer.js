@@ -14,6 +14,13 @@ function pcLine(r) {
   const b = r.bat.map(([n, balls, out]) => `${n}${out ? '' : '*'} (${balls})`), w = r.bowl.map(([k, n, balls]) => `${k}/${n} (${Math.floor(balls / 6)}${balls % 6 ? '.' + balls % 6 : ''} ov)`);
   return [...b, ...w, r.ct ? `${r.ct} catch${r.ct > 1 ? 'es' : ''}` : ''].filter(Boolean).join(' · ') || 'Did not bat or bowl';
 }
+/* what age has taken off his level, in words */
+function pcAged(a) {
+  if (!a) return '';
+  const y = Math.round(a.year), all = Math.round(a.all);
+  const parts = [y >= 1 ? `by ${y} since last year` : '', all >= 1 && all !== y ? `by ${all} since he was 28` : ''].filter(Boolean);
+  return parts.length ? `Age has lowered his level ${parts.join(' and ')}.` : '';
+}
 const pcHow = r => !r.in ? 'out' : r.mark > 8 ? 'great' : r.mark > 0 ? 'good' : r.mark > -6 ? 'ok' : 'bad';
 
 /* ───────────── the careers page: his careers, above the league ones ───────────── */
@@ -184,7 +191,7 @@ function pcReview(r) {
   const rows = Object.entries(r.totals);
   const goals = (r.goals || []).map(g => `<li class="${g.ok ? 'ok' : ''}">${g.ok ? '✓' : '✗'} ${esc(g.text)} <span class="muted">(${g.value})</span></li>`).join('');
   return (goals ? `<ul class="pc-goals">${goals}</ul>` : '') + (rows.length ? `<div class="tblwrap"><table class="pc-t">${pcTotalsHead}${rows.map(([k, x]) => pcTotalsRow(PCR.s.comps[k], x)).join('')}</table></div>` : '')
-    + `<p class="muted small">Level ${r.level}. The coaches think he can become: ${esc(r.ceiling)}.</p>`;
+    + `<p class="muted small">Level ${r.level}. ${esc(pcAged(r.aged))} The coaches think he can become: ${esc(r.ceiling)}.</p>`;
 }
 const pcTotalsHead = '<tr><th></th><th>M</th><th>Runs</th><th>Avg</th><th>SR</th><th>HS</th><th>50/100</th><th>Wkts</th><th>Econ</th><th>Best</th></tr>';
 function pcTotalsRow(name, x) {
@@ -205,7 +212,7 @@ function pcSide() {
     <div class="pc-form"><span class="small">Last matches</span>${s.form.length ? s.form.map(r => `<i class="${pcHow(r)}" title="${esc(pcLine(r))} v ${esc(r.opp)}"></i>`).join('') : '<span class="muted small">none yet</span>'}</div>` : '';
   $('pc-sel').style.display = c ? '' : 'none';
   $('pc-skills').innerHTML = `<h3>What he can do</h3>${s.skills.map(k => `<div class="pc-bar"><span>${esc(k.label)}</span><i class="mk-bar"><i style="width:${k.v}%"></i></i><b>${Math.round(k.v)}${grew[k.id] >= .5 ? `<em>+${Math.round(grew[k.id])}</em>` : ''}</b></div>`).join('')}
-    <p class="muted small">Coaches: ${esc(s.ceiling)}.</p>`;
+    ${pcAged(s.aged) ? `<p class="small">${esc(pcAged(s.aged))}</p>` : ''}<p class="muted small">Coaches: ${esc(s.ceiling)}.</p>`;
   const L = s.life;
   $('pc-life').style.display = s.over ? 'none' : '';
   $('pc-life').innerHTML = `${L.goals.length ? `<h3>Goals</h3><ul class="pc-goals">${L.goals.map(g => `<li class="${g.ok ? 'ok' : ''}">${esc(g.text)} <span class="muted">(${g.ok ? "reached" : g.value + " of " + g.n}${g.by === 'coach' ? ", the coach's" : ''})</span></li>`).join('')}</ul>` : ''}

@@ -273,6 +273,22 @@ def _age_factor(age: int) -> dict:
     return {side: {m: math.exp(log_f(side, m, age) - log_f(side, m, PEAK)) for m in METRICS} for side in ("bat", "bowl")}
 
 
+def now(rec: dict, age: int) -> dict:
+    """His record with the skills as they are worth at this age: what he learned, moved by the same age curve
+    engine_player puts on his indexes. This is what the page shows; `rec` keeps what he learned."""
+    f, s = _age_factor(age), rec["skills"]
+    if not f:
+        return rec
+    out = dict(s)
+    for side, keys in (("bat", (("defence", "wkt"), ("rotation", "runs"), ("power", "runs"))), ("bowl", (("accuracy", "runs"), ("threat", "wkt")))):
+        for k, m in keys:
+            out[k] = skill_of(side, m, index_of(side, m, s[k]) * f[side][m])
+        moved = sum(out[k] - s[k] for k, _ in keys) / len(keys)
+        for k in (f"{side}_powerplay", f"{side}_death"):      # these are measured against the ones above
+            out[k] = clamp(s[k] + moved)
+    return {**rec, "skills": out}
+
+
 # ------------------------------------------------------------------------------------------------ growth
 
 FOCUS = {"batting": ("defence", "rotation", "power"), "power": ("power", "bat_death"), "new_ball_bat": ("defence", "bat_powerplay"),

@@ -169,6 +169,18 @@ class PlayerCareer:
     def me(self) -> dict:
         return self.rec["made"]
 
+    def level(self, age: int | None = None) -> float:
+        """The level he plays at, his age counted (at another age: with what he has learned so far)."""
+        return growth.overall(growth.now(self.me, self.age if age is None else age))
+
+    def _aged(self) -> dict | None:
+        """What age has taken off his level, in all and since last year; None while it takes nothing."""
+        year, all_ = self.level(self.age - 1) - self.level(), growth.overall(self.me) - self.level()
+        return {"year": round(max(0, year), 1), "all": round(all_, 1)} if self.age > growth.PEAK and (all_ >= .5 or year >= .5) else None
+
+    def _best_level(self) -> None:
+        self.flags["peak"] = round(max(self.level(), self.flags.get("peak", 0)), 1)
+
     @property
     def age(self) -> int:
         return self.world.age(ME)
@@ -506,12 +518,13 @@ class PlayerCareer:
     def _train(self, focus: str, effort: str) -> dict:
         if focus not in growth.FOCUS or effort not in growth.EFFORT:
             raise ValueError("Unknown training.")
-        before = growth.overall(self.me)
-        self.flags["peak"] = round(max(before, self.flags.get("peak", 0)), 1)
+        before = self.level()
+        self._best_level()
         d = growth.grow(self.me, self.age, 1 / len(TRAIN), 0.75 + min(0.5, self.work), focus, effort, PACE[self.pace] * life.growth_factor(self))
         self.life["risk"] = round(self.life["risk"] * {"easy": 0.85, "normal": 1.0, "hard": 1.2}[effort], 3)
         self.work = 0.0
-        return {"grew": d, "level": [round(before, 1), round(growth.overall(self.me), 1)]}
+        self._best_level()
+        return {"grew": d, "level": [round(before, 1), round(self.level(), 1)]}
 
     # ---------------------------------------------------------------- the steps between the matches
     def _trials(self) -> dict:
@@ -1050,7 +1063,7 @@ class PlayerCareer:
         """The season in review."""
         s, goals = self.world.season_label, life.settle(self)
         rows = {k.split("|")[0]: v for k, v in self.totals.items() if k.endswith("|" + s)}
-        return {"title": f"The {s} season", "age": self.age, "totals": rows, "level": round(growth.overall(self.me), 1),
+        return {"title": f"The {s} season", "age": self.age, "totals": rows, "level": round(self.level(), 1), "aged": self._aged(),
                 "ceiling": growth.ceiling_words(self.me, self.age), "comps": [h for h in self.history if h["season"] == s],
                 "goals": goals, "money": self.life["money"], "may_stop": self.may_stop(), "may_go": abroad.may_go(self), "must_stop": self.must_stop(),
                 "text": "Nobody has a place for you any more. It is time to stop." if self.must_stop() else "The season is over."}
@@ -1218,10 +1231,11 @@ class PlayerCareer:
         kinds = growth.TYPES[me["type"]]
         show = [k for k in growth.BAT + growth.BOWL + ("fitness",) if k not in growth.BOWL or kinds.get("bowls")]
         real = {k: v for k, v in self.totals.items() if "|" not in k}
+        skills = growth.now(me, self.age)["skills"]
         return {"name": self.name, "age": self.age, "season": self.world.season_label, "state": self.state, "club": self.club,
                 "team": self.team(), "in_state": self.in_state(), "type": kinds["label"], "type_id": me["type"], "hand": me["hand"],
-                "level": round(growth.overall(me), 1), "ceiling": growth.ceiling_words(me, self.age),
-                "skills": [{"id": k, "label": growth.LABELS[k], "v": round(me["skills"][k], 1)} for k in show],
+                "level": round(self.level(), 1), "aged": self._aged(), "ceiling": growth.ceiling_words(me, self.age),
+                "skills": [{"id": k, "label": growth.LABELS[k], "v": round(skills[k], 1)} for k in show],
                 "todo": t, "card": self.card() if not self.over else None, "trust": round(self.trust), "form": self.log[-FORM_N:],
                 "form_runs": round(self.form_runs(), 1), "news": self.news[-40:][::-1], "totals": real, "seasons":
                 {k: v for k, v in self.totals.items() if "|" in k}, "log": self.log[-60:][::-1], "history": self.history[::-1],

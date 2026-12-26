@@ -195,7 +195,9 @@ on a phone too. Modes:
   assumption) takes as many catches as the engine would have given him. "My catches" can be left to the computer.
   Around the cricket there is a small life (`engine/life.py`): a few decisions each season out of 32, each with a
   cost and an effect, none twice within two seasons; injuries; goals from the coach and one of your own; a friend and
-  a rival who are players of the same world; and money for a coach, a physio or a bat maker. From 26 he can retire
+  a rival who are players of the same world; and money for a coach, a physio or a bat maker. The level and skills on
+  the page are the ones he plays at: past his best they fall with the age curves of real careers, and the page says by
+  how much; what a decision teaches him shrinks from 31 and is next to nothing from 35 (assumed). From 26 he can retire
   (at the latest at 41, or when nobody has a place for him): one page then rates the career and shows its place in the
   records, and another player can start in the same world the year after. `tests/test_life.py` checks all this.
   The plan is in [`docs/player_career_plan.md`](docs/player_career_plan.md).

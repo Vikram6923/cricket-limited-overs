@@ -32,7 +32,7 @@ def save_player(pid: str, c: PC.PlayerCareer, v: Visitor | None = None) -> None:
     d = _pc_dir(pid, v)
     d.mkdir(parents=True, exist_ok=True)
     head = {"name": c.name, "age": c.age, "season": c.world.season_label, "state": c.state, "team": c.team(), "over": bool(c.over),
-            "level": round(growth.overall(c.me)), "type": growth.TYPES[c.me["type"]]["label"], "reached_state": "state_squad" in c.flags}
+            "level": round(c.level()), "type": growth.TYPES[c.me["type"]]["label"], "reached_state": "state_squad" in c.flags}
     for name, data in (("player", c.to_json()), ("head", head)):
         tmp = d / f"{name}.tmp"
         tmp.write_text(json.dumps(data), encoding="utf-8")

@@ -53,6 +53,44 @@ def effects() -> str:
     return f"effects: {n} answers to {len(life.EVENTS)} decisions, each with an effect"
 
 
+def ageing() -> str:
+    """The level shown is the one he plays at: it falls with age, says so, and decides his best level; and a decision
+    teaches an old player next to nothing, while a bat bought and gone leaves his skills as they were."""
+    from engine.data import baseline
+    from engine.selection import value_parts
+    base = baseline("t20", "ipl", 2025)
+    worth = lambda p: sum(value_parts(p, "t20", base))
+    for kind in growth.TYPES:
+        me = growth.create("A B", kind, seed=1, start=72, ceiling=73)
+        assert growth.now(me, 28) is me
+        for age in (32, 36, 40):                 # the shown skills, with no age on them = what he learned, with his age
+            a, b = worth(growth.engine_player(growth.now(me, age), "t20")), worth(growth.engine_player(me, "t20", age=age))
+            assert abs(a - b) < .1, (kind, age, a, b)
+        lv = [growth.overall(growth.now(me, x)) for x in (28, 34, 36, 38, 40)]
+        assert lv[0] > lv[1] >= lv[2] > lv[3] >= lv[4] and lv[0] - lv[4] > 4, (kind, lv)
+    got = {}
+    for age in (25, 33, 38):
+        c = make("middle", 3, start=70, ceiling=72, age=age, at_state=True)
+        raw, view = growth.overall(c.me), c.view()
+        assert view["level"] == round(c.level(), 1) and bool(view["aged"]) == (age == 38), (age, view["aged"])
+        c.life["event"] = "new_shot"
+        assert ("at your age" in life.view(c)["options"][0]["hint"]) == (age > 32)
+        old = c.me["skills"]["bat_death"]
+        life.answer(c, 0)
+        got[age] = c.me["skills"]["bat_death"] - old
+        if age == 38:
+            assert view["aged"]["all"] > 3 and view["level"] < raw - 3
+            c.flags.pop("peak", None)
+            c._train("all", "normal")
+            assert c.flags["peak"] < raw - 3, "his best level is the one he played at"
+            p = c.me["skills"]["power"]
+            life.apply(c, {"skill": {"power": life.BATS}})
+            life.apply(c, {"skill": {"power": -life.BATS}})
+            assert abs(c.me["skills"]["power"] - p) < .011
+    assert abs(got[25] - 1.6) < .011 and abs(got[33] - .64) < .011 and abs(got[38] - .08) < .011, got
+    return f"ageing: {len(growth.TYPES)} types shown as they play; a new shot is worth {got[25]:.1f} at 25, {got[38]:.2f} at 38"
+
+
 def repeats() -> str:
     """Forty years of steps without the matches."""
     c = make("bat_ar", 8, start=55, age=18, at_state=True)
@@ -169,7 +207,7 @@ def end() -> str:
 
 def main() -> None:
     with ProcessPoolExecutor(4) as ex:
-        for j in [ex.submit(f) for f in (effects, repeats, injured, captain, end)]:
+        for j in [ex.submit(f) for f in (effects, ageing, repeats, injured, captain, end)]:
             print(j.result())
     print("All checks passed.")
 

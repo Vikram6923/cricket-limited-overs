@@ -18,6 +18,8 @@ FEES = {"district": 0.02, "u19": 0.1, "state": 0.5, "oneday": 0.6, "ranji": 2.4,
 HOME_FEE = 4.0                   # a match in the league of another country
 STAFF = {"coach": ("A personal coach", 6, "He improves 8% faster."), "physio": ("A physio", 4, "A third fewer injuries."),
          "bats": ("A bat maker", 2, "The middle of the bat is a little bigger: 2 points of power while you pay him.")}
+LEARNS = {31: .8, 32: .6, 33: .4, 34: .2}     # what is left at this age of the cricket skill a decision teaches
+LEARNS_LAST = .05                              # ... and from 35 (assumed; training teaches nothing from 30)
 BATS = 2
 RISK = 0.011                     # an injury, per match, for an ordinary man
 INJURIES = (("a sore hamstring", 2, 4), ("a side strain", 4, 9), ("a finger knock", 2, 5), ("a stiff back", 3, 7),
@@ -242,7 +244,18 @@ def view(c) -> dict | None:
     if not L["event"]:
         return None
     e = BY_ID[L["event"]]
-    return {"id": e["id"], "title": e["title"], "text": e["text"](c), "options": [{"label": o[0], "hint": o[1]} for o in e["options"](c)]}
+    return {"id": e["id"], "title": e["title"], "text": e["text"](c), "options": [
+        {"label": o[0], "hint": o[1] + ("; at your age it adds little" if learns(c.age) < .5 and _teaches(o[2]) else "")} for o in e["options"](c)]}
+
+
+def learns(age: int) -> float:
+    return 1.0 if age <= 30 else LEARNS.get(age, LEARNS_LAST)
+
+
+def _teaches(effect) -> bool:
+    """A decision that adds to a cricket skill, whichever way it goes. (Fitness is his at any age.)"""
+    return any(k != "fitness" and d > 0 for fx in ([x[1] for x in effect] if isinstance(effect, list) else [effect])
+               for k, d in (fx.get("skill") or {}).items())
 
 
 def answer(c, choice) -> str:
@@ -258,6 +271,8 @@ def answer(c, choice) -> str:
         while k < len(effect) - 1 and r >= effect[k][0]:
             r, k = r - effect[k][0], k + 1
         _, effect, said = effect[k]
+    if "skill" in effect:                      # an old player learns less, and gives up less for it
+        effect = {**effect, "skill": {k: d if k == "fitness" else d * learns(c.age) for k, d in effect["skill"].items()}}
     apply(c, effect)
     L["event"], L["said"] = None, {"title": e["title"], "text": said}
     return said
