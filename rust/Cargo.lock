@@ -37,7 +37,7 @@ dependencies = [
 
 [[package]]
 name = "cricket-app"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "cricket-core",
  "indexmap",
@@ -47,7 +47,7 @@ dependencies = [
 
 [[package]]
 name = "cricket-cli"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "cricket-app",
  "cricket-core",
@@ -57,7 +57,7 @@ dependencies = [
 
 [[package]]
 name = "cricket-core"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "crc32fast",
  "indexmap",
@@ -69,7 +69,7 @@ dependencies = [
 
 [[package]]
 name = "cricket-wasm"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "cricket-app",
  "cricket-core",

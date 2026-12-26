@@ -1,4 +1,4 @@
-"""Drafts, auctions and careers, Python v Rust: made-up people pick, bid, retain, release and keep wishlists (sensibly
+"""Drafts, auctions and careers (as a team, and as one player), Python v Rust: made-up people pick, bid, retain, release and keep wishlists (sensibly
 and not), and careers go on for some seasons, in the Python engine; the Rust engine gets the same settings and the same
 moves, and what a page would show after every move must be the same, key by key and in order.
 
@@ -20,7 +20,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from engine import career, state_career, test_career  # noqa: E402
+from engine import career, growth, home_league, player_career as PC, state_career, test_career  # noqa: E402
 from engine.auction import Auction, league_data, season_pool, years_pool  # noqa: E402
 from engine.draft import DEFAULT_TEAMS, Draft  # noqa: E402
 from engine.tournament import play_tournament  # noqa: E402
@@ -250,6 +250,86 @@ def career_case(r: random.Random, kind: str, seasons: int, late: bool = False) -
     return a, out
 
 
+# ------------------------------------------------------------------------------------------------ one player's career
+
+def player_case(r: random.Random, steps: int, level: float | None = None, age: int = 16, nation: str = "India",
+                asks: bool = False, then: bool = False) -> tuple[dict, list]:
+    """A career as one player for this many steps with something to do. level: made as good as this, in the state side;
+    asks: somebody plays his balls now and then; then: to the end, and a second career in the world it leaves."""
+    from rust_captain import Person
+
+    class Him(PC.Man, Person):
+        """The person playing as him (server/player_career.py CareerMan)."""
+
+    def new(world=None) -> tuple[dict, PC.PlayerCareer]:
+        kind = r.choice(list(growth.TYPES))
+        extra = {"start": level, "ceiling": min(97.0, level + r.randrange(2, 12))} if level else {}
+        me = growth.create("Arjun Test", kind, hand=r.choice(["right", "left"]), seed=r.randrange(1 << 30), nation=nation,
+                           face=r.randrange(1000), strength=r.choice([None, *growth.STRENGTHS]), **extra)
+        sides = home_league.sides(nation) if nation != "India" else sorted(PC.StateCareer(max(PC.start_seasons()), ipl=True).franchises)
+        n = {"me": plain(me), "state": r.choice(sides), "season": None, "seed": r.randrange(1 << 30), "age": age,
+             "pace": r.choice(list(PC.PACE)), "at_state": level is not None, "nation": nation}
+        return n, PC.PlayerCareer(me, n["state"], seed=n["seed"], pace=n["pace"], age=age, at_state=n["at_state"],
+                                  nation=nation, world=world)
+    first, c = new()
+    a, out, cards = {"kind": "player", "new": first, "ops": []}, [], {}
+
+    def show(op: dict, result=None, error=None, asked=()) -> None:
+        page = None if op.get("view") is False else c.view()
+        saved = c.to_json()
+        out.append(plain({"result": result, "error": error, "asked": asked, "view": page,
+                          "saved": saved if op.get("world") else {**saved, "world": None}}))
+    show({"world": True})
+    n = 0
+    while n < steps and not (c.over and not then):
+        t, op, result, err, asked = c.todo(), {}, None, None, []
+        n += 1
+        x = r.random()
+        if t["kind"] == "over":
+            nxt, c2 = new(c.next_world())
+            op, then = {"next": nxt, "world": True}, False
+            c = c2
+        elif x < 0.08:
+            op = {"staff": r.choice(["coach", "physio", "bats", "cook"])}
+            try:
+                PC.life.staff(c, op["staff"])
+            except ValueError as e:
+                err = str(e)
+        elif x < 0.16:
+            op = {"reload": True, "world": True}
+            c = PC.PlayerCareer.from_json(plain(c.to_json()))
+            cards = {int(k): v for k, v in plain(cards).items()}
+        elif t["kind"] == "comp":
+            # to his next match, some of the way, or to the end
+            many = r.choice([0, 1, 1, 3] if not (then or level) or x < 0.3 else [None, None, None, 2])
+            op, man = {"play": many, "control": None, "answers": []}, None
+            if asks and t["team"] and r.random() < 0.6:
+                op["play"], log = 1, []
+                manual = {"ball", "catch"} | ({"toss", "xi", "bowler", "batter", "impact"} if c.leads_now() else set())
+                man = Him(t["team"], PC.ME, manual, log=log, seed=str(r.random()), style=r.choice(["wild", "key", "hand"]))
+                man.kinds, man.ready_balls = ["ball"], r.random() < 0.3
+                op["control"] = {"manual": sorted(manual), "ready": man.ready_balls}
+            over = c.play(cards, man, matches=op["play"])
+            if over:
+                cards = {}
+                op["world"] = True
+            result = [over, list(cards.values())[-1] if cards else None]
+            if man:
+                asked, op["answers"] = [q for q, _ in log], [y for _, y in log]
+        else:
+            d = {"effort": r.choice(["easy", "normal", "hard"]), "focus": r.choice(["all", "all", *growth.FOCUS]),
+                 "choice": r.choice([0, 0, 1, 1, 2, None]), "goal": r.choice([None, 0, 1, 2]), "retire": r.random() < (0.5 if then else 0.05),
+                 "abroad": r.random() < 0.6}
+            op = {"answer": d, "world": t["step"] in ("auction", "end", "trials")}
+            try:
+                result = c.answer(d)
+            except ValueError as e:
+                err = str(e)
+        a["ops"].append(plain(op))
+        show(op, result, err, asked)
+    return a, out
+
+
 # ------------------------------------------------------------------------------------------------ comparing
 
 CASES = {
@@ -276,6 +356,16 @@ CASES = {
     "career_state_ipl_late": lambda r: career_case(r, "state_ipl", 2, True),
     "career_test": lambda r: career_case(r, "test", 3),
     "career_test_late": lambda r: career_case(r, "test", 3, True),
+    "player_16": lambda r: player_case(r, 60),
+    "player_asked": lambda r: player_case(r, 30, asks=True),
+    "player_state": lambda r: player_case(r, 45, 55, 20),
+    "player_ipl": lambda r: player_case(r, 60, 74, 22),
+    "player_star": lambda r: player_case(r, 70, 90, 25),
+    "player_captain": lambda r: player_case(r, 60, 88, 26, asks=True),
+    "player_old": lambda r: player_case(r, 80, 80, 31),
+    "player_then": lambda r: player_case(r, 60, 50, 38, then=True),
+    "player_abroad": lambda r: player_case(r, 60, None, 16, r.choice(list(home_league.HOME))),
+    "player_abroad_star": lambda r: player_case(r, 60, 85, 25, r.choice(list(home_league.HOME))),
     "auction_three": lambda r: auction_case(r, r.choice(["t20", "odi", "test"]), 3, "wish"),
 }
 
@@ -283,7 +373,7 @@ CASES = {
 def differs(p, q, path: str = "") -> str | None:
     """The first difference, keys in order."""
     if isinstance(p, dict) and isinstance(q, dict):
-        if path.startswith(".saved.players."):
+        if path.startswith((".saved.players.", ".saved.world.players.", ".saved.world.ipl.players.")):
             p = {k: p[k] for k in sorted(p)}                 # a record's keys come as they are first set
             q = {k: q[k] for k in sorted(q)}
         if list(p) != list(q):

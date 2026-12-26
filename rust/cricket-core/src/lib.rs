@@ -8,6 +8,7 @@
 //! file or network I/O, keeps no clock, starts no threads and prints nothing, so the same code runs natively, in
 //! WebAssembly and inside phone apps.
 
+pub mod abroad;
 pub mod aging;
 pub mod auction;
 pub mod ballmodel;
@@ -22,16 +23,24 @@ pub mod data;
 mod decisions;
 pub mod draft;
 mod exact;
+mod fielding;
 pub mod first_class;
+pub mod growth;
 pub mod history;
+pub mod home_league;
 pub mod impact;
 mod ipl_link;
 pub mod judge;
 pub mod leagues;
+pub mod life;
+pub mod local_sides;
 pub mod look;
 pub mod made;
 pub mod r#match;
+pub mod one_player;
+pub mod pathway;
 pub mod periods;
+pub mod player_career;
 pub mod py;
 pub mod pymath;
 pub mod pyrand;
@@ -51,6 +60,7 @@ pub mod test_career;
 pub mod test_conditions;
 mod test_control;
 pub mod test_match;
+mod test_one_player;
 pub mod test_records;
 pub mod test_report;
 pub mod test_selection;

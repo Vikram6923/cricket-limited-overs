@@ -7,15 +7,18 @@
 
 use crate::careers::safe;
 use crate::catalogue::{KNOCKOUTS, cup_matches};
+use crate::mine::engine_player;
+use crate::playercareers::Stretch;
 use crate::{Answer as Reply, App, Fail, Host, int, int_or, len, names, refuse, text, truthy};
 use cricket_core::careers::AnyCareer;
 use cricket_core::conditions::venue_key;
-use cricket_core::control::{Answer, KINDS, Run, Step, take_seen_card};
-use cricket_core::data::Fmt;
+use cricket_core::control::{Answer, KINDS, Question, Resumed, Run, Step, take_seen_card};
+use cricket_core::data::{Data, Fmt};
 use cricket_core::first_class;
 use cricket_core::history::{SQUAD_SIZE, team_name};
 use cricket_core::judge::season_report;
 use cricket_core::leagues::LEAGUES;
+use cricket_core::player_career::{PlayerCareer, Went};
 use cricket_core::render::{full_text, match_report};
 use cricket_core::season_book::SeasonBook;
 use cricket_core::state_career::IplSeason;
@@ -32,9 +35,11 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 const SERIES_MAX: i64 = 10;
 /// Tests in a series, or in each series of a Championship, at most.
 const TESTS_MAX: i64 = 6;
-const RUNNING: &str = "running.json";
+pub(crate) const RUNNING: &str = "running.json";
 /// The answers given in it so far.
-const ANSWERS: &str = "running_answers.json";
+pub(crate) const ANSWERS: &str = "running_answers.json";
+/// The "call" of a kept run that is a stretch of a career as one player.
+pub(crate) const LIFE: &str = "player";
 
 /// The engine a kept run belongs to: another one may not play it the same.
 pub(crate) fn engine() -> String {
@@ -42,6 +47,48 @@ pub(crate) fn engine() -> String {
 }
 
 type Play = Run<'static, Result<Value, String>>;
+
+/// What is being played: a run, or a stretch of a career as one player.
+pub(crate) enum Game {
+    Run(Play),
+    Life(Box<Stretch>),
+}
+
+/// What came of a step of either.
+enum Came {
+    Ask(Vec<Question>),
+    /// a match is over: its card, and whether the career's side played in it
+    Played(Value, bool),
+    On,
+    Done(Result<Value, String>),
+    /// the career's stretch is over
+    There,
+}
+
+impl Game {
+    fn run(&self) -> &Play {
+        match self {
+            Game::Run(r) => r,
+            Game::Life(x) => x.playing.run(),
+        }
+    }
+
+    fn step(&mut self, data: &'static Data, answers: Vec<Answer>) -> Result<Came, String> {
+        Ok(match self {
+            Game::Run(r) => match r.step(answers)? {
+                Step::Ask(q) => Came::Ask(q),
+                Step::Played(card) => Came::Played(card, false),
+                Step::Next(_) => Came::On,
+                Step::Done(res) => Came::Done(res),
+            },
+            Game::Life(x) => match x.career.step(data, &mut x.playing, answers)? {
+                Went::Ask(q) => Came::Ask(q),
+                Went::Played(card, his) => Came::Played(card, his),
+                Went::Paused | Went::Over => Came::There,
+            },
+        })
+    }
+}
 
 /// The run that is on, or the last one.
 pub struct Job {
@@ -66,7 +113,9 @@ pub struct Job {
     book: Option<SeasonBook>,
     /// what the person watched of finished matches' balls: (match key, balls), for the results
     seen: Vec<(String, Value)>,
-    play: Option<Play>,
+    play: Option<Game>,
+    /// the one man of the side the person plays as leads it now
+    leads: bool,
     answer: Option<Answer>,
     replay: VecDeque<Value>,
     /// what it takes to play it again: {"engine", "call", "args", "mode", "title", "total", ..}
@@ -80,11 +129,11 @@ pub struct Job {
 
 impl Job {
     fn new(record: Value, answers: Vec<Value>, career: Option<AnyCareer>, now: f64) -> Job {
-        let many = record["captain"].is_string() && record["total"].as_i64() > Some(1);
+        let many = record["captain"].is_string() && record["total"].as_i64() > Some(1) && record["call"] != LIFE;
         Job {
             title: record["title"].as_str().unwrap_or("").into(),
             total: record["total"].as_i64().unwrap_or(0),
-            done: 0,
+            done: record["done"].as_i64().unwrap_or(0),
             status: "running",
             error: None,
             detail: None,
@@ -100,6 +149,7 @@ impl Job {
             book: many.then(|| SeasonBook::new(record["mode"].as_str().unwrap_or(""))),
             seen: Vec::new(),
             play: None,
+            leads: false,
             answer: None,
             replay: answers.clone().into(),
             record,
@@ -107,6 +157,40 @@ impl Job {
             career,
             ipl: None,
         }
+    }
+
+    /// A stretch of a career as one player.
+    pub(crate) fn living(record: Value, answers: Vec<Value>, game: Game, now: f64) -> Job {
+        let mut job = Job::new(record, answers, None, now);
+        job.play = Some(game);
+        job.note_captain();
+        job
+    }
+
+    /// The stretch being played, taken out.
+    pub(crate) fn stretch(&mut self) -> Option<Box<Stretch>> {
+        match self.play.take() {
+            Some(Game::Life(x)) => Some(x),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn go_on_with(&mut self, x: Box<Stretch>) {
+        self.play = Some(Game::Life(x));
+    }
+
+    /// The stretch is over, and this is the career now.
+    pub(crate) fn over(&mut self, c: &PlayerCareer, now: f64) {
+        self.leads = c.leads_now();
+        self.end("done", now);
+    }
+
+    pub(crate) fn trouble(&mut self, e: String, now: f64) {
+        self.fail(friendly(&e), e, now);
+    }
+
+    pub(crate) fn running(&self) -> bool {
+        self.status == "running"
     }
 
     /// The career whose season it is.
@@ -119,8 +203,15 @@ impl Job {
         let elapsed = py::round(self.finished.unwrap_or(now) - self.started, 1);
         let mut d = json!({"status": self.status, "title": self.title, "done": self.done, "total": self.total,
                            "elapsed": elapsed, "error": self.error, "detail": self.detail});
+        if self.record["call"] == LIFE {
+            d["player_career"] = self.record["career"].clone();
+        }
         if let Some(t) = &self.captain {
             d["captain"] = json!({"team": t, "manual": self.manual, "pending": self.pending, "skip": self.skip});
+            if self.record["player"].is_object() {
+                d["captain"]["player"] = self.record["player"].clone();
+                d["captain"]["player"]["leads"] = self.leads.into();
+            }
             if self.status == "done" {
                 d["captain"]["last"] = self.last_balls.clone().into();
             }
@@ -141,11 +232,20 @@ impl Job {
     }
 
     fn note_captain(&mut self) {
-        let who = self.captain.as_ref();
-        if let Some((manual, skip)) = who.and_then(|t| self.play.as_ref()?.captain(t)) {
+        let (Some(t), Some(game)) = (&self.captain, &self.play) else {
+            return;
+        };
+        if let Game::Life(x) = game {
+            self.leads = x.career.leads_now();
+            if x.ahead {
+                return; // on to another competition, in which nobody is asked
+            }
+        }
+        let play = game.run();
+        if let Some((manual, skip)) = play.captain(t) {
             (self.manual, self.skip) = (manual, skip);
         }
-        if let Some((t, play)) = who.zip(self.play.as_ref()).filter(|_| self.ipl.is_none()) {
+        if self.ipl.is_none() {
             self.last_balls = play.last_balls(t);
         }
     }
@@ -231,7 +331,7 @@ fn test_options(p: &Value) -> Reply<(Map<String, Value>, String)> {
 }
 
 /// A season of a league or cup by name (the newest without one), with its label.
-fn season(all: &Value, id: &str, name: Option<&str>) -> Option<Value> {
+pub(crate) fn season(all: &Value, id: &str, name: Option<&str>) -> Option<Value> {
     let c = all.get(id)?;
     let list = c["seasons"].as_array()?;
     let mut s = match name {
@@ -245,7 +345,7 @@ fn season(all: &Value, id: &str, name: Option<&str>) -> Option<Value> {
 }
 
 /// The name a team entry plays under.
-fn label(e: &Value) -> String {
+pub(crate) fn label(e: &Value) -> String {
     if e.is_object() {
         let y = |k| int(e.get(k)).unwrap_or(0);
         return team_name(e["nation"].as_str().unwrap_or(""), y("y1"), y("y2"));
@@ -385,6 +485,26 @@ fn augment(res: &mut Value) {
         let w = winners.iter().find(|w| w.0 == f["match_no"]);
         f["winner"] = w.map_or(Value::Null, |w| w.1.clone());
     }
+}
+
+/// `with_mine`: the player the person made, in the squad of his side.
+fn with_mine(args: &mut Value, side: &str, id: &str) {
+    let put = |t: &mut Value| {
+        if t["name"] != side {
+            return;
+        }
+        let players = t.as_object_mut().and_then(|t| t.shift_remove("players"));
+        let squad = t["squad"].take();
+        let ids = if truthy(Some(&squad)) { Some(squad) } else { players };
+        let mut squad = ids.and_then(|x| x.as_array().cloned()).unwrap_or_default();
+        squad.push(json!({"nth": 0, "id": id}));
+        t["squad"] = squad.into();
+    };
+    for k in ["team_a", "team_b"] {
+        args.get_mut(k).into_iter().for_each(put);
+    }
+    let teams = args.get_mut("teams").and_then(Value::as_array_mut);
+    teams.into_iter().flatten().for_each(put);
 }
 
 impl<H: Host> App<H> {
@@ -694,14 +814,32 @@ impl<H: Host> App<H> {
             cap = Some(t.clone());
         }
         let opponents = text(p, "opponents").unwrap_or("expert");
+        let one = match &cap {
+            Some(c) => self.one_man(p, c, test)?,
+            None => None,
+        };
+        let (mut player, mut mine) = (Value::Null, Value::Null);
         if let Some(c) = &cap {
-            title += &format!(" - you captain {c}");
             let manual: Vec<&str> = match p["manual"].as_array() {
                 Some(m) => KINDS.into_iter().filter(|k| m.iter().any(|x| x == k)).collect(),
-                None => KINDS.into_iter().filter(|k| *k != "ball").collect(),
+                None => KINDS.into_iter().filter(|k| !["ball", "catch"].contains(k)).collect(),
             };
             // ready: the 3D view shows a shot's result without waiting
             args["control"] = json!({c: {"manual": manual, "ready": true}});
+            if let Some((id, name, made)) = one {
+                // the person is one man of the side, not its captain
+                title += &format!(" - you are {name} ({c})");
+                let more: &[&str] = if total > 1 { &["result"] } else { &[] };
+                let kinds: Vec<&str> = ["ball", "catch"].iter().chain(more).copied().collect();
+                args["control"] = json!({c: {"player": id, "manual": kinds, "ready": true}});
+                if made.is_object() {
+                    with_mine(&mut args, c, &id);
+                    mine = json!({"id": id, "fmt": fmt.name(), "rec": made["rec"], "look": made["look"]});
+                }
+                player = json!({"id": id, "name": name});
+            } else {
+                title += &format!(" - you captain {c}");
+            }
             // every other side captained at the chosen level (engine/judge.py AllBut)
             if ["average", "easy"].contains(&opponents) {
                 let all = [
@@ -720,6 +858,7 @@ impl<H: Host> App<H> {
         }
         let record = json!({"engine": engine(), "call": call, "args": args, "mode": mode, "title": title,
             "total": total, "captain": cap, "opponents": opponents, "extra": extra,
+            "player": player, "mine": mine,
             "career": career.is_some().then(|| safe(id))});
         self.host.put(RUNNING, record.to_string());
         self.host.remove(ANSWERS);
@@ -756,12 +895,19 @@ impl<H: Host> App<H> {
             Some("firstclass") => first_class::start_first_class,
             _ => start_tournament,
         };
-        let play = start(self.data, &record["args"]);
+        let mine = &record["mine"];
+        let play = start(self.data, &record["args"]).and_then(|mut play| {
+            play.report_matches(true);
+            if let Some((id, fmt)) = text(mine, "id").zip(text(mine, "fmt").and_then(Fmt::parse)) {
+                let men = vec![engine_player(self.data, mine, fmt, id)?];
+                play.resume(Resumed { cards: None, men });
+            }
+            Ok(play)
+        });
         let mut job = Job::new(record, answers, career, now);
         match play {
-            Ok(mut play) => {
-                play.report_matches(true);
-                job.play = Some(play);
+            Ok(play) => {
+                job.play = Some(Game::Run(play));
                 job.note_captain();
             }
             Err(e) => {
@@ -782,7 +928,13 @@ impl<H: Host> App<H> {
 
     /// Go on with the run the host was closed on.
     pub(crate) fn go_on(&mut self) -> Reply<()> {
-        if let Some(record) = self.kept_json(RUNNING)? {
+        if let Some(record) = self.kept_json(RUNNING)?.filter(|r| r["call"] == LIFE) {
+            let answers = self.kept_json(ANSWERS)?;
+            let answers = answers.and_then(|a| a.as_array().cloned()).unwrap_or_default();
+            if record["engine"] != engine() || !self.live(record, answers)? {
+                self.forget();
+            }
+        } else if let Some(record) = self.kept_json(RUNNING)? {
             let answers = self
                 .kept_json(ANSWERS)?
                 .and_then(|a| a.as_array().cloned())
@@ -802,7 +954,7 @@ impl<H: Host> App<H> {
     }
 
     /// No run is on any more.
-    fn forget(&mut self) {
+    pub(crate) fn forget(&mut self) {
         self.host.remove(RUNNING);
         self.host.remove(ANSWERS);
     }
@@ -819,13 +971,14 @@ impl<H: Host> App<H> {
         };
         let Some(play) = job.play.as_mut() else { return false };
         let answers: Vec<Answer> = job.answer.take().into_iter().collect();
-        let step = catch_unwind(AssertUnwindSafe(|| play.step(answers)));
+        let data = self.data;
+        let step = catch_unwind(AssertUnwindSafe(|| play.step(data, answers)));
         match step {
-            Ok(Ok(Step::Ask(questions))) => {
+            Ok(Ok(Came::Ask(questions))) => {
                 job.asked += 1;
                 let mut q = questions.into_iter().next().map_or(Value::Null, |q| q.q);
                 if q["kind"] == "result" {
-                    job.last_card = play.last_card();
+                    job.last_card = play.run().last_card();
                 }
                 if let Some(a) = job.replay.pop_front() {
                     job.answer = Some(serde_json::from_value(a).unwrap_or_default());
@@ -835,14 +988,24 @@ impl<H: Host> App<H> {
                     if let Some(x) = job.book.as_ref().and_then(|b| b.numbers(&q, career)) {
                         q["so_far"] = x;
                     }
-                    q["context"] = play.context();
+                    q["context"] = play.run().context();
                     (q["seconds"], q["deadline"]) = (Value::Null, Value::Null);
                     job.pending = Some(q);
                 }
                 job.note_captain();
             }
-            Ok(Ok(Step::Played(card))) => {
-                job.done += 1;
+            Ok(Ok(Came::Played(card, his))) => {
+                if let Game::Life(x) = play {
+                    x.keep(&mut self.host, self.data, &mut job.record, &card, his);
+                    if !x.ahead {
+                        job.done = x.playing.cards.len() as i64;
+                    }
+                    if his {
+                        job.answers.clear();
+                    }
+                } else {
+                    job.done += 1;
+                }
                 if job.captain.is_some() && job.ipl.is_none() {
                     if let Some(b) = job.book.as_mut() {
                         b.add(&card);
@@ -851,8 +1014,10 @@ impl<H: Host> App<H> {
                 }
                 job.note_captain();
             }
-            Ok(Ok(Step::Done(Ok(res)))) => self.finish(res),
-            Ok(Ok(Step::Done(Err(e))) | Err(e)) => {
+            Ok(Ok(Came::On)) => (),
+            Ok(Ok(Came::There)) => self.there(),
+            Ok(Ok(Came::Done(Ok(res)))) => self.finish(res),
+            Ok(Ok(Came::Done(Err(e))) | Err(e)) => {
                 job.fail(friendly(&e), e, self.host.now());
                 self.forget();
             }
@@ -928,7 +1093,7 @@ impl<H: Host> App<H> {
             args["rain"] = job.record["args"]["rain"].clone();
             let mut play = start_tournament(self.data, &args)?;
             play.report_matches(true);
-            (job.play, job.ipl, job.career) = (Some(play), Some(x), Some(c));
+            (job.play, job.ipl, job.career) = (Some(Game::Run(play)), Some(x), Some(c));
             return Ok(());
         }
         self.next_season(job, c, &id);

@@ -9,6 +9,7 @@ use crate::captain::{Pid, choose_keeper, sort_by_key_f};
 use crate::conditions;
 use crate::control::{ControlSpec, Desk, Run};
 use crate::data::{BaselineRates, Data, Fmt, Player};
+use crate::fielding;
 use crate::r#match::{PitchSpec, SelectCtx, Team, TeamSpec, make_team};
 use crate::py;
 use crate::pymath;
@@ -245,7 +246,7 @@ impl DerefMut for TestInnings<'_> {
     }
 }
 
-fn bowl_type(p: &Player) -> &str {
+pub(crate) fn bowl_type(p: &Player) -> &str {
     p.bowl_type.as_deref().filter(|t| !t.is_empty()).unwrap_or("unknown")
 }
 
@@ -577,6 +578,7 @@ impl<'d> TestInnings<'d> {
                 o = winning_delivery(o, t - self.runs);
             }
             if m.cap.any() {
+                o = m.field(self, bowler, base.wkt, o).await;
                 self.unlogged = Some(Unlogged {
                     o,
                     bowler,
@@ -599,6 +601,7 @@ impl<'d> TestInnings<'d> {
             }
             self.apply(m, o, bowler, &mut seq).await;
             self.flush(m);
+            fielding::tell(&m.pool, &mut self.book);
             if self.target.is_some_and(|t| self.runs >= t) {
                 self.end("target");
             } else if self.done {
@@ -1040,7 +1043,9 @@ impl<'d> TestMatch<'d> {
         let mut teams = Vec::new();
         for (k, sp) in [&spec.team_a, &spec.team_b].into_iter().enumerate() {
             let mut xi = stream(&format!("test-xi|{seed}|{k}"));
+            let career = desk.players();
             let mut ctx = SelectCtx {
+                career: career.as_deref(),
                 rng: &mut xi,
                 venue,
                 runs_factor: cr,
@@ -1069,7 +1074,7 @@ impl<'d> TestMatch<'d> {
         let names = [&teams[0].name, &teams[1].name];
         let loose = names.map(|n| {
             let level = spec.skill.as_ref()?.get(n)?;
-            if desk.captains(n) {
+            if desk.controls(n) {
                 return None;
             }
             test_captain::loose_captain(Some(level), n, seed)
@@ -1092,7 +1097,7 @@ impl<'d> TestMatch<'d> {
             last_hour_called: false,
             clock: Clock::new(days, day_overs),
             key: format!("{seed}|{}|{}", names[0], names[1]),
-            cap: TestCaptaincy::new(data, names.map(|n| desk.captains(n))),
+            cap: TestCaptaincy::new(data, &desk, names.map(String::as_str)),
             desk,
             pool,
             teams,
@@ -1570,7 +1575,9 @@ impl<'d> TestMatch<'d> {
         card["points"] = points;
         card["player_of_match"] = pom;
         if self.cap.any() {
-            card["captaincy"] = self.captaincy_log();
+            if let Some(log) = self.captaincy_log() {
+                card["captaincy"] = log;
+            }
             self.ask_result(&card).await;
         }
         card

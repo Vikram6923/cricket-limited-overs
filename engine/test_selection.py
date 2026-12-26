@@ -113,6 +113,7 @@ def choose(squad: list[Player], base: dict, rng: random.Random | None = None,
         return None
     if len(squad) <= XI:
         return list(squad)
+    whole, squad = squad, [p.seen_as or p for p in squad]        # picked on what is thought of them
     noise = [{k: rng.gauss(0.0, sd) for k, sd in posterior_sd(p, "test", PHASE).items()} for p in squad] if rng else None
     rows = features(squad, base, host_spin(host), None, noise)
     u, B = utilities(rows, weights(m)), bowler_mask(squad)
@@ -125,7 +126,7 @@ def choose(squad: list[Player], base: dict, rng: random.Random | None = None,
         return [idx[j] for j in S]
     idx = list(range(len(squad)))
     S = pick(idx)
-    while max_overseas is not None and sum(squad[i].overseas for i in S) > max_overseas and len(idx) > XI:
-        idx.remove(min((i for i in S if squad[i].overseas), key=lambda i: u[i]))
+    while max_overseas is not None and sum(whole[i].overseas for i in S) > max_overseas and len(idx) > XI:
+        idx.remove(min((i for i in S if whole[i].overseas), key=lambda i: u[i]))
         S = pick(idx)
-    return [squad[i] for i in S] if len(S) == XI else None
+    return [whole[i] for i in S] if len(S) == XI else None

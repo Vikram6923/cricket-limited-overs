@@ -4,6 +4,7 @@
 
 use crate::data::{Data, Fmt, Player};
 use crate::leagues::competition;
+use crate::r#match::truthy;
 use crate::py;
 use crate::pyrand::PyRandom;
 use serde_json::{Map, Value, json};
@@ -177,6 +178,9 @@ fn sides<'d>(data: &'d Data, pid: &str) -> Vec<&'d str> {
 /// `nation`: his national side where any format's ratings know one, else his main league's country, else "";
 /// and whether it is a national side (`_has_intl`).
 fn nation(data: &Data, pid: &str) -> (String, bool) {
+    if let Some((_, of)) = pid.split_once('@') {
+        return (of.into(), true); // a created player: `Player::face`
+    }
     let sides = sides(data, pid);
     if let Some(t) = sides.iter().find(|t| !t.starts_with("league:") && **t != "unknown") {
         return (t.to_string(), true);
@@ -208,10 +212,15 @@ fn bowl_action(p: &Player) -> Value {
     format!("bowl_{}_{what}", if left { "L" } else { "R" }).into()
 }
 
+/// What his made look is drawn from: a created player's face, else his id.
+fn face(p: &Player) -> &str {
+    p.face.as_deref().filter(|f| !f.is_empty()).unwrap_or(&p.id)
+}
+
 /// `made`: the record made from his id and nation.
 pub fn made(data: &Data, p: &Player) -> Map<String, Value> {
-    let mut r = rng("look", &p.id);
-    let (nat, intl) = nation(data, &p.id);
+    let mut r = rng("look", face(p));
+    let (nat, intl) = nation(data, face(p));
     let mut w = region_weights(region_of(&nat));
     if !nat.is_empty() && !intl {
         // a league-only guess: half way to anyone
@@ -262,7 +271,7 @@ pub fn made(data: &Data, p: &Player) -> Map<String, Value> {
     let shades = r.random() < 0.35;
     let v = json!({"v": VERSION, "skin": SKINS[tone], "hair": hair,
         "height": py::round(py::min2(1.98, py::max2(1.62, h)), 2), "keys": keys, "beard": beard, "shades": shades,
-        "bones": bones(p), "kit": kit(p), "gear": gear(&p.id),
+        "bones": bones(p), "kit": kit(p), "gear": gear(face(p)),
         "bat_style": p.bat_hand.as_deref().filter(|h| !h.is_empty()).unwrap_or("right"),
         "bowl_action": bowl_action(p)});
     match v {
@@ -287,7 +296,7 @@ fn gear(pid: &str) -> Value {
 
 /// `bones`, on their own stream.
 fn bones(p: &Player) -> Value {
-    let mut r = rng("bones", &p.id);
+    let mut r = rng("bones", face(p));
     let broad = if p.bowl_type.as_deref() == Some("pace") {
         0.02
     } else {
@@ -299,7 +308,7 @@ fn bones(p: &Player) -> Value {
 
 /// `kit`: his shirt number and the name on his back.
 fn kit(p: &Player) -> Value {
-    let n = rng("kit", &p.id).randint(1, 99).expect("a number");
+    let n = rng("kit", face(p)).randint(1, 99).expect("a number");
     json!({"number": n, "name": p.name.split_whitespace().last().unwrap_or("")})
 }
 
@@ -451,7 +460,9 @@ pub fn clean(rec: &Value) -> Result<Map<String, Value>, String> {
 /// `look`: his record: what has been set for him on top of the made one.
 pub fn look(data: &Data, p: &Player) -> Value {
     let mut rec = made(data, p);
-    if let Some(own) = data.looks().get(&p.id).and_then(Value::as_object) {
+    let looks = data.looks();
+    let own = p.own_look.as_ref().filter(|l| truthy(l)).or_else(|| looks.get(&p.id));
+    if let Some(own) = own.and_then(Value::as_object) {
         for (k, v) in own {
             let parts = ["keys", "gear", "bones", "kit"].contains(&k.as_str());
             match (rec.get_mut(k), v) {

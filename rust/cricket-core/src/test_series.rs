@@ -305,12 +305,17 @@ pub(crate) async fn series(data: &Data, args: &Value, desk: Desk) -> Result<Valu
             &json!({"team_a": a, "team_b": b, "fmt": "test", "comp": args["comp"], "year": year,
                              "venue": venue, "seed": match_seed(seed, k + 1)}),
         ));
-        let mut card = simulate(data, m, &desk).await?;
-        card["match_no"] = (i + 1).into();
-        card["knockout"] = false.into();
-        card["stage"] = stage.into();
-        cards.push(card.clone());
-        desk.match_played(&card).await;
+        if let Some(card) = desk.resumed().and_then(|r| r.cards.as_ref()?.get(&(i + 1)).cloned()) {
+            cards.push(card);
+        } else {
+            desk.match_next(&a, &b).await;
+            let mut card = simulate(data, m, &desk).await?;
+            card["match_no"] = (i + 1).into();
+            card["knockout"] = false.into();
+            card["stage"] = stage.into();
+            cards.push(card.clone());
+            desk.match_played(&card).await;
+        }
         let (wa, wb) = won(&cards);
         if best_of && (wa - wb).abs() > n - i - 1 {
             break;

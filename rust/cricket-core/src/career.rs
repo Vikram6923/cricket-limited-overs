@@ -9,6 +9,7 @@ use crate::auction::{Auction, Lot, MIN_PRICE, PURSE, Pool};
 use crate::belief::{self, Obs, View};
 use crate::captain::sort_by_key_f;
 use crate::data::{BaselineRates, Data, Fmt, Player};
+use crate::growth::{self, Man};
 use crate::made::{Made, Shown};
 use crate::py;
 use crate::pymath::exp;
@@ -58,6 +59,10 @@ pub struct Rec {
     pub left: Option<String>,
     /// season -> IPL team (a state career's)
     pub ipl: Option<IndexMap<String, String>>,
+    /// a created player: his skills, not a copied profile
+    pub made: Option<Box<Man>>,
+    /// a created player's look, if one was drawn for him (null: his made one)
+    pub look: Option<Value>,
 }
 
 pub type Players = IndexMap<String, Rec>;
@@ -108,6 +113,8 @@ impl Rec {
             obs_from: None,
             left: None,
             ipl: None,
+            made: None,
+            look: None,
         }
     }
 
@@ -128,7 +135,18 @@ impl Rec {
         if let Some(t) = &self.ipl {
             v["ipl"] = json!(t);
         }
+        if let Some(m) = &self.made {
+            v["made"] = m.to_value();
+        }
+        if let Some(l) = &self.look {
+            v["look"] = l.clone();
+        }
         v
+    }
+
+    /// The look drawn for him.
+    fn own_look(&self) -> Option<&Value> {
+        self.look.as_ref().filter(|l| !l.is_null())
     }
 
     fn from_json(v: &Value) -> Rec {
@@ -150,6 +168,12 @@ impl Rec {
             obs_from: v["obs_from"].as_i64(),
             left: v["left"].as_str().map(String::from),
             ipl: v.get("ipl").map(texts),
+            made: v
+                .get("made")
+                .filter(|m| truthy(Some(m)))
+                .and_then(|m| Man::from_value(m).ok())
+                .map(Box::new),
+            look: v.get("look").cloned(),
         }
     }
 }
@@ -378,6 +402,10 @@ pub struct Club {
     pub linked: bool,
     /// players whose cricket outside this league the same career observes
     pub local: HashSet<String>,
+    /// the IPL alongside another country's league: no Trophy to find Indians in, so they are made up too
+    pub all_made_up: bool,
+    /// how the bidding went for the player `auto_auction` watched
+    pub watched: Option<Value>,
 }
 
 impl Club {
@@ -427,12 +455,43 @@ impl Club {
 
     /// `engine_player`: as good as he is this season.
     pub fn engine_player(&self, data: &Data, r: &Rec) -> Player {
-        self.made(data, r, true).player(data, FMT)
+        self.player(data, r, true)
+    }
+
+    /// `_player`
+    fn player(&self, data: &Data, r: &Rec, form: bool) -> Player {
+        let Some(m) = &r.made else {
+            return self.made(data, r, form).player(data, FMT);
+        };
+        let form = r.form.as_ref().filter(|_| form);
+        let mut p = growth::engine_player(data, m, FMT, Some(self.age(r)), form, &r.id, r.own_look());
+        p.overseas = r.overseas;
+        p
+    }
+
+    /// His ratings in one-day matches or Tests this season, as good as he is (`PlayerCareer.in_format`).
+    pub(crate) fn in_format(&self, data: &Data, r: &Rec, fmt: Fmt) -> Player {
+        match &r.made {
+            Some(m) => growth::engine_player(data, m, fmt, Some(self.age(r)), r.form.as_ref(), &r.id, r.own_look()),
+            None => self.made(data, r, true).player(data, fmt),
+        }
+    }
+
+    /// `match_player`: as good as he is; what a captain is shown of him is what the teams believe.
+    pub(crate) fn match_man(&self, data: &Data, r: &Rec) -> Player {
+        let mut p = self.engine_player(data, r);
+        if self.realistic {
+            belief::show(&mut p, &self.seen_player(data, r));
+        }
+        p
     }
 
     /// `seen_player`: as the teams believe him to be before this season.
     pub fn seen_player(&self, data: &Data, r: &Rec) -> Player {
-        let real = self.made(data, r, false).player(data, FMT);
+        let real = self.player(data, r, false);
+        if let Some(m) = &r.made {
+            return growth::seen(data, m, self.age(r), r.obs.as_ref(), &real);
+        }
         let shift = if r.made_up {
             r.born - profile(data, &r.src, r.joined).0
         } else {
@@ -470,7 +529,7 @@ impl Club {
 
     // ---------------------------------------------------------------- seasons
     /// `cond_year`: the real season whose scoring level is used.
-    fn cond_year(&self, data: &Data) -> i64 {
+    pub(crate) fn cond_year(&self, data: &Data) -> i64 {
         let ss = seasons(data, &self.league);
         int(&ss[self.real_i.min(ss.len() - 1)]["year"])
     }
@@ -491,9 +550,14 @@ impl Club {
     }
 
     pub fn specs(&self, data: &Data, players: &Players) -> Vec<Value> {
+        self.specs_of(players, &mut |r| self.match_player(data, r))
+    }
+
+    /// `specs`, each man of a squad as `one` puts him.
+    fn specs_of(&self, players: &Players, one: &mut dyn FnMut(&Rec) -> Value) -> Vec<Value> {
         let spec = |t: &String| {
             let rs: Vec<&Rec> = self.squads[t].keys().map(|i| &players[i]).collect();
-            let squad: Vec<Value> = rs.iter().map(|r| self.match_player(data, r)).collect();
+            let squad: Vec<Value> = rs.iter().map(|r| one(r)).collect();
             let overseas: Vec<&String> = rs.iter().filter(|r| r.overseas).map(|r| &r.id).collect();
             json!({"name": t, "squad": squad, "overseas": overseas, "max_overseas": self.max_overseas})
         };
@@ -502,12 +566,17 @@ impl Club {
 
     /// The arguments of the season's `play_tournament`, its teams included.
     pub fn play_args(&self, data: &Data, players: &Players) -> Value {
+        self.play_args_of(data, players, &mut |r| self.match_player(data, r))
+    }
+
+    /// `play_args`, each man of a squad as `one` puts him.
+    pub(crate) fn play_args_of(&self, data: &Data, players: &Players, one: &mut dyn FnMut(&Rec) -> Value) -> Value {
         let homes: IndexMap<&String, &String> = self
             .homes
             .iter()
             .filter_map(|(t, h)| Some((t, h.as_ref().filter(|h| !h.is_empty())?)))
             .collect();
-        json!({"teams": self.specs(data, players), "fmt": FMT.name(), "comp": self.league, "year": self.cond_year(data),
+        json!({"teams": self.specs_of(players, one), "fmt": FMT.name(), "comp": self.league, "year": self.cond_year(data),
                "rounds": 2, "knockout": "ipl", "home_venues": homes, "seed": self.season_seed()})
     }
 
@@ -577,6 +646,12 @@ impl Club {
                     rows[side] = Some(belief::add(rows[side].take(), row));
                 }
                 if let Some(row) = &rows[side] {
+                    if r.made.is_some() {
+                        // he changes as he grows: nothing to bring to one age
+                        let obs = r.obs.as_mut().expect("set above");
+                        obs[side] = Some(belief::add(obs[side].take(), row));
+                        continue;
+                    }
                     let k = std::array::from_fn(|m| exp(r.refs[side][m] - log_f(data, side, m, a)));
                     let obs = r.obs.as_mut().expect("set above");
                     obs[side] = Some(belief::accumulate(obs[side].take(), row, &k));
@@ -701,6 +776,7 @@ impl Club {
 
     /// `_made_up`: made-up newcomers into the auction pool; how many.
     pub(crate) fn make_up(&mut self, data: &Data, players: &mut Players, overseas: Option<bool>) -> usize {
+        let overseas = overseas.filter(|_| !self.all_made_up);
         let deb = self.debuts(data, overseas);
         if deb.is_empty() {
             return 0;
@@ -765,7 +841,7 @@ impl Club {
             let seen = self.seen_player(data, r);
             let mut x = Lot::new(data, FMT, &seen, &base, &r.nation, r.overseas, self.capped(r));
             if !self.realistic {
-                x.refs = self.made(data, r, false).player(data, FMT).refs;
+                x.refs = self.player(data, r, false).refs;
             }
             x
         };
@@ -794,12 +870,17 @@ impl Club {
     }
 
     pub fn auction(&self, data: &Data, players: &Players) -> Result<Auction, String> {
+        Ok(self.new_auction(data, players)?.start())
+    }
+
+    /// The auction that is due, not yet begun.
+    fn new_auction(&self, data: &Data, players: &Players) -> Result<Auction, String> {
         if self.phase != "auction" {
             return Err("No auction is due.".into());
         }
         let seed = i64::from(py::crc32(&format!("{}|auction|{}", self.seed, self.year)));
         let users: Vec<String> = self.user.iter().cloned().collect();
-        Ok(Auction::new(data, self.pool(data, players), &users, None, seed)?.start())
+        Auction::new(data, self.pool(data, players), &users, None, seed)
     }
 
     pub fn apply_auction(&mut self, data: &Data, players: &mut Players, a: &Auction) {
@@ -822,7 +903,19 @@ impl Club {
 
     /// `auto_auction`: the computer decides for every team, the person's too.
     pub fn auto_auction(&mut self, data: &Data, players: &mut Players) -> Result<(), String> {
-        let mut a = self.auction(data, players)?;
+        self.watch_auction(data, players, None)
+    }
+
+    /// `auto_auction(watch)`: how the bidding for one player went is kept in `watched`.
+    pub(crate) fn watch_auction(
+        &mut self,
+        data: &Data,
+        players: &mut Players,
+        watch: Option<&str>,
+    ) -> Result<(), String> {
+        let mut a = self.new_auction(data, players)?;
+        a.watch = watch.map(String::from);
+        let mut a = a.start();
         a.auto("all", None)?;
         while !a.done() {
             let q = a.question().ok_or("the auction asks nobody")?;
@@ -832,6 +925,7 @@ impl Club {
             };
             a.act(&answer, None)?;
         }
+        self.watched = a.watched.take();
         self.apply_auction(data, players, &a);
         Ok(())
     }
@@ -929,6 +1023,8 @@ impl Club {
             realistic: v["knowledge"] == "realistic",
             linked: false,
             local: HashSet::new(),
+            all_made_up: false,
+            watched: None,
         })
     }
 }

@@ -110,6 +110,9 @@ impl<'d> TestMatch<'d> {
             "ball": py::modulo(inn.legal, 6) + 1, "this_over": seq, "delivery_n": inn.ball_log.len(),
             "can_change": q["can_change"] == true && first, "by_ball": true, "field": field});
         put(&mut q, more);
+        if let Some(me) = &self.cap.man[team] {
+            self.man_question(team, inn, me, &mut q);
+        }
         if batting && self.desk.ready(&self.teams[team].name) {
             q["ready"] = inn.ready_balls(self, bowler);
         }
@@ -119,12 +122,21 @@ impl<'d> TestMatch<'d> {
     /// `ball_turn`: before a ball: the person's shot or ball, if this side plays ball by ball. True: declared.
     pub(crate) async fn ball_turn(&mut self, inn: &mut TestInnings<'d>, bowler: Pid, seq: &[String]) -> bool {
         for team in [inn.bat, inn.bowl] {
-            if !self.cap.sides[team] || std::mem::take(&mut self.cap.asked_first[team]) || !self.ball_pause(team, inn) {
+            if !self.cap.sides[team] {
+                continue;
+            }
+            let me = self.cap.man[team].clone();
+            let asked = match &me {
+                Some(me) => self.man_asked(team, inn, bowler, me),
+                None => !std::mem::take(&mut self.cap.asked_first[team]) && self.ball_pause(team, inn),
+            };
+            if !asked {
                 continue;
             }
             let ans = self.ask_ball(team, inn, bowler, seq).await;
             let declare = ans.get("declare").is_some_and(truthy);
-            if declare && team == inn.bat && inn.number < 4 && self.declare_on {
+            let may = me.is_none() || self.manual(team, "declare", Some(inn.number));
+            if declare && team == inn.bat && inn.number < 4 && self.declare_on && may {
                 let adv = self.declare_advice(inn, self.clock.left());
                 let delta = self.delta(&adv, true, false);
                 let when = inn.when(self);
@@ -148,13 +160,16 @@ impl<'d> TestMatch<'d> {
         self.set_bars(team, &ans);
         self.cap.shots[team] = Shot::from_answer(ans.get("shot")).filter(|_| team == inn.bat);
         self.cap.balls[team] = ball_of(ans.get("ball")).filter(|_| team == inn.bowl);
-        self.set_ball_pace(team, inn, id_of(&ans, "until"));
+        match self.cap.man[team] {
+            Some(_) => self.set_man_pace(team, inn, id_of(&ans, "until")),
+            None => self.set_ball_pace(team, inn, id_of(&ans, "until")),
+        }
         ans
     }
 }
 
 /// `dict.update`
-fn put(to: &mut Value, from: Value) {
+pub(crate) fn put(to: &mut Value, from: Value) {
     if let (Value::Object(to), Value::Object(from)) = (to, from) {
         to.extend(from);
     }

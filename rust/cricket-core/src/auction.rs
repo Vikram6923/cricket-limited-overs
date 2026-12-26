@@ -460,6 +460,10 @@ pub struct Auction {
     /// (team, player) -> the team's own spread on his value
     spread: HashMap<(String, String), f64>,
     report: Option<Value>,
+    /// a player whose lot is kept in `watched` (a career as one player)
+    pub watch: Option<String>,
+    /// how the bidding for him went (unsold first, then called again: the last)
+    pub watched: Option<Value>,
 }
 
 /// `int(x)` of a value from outside.
@@ -584,6 +588,8 @@ impl Auction {
             wait: Wait::Nothing,
             spread: HashMap::new(),
             report: None,
+            watch: None,
+            watched: None,
             users,
             teams,
         };
@@ -1553,6 +1559,12 @@ impl Auction {
             (lot.price, lot.leader) = (Some(next), Some(t));
         }
         let lot = self.lot.as_ref().expect("a player on the block");
+        if self.watch.as_ref() == Some(&b.pid) {
+            self.watched = Some(
+                json!({"id": lot.id, "set": lot.set, "price": lot.price, "leader": lot.leader, "log": lot.log,
+                                      "passed": [], "user_max": lot.user_max, "base": self.lots[&b.pid].base}),
+            );
+        }
         let (Some(buyer), Some(price)) = (lot.leader.clone(), lot.price) else {
             let x = &mut self.lots[&b.pid];
             x.status = "unsold";

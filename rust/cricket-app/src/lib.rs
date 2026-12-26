@@ -1,6 +1,6 @@
 //! The simulator's pages without a server: `App::handle` answers the `/api/...` calls the pages make (server/core.py,
-//! server/runs.py, server/saved.py, server/draft.py, server/auction.py and server/careers.py), and `App::work` plays the run that is on, one match or one
-//! question at a time, so the host decides when.
+//! server/runs.py, server/saved.py, server/draft.py, server/auction.py, server/careers.py and server/player_career.py),
+//! and `App::work` plays the run that is on, one match or one question at a time, so the host decides when.
 //!
 //! What touches the outside (the clock, a random seed, the files a person keeps) is the `Host`'s. Not here: two players
 //! on two devices, which need a server between them. Their calls answer with an error a person can read, and
@@ -9,6 +9,8 @@
 mod careers;
 mod catalogue;
 mod looks;
+mod mine;
+mod playercareers;
 mod runs;
 mod saved;
 mod shelf;
@@ -19,6 +21,7 @@ use cricket_core::auction::Auction;
 use cricket_core::data::{Data, Fmt};
 use cricket_core::draft::Draft;
 use cricket_core::history::IntlYears;
+use cricket_core::player_career::Cards;
 pub(crate) use cricket_core::py::repr;
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -107,6 +110,8 @@ pub struct App<H: Host> {
     resuming: bool,
     grounds: Option<Value>,
     players: HashMap<Fmt, String>,
+    /// the cards of the competition a career as one player is in, by their folder: reading a hundred takes a while
+    cards: Option<(String, Cards)>,
 }
 
 impl<H: Host> App<H> {
@@ -122,6 +127,7 @@ impl<H: Host> App<H> {
             resuming: false,
             grounds: None,
             players: HashMap::new(),
+            cards: None,
         }
     }
 
@@ -182,6 +188,23 @@ impl<H: Host> App<H> {
             ("POST", "/api/career/delete") => self.career_delete(b)?,
             ("POST", "/api/career/auction") => self.career_auction_open(b)?,
             ("POST", "/api/career/auction_done") => self.career_auction_done(b)?,
+            ("GET", "/api/mine/options") => self.mine_options()?,
+            ("GET", "/api/mine") => self.mine()?,
+            ("POST", "/api/mine") => self.mine_save(b)?,
+            ("POST", "/api/mine/delete") => self.mine_delete(b)?,
+            ("POST", "/api/mine/look") => self.mine_look(b)?,
+            ("POST", "/api/side") => self.side(b)?,
+            ("GET", "/api/pc") => match q.get("id").filter(|i| !i.is_empty()) {
+                Some(id) => self.pc(id)?,
+                None => self.pc_all()?,
+            },
+            ("GET", "/api/pc/card") => self.pc_card(q)?,
+            ("POST", "/api/pc/new") => self.pc_new(b)?,
+            ("POST", "/api/pc/answer") => self.pc_answer(b)?,
+            ("POST", "/api/pc/staff") => self.pc_staff(b)?,
+            ("POST", "/api/pc/play") => self.pc_play(b)?,
+            ("POST", "/api/pc/look") => self.pc_look(b)?,
+            ("POST", "/api/pc/delete") => self.pc_delete(b)?,
             // as it was saved: the tables' order matters
             ("GET", "/api/results") => return self.results(q.get("run")),
             ("GET", "/api/captain/card") => self.captain_card()?,

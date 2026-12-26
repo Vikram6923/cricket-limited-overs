@@ -1112,3 +1112,53 @@ It was put right and the 12 runs that showed it were played again.
 **The site and the app:** the site is 54 MB (176 files), its data 34.1 MB (7.3 MB gzipped); the app 25.5 MB with the same files, byte
 for byte. In the built-in browser: a T20, the whole IPL 2027 auction with only computer teams, and a series with a match decided in
 a super over. Not tried again: the app on a phone, simulated or real.
+
+### `main` merged a fourth time: playing as one player, and his career (2026-12-26)
+
+Eighteen commits of `main` (05b2161 to bd92b48; the last three came while it was being done). The golden file is unchanged. Ported:
+
+| `engine/`, `server/` | What is new | `rust/` |
+|---|---|---|
+| `one_player.py`, `test_one_player.py`, `control.py`, `test_control.py`, `match.py`, `tournament.py`, `test_series.py`, `test_tournament.py` | a person plays one man of a side: only his balls, what the captain wants of him, all his balls or the ones that matter | `one_player.rs`, `test_one_player.rs`, `control.rs`, `decisions.rs`, `test_control.rs`, `match.rs`, `tournament.rs`, `test_series.rs`, `test_tournament.rs` |
+| `growth.py`, `server/runs.py` (`/api/mine`, `/api/side`) | made players: types, skills, ratings from skills, growth with age | `growth.rs`, `cricket-app/src/mine.rs` |
+| `player_career.py`, `life.py`, `pathway.py`, `abroad.py`, `home_league.py`, `local_sides.py`, `state_career.py`, `career.py`, `belief.py`, `auction.py`, `look.py` | a career as one player: the year, selection, trust, captaincy, the auction, India, the leagues abroad, eight more countries, the life around it, the local sides' real names, a level that falls with age | the same names in `cricket-core/src/` |
+| `fielding.py` | the catches that come to him | `fielding.rs` |
+| `server/player_career.py`, `server/runs.py` | `/api/pc...`: the careers, their matches, going on after a break | `cricket-app/src/playercareers.rs`, `runs.rs` |
+| `test_balls.py`, `ballmodel.py`, `situation.py` | a ball left alone cannot score off the bat | `test_balls.rs`, `ballmodel.rs` |
+| `data/league_seasons.json` | Warwickshire is one side in the 2026 T20 Blast | no code: the file is read as it is |
+
+- **Not needed by Rust:** `scripts/career_targets.py` (it measures the assumptions) and `build_league_presets.py`.
+- No conflicts. The fixes of "Problems" above are all still there (`git diff main -- engine server` shows them and nothing else).
+- The engine's version is 0.1.5: a match kept half played by 0.1.4 is dropped.
+- `local_sides.rs` is a copy of the names in `local_sides.py`: a name changed there has to be changed here too.
+- A career is kept as `careers/<id>/player.json`, with a small `player/meta.json` for the list and one file a card, so that the
+  browser does not read or write a whole career for each match.
+- `scripts/rust_manage.py` has ten careers as one player, `scripts/rust_captain.py` seventeen cases of one man in a match or
+  competition, `scripts/rust_app.py` seven cases (`mine`, `one_man...`, `player_...`). New Rust tests: `tests/careers.rs`, two in
+  `cricket-app/tests/app.rs`, the local sides, `random.sample`, and rounding in text.
+
+**Checklist of section 6:**
+
+1. Every changed runtime function is ported (table above), or named as not needed.
+2. No engine table is new or changed its fields.
+3. Golden matches in Python: ok (63 and 26 Tests).
+4. Golden matches in Rust: ok (63 and 26 Tests).
+5. Traces, ball by ball: 66 of 66 single matches identical.
+6. `rust/SYNCED_WITH` = bd92b487ac78cbe4b6a70709144902cafcc672b3.
+
+**Other checks**, *measured*: Python suite 64 of 64; the Rust tests; `rust_players.py` 150,392 of 150,392 players;
+`rust_captain.py` 202 of 202 runs of 67 cases (27,327 questions); `rust_app.py` 33 of 33 cases (7,433 calls); `rust_tests.py` 66 of
+66 Tests; `rust_manage.py` 34 of 34 with one seed, and the ten careers as one player with another. They found three differences, now
+put right: the order of the competitions' names in a career's page, the order of two fields of its open competition, and "catch"
+among the decisions a captain gets when he chooses none.
+After the last commit (the level that falls with age) only what it touches was run again: the ten careers and two more of an old
+player, the app's cases of a career, the Rust tests, and the Python tests of careers and growth with the golden matches. All identical.
+
+**Speed:** a step of a career takes 0.1-0.3 s on this computer, the ones that start a season or pick India's squads 1-4 s
+(*measured* with other work running): the whole career is written out at each step, and every Indian player is rated.
+
+**The site and the app:** the site is 55 MB (178 files), its data 34.1 MB (7.3 MB gzipped), the engine 6.0 MB; the app 25.9 MB. In the
+built-in browser: a career begun from the page, a match of his with the captain's advice, the same ball after loading the page
+again, his 15 (18) counted in the career, and the rest of the year simulated, 12 s in all; and, after the last commit, a career
+from 16 to 34, where the page says what age has taken. The 3D view was seen, but no ball played
+in it to its end: that pane draws no frames while it is hidden. Not tried again: the app on a phone, simulated or real.

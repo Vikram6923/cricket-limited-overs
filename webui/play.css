@@ -309,3 +309,11 @@
   .b3-wrap .b3-kinds {display:grid; grid-template-columns:1fr 1fr; gap:3px}
   .b3-wrap .b3-aimw {display:none}
 }
+
+/* playing as one man (engine/one_player.py): the captain's plan over the bars; the captain's own controls are away */
+.cap-plan{font-size:.86rem;line-height:1.35;padding:7px 10px;margin-bottom:8px;border-radius:8px;background:rgba(255,255,255,.05);border-left:3px solid var(--muted)}
+.cap-plan small{font-size:.66rem;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);font-weight:650;margin-right:6px}
+.cap-plan.fits{border-left-color:var(--green)}
+#cap-more.one #cap-auto,#cap-more.one #cap-auto-h{display:none}
+.one>.checks,.one>.checks+.hint{display:none}
+.one>label:first-child{display:none}

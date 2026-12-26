@@ -7,9 +7,10 @@
 use crate::ballmodel::{BallModel, Hand, Outcome, winning_delivery};
 use crate::captain::{self, BowlingPlan, Pid, Quota};
 use crate::conditions;
-use crate::control::{ControlSpec, Desk, Run};
+use crate::control::{ControlSpec, Desk, Resumed, Run};
 use crate::data::{BaselineRates, Data, Fmt, Mode, Player, phase_at};
 use crate::decisions::Captaincy;
+use crate::fielding;
 use crate::impact::{self, Cx};
 use crate::judge;
 use crate::made::Made;
@@ -46,6 +47,11 @@ pub enum PlayerSpec {
 #[serde(untagged)]
 pub enum SquadSpec {
     Id(String),
+    /// one of the players of a career as one player (`Resumed::men`)
+    Nth {
+        nth: usize,
+        id: String,
+    },
     Made(Box<Made>),
 }
 
@@ -683,6 +689,9 @@ impl Innings {
             if let Some(t) = self.target {
                 o = winning_delivery(o, t - self.runs);
             }
+            if m.cap.any() && !self.super_over {
+                o = self.field(m, bowler, ph, &base, o).await;
+            }
             let wp0 = m.wp_batting(self);
             if o.legal {
                 // counted first so events carry the ball they happened on
@@ -708,6 +717,7 @@ impl Innings {
             }
             self.apply(m, o, bowler, &mut seq).await;
             self.flush_log(m);
+            fielding::tell(&m.pool, &mut self.book);
             self.free_hit = o.extra == "nb" || (self.free_hit && o.extra == "w");
             if self.chase_won() || self.wkts >= self.max_wkts {
                 self.done = true;
@@ -1131,6 +1141,8 @@ pub struct SelectCtx<'a> {
     pub base: &'a [BaselineRates],
     /// the country it is played in (Tests)
     pub host: Option<&'a str>,
+    /// a career as one player, whose players some squads name
+    pub career: Option<&'a Resumed>,
 }
 
 /// `make_team`: a side from its spec (players or a squad to pick the XI from).
@@ -1169,6 +1181,11 @@ pub fn make_team(
             let mut p = match x {
                 SquadSpec::Id(id) => data.player(fmt, id, None, None, spec.years, mode),
                 SquadSpec::Made(m) => m.player(data, fmt),
+                SquadSpec::Nth { nth, id } => ctx
+                    .career
+                    .and_then(|c| c.men.get(*nth))
+                    .cloned()
+                    .ok_or_else(|| format!("{id} is not among the career's players"))?,
             };
             p.overseas = overseas.contains(&&p.id);
             pool.push(p);
@@ -1311,7 +1328,9 @@ impl<'d> Match<'d> {
         let mut sel_rng = PyRandom::from_int(py::crc32(&format!("xi|{seed}")) as i64);
         let mut pool = Vec::new();
         let (ta, tb) = {
+            let career = desk.players();
             let mut ctx = SelectCtx {
+                career: career.as_deref(),
                 rng: &mut sel_rng,
                 venue: venue.as_deref(),
                 runs_factor: cr,
@@ -1387,7 +1406,7 @@ impl<'d> Match<'d> {
             prev: Vec::new(),
             super_overs: Vec::new(),
             key: format!("{seed}|{}|{}", names[0], names[1]),
-            cap: Captaincy::new([desk.captains(&names[0]), desk.captains(&names[1])]),
+            cap: Captaincy::new(&desk, [&names[0], &names[1]]),
             desk,
             trace: None,
         })
@@ -1722,10 +1741,11 @@ impl<'d> Match<'d> {
             .map(|(k, v)| (k.clone(), json!(py::round(v, 3))))
             .collect();
         card["impact"] = Value::Object(impact);
-        if self.cap.any() {
+        let captains = [self.cap.captains(0), self.cap.captains(1)];
+        if captains[0] || captains[1] {
             let log: Map<String, Value> = [0, 1]
                 .into_iter()
-                .filter(|t| self.cap.sides[*t])
+                .filter(|t| captains[*t])
                 .map(|t| {
                     (
                         self.teams[t].name.clone(),

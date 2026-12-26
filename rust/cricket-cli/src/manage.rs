@@ -3,8 +3,11 @@
 use cricket_core::auction::{Auction, season_pool, years_pool};
 use cricket_core::career::Start;
 use cricket_core::careers::AnyCareer;
+use cricket_core::control::Answer;
 use cricket_core::data::{Data, Fmt, Mode};
 use cricket_core::draft::{Draft, SQUAD, Setup};
+use cricket_core::growth::Man;
+use cricket_core::player_career::{Cards, PlayerCareer, START_AGE, StartPlayer, Went};
 use cricket_core::test_career::TestStart;
 use cricket_core::tournament::play_tournament;
 use indexmap::IndexMap;
@@ -193,7 +196,89 @@ fn career(data: &Data, a: &Value, out: Out) -> Result<(), String> {
     Ok(())
 }
 
-/// One JSON line in, {"kind": "draft", "auction" or "career", ..}; its answer lines, then an empty one.
+/// {"new": {"me", "state", "season", "seed", "pace", "age", "at_state", "nation"}, "ops": [{"answer"}, {"staff"}, {"play": matches or null,
+/// "control", "answers"}, {"reload"}, {"next": {"me", ..}}]}: a career as one player: the saved career (its world only
+/// where the op says "world"), its page, and what was asked, after every step.
+fn player(data: &Data, a: &Value, out: Out) -> Result<(), String> {
+    let make = |n: &Value, world, state: &str| {
+        PlayerCareer::new(
+            data,
+            StartPlayer {
+                me: Man::from_value(&n["me"])?,
+                state: state.into(),
+                season: text(&n["season"]),
+                seed: n["seed"].as_i64().unwrap_or(0),
+                pace: text(&n["pace"]).unwrap_or_else(|| "normal".into()),
+                age: n["age"].as_i64().unwrap_or(START_AGE),
+                at_state: n["at_state"] == true,
+                world,
+                nation: text(&n["nation"]).unwrap_or_else(|| "India".into()),
+            },
+        )
+    };
+    let side = |n: &Value| text(&n["state"]).unwrap_or_default();
+    let mut c = match make(&a["new"], None, &side(&a["new"])) {
+        Ok(c) => c,
+        Err(e) => return out(json!({"error": e})),
+    };
+    let mut cards = Cards::new();
+    let ops = std::iter::once(&json!({"world": true}))
+        .chain(a["ops"].as_array().into_iter().flatten())
+        .cloned()
+        .collect::<Vec<_>>();
+    for op in ops {
+        let (mut res, mut err, mut asked) = (Value::Null, None, Vec::new());
+        let mut keep = |r: Result<Value, String>| match r {
+            Ok(v) => res = v,
+            Err(e) => err = Some(e),
+        };
+        if op.get("answer").is_some() {
+            keep(c.answer(data, &op["answer"]));
+        } else if let Some(who) = op["staff"].as_str() {
+            keep(c.staff(who).map(|()| Value::Null));
+        } else if op.get("play").is_some() {
+            let control = op.get("control").filter(|v| !v.is_null()).cloned();
+            let answers: Vec<Answer> = serde_json::from_value(op["answers"].clone()).unwrap_or_default();
+            let mut answers = answers.into_iter();
+            let mut p = c.play(data, std::mem::take(&mut cards), control, op["play"].as_i64())?;
+            let mut next = Vec::new();
+            let over = loop {
+                match c.step(data, &mut p, std::mem::take(&mut next))? {
+                    Went::Ask(qs) => {
+                        for q in qs {
+                            asked.push(json!({"context": p.run().context(), "q": q.q}));
+                            next.push(answers.next().unwrap_or_default());
+                        }
+                    }
+                    Went::Played(..) => {}
+                    Went::Paused => break false,
+                    Went::Over => break true,
+                }
+            };
+            if !over {
+                cards = p.cards;
+            }
+            keep(Ok(json!([over, cards.values().last()])));
+        } else if op["reload"] == true {
+            c = PlayerCareer::from_json(&c.to_json())?;
+        } else if op.get("next").is_some() {
+            c = make(&op["next"], Some(c.next_world(data)?), &side(&op["next"]))?;
+        }
+        let page = if op["view"] == false {
+            Value::Null
+        } else {
+            c.view(data)?
+        };
+        let mut saved = c.to_json();
+        if op["world"] != true {
+            saved["world"] = Value::Null;
+        }
+        out(json!({"result": res, "error": err, "asked": asked, "view": page, "saved": saved}))?;
+    }
+    Ok(())
+}
+
+/// One JSON line in, {"kind": "draft", "auction", "career" or "player", ..}; its answer lines, then an empty one.
 pub fn run(data: &Data, line: &str, w: &mut impl Write) -> Result<(), String> {
     let a: Value = serde_json::from_str(line).map_err(|e| e.to_string())?;
     let mut out = |v: Value| writeln!(w, "{v}").map_err(|e| e.to_string());
@@ -201,6 +286,7 @@ pub fn run(data: &Data, line: &str, w: &mut impl Write) -> Result<(), String> {
         Some("draft") => draft(data, &a, &mut out)?,
         Some("auction") => auction(data, &a, &mut out)?,
         Some("career") => career(data, &a, &mut out)?,
+        Some("player") => player(data, &a, &mut out)?,
         k => return Err(format!("unknown kind {k:?}")),
     }
     writeln!(w).map_err(|e| e.to_string())

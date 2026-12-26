@@ -1,6 +1,7 @@
 """A person captaining, Python v Rust: made-up people answer every question the Python engine asks (valid and invalid
 choices, aggression bars, shots and balls played by hand, decisions handed over and taken back, skips), the Rust engine
-gets the same answers, and every question and every result must be the same, key by key and in order.
+gets the same answers, and every question and every result must be the same, key by key and in order. In the "one_..."
+cases the person is one man of the side, not its captain (engine/one_player.py).
 
     python scripts/rust_captain.py [--cli PATH] [--n 8] [--from 0] [--procs 6] [--only NAME]
 
@@ -30,6 +31,7 @@ from engine import simulate_match  # noqa: E402
 from engine.control import KINDS, Controller  # noqa: E402
 from engine.judge import season_report  # noqa: E402
 from engine import first_class  # noqa: E402
+from engine.one_player import OneMan  # noqa: E402
 from engine.test_series import play_test_series  # noqa: E402
 from engine.test_tournament import play_wtc  # noqa: E402
 from engine.tournament import play_series, play_tournament  # noqa: E402
@@ -217,6 +219,45 @@ class Person(Controller):
         return a
 
 
+class One(OneMan, Person):
+    """The same people, each as one man of a side."""
+
+    def ball(self, q, by_hand):
+        a = super().ball(q, by_hand)
+        if self.rng.random() < 0.3:
+            a["until"] = self.rng.choice(["key", "big", "big"])
+        return a
+
+
+def one_man(squads: dict, test: dict) -> dict:
+    """One man of a side: his balls only. The last thing in his line: who he is, and whether he is sure to be picked."""
+    t20, odi, imp, four = squads["t20"], squads["odi"], squads["imp"], squads["four"]
+    man = lambda side, i, sure=True: {"player": side["squad"][i], "sure": sure}  # noqa: E731
+    mine = {"ball", "catch"}
+    on = lambda a, i, j, m, st: [(a["team_a"]["name"], m, st, man(a["team_a"], i)), (a["team_b"]["name"], m, st, man(a["team_b"], j))]  # noqa: E731
+    ta, tb = test["team_a"], test["team_b"]
+    return {
+        "one_t20": ("match", t20, on(t20, 0, 3, mine, "wild")),
+        "one_t20_last": ("match", t20, on(t20, -1, -2, None, "wild")),
+        "one_t20_hand": ("match", t20, on(t20, 5, 6, mine, "hand")),
+        "one_t20_key": ("match", t20, on(t20, 1, 8, mine, "key")),
+        "one_t20_computer": ("match", t20, on(t20, 2, 7, mine, "computer")),
+        "one_t20_picked": ("match", t20, [(t20["team_a"]["name"], mine, "wild", man(t20["team_a"], -1, False))]),
+        "one_and_captain": ("match", t20, [(t20["team_a"]["name"], mine, "wild", man(t20["team_a"], 4)), (t20["team_b"]["name"], LO_KINDS, "wild")]),
+        "one_ipl": ("match", imp, on(imp, -1, 2, mine, "wild")),
+        "one_ipl_more": ("match", imp, on(imp, 9, -3, mine, "wild")),
+        "one_odi": ("match", odi, on(odi, 0, -1, mine, "wild")),
+        "one_odi_key": ("match", odi, on(odi, 7, 4, mine, "key")),
+        "one_series": ("series", dict(t20, n=3), [(t20["team_a"]["name"], mine | {"result"}, "wild", man(t20["team_a"], 6))]),
+        "one_cup": ("tournament", dict(teams=four, fmt="t20", comp="t20i_full", year=2024, knockout="final"),
+                    [(four[1]["name"], mine | {"result"}, "wild", man(four[1], 0))]),
+        "one_test": ("match", test, on(test, 0, -1, mine, "wild")),
+        "one_test_key": ("match", test, on(test, 4, 5, mine, "key")),
+        "one_test_hand": ("match", test, [(tb["name"], mine, "hand", man(tb, 8))]),
+        "one_test_series": ("series", dict(team_a=ta, team_b=tb, fmt="test", year=2025, n=2), [(ta["name"], mine | {"result"}, "wild", man(ta, 3))]),
+    }
+
+
 def cases() -> dict:
     """name -> (call, arguments, the captained sides [(team, decisions, style)])"""
     from trace_diff import specs
@@ -266,7 +307,8 @@ def cases() -> dict:
         "plate": ("tournament", dict(teams=sides(6), fmt="t20", knockout="semis",
                                      plate={"teams": sides(3, " (P)"), "knockout": "final", "advance": 2}),
                   [(sides(6)[0]["name"], None, "wild")]),
-        **test_cases(),
+        **(tests := test_cases()),
+        **one_man({"t20": t20, "odi": odi, "imp": imp, "four": four}, tests["test_wild"][1]),
     }
 
 
@@ -348,7 +390,8 @@ def compare(job) -> tuple:
     for seed in seeds:
         a = dict(args, seed=seed)
         log: list = []
-        control: dict = {t: Person(t, m, log, f"{seed}|{i}", style) for i, (t, m, style) in enumerate(people)}
+        control: dict = {t: One(t, one[0]["player"], m, one[0]["sure"], log=log, seed=f"{seed}|{i}", style=style) if one else
+                         Person(t, m, log, f"{seed}|{i}", style) for i, (t, m, style, *one) in enumerate(people)}
         result = json.loads(json.dumps(play(call, a, control)))
         if call != "match":
             result = {"reports": [json.loads(json.dumps(season_report(result["matches"], t))) for t in control],
@@ -363,7 +406,8 @@ def compare(job) -> tuple:
             bool(q["q"].get("can_declare") and q["q"].get("this_over") and ((x or {}).get("choice") or {}).get("declare"))
             for q, x in log if q["q"].get("by_ball"))
         counts["every shot's ball ready"] += sum("ready" in q["q"] for q, _ in log)
-        spec = {t: {**({} if m is None else {"manual": m}), "ready": control[t].ready_balls} for t, m, _ in people}
+        spec = {t: {**({} if m is None else {"manual": sorted(m)}), "ready": control[t].ready_balls, **(one[0] if one else {})}
+                for t, m, _, *one in people}
         lines.append(json.dumps({"call": call, "args": dict(a, control=spec), "answers": [x for _, x in log]}))
     run = subprocess.run([exe, "captain", "--data", str(ROOT / "data")], input="\n".join(lines) + "\n",
                          capture_output=True, text=True, encoding="utf-8")

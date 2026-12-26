@@ -265,6 +265,38 @@ impl PyRandom {
         }
     }
 
+    /// `sample(population, k)`, as indexes.
+    pub fn sample(&mut self, n: usize, k: usize) -> Vec<usize> {
+        let mut room = 21;
+        if k > 5 {
+            // a set of the chosen costs about as much as a list of the rest from here: 4 ** ceil(log(3k, 4))
+            let mut four = 4;
+            while four < 3 * k {
+                four *= 4;
+            }
+            room += four;
+        }
+        let k = k.min(n);
+        if n <= room {
+            let mut pool: Vec<usize> = (0..n).collect();
+            let mut one = |i: usize| {
+                let j = self.randbelow((n - i) as u64) as usize;
+                let x = pool[j];
+                pool[j] = pool[n - i - 1];
+                x
+            };
+            return (0..k).map(&mut one).collect();
+        }
+        let mut out: Vec<usize> = Vec::with_capacity(k);
+        while out.len() < k {
+            let j = self.randbelow(n as u64) as usize;
+            if !out.contains(&j) {
+                out.push(j);
+            }
+        }
+        out
+    }
+
     /// `choices(population, k=k)` without weights, as indexes: `floor(random() * n)` each.
     pub fn choices_uniform(&mut self, n: usize, k: usize) -> Vec<usize> {
         let nf = n as f64;
@@ -336,6 +368,24 @@ mod tests {
         assert_eq!(PyRandom::from_int(1).random(), 0.13436424411240122);
         assert_eq!(PyRandom::from_int(0).random(), 0.8444218515250481);
         assert_eq!(PyRandom::from_int(42).getrandbits(32), 2_746_317_213);
+    }
+
+    #[test]
+    fn samples_as_python() {
+        // r = random.Random(1); [r.sample(range(30), k) for k in (0, 1, 3, 5, 6, 12)], r.sample(range(200), 6)
+        let mut r = PyRandom::from_int(1);
+        let got = [0, 1, 3, 5, 6, 12].map(|k| r.sample(30, k));
+        let want: [&[usize]; 6] = [
+            &[],
+            &[4],
+            &[18, 27, 25],
+            &[24, 2, 8, 3, 15],
+            &[24, 14, 15, 20, 12, 6],
+            &[3, 15, 0, 26, 12, 13, 19, 27, 14, 8, 7, 18],
+        ];
+        assert_eq!(got.each_ref().map(Vec::as_slice), want);
+        assert_eq!(r.sample(200, 6), [26, 81, 7, 5, 6, 166]);
+        assert_eq!(r.random(), 0.5414124727934966);
     }
 
     #[test]

@@ -35,7 +35,8 @@ class Flask:
     def __init__(self, folder: Path):
         import web_ui
         from engine import look
-        from server import core
+        from server import core, runs
+        runs._mine_file = lambda v: folder / "my_players.json"       # never the real one
         core.TEAMS, core.LAST, core.SAVED = folder / "teams.json", folder / "last", folder / "saved"
         look.STORE = folder / "looks.json"                 # never the real one
         look._stored.cache_clear()
@@ -120,7 +121,7 @@ def tidy(url: str, body):
     elif url.startswith("/api/saved") and isinstance(body, (dict, list)):
         for s in body if isinstance(body, list) else body.get("saved", []):
             del s["saved"]
-    elif url.startswith("/api/career") and body:
+    elif url.startswith(("/api/career", "/api/pc")) and body:
         rows = body if isinstance(body, list) else body.get("careers", [])
         for c in rows:
             c.pop("updated", None)
@@ -138,20 +139,22 @@ class Pair:
         self.ids = {}                                          # a career's id: Flask's -> Rust's
 
     def call(self, url: str, body=None):
-        theirs, back = [url, json.dumps(body)], {v: k for k, v in self.ids.items()}
+        theirs = [url, json.dumps(body)]
         for k, v in self.ids.items():
             theirs = [x.replace(k, v) for x in theirs]
         a, b = self.py.call(url, body), self.rs.call(theirs[0], json.loads(theirs[1]))
-        if url == "/api/career/new" and a[0] == b[0] == 200:
+        if url in ("/api/career/new", "/api/pc/new") and a[0] == b[0] == 200:
             self.ids[a[1]["id"]] = b[1]["id"]
-            back[b[1]["id"]] = a[1]["id"]
-        text = json.dumps(b[1])
-        for k, v in back.items():
-            text = text.replace(k, v)
-        b = b[0], json.loads(text)
+        b = b[0], json.loads(self.back(json.dumps(b[1])))
         self.calls += 1
         self.check(url, a, b)
         return a[1]
+
+    def back(self, text: str) -> str:
+        """Rust's text with Flask's ids of the careers."""
+        for k, v in self.ids.items():
+            text = text.replace(v, k)
+        return text
 
     def give(self, name: str, v):
         """A kept file put there for both, as if an earlier version had written it."""
@@ -174,6 +177,7 @@ class Pair:
 
     def settle(self) -> dict:
         a, b = self.py.settle(), self.rs.settle()
+        b = json.loads(self.back(json.dumps(b)))
         self.calls += 1
         self.check("/api/status", (200, a), (200, b))
         return a
@@ -181,6 +185,13 @@ class Pair:
     def play(self, body: dict, style: str = "wild", seed: int = 0, restart: int = 0) -> dict:
         """A run to its end, answering what is asked; the Rust side starts again after `restart` answers."""
         self.call("/api/run", body)
+        st = self.go_on(style, seed, restart)
+        if st["status"] == "done":
+            self.results("")
+        return st
+
+    def go_on(self, style: str = "wild", seed: int = 0, restart: int = 0) -> dict:
+        """What is on to its end."""
         st, n = self.settle(), 0
         who = Person((st.get("captain") or {}).get("team"), [], [], seed, style)
         r = random.Random(seed)
@@ -189,7 +200,7 @@ class Pair:
             n += 1
             if n == restart:
                 self.restart()
-                self.check("/api/status", (200, st), (200, self.rs.settle()))
+                self.check("/api/status", (200, st), (200, json.loads(self.back(json.dumps(self.rs.settle())))))
             if q["kind"] == "result":
                 card = self.call("/api/captain/card")["card"]
                 self.call("/api/seen", seen_of(card, r))
@@ -198,8 +209,6 @@ class Pair:
             if r.random() < 0.02:
                 self.call("/api/decide", {"id": q["id"], "choice": None})
             st = self.settle()
-        if st["status"] == "done":
-            self.results("")
         return st
 
     def results(self, run: str):
@@ -630,7 +639,155 @@ def career_test(x: Pair, seed: int):
     seasons(x, cid, 3, True, seed)
 
 
-CASES = [first_class, draft, auction, auction_years, career_league, career_state, career_test,
+FORMS = [("opener", "wall"), ("middle", None), ("finisher", "closer"), ("keeper", "busy"), ("bat_ar", "hitter"), ("bowl_ar", "taker"),
+         ("fast", "death"), ("swing", "new_ball"), ("off", "miser"), ("leg", None), ("left_arm", "engine")]
+
+
+def form(r: random.Random, kind: str, strength, **more) -> dict:
+    """The maker's form filled in."""
+    pts = {k: r.randrange(1, 7) for k in r.sample(["defence", "rotation", "power", "accuracy", "threat", "fitness"], 3)}
+    return {"name": r.choice(["Arjun Test", "José  O'Neil-Smith", "A. B."]), "type": kind, "hand": r.choice(["right", "left"]),
+            "arm": r.choice(["right", "left"]), "strength": strength, "points": pts, "face": r.randrange(10 ** 6),
+            "bowl_kind": r.choice([None, "leg_spin", "left_arm_wrist", "medium", "nonsense"]), **more}
+
+
+def mine(x: Pair, seed: int):
+    """Players the person makes, and playing as one of them."""
+    r = random.Random(seed)
+    x.call("/api/mine/options")
+    x.call("/api/mine")
+    good = form(r, "opener", None, level=62)
+    for bad in ({}, {"name": "X"}, {"name": "Bob 7"}, {"type": "juggler"}, {"hand": "both"}, {"strength": "none"},
+                {"points": {"power": 11}}, {"points": {"power": 10, "defence": 10, "threat": 1}}, {"points": {"speed": 1}},
+                {"points": {"power": -1}}, {"look": {"skin": 1000}}):
+        x.call("/api/mine", {**good, **bad} if bad else {})
+    for i, (kind, strength) in enumerate(FORMS):
+        f = form(r, kind, strength, level=r.choice([None, 20, 95, "71.5", 60, 88]), nation=r.choice(["India", "England", "Peru", None]))
+        if i % 3 == 1:
+            f["look"] = {"skin": "#a1b2c3", "kit": {"number": 7}}
+        x.call("/api/mine/look", {**f, "name": None, "team": r.choice([None, "England"])})
+        x.call("/api/mine", f)
+    x.call("/api/mine", form(r, "fast", None, level=90, id="mine-1"))
+    x.call("/api/mine/delete", {"id": "mine-3"})
+    x.call("/api/mine/delete", {"id": "mine-3"})
+    x.call("/api/mine")
+    x.restart()
+    x.call("/api/mine")
+    s = {**T20, "mode": "series", "team1": IND, "team2": AUS, "matches": 1, "seed": str(seed), "captain_i": "0"}
+    x.call("/api/run", {**s, "player": "mine-3"})
+    x.call("/api/run", {"mode": "domestic", "season": "2021-22", "captain": "Mumbai", "player": "mine-1"})
+    x.play({**s, "player": "mine-1", "matches": 2}, seed=seed, restart=12)
+    x.play({**s, "player": "mine-5", "captain_i": 1, "opponents": "easy"}, "hand", seed)
+    x.play({**ODI, "mode": "series", "team1": OLD[0], "team2": OLD[1], "matches": 1, "seed": "5", "captain_i": 1, "player": "mine-6"},
+           "key", seed)
+    x.play({**TEST, "mode": "series", "team1": SIDES[0], "team2": SIDES[1], "matches": 1, "seed": "5", "captain_i": 1, "player": "mine-2"},
+           "key", seed, restart=30)
+    x.play({"mode": "league", "league": "mlc", "season": "2024", "seed": str(seed), "player": "mine-1",
+            "captain": x.call("/api/meta?quick=1")["leagues"][8]["seasons"][0]["teams"][0]["name"]}, "key", seed)
+
+
+def one_man(x: Pair, seed: int):
+    """Playing as one of a side's own men."""
+    s = {**T20, "mode": "series", "team1": IND, "team2": AUS, "matches": 2, "seed": str(seed)}
+    x.call("/api/side", {})
+    for body in ({**s, "side": IND}, {**s, "side": "Nobody"}, {**s, "squad_size": 11, "side": AUS}, {**ODI, "mode": "series", "side": IND, "team1": IND},
+                 {**T20, "mode": "tournament", "teams": OLD, "side": "India 2007-11"}, {**T20, "mode": "tournament", "teams": OLD, "side": "India 2007-2011"},
+                 {**TEST, "mode": "tournament", "teams": SIDES, "side": SIDES[2], "squad_size": "all"},
+                 {"mode": "league", "league": "ipl", "side": "Mumbai Indians"}, {"mode": "league", "league": "nope", "side": "Mumbai Indians"},
+                 {"mode": "domestic", "season": "2021-22", "side": "Kerala"}, {"mode": "domestic", "cup": "nope", "side": "Kerala"}):
+        x.call("/api/side", body)
+    squad = [p["id"] for p in x.call("/api/side", {**s, "side": IND})["players"]]
+    x.call("/api/run", {**s, "captain_i": "0", "player": "nobody"})
+    x.call("/api/run", {**TEST, "mode": "wtc", "teams": SIDES, "captain_i": "0", "player": squad[0]})
+    x.play({**s, "captain_i": "", "player": squad[0]})
+    x.play({**s, "captain_i": "0", "player": squad[0]}, seed=seed, restart=10)
+    x.play({**s, "captain_i": "0", "player": squad[-1], "matches": 1, "opponents": "average"}, "hand", seed)
+
+
+def one_man_season(x: Pair, seed: int):
+    """One of the men of a state side, for a season of the Mushtaq Ali Trophy."""
+    r = random.Random(seed)
+    x.play({"mode": "domestic", "season": "2021-22", "seed": str(seed), "captain": "Kerala",
+            "player": r.choice(x.call("/api/side", {"mode": "domestic", "season": "2021-22", "side": "Kerala"})["players"])["id"]}, "key", seed, restart=5)
+
+
+def one_man_tests(x: Pair, seed: int):
+    """The last man of a Test side, in a Test tournament."""
+    men = [p["id"] for p in x.call("/api/side", {**TEST, "mode": "tournament", "teams": SIDES[:3], "side": SIDES[0]})["players"]]
+    x.play({**TEST, "mode": "tournament", "teams": SIDES[:3], "knockout": "none", "seed": str(seed), "captain_i": "0", "player": men[-1]},
+           "key", seed, restart=60)
+
+
+def live(x: Pair, cid: str, r: random.Random, steps: int) -> dict:
+    """A career as one player for this many steps with something to do."""
+    s = x.call(f"/api/pc?id={cid}")["state"]
+    for n in range(steps):
+        t = s["todo"]
+        if t["kind"] == "over":
+            x.call("/api/pc/answer", {"id": cid})
+            x.call("/api/pc/play", {"id": cid, "how": "rest"})
+            x.call("/api/pc/staff", {"id": cid, "who": "coach"})
+            break
+        z = r.random()
+        if z < 0.05:
+            x.restart()
+            x.call("/api/pc")
+        elif z < 0.1:
+            x.call("/api/pc/look", {"id": cid, "face": r.choice([None, 0, 77, "123"]), "look": r.choice([None, {"skin": "#a1b2c3"}, {"skin": 1000}])})
+        elif z < 0.2:
+            x.call("/api/pc/staff", {"id": cid, "who": r.choice(["coach", "physio", "bats", "cook"])})
+        elif t["kind"] == "comp":
+            x.call("/api/pc/answer", {"id": cid, "choice": 0})
+            x.call("/api/pc/play", {"id": cid, "how": r.choice(["play", "sim", "sim", "rest", "rest", None])})
+            x.call("/api/pc/play", {"id": cid, "how": "sim"}) if x.py.me.job.controller else None
+            x.go_on(r.choice(["wild", "key", "hand"]), r.randrange(1000), restart=r.choice([0, 3, 9]))
+            comp = t.get("comp") or t["step"]
+            for no in (1, r.randrange(2, 30), 999):
+                x.call(f"/api/pc/card?id={cid}&comp={comp}&no={no}")
+        else:
+            x.call("/api/pc/play", {"id": cid, "how": "sim"})
+            x.call("/api/pc/answer", {"id": cid, "effort": r.choice(["easy", "normal", "hard"]), "focus": r.choice(["all", "power", "threat"]),
+                                      "choice": r.choice([0, 1, 1, 2]), "goal": r.choice([None, 0, 1]), "retire": r.random() < 0.05})
+        s = x.call(f"/api/pc?id={cid}")["state"]
+    return s
+
+
+def player_career(x: Pair, seed: int):
+    """A career as one player from 16."""
+    r = random.Random(seed)
+    x.call("/api/pc")
+    f = form(r, "bat_ar", "hitter", state="Kerala", nation="India", pace="fast", seed=str(seed))
+    for bad in ({"state": "Atlantis"}, {"pace": "warp"}, {"type": ""}, {"seed": "x"}, {"world": "nothing"}, {"name": ""}):
+        x.call("/api/pc/new", {**f, **bad})
+    for u in ("answer", "staff", "play", "look"):
+        x.call(f"/api/pc/{u}", {"id": "nothing"})
+    x.call("/api/pc?id=nothing")
+    x.call("/api/pc/card?id=nothing&comp=state&no=1")
+    x.call("/api/pc/delete", {"id": "nothing"})
+    cid = x.call("/api/pc/new", f)["id"]
+    live(x, cid, r, 25)
+    x.call("/api/pc/delete", {"id": cid})
+    x.call("/api/pc")
+
+
+def player_state(x: Pair, seed: int):
+    """One that starts with the state side."""
+    r = random.Random(seed)
+    cid = x.call("/api/pc/new", {**form(r, "bat_ar", "hitter", state="Kerala", nation="India", pace="fast", seed=str(seed)), "skip": True})["id"]
+    live(x, cid, r, 30)
+    x.call("/api/pc")
+
+
+def player_abroad(x: Pair, seed: int):
+    """The same for a man of another country."""
+    r = random.Random(seed)
+    n = next(n for n in x.call("/api/pc")["nations"] if n["id"] == r.choice(["England", "Australia", "West Indies"]) or n["id"] == "Pakistan")
+    cid = x.call("/api/pc/new", {**form(r, "fast", "death", look={"skin": "#a1b2c3"}), "nation": n["id"], "state": n["sides"][1], "seed": str(seed)})["id"]
+    live(x, cid, r, 40)
+    x.call("/api/careers")
+
+
+CASES = [mine, one_man, one_man_season, one_man_tests, player_career, player_state, player_abroad, first_class, draft, auction, auction_years, career_league, career_state, career_test,
          catalogue, looks, teams, refusals, saved, series, tournaments, groups, league, league_odi, cup, captain, captain_league,
          captain_cup, tests, test_cups, championship, league_test, captain_test]
 

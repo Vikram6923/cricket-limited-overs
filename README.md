@@ -146,6 +146,61 @@ on a phone too. Modes:
   for first-innings runs and wickets as that competition gives them; that competition's own conditions. Captain
   any side with the Test decisions (declarations, follow-on, new ball, nightwatchman, the bars) or just watch.
   Details: [`docs/first_class_design.md`](docs/first_class_design.md).
+- **Play as one player (a match, a series, a tournament, a league or Mushtaq Ali Trophy season; T20, ODI and Test):** pick
+  your side, then *Play as* one of its players. You play only his balls: the ones he faces, in 3D or with the bars, and the
+  ones he bowls. The computer captains, and tells you before each ball what it wants of him and why ("3 down. Bat
+  through to over 12, then go."). Under More: every ball of his, his *Key moments* (the start of an innings or spell,
+  after a wicket, near a milestone, the last overs), or *Only when it matters*. A No. 4 in a T20 is asked about 33, 18
+  or 7 times a match; in a Test, about 160, 55 or 25 times, with plans for the new ball, stumps, the draw and a
+  declaration (`engine/test_one_player.py`). The balls you leave are played at his own rating (`engine/one_player.py`).
+- **Your own players (Teams > Your own players):** make a player: his name, one of eleven types (opener to left-arm
+  spinner), hands, how good he is, one strength, 20 points over ten skills, and his face and kit in 3D. He then heads
+  *Play as* for any side in a match, series, tournament or league season. A skill of 0 to 100 is the engine's own
+  rating written another way (50: the middle state player, about 70: the middle IPL player, 88 and up: the best in the
+  world), so a made player plays like the real one with the same numbers (`engine/growth.py`, `tests/test_growth.py`).
+- **A career as one player (Careers > Start a player's career):** make a 16-year-old and be only him, from the local
+  league of his state to the state side, the IPL and India. A year is training, that league, the state trials (and the
+  Under-19 cup), the Mushtaq Ali Trophy, the IPL auction, India's winter, and the IPL, with the same players, squads,
+  auctions and results as a state career with the IPL alongside. You bat and bowl his balls, or simulate a match or the
+  rest of a competition; you can stop after any match. He is picked by the same selection model as everybody, on what
+  teams *believe* of him: an ordinary man of his age at first, then what his record says, with his last matches and
+  his captain's trust adding a little. The selection card shows his place among the men of his kind, who is just
+  ahead and what would help most. Doing what the captain asks earns trust, whatever comes of it. How he grows, how good
+  the made-up men of the local and Under-19 sides are, and how many careers reach each level are assumptions
+  (`engine/growth.py`, `engine/pathway.py`, `engine/player_career.py`; `scripts/career_targets.py` measures the last).
+  The local league has eight sides with real names (`engine/local_sides.py`): districts of his state in India, club
+  sides in Australia, England and New Zealand's cities, districts in Pakistan, Sri Lanka and Bangladesh, towns and
+  suburbs in South Africa, parishes and regions in the West Indies.
+  A state man also plays the one-day trophy (16 states, his own among them), and India plays an ODI series each winter
+  and an ODI World Cup every fourth year, with a squad picked for one-day cricket. Most state players have no one-day
+  record in the data; theirs is estimated from T20 (`engine/stand_in.py`).
+  Then comes the Ranji Trophy, four days a match (his group of eight states, semi-finals and a final, on India's
+  Test grounds; the real one has more groups), and India plays three Tests each winter, home and away in turn, with a
+  Test squad of its own. Ratings in the long game are estimated in the same way.
+  A man with enough matches, trust and a certain place can be asked to captain his state, his IPL side or India: then
+  the toss, the XI, the order and the bowlers are his too, and he is judged by results.
+  From 30, at the end of a season, a man the leagues abroad want can leave Indian cricket for them (Indians who still
+  play at home may not play there): then up to three leagues a year, of MLC, LPL, CPL, SA20, ILT20, BBL and BPL, may
+  sign him as an overseas player, and his state, the IPL and India go on without him (`engine/abroad.py`; the sides
+  are those of each league's last season in the data and do not age).
+  He need not be Indian. A man from Australia, Bangladesh, England, New Zealand, Pakistan, South Africa, Sri Lanka or the
+  West Indies plays for a side of his country's own league (BBL, BPL, T20 Blast, Super Smash, PSL, SA20, LPL, CPL)
+  where the Indian has his state, then for his country in all three formats; he is an overseas player in the IPL (not a
+  Pakistani) and may play in the leagues abroad whenever his own is not on. His world is `engine/home_league.py`: it
+  starts from the league's last season in the data and keeps its squads from year to year, without the real drafts.
+  He has no domestic one-day or first-class competition, and money is in rupees everywhere.
+  In the field the catches that come to him are his to hold, in every match played as one man (`engine/fielding.py`): a
+  ring closes on the hands and he presses as they meet; the level of the 3D view sets how close is close enough. The
+  data knows no dropped catches, so he also gets a few chances the engine did not count: a man who holds 80% (an
+  assumption) takes as many catches as the engine would have given him. "My catches" can be left to the computer.
+  Around the cricket there is a small life (`engine/life.py`): a few decisions each season out of 32, each with a
+  cost and an effect, none twice within two seasons; injuries; goals from the coach and one of your own; a friend and
+  a rival who are players of the same world; and money for a coach, a physio or a bat maker. The level and skills on
+  the page are the ones he plays at: past his best they fall with the age curves of real careers, and the page says by
+  how much; what a decision teaches him shrinks from 31 and is next to nothing from 35 (assumed). From 26 he can retire
+  (at the latest at 41, or when nobody has a place for him): one page then rates the career and shows its place in the
+  records, and another player can start in the same world the year after. `tests/test_life.py` checks all this.
+  The plan is in [`docs/player_career_plan.md`](docs/player_career_plan.md).
 - **Captain a team (every mode except Team Builder):** pick one side and make its calls in its matches while the computer
   plays everything else: the toss, the XI in batting order with the keeper (and the 5 Impact substitutes), the
   bowler for every over, the next batter at every wicket, and when to use the Impact Player. Each screen shows a
@@ -911,7 +966,8 @@ question a person is asked and every answer, ball by ball, one side or both (pha
 tournaments, the World Test Championship and captaining them (phase 7); and first-class seasons, drafts, auctions and
 careers in leagues, state cricket and Tests (phase 8). It matches the engine of the `main` commit named in
 `rust/SYNCED_WITH`: also Tests ball by ball, a declaration after any ball, super overs fitted to real ones,
-and every shot's result worked out while the bowler runs in. To build it you need Rust
+every shot's result worked out while the bowler runs in, and playing as one player: in a match, with a player of
+your own, and for a career. To build it you need Rust
 (https://rustup.rs) and, on Windows, the Visual Studio Build Tools' C++ workload:
 
 ```
@@ -928,7 +984,7 @@ only; about 4 minutes in full), and `python scripts/rust_bench_load.py` compares
 `cricket series` / `cricket tournament` take `play_series` / `play_tournament`'s arguments as a JSON line,
 `cricket run examples/t20_world_cup_style.json` plays a config file;
 `python scripts/rust_captain.py` has made-up people captain in both engines and compares every question and result;
-`python scripts/rust_manage.py` does the same for drafts, auctions and careers;
+`python scripts/rust_manage.py` does the same for drafts, auctions and careers, with a team or as one player;
 `python scripts/trace_diff.py` plays the ported golden matches in both engines and shows the first ball where
 they differ (`python scripts/rust_tests.py` for Tests), `python tests/test_golden_rust.py` checks the Rust build against the golden files, and
 `python scripts/rust_bench_match.py` compares match speed. The engine uses
@@ -938,8 +994,8 @@ the pure-Rust `libm` maths library by default (the same results on every device)
 ### The website without a server (phase 9)
 
 Everything but two-player rooms runs in the browser alone: matches, series, tournaments, seasons, the classic modes,
-drafts, auctions and careers, played or captained. Teams, results, careers and the match or auction that is on are kept
-there. Two players still need the Python server.
+drafts, auctions and careers, played, captained or lived as one player. Your own players, teams, results, careers and
+the match or auction that is on are kept there. Two players still need the Python server.
 
 ```
 rustup target add wasm32-unknown-unknown      once
@@ -969,7 +1025,7 @@ It needs [Android Studio](https://developer.android.com/studio) (standard setup)
    times; then Developer options).
 
 Without Android Studio's window: `gradlew assembleDebug` in `android/`, with `JAVA_HOME` at Android Studio's `jbr` folder and
-`ANDROID_HOME` at the SDK; the app is `android/app/build/outputs/apk/debug/app-debug.apk` (22 MB).
+`ANDROID_HOME` at the SDK; the app is `android/app/build/outputs/apk/debug/app-debug.apk` (26 MB).
 
 After a change to the game, do 1 and Run again: the pages, the engine and the data are only in `webui/`, `rust/` and `data/`.
 `python tests/test_android.py` checks what can be checked without Android's tools.
@@ -997,6 +1053,14 @@ engine/            match engine (library)
   career.py        career mode: a league over many seasons (ageing, retirements, newcomers, auctions)
   belief.py        what teams believe a player is worth before a season (his record up to then), apart from his rating
   state_career.py  state career: a Mushtaq Ali Trophy state over many seasons (Elite, Plate, no auction)
+  growth.py        made players: skills, ratings from skills, growth with age, what teams believe of them
+  life.py          the life around it: decisions, injuries, goals, people, money
+  abroad.py        the leagues abroad in a career as one player: who signs him, for which side
+  fielding.py      catches for a man who plays as one player: which come to him, and what a drop costs
+  home_league.py   the world of a player who is not Indian: his country's league in place of the states
+  player_career.py a career as one player inside a state career: the year, selection, trust, auction, India
+  local_sides.py   the names of the local sides below each state or league side, in nine countries
+  pathway.py       made-up district and Under-19 sides
   ipl_link.py      the IPL played by the computer alongside a state career, sharing its players
   first_class.py   County Championship, Sheffield and Plunket Shield seasons: bonus points, divisions, the final
   render.py        text scorecard and match report

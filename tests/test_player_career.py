@@ -1,0 +1,259 @@
+"""A career as one player (engine/player_career.py): a season stopped after every match and loaded again is the season
+played in one go, he is picked on what he is believed to be, a good man climbs and a poor one does not, the world's
+books stay in order, and the web routes play, simulate and keep his matches.
+
+    python tests/test_player_career.py"""
+from __future__ import annotations
+
+import copy
+import json
+import sys
+import tempfile
+import time
+from concurrent.futures import ProcessPoolExecutor
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from engine import growth  # noqa: E402
+from engine import player_career as PC  # noqa: E402
+
+
+def make(kind="fast", seed=5, **kw):
+    age, at = kw.pop("age", 16), kw.pop("at_state", False)
+    return PC.PlayerCareer(growth.create("Arjun Test", kind, seed=seed, **kw), "Kerala", seed=seed, age=age, at_state=at)
+
+
+def again(c):
+    return PC.PlayerCareer.from_json(json.loads(json.dumps(c.to_json())))
+
+
+def to_matches(c):
+    """Trains and decides (the first answer) until there is a match to play."""
+    while c.todo()["kind"] != "comp":
+        c.answer({"choice": 0})
+    return c
+
+
+def resume() -> str:
+    """Stopped and loaded after every match = played in one go; a card kept without its career is counted once."""
+    a = to_matches(make())
+    a.play({}, matches=None)
+    b, cards, n, over = to_matches(make()), {}, 0, False
+    while not over:
+        b, cards = again(b), {int(k): v for k, v in json.loads(json.dumps(cards)).items()}
+        if n == 2:                             # the program stopped after the card was written, before the career was
+            before = again(b)
+            b.play(cards)
+            b = before
+            n += 1
+            continue
+        over = b.play(cards)
+        n += 1
+    assert a.log == b.log and len(a.log) >= 7, (len(a.log), len(b.log))
+    assert a.totals == b.totals and a.key() == b.key() == "trials"
+    t = a.totals["district"]
+    assert t["m"] == len(a.log) and t["won"] == sum(r["won"] for r in a.log), t
+    days = [r["no"] for r in a.log]
+    assert max(y - x for x, y in zip(days, days[1:])) <= 12, days      # his matches are spread over the league
+    return f"resume: {n} stops, the same {len(a.log)} matches"
+
+
+def seasons(task) -> tuple:
+    """Two seasons from the state squad of a man of this level."""
+    lvl, seed = task
+    c = make("middle", seed, start=lvl, ceiling=95 if lvl > 60 else 30, age=20, at_state=True)
+    benched = 0
+    while c.world.year < 2027:
+        t = c.todo()
+        assert t["kind"] in ("train", "info", "comp", "event"), t
+        if t["kind"] != "comp":
+            c.answer({"effort": "normal", "choice": 0})
+            continue
+        c.play({}, matches=None)
+        benched += sum(h["of"] - h["m"] for h in c.history[-1:])
+        c = again(c)
+        json.dumps(c.view())
+    w = c.world
+    for s in list(w.squads) :                  # nobody is in two states, and he is still in the world
+        assert len(w.squads[s]) >= 11, (s, len(w.squads[s]))
+    where = [s for s in w.squads if PC.ME in w.squads[s]]
+    assert len(where) <= 1 and w.players[PC.ME]["retired"] is None
+    assert len(w.history) == 2 and len(c.ipl.history) == 2
+    in_ipl = [t for t in c.ipl.franchises if PC.ME in c.ipl.squads[t]]
+    assert len(in_ipl) <= 1
+    return lvl, seed, len(where), len(in_ipl), benched, sum(c.totals.get(k, {}).get("m", 0) for k in ("state", "ipl")), "ipl" in c.flags
+
+
+def prices(k: int) -> tuple:
+    """What teams pay for a real uncapped player and for the created one when they believe exactly the same of both
+    (his twin), over a dozen auctions: (his name, average price, the twin's, was the twin's lot kept)."""
+    c = make("middle", 1, start=60, age=22, at_state=True)
+    w, ip = c.world, c.ipl
+    ip.phase = "advance"
+    ip.advance(w._noticed())
+    ip.free[PC.ME] = 0
+    ids = [p for p in ip.free if p != PC.ME and not w.players[p]["overseas"] and not ip.capped(p)]
+    seen = ip.seen_player
+    real = sorted(ids, key=lambda p: -c.value(seen(p)))[k]
+    twin = copy.copy(seen(real))
+    twin.id, twin.name = PC.ME, "Twin"
+    ip.seen_player = lambda pid, *a, **kw: twin if pid == PC.ME else seen(pid, *a, **kw)
+    w.players[PC.ME]["born"] = w.players[real]["born"]
+    got = [ip.auction(seed=s, watch=PC.ME) for s in range(12)]
+    return (w.players[real]["name"], sum(a.lots[real].price or 0 for a in got) / 12, sum(a.lots[PC.ME].price or 0 for a in got) / 12,
+            all(a.watched for a in got))
+
+
+def one_day() -> str:
+    """One-day cricket: a man is himself in it (a real one-day record where there is one), what is thought of him goes
+    with him, and a very good man plays the state trophy, India's series and is counted apart from T20."""
+    from engine.belief import level
+    from engine.data import player, ratings
+    c = make("opener", 3, start=88, ceiling=95, age=22, at_state=True)
+    w = c.world
+    c.rec["obs"] = {"bat": [4000, 5600, 4000 * 1.3, 90, 180, 1400, 1500, 500, 400, 250, 180, 7000]}      # they have seen it all
+    known = next(p for p, r in w.players.items() if r["src"] in ratings("odi")["players"] and p != PC.ME)
+    p, src = c.in_format(known), player("odi", w.players[known]["src"])
+    f = w.factors(known)["bat"]["runs"]
+    assert abs(p.bat["middle"]["runs"] - src.bat["middle"]["runs"] * f) < 1e-9
+    a = level(w.engine_player(known), "bat")["runs"], level(w.seen_player(known), "bat")["runs"]
+    b = level(c.in_format(known), "bat")["runs"], level(c.in_format(known, "odi", True), "bat")["runs"]
+    assert abs(a[1] / a[0] - b[1] / b[0]) < 1e-6, (a, b)
+    guess = next(p for p in w.squads[c.state] if p != PC.ME and w.players[p]["src"] not in ratings("odi")["players"])
+    assert c.in_format(guess).estimated_from == "t20"
+    for n, ids in PC.pathway.odi_squads().items():
+        assert len(ids) >= 14 and any(player("odi", i).keeper for i in ids), n
+    squad = c.india("odi")
+    assert len({r["id"] for r in squad}) == 15 and any(r["group"] == "wk" for r in squad)
+    while c.key() != "spring":
+        c.answer({"choice": 0}) if c.todo()["kind"] != "comp" else c.play({}, matches=None)
+    overs = max(b[2] for r in c.log if PC.FORMAT.get(r["c"]) == "odi" for b in r["bowl"] or [[0, 0, 0]])
+    m = {k: c.totals.get(k, {}).get("m", 0) for k in PC.FORMAT}
+    assert m["oneday"] >= 4 and overs <= 60 and any(x[1] > 40 for r in c.log if r["c"] == "oneday" for x in r["bat"]), (m, overs)
+    assert "odis" in {h["comp"] for h in c.history} and c.picked["india_odi"] and "odiwc" not in {h["comp"] for h in c.history}
+    return f"one-day: {m['oneday']} state matches, {m['odis']} for India"
+
+
+def long_game() -> str:
+    """The Ranji Trophy and India's Tests: a man is himself in them, plays both innings, stops after every match, and is
+    marked on the scale of the other formats."""
+    from engine.data import player, ratings
+    c = make("opener", 3, start=95, ceiling=97, age=22, at_state=True)
+    w = c.world
+    c.rec["obs"] = {"bat": [4000, 5600, 4000 * 1.3, 90, 180, 1400, 1500, 500, 400, 250, 180, 7000]}
+    known = next(p for p, r in w.players.items() if r["src"] in ratings("test")["players"] and p != PC.ME)
+    p, src = c.in_format(known, "test"), player("test", w.players[known]["src"])
+    assert abs(p.bat["all"]["runs"] - src.bat["all"]["runs"] * w.factors(known)["bat"]["runs"]) < 1e-9
+    for n, ids in PC.pathway.test_squads().items():
+        assert len(ids) == 15 and any(player("test", i).keeper for i in ids), n
+    squad = c.india("test")
+    assert len({r["id"] for r in squad}) == 15 and sum(r["group"] == "bowl" for r in squad) >= 4
+    c.totals["ipl"] = {"m": 80}                     # selectors count experience: he has some
+    c.step = PC.STEPS.index("ranji")                # straight to it: the rest of the year is tested elsewhere
+    c.event = None
+    stops = 0
+    while c.key() != "spring":
+        t = c.todo()
+        if t["kind"] != "comp":
+            c.answer({"choice": 0})
+        elif t["comp"] in ("ranji", "tests"):
+            cards, done = {}, False
+            while not done:
+                done = c.play(cards)
+                stops += 1
+                if not done and t["comp"] == "ranji":
+                    assert {"drawn", "nrr"} <= set(c.event["table"][0]) and len(c.event["table"]) == PC.RANJI
+        else:
+            c.play({}, matches=None)
+    long = [r for r in c.log if r["c"] in ("ranji", "tests")]
+    m = {k: c.totals.get(k, {}).get("m", 0) for k in ("ranji", "tests")}
+    assert m["ranji"] >= 6 and m["tests"] >= 1 and stops >= 8 and any(len(r["bat"]) == 2 for r in long), (m, stops)
+    assert all(-25 <= r["mark"] <= 40 for r in long) and sum(abs(r["mark"]) == 40 for r in long) <= len(long) / 2
+    assert any(x[1] > 120 for r in long for x in r["bat"]) and c.picked["india_test"]
+    return f"long game: {m['ranji']} Ranji matches, {m['tests']} Tests, {c.totals['ranji']['runs']} runs"
+
+
+def web() -> str:
+    import web_ui
+    web_ui.LOCAL.root = Path(tempfile.mkdtemp())
+    c = web_ui.app.test_client()
+    post = lambda u, b: (lambda r: (r.status_code, r.get_json()))(c.post(u, json=b))
+    assert post("/api/pc/new", {"name": "", "type": "opener", "state": "Kerala"})[0] == 400
+    assert post("/api/pc/new", {"name": "Arjun Test", "type": "opener", "state": "Nowhere"})[0] == 400
+    code, d = post("/api/pc/new", {"name": "Arjun Test", "type": "opener", "state": "Kerala", "seed": "7", "points": {"power": 5}, "skip": True})
+    assert code == 200 and d["state"]["age"] == 16, d           # no skipping before a career has got there
+    code, f = post("/api/pc/new", {"name": "Sam Test", "type": "fast", "nation": "Australia", "state": "Perth Scorchers"})
+    assert code == 200 and f["state"]["nation"] == "Australia" and f["state"]["look"]["face"].endswith("@Australia"), f
+    assert post("/api/pc/new", {"name": "Sam Test", "type": "fast", "nation": "Australia", "state": "Kerala"})[0] == 400
+    assert post("/api/pc/delete", {"id": f["id"]})[0] == 200
+    pid = d["id"]
+    decided = 0
+    def decide(d):                              # answers the decisions that come up
+        nonlocal decided
+        while d["state"]["todo"]["kind"] == "event":
+            assert post("/api/pc/answer", {"id": pid, "choice": 99})[0] == 400
+            code, d = post("/api/pc/answer", {"id": pid, "choice": 0})
+            assert code == 200 and d["did"]["said"], d
+            decided += 1
+        return d
+    decide(d)
+    assert post("/api/pc/staff", {"id": pid, "who": "coach"})[0] == 400       # no money yet
+    assert post("/api/pc/play", {"id": pid, "how": "sim"})[0] == 400          # training comes first
+    assert post("/api/pc/answer", {"id": pid, "focus": "nonsense"})[0] == 400
+    code, d = post("/api/pc/answer", {"id": pid, "focus": "power", "effort": "hard"})
+    assert code == 200, d
+    assert decide(d)["state"]["todo"]["next"]["opp"], d
+    asked, t0 = {}, time.time()
+    for how in ("play", "sim", "rest"):
+        assert post("/api/pc/play", {"id": pid, "how": how})[0] == 200
+        asked[how] = 0
+        while True:
+            s = c.get("/api/status").get_json()
+            if s["status"] != "running":
+                break
+            assert time.time() - t0 < 90, "too long"
+            q = (s.get("captain") or {}).get("pending")
+            if q:
+                asked[how] += 1
+                assert q["kind"] == "ball" and q["you"]["id"] == PC.ME
+                post("/api/decide", {"id": q["id"], "choice": None})
+            else:
+                time.sleep(0.01)
+        assert s["status"] == "done" and s["player_career"] == pid, s
+        d = c.get("/api/pc?id=" + pid).get_json()["state"]
+        if how == "play":
+            assert len(d["log"]) == 1 and d["todo"]["step"] == "district"
+    assert asked["play"] and not asked["sim"] and not asked["rest"], asked
+    assert d["todo"]["step"] == "trials" and len(d["log"]) >= 7
+    r = c.get(f"/api/pc/card?id={pid}&comp=district&no={d['log'][0]['no']}").get_json()
+    assert "Arjun Test" in json.dumps(r["card"]["xi"])
+    assert [x["id"] for x in c.get("/api/pc").get_json()["careers"]] == [pid]
+    assert not c.get("/api/careers").get_json()                  # the league careers do not list it
+    assert c.get("/api/pc?id=../x").status_code == 404
+    assert post("/api/pc/delete", {"id": pid})[1]["careers"] == []
+    return f"web: {asked['play']} balls asked in the match he played"
+
+
+def main() -> None:
+    with ProcessPoolExecutor(5) as ex:
+        jobs = [ex.submit(resume), ex.submit(web), ex.submit(one_day), ex.submit(long_game)]
+        got = [ex.submit(seasons, t) for t in ((74, 1), (74, 2), (30, 3))]
+        cost = [ex.submit(prices, k) for k in (0, 2)]
+        for j in jobs:
+            print(j.result())
+        for j in cost:
+            name, a, b, kept = j.result()
+            print(f"prices: {name} {a:.0f} lakh, a created player seen as his equal {b:.0f}")
+            assert kept and abs(a - b) <= max(60, 0.3 * max(a, b)), (name, a, b)
+        rows = [g.result() for g in got]
+    for r in rows:
+        print("level %d (seed %d): state squad %d, IPL squad %d, left out %d times, %d matches of state and IPL, bought %s" % r)
+    assert all(r[2] and r[6] and r[5] >= 14 for r in rows if r[0] == 74), rows        # a good man plays, and is bought
+    assert not any(r[6] for r in rows if r[0] == 30), rows                            # a poor one is not
+    assert all(r[4] >= 3 or not r[2] for r in rows if r[0] == 30), rows               # nor does he keep his place
+    print("All checks passed.")
+
+
+if __name__ == "__main__":
+    main()

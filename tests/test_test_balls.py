@@ -63,8 +63,10 @@ def test_left_to_the_computer_it_is_the_same_test():
 
 
 def test_what_is_foretold_is_booked():
-    n, kinds = 0, set()
-    for seed in range(3):
+    n, kinds, want = 0, set(), {"bowled", "caught_fielder", "w", "nb"}
+    for seed in range(8):
+        if seed >= 3 and want <= kinds:        # more Tests only until every kind of ball has been met
+            break
         r, told = random.Random(seed), {}
 
         def ball(q):
@@ -85,7 +87,7 @@ def test_what_is_foretold_is_booked():
             assert b["shot"]
             n += 1
             kinds |= {b["wicket"], b["extra"]}
-    assert n > 450 and {"bowled", "caught_fielder", "w", "nb"} <= kinds, (n, kinds)
+    assert n > 450 and want <= kinds, (n, kinds)
 
 
 def test_bowled_by_hand():

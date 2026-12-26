@@ -1156,11 +1156,22 @@ pub struct Player {
     pub refs: Refs,
     /// side -> metric -> factor on the rates a captain is shown (belief)
     pub shown: IndexMap<String, IndexMap<String, f64>>,
+    /// a created player's look, kept with him (look.rs)
+    pub own_look: Option<Value>,
+    /// the man his selectors believe him to be (player_career.rs)
+    pub seen_as: Option<Box<Player>>,
+    /// what his made look is drawn from, with his nation: "7341@India"
+    pub face: Option<String>,
     /// no record in this format: rated from this one (stand_in.rs)
     pub estimated_from: Option<String>,
 }
 
 impl Player {
+    /// Him as his selectors see him (`p.seen_as or p`).
+    pub fn believed(&self) -> &Player {
+        self.seen_as.as_deref().unwrap_or(self)
+    }
+
     /// The dataclass defaults.
     pub fn new(fmt: Fmt, id: &str, name: &str) -> Player {
         Player {
@@ -1197,6 +1208,9 @@ impl Player {
             sel_opm: None,
             refs: Refs::default(),
             shown: IndexMap::new(),
+            own_look: None,
+            seen_as: None,
+            face: None,
             estimated_from: None,
         }
     }
@@ -1275,6 +1289,9 @@ impl Player {
             ("sel_opm", self.sel_opm.into()),
             ("ref", Value::Object(refs)),
             ("shown", Value::Object(shown)),
+            ("own_look", self.own_look.clone().into()),
+            ("seen_as", self.seen_as.as_ref().map(|p| p.to_value()).into()),
+            ("face", self.face.clone().into()),
             ("estimated_from", self.estimated_from.clone().into()),
         ];
         Value::Object(fields.into_iter().map(|(k, v)| (k.to_string(), v)).collect())

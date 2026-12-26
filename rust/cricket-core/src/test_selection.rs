@@ -237,7 +237,8 @@ pub fn choose(
     if squad.len() <= XI {
         return Some(squad.to_vec());
     }
-    let ps: Vec<&Player> = squad.iter().map(|p| &pool[*p]).collect();
+    let ps: Vec<&Player> = squad.iter().map(|p| pool[*p].believed()).collect(); // picked on what is thought of them
+    let foreign = |i: usize| pool[squad[i]].overseas;
     let noise: Option<Vec<[f64; 4]>> = rng.map(|rng| {
         ps.iter()
             .map(|p| posterior_sd(data, p).map(|sd| rng.gauss(0.0, sd)))
@@ -249,11 +250,10 @@ pub fn choose(
     let mut idx: Vec<usize> = (0..squad.len()).collect();
     let mut s = best_xi(&u, &k, &idx, &m.composition, &m.mixes);
     while let Some(max) = max_overseas
-        && s.iter().filter(|i| ps[**i].overseas).count() as i64 > max
+        && s.iter().filter(|i| foreign(**i)).count() as i64 > max
         && idx.len() > XI
     {
-        let foreign = s.iter().copied().filter(|i| ps[*i].overseas);
-        let worst = py::min_by_key(foreign, |i| u[*i]);
+        let worst = py::min_by_key(s.iter().copied().filter(|i| foreign(*i)), |i| u[*i]);
         idx.retain(|i| Some(*i) != worst);
         s = best_xi(&u, &k, &idx, &m.composition, &m.mixes);
     }

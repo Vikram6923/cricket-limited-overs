@@ -109,6 +109,8 @@ def _rng(*parts: str) -> random.Random:
 def _side(pid: str) -> tuple[str, bool]:
     """(his national side where any format's ratings know one, else his main league's country, else ''; whether it is
     only the league's)"""
+    if "@" in pid:                                  # a created player: Player.face
+        return pid.split("@", 1)[1], False
     league = ""
     for fmt in ("test", "odi", "t20"):
         try:
@@ -151,7 +153,7 @@ def bowl_action(p: Player) -> str | None:
 def made(p: Player) -> dict:
     """the record made from his id (and nation): the same every time. A ball's question carries 13 of them, so each
     is made once; the caller gets his own copy"""
-    rec = _made(p.id, p.name, p.bat_hand, p.bowl_type, p.bowl_kind, p.bowl_arm, bool(p.keeper))
+    rec = _made(p.face or p.id, p.name, p.bat_hand, p.bowl_type, p.bowl_kind, p.bowl_arm, bool(p.keeper))
     return {k: dict(v) if isinstance(v, dict) else v for k, v in rec.items()}
 
 
@@ -301,7 +303,7 @@ def look(p: Player) -> dict:
     """his record: the one set for him (data/looks.json), on top of the made one, so a set record can give only
     what it changes and an older version still reads"""
     rec = made(p)
-    own = _stored().get(p.id)
+    own = p.own_look or _stored().get(p.id)
     if isinstance(own, dict):
         merged = {k: {**rec[k], **(own.get(k) or {})} for k in ("keys", "gear", "bones", "kit")}
         rec = {**rec, **own, **merged, "v": VERSION}

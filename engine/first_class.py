@@ -176,7 +176,7 @@ class FirstClassRunner(TestRunner):
         self.grounds = {t["name"]: t.get("grounds") or [] for t in s["teams"]}
         self.country = FIRST_CLASS[s["comp"]].home
 
-    def ground(self, home: dict, knockout: bool) -> tuple:
+    def ground(self, home: dict, knockout: bool, n: int | None = None) -> tuple:
         pool = self.grounds.get(home["name"]) or []
         if not pool:
             return None, self.country

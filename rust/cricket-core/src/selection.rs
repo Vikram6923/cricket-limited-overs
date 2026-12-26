@@ -357,6 +357,14 @@ fn choose(
     if squad.len() <= XI {
         return Some(squad.to_vec());
     }
+    let believed;
+    let pool = if squad.iter().any(|p| pool[*p].seen_as.is_some()) {
+        // picked on what is thought of them
+        believed = pool.iter().map(|p| p.believed().clone()).collect::<Vec<Player>>();
+        &believed
+    } else {
+        pool
+    };
     let noise: Option<Vec<[f64; 4]>> = rng.map(|rng| {
         squad
             .iter()
@@ -406,6 +414,15 @@ pub fn select_xi(
         return xi;
     }
     rule_xi(pool, squad, fmt, base)
+}
+
+/// The XI selectors would name from these men (`PlayerCareer.pick`), as their places in the list.
+pub(crate) fn pick(data: &Data, men: &[Player], fmt: Fmt, base: &[BaselineRates]) -> Option<Vec<usize>> {
+    let all: Vec<Pid> = (0..men.len()).collect();
+    if fmt == Fmt::Test {
+        return crate::test_selection::choose(data, men, &all, &base[0], None, None, None);
+    }
+    choose(data, men, &all, fmt, base, None, None, 1.0, None)
 }
 
 /// `captain.rule_xi`: a keeper, at least five genuine bowling options covering the overs, the best batters.

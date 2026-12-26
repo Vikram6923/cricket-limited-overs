@@ -19,6 +19,7 @@ use crate::test_series::{self, test_stats};
 use crate::test_tournament::{self, Tests, test_table};
 use indexmap::IndexMap;
 use serde_json::{Map, Value, json};
+use std::collections::HashSet;
 
 // ------------------------------------------------------------------------------------------------ helpers
 
@@ -39,6 +40,10 @@ pub fn team_spec(data: &Data, fmt: Fmt, t: &Value) -> Result<Value, String> {
     }
     for key in ["keeper", "captain"] {
         if let Some(s) = t.get(key).and_then(Value::as_str).filter(|s| !s.is_empty()) {
+            // a player of no ratings (a career as one player)
+            if list(&t["squad"]).iter().any(|x| x["id"] == s) {
+                continue;
+            }
             out[key] = Value::from(data.resolve(fmt, s)?);
         }
     }
@@ -198,6 +203,13 @@ impl<'d> Runner<'d> {
         None
     }
 
+    /// The card of match `no` if it is already played (`played`), taken as it is.
+    pub(crate) fn resumed(&mut self, no: usize) -> Option<Value> {
+        let card = self.desk.resumed()?.cards.as_ref()?.get(&(no as i64))?.clone();
+        self.cards.push(card.clone());
+        Some(card)
+    }
+
     async fn simulate(&self, a: &Value, b: &Value, venue: &Option<String>, seed: i64) -> Result<Value, String> {
         let mut spec = json!({"team_a": a, "team_b": b, "fmt": self.fmt.name(), "comp": self.comp,
                               "year": self.year, "venue": venue, "seed": seed, "rain_on": self.rain});
@@ -222,10 +234,14 @@ impl<'d> Runner<'d> {
             return self.play_test(a, b, stage, knockout, higher).await;
         }
         let no = self.cards.len() + 1;
+        if let Some(card) = self.resumed(no) {
+            return Ok(card);
+        }
         let venue = self.venue_for(&name(a), knockout);
         let seed = match_seed(self.seed, no);
         self.desk
             .set_context(json!({"stage": stage, "match_no": no, "knockout": knockout, "venue": venue}));
+        self.desk.match_next(a, b).await;
         let mut card = self.simulate(a, b, &venue, seed).await?;
         let winner = higher.map_or_else(|| name(a), String::from);
         let loser = if winner == name(a) { name(b) } else { name(a) };
@@ -587,6 +603,7 @@ async fn round_robin(
     rounds: i64,
     stage_of: impl Fn(&str) -> String,
 ) -> Result<(), String> {
+    let mut fixtures = Vec::new();
     for rnd in 0..rounds {
         for (label, names) in labels.iter().zip(lists) {
             for i in 0..names.len() {
@@ -597,13 +614,37 @@ async fn round_robin(
                     } else {
                         (y, x)
                     };
-                    run.play(&by_name[home], &by_name[away], &stage_of(label), false, None)
-                        .await?;
+                    fixtures.push((home, away, stage_of(label)));
                 }
             }
         }
     }
+    if run.desk.resumed().is_some() {
+        fixtures = match_days(fixtures);
+    }
+    for (home, away, stage) in fixtures {
+        run.play(&by_name[home], &by_name[away], &stage, false, None).await?;
+    }
     Ok(())
+}
+
+/// `_match_days`: the league in match days, as somebody who plays in it one match at a time meets it: no side plays
+/// again before the others have had their turn.
+fn match_days<'a>(fixtures: Vec<(&'a String, &'a String, String)>) -> Vec<(&'a String, &'a String, String)> {
+    let (mut left, mut out) = (fixtures, Vec::new());
+    while !left.is_empty() {
+        let (mut busy, mut rest) = (HashSet::new(), Vec::new());
+        for f in left {
+            if busy.contains(f.0) || busy.contains(f.1) {
+                rest.push(f);
+            } else {
+                busy.extend([f.0, f.1]);
+                out.push(f);
+            }
+        }
+        left = rest;
+    }
+    out
 }
 
 /// `_tables`

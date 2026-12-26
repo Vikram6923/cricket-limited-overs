@@ -380,7 +380,7 @@ fn captain(dir: &Path) -> Result<(), String> {
                         next.push(answers.next().unwrap_or_default());
                     }
                 }
-                Step::Played(_) => {}
+                Step::Played(_) | Step::Next(_) => {}
                 Step::Done(r) => {
                     for (team, balls) in last.as_object_mut().into_iter().flatten() {
                         *balls = run.last_balls(team).into();

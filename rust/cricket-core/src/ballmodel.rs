@@ -56,7 +56,7 @@ pub struct Outcome {
 }
 
 impl Outcome {
-    fn new(legal: bool, faced: bool) -> Outcome {
+    pub(crate) fn new(legal: bool, faced: bool) -> Outcome {
         Outcome {
             legal,
             faced,
@@ -651,6 +651,33 @@ pub struct BallModel<'d> {
     ro_runs: Vec<(i64, f64)>,
 }
 
+/// `left`: the odds of a ball left alone (engine/ballmodel.py): a dot, byes or the stumps. q = -1: the 3D view's ball
+/// goes on to hit them; lbw Some(false): it was tracked and misses; otherwise the engine's own chance of bowled or lbw.
+fn left<'a>(probs: [f64; 8], mut mix: Mix<'a>, q: f64, lbw: Option<bool>) -> ([f64; 8], Mix<'a>) {
+    let tot = mix_total(&mix);
+    for (d, m) in &mut mix {
+        if *d != "bowled" && *d != "lbw" {
+            *m = 0.0;
+        }
+    }
+    let s = py::sum(mix.iter().map(|m| m.1));
+    let at = |k: &str| LEGAL_KEYS.iter().position(|x| *x == k).expect("a key");
+    let mut w = 0.0;
+    if q <= -1.0 {
+        w = if probs[at("W")] > 0.0 { 1.0 } else { 0.0 };
+        mix = vec![("bowled", 1.0)];
+    } else if lbw != Some(false) && s > 0.0 {
+        w = probs[at("W")] * s / tot;
+        for (_, m) in &mut mix {
+            *m /= s;
+        }
+    }
+    let mut out = [0.0; 8];
+    out[at("W")] = w;
+    out[at("0")] = 1.0 - w;
+    (out, mix)
+}
+
 fn int_keyed(m: &crate::tables::Keyed<f64>) -> Vec<(i64, f64)> {
     m.iter().map(|(k, v)| (k.parse().expect("an int key"), *v)).collect()
 }
@@ -832,6 +859,8 @@ impl<'d> BallModel<'d> {
             if let Some(c) = contact {
                 (probs, mix) = given(probs, mix, c, h.feet);
                 probs = timed(probs, h.intent, h.q, c);
+            } else if h.intent == Some("leave") {
+                (probs, mix) = left(probs, mix, h.q, h.lbw);
             }
             own = Some(mix);
         }
@@ -863,10 +892,13 @@ impl<'d> BallModel<'d> {
                     Some(n) => (n.p_legbye, n.p_bye),
                     None => (bys.p_legbye, bys.p_bye),
                 };
-                if let Some(c) = contact {
+                let miss_share = contact_given("0", "miss") + contact_given("0", "pad_out");
+                if hand.and_then(|h| h.intent) == Some("leave") {
+                    // no shot offered: no leg byes (Law 23.2); one that hits the pad is no bye
+                    (p_lb, p_b) = (0.0, if contact.is_some() { 0.0 } else { p_b / miss_share });
+                } else if let Some(c) = contact {
                     // byes and leg byes go past the bat: all of them on a missed ball (one that hit the pad is a leg
                     // bye, never a bye)
-                    let miss_share = contact_given("0", "miss") + contact_given("0", "pad_out");
                     (p_lb, p_b) = match c {
                         "miss" => (p_lb / miss_share, p_b / miss_share),
                         "pad_out" => (p_lb / miss_share, 0.0),

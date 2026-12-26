@@ -189,8 +189,12 @@ impl Runner<'_> {
     ) -> Result<Value, String> {
         let no = self.cards.len() + 1;
         let (venue, host) = self.ground(a, knockout);
+        if let Some(card) = self.resumed(no) {
+            return Ok(card);
+        }
         self.desk
             .set_context(json!({"stage": stage, "match_no": no, "knockout": knockout, "venue": venue}));
+        self.desk.match_next(a, b).await;
         let mut m = self.tests.as_ref().expect("a runner of Tests").match_kw.clone();
         if let Some(h) = host {
             m.insert("host".into(), h.into());

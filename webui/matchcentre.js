@@ -85,7 +85,7 @@ function pomLine(c, pom) {
 }
 /* key moments (6.8): one short line per moment behind an icon tag; partnership, new batter, boundary counts and the
    balls of a big over are Full only */
-const TL_TAG = {wicket: 'OUT', big_over: 'OVER', hat_trick: 'HAT-TRICK', five_wickets: '5W', turning_point: '★', end_of_innings: 'END',
+const TL_TAG = {wicket: 'OUT', dropped: 'DROP', big_over: 'OVER', hat_trick: 'HAT-TRICK', five_wickets: '5W', turning_point: '★', end_of_innings: 'END',
   rain: '☂', partnership: 'P\'SHIP', info: '•', weather: '☂', declaration: 'DEC', follow_on: 'F/O', new_ball: 'NEW', nightwatchman: 'NW', mode: '•'};
 const fo = s => s ? `<span class="full-only">${s}</span>` : '';
 function momentLine(e, c) {

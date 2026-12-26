@@ -14,6 +14,7 @@ Decisions ("kind"):
 - result  a pause after each of the side's matches (nothing to decide)
 - ball    ball by ball (opt-in, not in the default set): before a delivery, the aggression dials of the side's
           batters or bowler (1-9 bars, 5 = as real sides play) and how far to play before the next pause
+- catch   playing as one man (engine/one_player.py): a chance comes to him in the field (engine/fielding.py)
 
 Test matches only (engine/test_control.py; there "ball" is asked before an over, not before a ball):
 - declare        batting in the first three innings: declare now?
@@ -37,8 +38,8 @@ import threading
 import time
 
 TEST_KINDS = ("declare", "follow_on", "new_ball", "nightwatchman")
-KINDS = ("toss", "xi", "bowler", "batter", "impact", "result", "ball") + TEST_KINDS
-DEFAULT_KINDS = tuple(k for k in KINDS if k != "ball")   # ball by ball only when asked for
+KINDS = ("toss", "xi", "bowler", "batter", "impact", "result", "ball", "catch") + TEST_KINDS
+DEFAULT_KINDS = tuple(k for k in KINDS if k not in ("ball", "catch"))   # ball by ball only when asked for
 
 
 class Cancelled(Exception):
@@ -47,6 +48,7 @@ class Cancelled(Exception):
 
 class Controller:
     """Base controller: makes every decision the computer's way (useful for tests and as the interface)."""
+    captains = True            # the side's captain; False: one man of it (engine/one_player.py), whose calls are not valued
     ready_balls = False        # send each ball's result for every shot with the question (match.py: ready_balls)
 
     def __init__(self, team: str, manual: set | None = None):
@@ -71,6 +73,22 @@ class Controller:
             if s["match"] == match_key and (s["scope"] == "match" or s["innings"] == innings):
                 return False
         return True
+
+    def his_ball(self, match, inn, bowler) -> bool:
+        """Is the coming ball this person's to play? A captain's side's balls all are."""
+        return True
+
+    def key_moment(self, match, inn, big: bool = False) -> bool:
+        """Is the coming ball one a Key moments match stops at?"""
+        return match.key_moment(inn)
+
+    def extra(self, match, inn, bowler) -> dict:
+        """What a ball's question carries besides the ball."""
+        return {}
+
+    def result(self, card: dict) -> dict:
+        """What the result's pause carries for this person besides the result."""
+        return {}
 
     def numbers(self, question: dict) -> dict:
         """{"so_far": {"striker": .., "bowler": ..}}: their season (and career) before this match, for the screen."""

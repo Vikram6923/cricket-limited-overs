@@ -203,6 +203,9 @@ pub struct Scorebook {
     pub over_from: Option<i64>,
     /// a Test's (day, session) now, for the events
     pub stamp: Option<(i64, i64)>,
+    /// a catch a person held himself, and one he dropped (fielding.rs), until the ball is booked
+    pub caught_by: Option<Pid>,
+    pub dropped: Option<(String, Pid)>,
 }
 
 /// `over_balls`: the balls of the over last bowled, whole, from an innings's `ball_log`: a pause shows them, whoever
@@ -256,6 +259,8 @@ impl Scorebook {
             streak: IndexMap::new(),
             over_from: None,
             stamp: None,
+            caught_by: None,
+            dropped: None,
         }
     }
 
@@ -459,9 +464,16 @@ impl Scorebook {
         if o.wicket != "run_out" {
             self.figs.get_mut(&bowler).expect("figures").wkts += 1;
         }
+        let mut how = how_out(pool, team, rng, o.wicket, bowler);
+        if let Some(by) = self.caught_by.take() {
+            let by = &pool[by];
+            how.fielder = Some(by.name.clone());
+            how.fielder_id = Some(by.id.clone());
+            how.text = dismissal_text(o.wicket, &pool[bowler], Some(by));
+        }
         let c = &mut self.cards[out];
         c.out = true;
-        c.how = Some(how_out(pool, team, rng, o.wicket, bowler));
+        c.how = Some(how);
         self.wkts += 1;
         let name = &pool[self.cards[out].p].name;
         self.fow

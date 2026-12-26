@@ -8,7 +8,7 @@
 'use strict';
 
 const KIND_LABEL = {toss: 'Toss', xi: 'Playing XI', bowler: 'Bowlers', batter: 'Next batter', impact: 'Impact Player',
-  result: 'Stop after each of my matches', ball: 'Ball by ball',
+  result: 'Stop after each of my matches', ball: 'Ball by ball', catch: 'My catches',
   declare: 'Declarations', follow_on: 'Follow-on', new_ball: 'New ball', nightwatchman: 'Nightwatchman'};
 const TEST_ONLY_KINDS = ['declare', 'follow_on', 'new_ball', 'nightwatchman'];
 const CAP = {qid: null, q: null, auto: {}, manual: [], impact: true, view: 'st', vals: {}, land: null, striker: null};
@@ -65,7 +65,8 @@ function capRender(st) {
   CAP.land = null;                            // a replay still playing from the last question must not land on this one
   const c = q.context || {}, s = q.state || {};
   const tt = capTeams(q); setDisplayTeams(tt.filter(Boolean));
-  $('cap-title').innerHTML = `You captain ${badge(q.team, 'sm')} ${esc(dn(q.team))}`;
+  CAP.one = cap.player || null;                // one man of the side, not its captain (engine/one_player.py)
+  $('cap-title').innerHTML = CAP.one ? `You are ${esc(CAP.one.name)}${CAP.one.leads ? ', captain' : ''} · ${badge(q.team, 'sm')} ${esc(dn(q.team))}` : `You captain ${badge(q.team, 'sm')} ${esc(dn(q.team))}`;
   $('cap-ctx').textContent = [c.stage, c.match_no && c.stage !== 'Match ' + c.match_no ? 'match ' + c.match_no : '', s.venue || 'neutral venue',
     s.pitch ? 'pitch: ' + s.pitch : ''].filter(Boolean).join(' · ');
   $('cap-score').innerHTML = scoreHTML(q);
@@ -94,7 +95,7 @@ function capMode(live) {
    quick play never needs two presses. */
 const MAIN_LABEL = {ball: '&#9654;&nbsp; Next ball <kbd class="full-only">Space</kbd>', bowler: 'Choose the bowler',
   batter: 'Choose the batter', impact: 'Impact Player', declare: 'Declare?', follow_on: 'Follow-on?', new_ball: 'New ball?',
-  nightwatchman: 'Nightwatchman?'};
+  nightwatchman: 'Nightwatchman?', catch: 'Catch it'};
 const MAIN_OVER = '&#9654;&nbsp; Next over <kbd class="full-only">Space</kbd>';
 function capReplay(q, ask, prev) {
   const gap = gapLine(prev, q);
@@ -102,7 +103,9 @@ function capReplay(q, ask, prev) {
   document.body.classList.toggle('cap-ask', q.kind !== 'ball');      // full screen: the button to the open question (style.css)
   // full screen: a ball that is not played in 3D is not shown there either (2D from here)
   if (q.kind === 'ball' && !b3On(q) && BAT3D.isFull()) BAT3D.unmount();
-  const evs = gap && (capLen() === 'key' || capTest(q)) ? (q.since || []).slice(-1) : q.since || [];   // the summary says the rest
+  const evs = q.kind === 'catch' ? []      // the ball is in the air now: no replay first
+    : CAP.one ? (q.since || []).filter(e => e.batter_id === CAP.one.id || e.bowler === CAP.one.name).slice(-1)
+    : gap && (capLen() === 'key' || capTest(q)) ? (q.since || []).slice(-1) : q.since || [];   // the summary says the rest
   const land = now => {
     if (CAP.land !== land) return;
     CAP.land = null; CAP.keys = null;
@@ -122,6 +125,7 @@ function capReplay(q, ask, prev) {
     if (/INPUT|SELECT|TEXTAREA/.test(e.target.tagName) || sheetOpen()) return;
     if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); skip(); }
   };
+  if (!evs.length && q.kind === 'catch') { land(); if (!BAT3D.isFull()) HL.idle($('hl-box'), {fmt: (q.state || {}).format}); return; }
   if (!evs.length) { land(); if (q.kind === 'ball' && !b3On(q)) HL.idle($('hl-box'), nextBall(q)); return; }
   if (BAT3D.isFull()) { BAT3D.meanwhile(prev, q, evs, $('cap-gap').textContent); land(); return; }
   HL.play(evs, $('hl-box'), {onLand: () => { land(false); fieldCard(B3SHOW.lastCard(prev, q, evs)); }, fmt: (q.state || {}).format});
@@ -146,7 +150,7 @@ function gapLine(prev, q) {
   if (!a || a.runs === undefined || s.runs === undefined || a.innings !== s.innings) return '';
   let la = ballsOf(a.overs_done), runs = a.runs, wkts = a.wkts;
   const lb = ballsOf(s.overs_done);
-  if (lb - la <= 6) return '';
+  if (lb - la <= (CAP.one ? 1 : 6)) return '';
   const own = prev.kind === 'ball' ? (q.since || []).filter(e => e.innings === s.innings && 6 * (e.over - 1) + e.ball - 1 === la) : [];
   if (own.length) {
     [runs, wkts] = String(own[own.length - 1].score).split('/').map(Number);
@@ -154,7 +158,7 @@ function gapLine(prev, q) {
   }
   const f = la + 1;
   const span = (f - 1) % 6 === 0 && lb % 6 === 0
-    ? ((f - 1) / 6 + 1 === lb / 6 ? `Over ${lb / 6}` : `Overs ${(f - 1) / 6 + 1}–${lb / 6}`) : `${ballNo(f)}–${ballNo(lb)}`;
+    ? ((f - 1) / 6 + 1 === lb / 6 ? `Over ${lb / 6}` : `Overs ${(f - 1) / 6 + 1}–${lb / 6}`) : f === lb ? ballNo(f) : `${ballNo(f)}–${ballNo(lb)}`;
   const bat = (s.batters || []).filter(x => x.at_crease).sort((x, y) => y.runs - x.runs).map(x => `${esc(sur(x.name))} ${x.runs}*`).join(', ');
   const why = s.max_overs && lb >= 6 * (s.max_overs - 3) ? 'Last 3 overs' : s.wkts > wkts ? 'Wicket' : '';
   return `${why ? `<b>${why}</b> · ` : ''}${span}: <b>${s.runs - runs}/${s.wkts - wkts}</b>${bat ? ` · ${bat}` : ''}`;
@@ -249,7 +253,7 @@ function renderAuto() {
   const kinds = Object.keys(KIND_LABEL).filter(k => (k !== 'impact' || (!test && (CAP.impact || CAP.manual.includes('impact'))))
     && (test || !TEST_ONLY_KINDS.includes(k))
     && (k !== 'result' || (!mpOn() && CAP.total > 1))
-    && (k !== 'ball' || CAP.ballOn));
+    && (k !== 'ball' || CAP.ballOn) && (k !== 'catch' || CAP.one));
   const computer = k => CAP.auto[k] !== undefined ? CAP.auto[k] : !CAP.manual.includes(k);
   $('cap-auto').innerHTML = kinds.map(k => `<button class="tog ${computer(k) ? '' : 'on'}" data-k="${k}"
     title="${computer(k) ? 'The computer decides - click to decide yourself' : 'You decide - click to leave it to the computer'}">${test && k === 'ball' ? 'Bars, over by over' : KIND_LABEL[k]}</button>`).join('');
@@ -307,7 +311,7 @@ async function capSend(choice, extra = {}) {
 
 /* the screen of each kind of question (a function: the Test ones are in testcaptain.js, loaded after this file) */
 const askOf = kind => ({toss: qToss, xi: qXI, bowler: q => qPick(q, 'bowler'), batter: q => qPick(q, 'batter'), impact: qImpact,
-  result: qResult, ball: qBall, declare: qDeclare, follow_on: qFollowOn, new_ball: qNewBall, nightwatchman: qNight})[kind];
+  result: qResult, ball: qBall, declare: qDeclare, follow_on: qFollowOn, new_ball: qNewBall, nightwatchman: qNight, catch: qCatch})[kind];
 /* a question's screen: a sheet over the live screen, or the whole screen before the first ball */
 function capShow(kind, html, label) {
   if ($('v-captain').classList.contains('live')) {
@@ -315,6 +319,50 @@ function capShow(kind, html, label) {
     actMain(label, () => { const q = CAP.q; (askOf(kind) || (() => {}))(q); }, false);
     btns(false); $('cap-over-btn').style.display = 'none';
   } else $('cap-q').innerHTML = html;
+}
+
+/* A chance in the field for the one man you are (engine/fielding.py). The ring closes on the hands while the ball is
+   in the air: press when they meet. How close is enough goes with the 3D view's level. The flight begins when he
+   says he is ready, so a sheet that opens unasked costs nobody a catch. */
+const CATCH_WIN = {easy: .24, normal: .15, hard: .095};      // seconds either side
+function qCatch(q) {
+  const lvl = CATCH_WIN[localStorage.getItem('bat3d.level')] || CATCH_WIN.normal, T = q.flight || 1.8;
+  capShow('catch', `<h3>In the air, and it’s yours!</h3>
+    <div class="sb-line">${esc(q.batter.name)}, ${q.batter.runs} (${q.batter.balls}), off ${esc(q.bowler.name)}</div>
+    <button class="catch" id="cq" aria-describedby="cq-say"><i class="ring" id="cq-ring"></i><i class="ball"></i></button>
+    <div class="catch-say" id="cq-say" role="status">Press when you are ready. Then press again as the ring meets the hands.</div>
+    <div class="cap-actions"><button class="btn sec" id="cq-auto">Leave it to the computer</button></div>`, MAIN_LABEL.catch);
+  const btn = $('cq'), ring = $('cq-ring'), say = $('cq-say'), main = $('cap-main');
+  let t0 = 0, over = false;
+  const mine = () => CAP.q === q && document.body.contains(btn);
+  const end = off => {                                       // off: seconds late (early if below 0); null: never pressed
+    if (over) return;
+    over = true;
+    const held = off !== null && Math.abs(off) <= lvl;
+    btn.classList.add(held ? 'held' : 'down');
+    say.textContent = held ? 'Taken!' : off === null ? 'Dropped. You never moved.' : `Dropped. ${off < 0 ? 'Too early' : 'Too late'}.`;
+    $('cq-auto').disabled = true;
+    setTimeout(() => { if (mine()) capSend({held}); }, 1100);
+  };
+  const size = s => { ring.style.transform = `scale(${s})`; };
+  const step = now => {
+    if (over || !mine()) return;
+    const t = (now - t0) / 1000;
+    size(Math.max(.55, 1 + 2.2 * (1 - t / T)));
+    if (t > T + lvl + .15) { end(null); return; }
+    requestAnimationFrame(step);
+  };
+  const press = () => {
+    if (over) return;
+    if (!t0) { t0 = performance.now(); say.textContent = 'Wait for it…'; btn.classList.add('live'); requestAnimationFrame(step); return; }
+    end((performance.now() - t0) / 1000 - T);
+  };
+  size(3.2);
+  btn.onpointerdown = e => { e.preventDefault(); press(); };   // (a click comes with the finger's lift, too late)
+  btn.onkeydown = e => { if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) { e.preventDefault(); press(); } };
+  main.onclick = () => btn.focus();
+  $('cq-auto').onclick = () => { if (!over) { over = true; capSend(null); } };
+  setTimeout(() => btn.focus(), 0);
 }
 
 /* the two sides: from "A v B" (the match name) or the question's team and its opponent */
@@ -483,11 +531,15 @@ function qImpact(q) {
   $('ib-wait').onclick = () => capSend({});
 }
 
+/* what the one man you are did in the match: "34 (22) · 1-28 (4) · 2 catches" */
+const mineLine = m => [...m.bat.map(b => `${b.runs}${b.out ? '' : '*'} (${b.balls})`), ...m.bowl.map(w => `${w.wickets}-${w.runs} (${w.overs})`),
+  m.catches ? `${m.catches} catch${m.catches > 1 ? 'es' : ''}` : ''].filter(Boolean).join(' · ') || 'did not bat or bowl';
 function qResult(q) {
   capShow('result', `<h3>${esc(dnText(q.result || 'Match over', CAP.teams || []))}</h3>
     ${/^No result/.test(q.result || '') ? '<div class="sb-line">Rain: too few overs were played for a result.</div>' : ''}
     ${(q.scores || []).map(s => `<div class="sb-line">${esc(dnText(s, CAP.teams || []))}</div>`).join('')}
     ${q.pom && q.pom.name ? `<div class="sb-line">Player of the match: <b>${esc(q.pom.name)}</b> (${esc(dn(q.pom.team))})</div>` : ''}
+    ${q.mine ? `<div class="sb-line mine"><b>You</b> ${esc(mineLine(q.mine))}</div>` : ''}
     ${mpResultSeries()}
     <div class="cap-actions"><button class="btn sec" id="cap-res-card">Full scorecard</button><button class="btn go" id="cap-cont">${mpResultNext()}</button></div>`, mpResultNext());
   $('cap-cont').onclick = () => capSend(null);
@@ -559,11 +611,11 @@ function barsHTML(key, val, words) {
 function qBall(q) {
   const bat = q.side === 'bat';
   CAP.vals = {}; CAP.view = 'st';
-  if (bat) { CAP.vals[q.striker.id] = q.striker.bars; CAP.vals[q.non_striker.id] = q.non_striker.bars; }
+  if (bat) { CAP.vals[q.striker.id] = q.striker.bars; if (!q.you) CAP.vals[q.non_striker.id] = q.non_striker.bars; }
   else CAP.vals[q.bowler.id] = q.bowler.bars;
   const test = q.unit === 'over';              // a Test: the bars are set before an over
   const send = (until, more) => { CAP.keys = null; HL.stop(); capSend({...(bat ? {bat: CAP.vals} : {bowl: CAP.vals}), until, ...(bat && q.tail ? {farm: !!q.tail.on} : {}), ...(bat ? mpShot() : {}), ...(more || {})}); };
-  const until = capLen() === 'key' ? 'key' : test ? 'over' : 'ball';     // Key moments: the engine plays on between them
+  const until = q.you ? {all: 'ball'}[oneLen()] || oneLen() : capLen() === 'key' ? 'key' : test ? 'over' : 'ball';     // Key moments: the engine plays on between them
   const next = () => { if (!CAP.preparing) b3On(q) ? b3Ball(q, until) : send(until); };
   CAP.send = send;
   drawBars();                                  // after CAP.send: a Test's Declare / Change bowler chips use it
@@ -618,13 +670,18 @@ function mpBowledLine(lb) {
   }
   return s;
 }
+/* the captain's plan for the one man you are: what he wants, and whether your bars fit it */
+function planHTML(q, v) {
+  const p = q.you.plan, [lo, hi] = p.bars;
+  return `<div class="cap-plan ${v >= lo && v <= hi ? 'fits' : ''}"><small>${CAP.one && CAP.one.leads ? 'Coach' : 'Captain'}</small> ${esc(p.text)}</div>`;
+}
 function drawBars() {
   const q = CAP.q, bat = q.side === 'bat';
   const who = bat ? (CAP.view === 'ns' ? q.non_striker : q.striker) : q.bowler, other = CAP.view === 'ns' ? q.striker : q.non_striker;
   const words = bat ? BAT_WORD : BOWL_WORD, v = CAP.vals[who.id];
-  const chips = (bat ? `<button class="ns-chip" id="cap-ns">${CAP.view === 'ns' ? 'Back to striker' : `${esc(sur(other.name))}: ${BAT_WORD[CAP.vals[other.id]]} &#9662;`}</button>` : '')
+  const chips = (bat && !q.you ? `<button class="ns-chip" id="cap-ns">${CAP.view === 'ns' ? 'Back to striker' : `${esc(sur(other.name))}: ${BAT_WORD[CAP.vals[other.id]]} &#9662;`}</button>` : '')
     + (capTest(q) ? testBarChips(q) : '');
-  $('cap-bars').innerHTML = `<div class="bars-h"><span class="who"><b>${esc(sur(who.name))}</b>’s ${bat ? 'approach' : 'plan'}</span>
+  $('cap-bars').innerHTML = `${q.you ? planHTML(q, v) : ''}<div class="bars-h"><span class="who"><b>${esc(sur(who.name))}</b>’s ${bat ? 'approach' : 'plan'}</span>
       <button class="info" id="cap-info" title="How the bars work">i</button>
       ${chips ? `<span class="bh-chips">${chips}</span>` : ''}
       ${b3Can(q) ? (bat ? `<button class="b3-tog ${b3PrefOf(q) ? 'on' : ''}" id="cap-b3" aria-pressed="${b3PrefOf(q)}" title="Face the ball yourself in 3D: swipe or drag to play each shot">&#127951; Play shots</button>`
@@ -930,8 +987,12 @@ function moreSheet() {
   $('cap-hl').innerHTML = HL.segHTML();
   $('cap-hl').querySelectorAll('button').forEach(b => b.onclick = () => {
     HL.setLevel(b.dataset.h); $('cap-hl').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); });
-  const len = () => $('cap-more').querySelectorAll('.cap-len button').forEach(b => b.classList.toggle('on', b.dataset.l === capLen()));
-  $('cap-more').querySelectorAll('.cap-len button').forEach(b => b.onclick = () => { setLen(b.dataset.l); len(); });
+  const one = CAP.one;                          // his own lengths, and only what is his to decide
+  $('cap-more').classList.toggle('one', !!one);
+  $('cap-more').querySelector('.cap-len [data-l=big]').hidden = !one;
+  if (one) $('cap-more').querySelector('.cap-len [data-l=key]').title = 'The start of your innings or spell, after a wicket, near a milestone, and the last overs';
+  const len = () => $('cap-more').querySelectorAll('.cap-len button').forEach(b => b.classList.toggle('on', b.dataset.l === (one ? oneLen() : capLen())));
+  $('cap-more').querySelectorAll('.cap-len button').forEach(b => b.onclick = () => { one ? lsSet(ONE_LEN_KEY, b.dataset.l) : setLen(b.dataset.l); len(); });
   len();
   const det = () => $('cap-more').querySelectorAll('.cap-detail button').forEach(b => b.classList.toggle('on', document.body.classList.contains('detail-full') === (b.dataset.d === 'full')));
   $('cap-more').querySelectorAll('.cap-detail button').forEach(b => b.onclick = () => { setDetail(b.dataset.d); det(); });

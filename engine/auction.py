@@ -263,9 +263,11 @@ def years_pool(fmt: str, y1: int, y2: int, teams: list[str], source: str = "full
 
 class Auction:
     def __init__(self, pool: dict, user: str | None = None, prev: dict | None = None, seed: int | None = None,
-                 start: bool = True, users: list[str] | None = None):
+                 start: bool = True, users: list[str] | None = None, watch: str | None = None):
         """start=False: set up the pool and its prices without running anything (the career mode prices its
-        opening squads this way). users: several people's teams (two-player mode) instead of one user."""
+        opening squads this way). users: several people's teams (two-player mode) instead of one user. watch: a
+        player whose lot is kept in `watched` (a career as one player)."""
+        self.watch, self.watched = watch, None
         self.fmt, self.comp, self.year, self.label = pool["fmt"], pool["comp"], pool["year"], pool["label"]
         self.teams = list(pool["teams"])
         if len(self.teams) < 2:
@@ -850,6 +852,8 @@ class Auction:
             t = self.rng.choice(bidders)
             lot["price"], lot["leader"] = nxt, t
             lot["log"].append({"team": t, "price": nxt, "in": still})
+        if pid == self.watch:
+            self.watched = {**lot, "base": x.base, "log": list(lot["log"])}      # unsold first, then called again: the last
         if lot["leader"] is None:
             x.status = "unsold"
             self.sales.append({"id": x.id, "name": x.name, "team": None, "price": None, "how": "unsold",

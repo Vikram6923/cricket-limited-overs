@@ -25,7 +25,7 @@ const MIN_DEBUTANTS: usize = 30;
 const MIN_OUTSIDE: i64 = 120;
 
 /// One value per metric, in `METRICS` order.
-type PerMetric = [f64; 5];
+pub(crate) type PerMetric = [f64; 5];
 /// A record: [balls, A_runs, E_runs, A_wkt, E_wkt, ..., V_runs], as in ratings_t20_years.json.
 pub type Row = Vec<f64>;
 /// Batting and bowling records.
@@ -274,16 +274,22 @@ pub fn seen_player(data: &Data, pid: &str, season: i64, league: &str) -> Player 
 // ------------------------------------------------------------------------------------------------ career seasons
 
 fn shares(p: &Player, side: usize) -> Vec<f64> {
-    let sh = if side == 0 {
-        &p.bat_phase_share
+    let (sh, idx) = if side == 0 {
+        (&p.bat_phase_share, &p.bat)
     } else {
-        &p.bowl_phase_share
+        (&p.bowl_phase_share, &p.bowl)
     };
-    if sh.is_empty() { vec![1.0 / 3.0; 3] } else { sh.clone() }
+    // (a Test has one phase)
+    let n = idx.len();
+    if sh.is_empty() {
+        vec![1.0 / n as f64; n]
+    } else {
+        sh.clone()
+    }
 }
 
 /// `level`: his index averaged over his usual phases, by metric.
-fn level(p: &Player, side: usize) -> PerMetric {
+pub(crate) fn level(p: &Player, side: usize) -> PerMetric {
     let (sh, idx) = (shares(p, side), if side == 0 { &p.bat } else { &p.bowl });
     std::array::from_fn(|m| py::sum(sh.iter().zip(idx).map(|(s, i)| s * i.get(m))))
 }

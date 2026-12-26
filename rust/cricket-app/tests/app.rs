@@ -241,6 +241,95 @@ fn drafts_auctions_and_careers_go_on() {
     assert!(!b.kept.keys().any(|k| k.starts_with("careers/")));
 }
 
+/// A career as one player, closed in the middle of a match of his: the match goes on, and what was played is kept.
+#[test]
+fn a_players_career_goes_on() {
+    let mut b = Browser::open(BTreeMap::new());
+    let all = b.call("/api/pc", None).1;
+    assert_eq!(
+        (all["nations"].as_array().unwrap().len(), &all["skip"]),
+        (9, &json!(false))
+    );
+    let form = json!({"name": "Arjun Test", "type": "opener", "hand": "left", "arm": "right", "state": "Kerala",
+                      "points": {"power": 10, "rotation": 10}, "seed": 12});
+    let (status, c) = b.call("/api/pc/new", Some(form));
+    assert_eq!(status, 200, "{c}");
+    let id = c["id"].as_str().unwrap().to_string();
+    assert!(id.starts_with("player-20251222-050320-"), "{id}");
+    assert_eq!(b.call("/api/careers", None).1, json!([])); // it is not one of the league careers
+    let url = format!("/api/pc?id={id}");
+    let mut state = c["state"].clone();
+    for _ in 0..20 {
+        if state["todo"]["kind"] == "comp" {
+            break;
+        }
+        let (status, c) = b.call("/api/pc/answer", Some(json!({"id": id, "choice": 0, "focus": "all"})));
+        assert_eq!(status, 200, "{c}");
+        state = c["state"].clone();
+    }
+    assert!(state["todo"]["next"]["opp"].is_string(), "{}", state["todo"]);
+
+    let play = |how: &str| Some(json!({"id": id, "how": how}));
+    assert_eq!(b.call("/api/pc/play", play("play")).0, 200);
+    let mut asked = b.answer(4);
+    assert_eq!(asked["captain"]["player"]["name"], "Arjun Test");
+    assert_eq!(asked["player_career"], id.as_str());
+    assert_eq!(b.call("/api/pc/delete", play("")).0, 409);
+    let mut b = Browser::open(b.kept);
+    b.call("/api/status", None); // the page's first look reads the career, and then the match goes on
+    let mut again = b.settle();
+    for s in [&mut asked, &mut again] {
+        s["elapsed"] = Value::Null;
+    }
+    assert_eq!(asked, again);
+    assert_eq!(b.answer(usize::MAX)["status"], "done");
+    let one = b.call(&url, None).1["state"].clone();
+    assert_eq!(one["totals"]["district"]["m"], 1, "{}", one["totals"]);
+
+    // a match watched, stopped before it ends, and then the rest of it all
+    b.call("/api/pc/play", play("rest"));
+    b.send(json!({"op": "work"}));
+    b.call("/api/stop", Some(json!({})));
+    assert_eq!(b.settle()["status"], "stopped");
+    let mut b = Browser::open(b.kept);
+    b.call("/api/pc/play", play("rest"));
+    assert_eq!(b.settle()["status"], "done");
+    let over = b.call(&url, None).1["state"].clone();
+    assert_ne!(over["todo"]["step"], one["todo"]["step"]);
+    let card = format!("/api/pc/card?id={id}&comp=district&no=1");
+    assert_eq!(b.call(&card, None).0, 200);
+    assert_eq!(b.call("/api/pc/delete", play("")).0, 200);
+    assert!(!b.kept.keys().any(|k| k.starts_with("careers/")));
+}
+
+/// A player the person made plays a match, which goes on after the app was closed.
+#[test]
+fn a_player_of_his_own() {
+    let mut b = Browser::open(BTreeMap::new());
+    let form = json!({"name": "Arjun Test", "type": "opener", "level": 80, "look": {"skin": "#a1b2c3"}});
+    assert_eq!(b.call("/api/mine", Some(form.clone())).1["id"], "mine-1");
+    let mut run = series();
+    (run["player"], run["matches"]) = ("mine-1".into(), 1.into());
+    assert_eq!(b.call("/api/run", Some(run)).0, 200);
+    b.answer(6);
+    b.call("/api/mine/delete", Some(json!({"id": "mine-1"})));
+    let mut b = Browser::open(b.kept); // he is in the match, whatever became of him since
+    let st = b.answer(usize::MAX);
+    assert_eq!(st["status"], "done", "{st}");
+    assert!(
+        st["title"]
+            .as_str()
+            .unwrap()
+            .ends_with("you are Arjun Test (India T20 2024)")
+    );
+    let card = b.call("/api/match/1", None).1["card"].to_string();
+    assert!(card.contains("Arjun Test"));
+    for _ in 0..30 {
+        assert_eq!(b.call("/api/mine", Some(form.clone())).0, 200);
+    }
+    assert_eq!(b.call("/api/mine", Some(form)).0, 400);
+}
+
 /// A side bought at an auction keeps its ground and its overseas limit when it is changed, and a replay code that is no
 /// number is refused.
 #[test]

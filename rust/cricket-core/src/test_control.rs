@@ -4,18 +4,20 @@
 
 use crate::ballmodel::HandBall;
 use crate::captain::Pid;
-use crate::control::Question;
+use crate::control::{Desk, Question};
 use crate::data::{Data, Fmt};
 use crate::decisions::{id_of, text_or};
 use crate::r#match::truthy;
+use crate::one_player;
 use crate::py;
 use crate::ready::Scene;
 use crate::scorebook::{BatInns, seen_items};
 use crate::situation::{Mult, MultKey, NORMAL_BARS, Shot, py_int};
 use crate::stand_in::estimate_info;
-use crate::test_balls::BallPace;
+use crate::test_balls::{BallPace, put};
 use crate::test_captain::{self, Group, NEW_BALL_OVERS};
 use crate::test_match::{CHANGE_OVERS, LOG_PHASE, TestInnings, TestMatch};
+use crate::test_one_player::ManPace;
 use crate::test_series::innings_scores;
 use crate::test_situation::tail_role;
 use indexmap::IndexMap;
@@ -50,6 +52,9 @@ pub(crate) struct Pace {
 /// What a Test keeps for the sides people captain (`Desk`); `sides` says which they are.
 pub(crate) struct TestCaptaincy {
     pub sides: [bool; 2],
+    /// the one man a person plays as (None: the side's captain), and how far he plays on
+    pub man: [Option<String>; 2],
+    pub man_pace: [Option<ManPace>; 2],
     /// the person's calls, for the report
     log: [Vec<Value>; 2],
     /// player id -> bars
@@ -78,9 +83,11 @@ pub(crate) struct TestCaptaincy {
 }
 
 impl TestCaptaincy {
-    pub fn new(data: &Data, sides: [bool; 2]) -> TestCaptaincy {
+    pub fn new(data: &Data, desk: &Desk, teams: [&str; 2]) -> TestCaptaincy {
         TestCaptaincy {
-            sides,
+            sides: teams.map(|t| desk.controls(t)),
+            man: teams.map(|t| desk.man(t)),
+            man_pace: Default::default(),
             log: Default::default(),
             bars: Default::default(),
             farm: [true, true],
@@ -229,14 +236,14 @@ impl<'d> TestMatch<'d> {
                                        "changed": you != computer, "delta": delta.map(|d| py::round(d, 2))}));
     }
 
-    /// `card["captaincy"]`.
-    pub(crate) fn captaincy_log(&mut self) -> Value {
+    /// `card["captaincy"]`; None: no person captains a side (one man's calls are not valued).
+    pub(crate) fn captaincy_log(&mut self) -> Option<Value> {
         let log: Map<String, Value> = [0, 1]
             .into_iter()
-            .filter(|t| self.cap.sides[*t])
+            .filter(|t| self.cap.sides[*t] && self.cap.man[*t].is_none())
             .map(|t| (self.teams[t].name.clone(), std::mem::take(&mut self.cap.log[t]).into()))
             .collect();
-        log.into()
+        (!log.is_empty()).then(|| log.into())
     }
 
     // -------------------------------------------------------------------------------------- what the person sees
@@ -252,7 +259,7 @@ impl<'d> TestMatch<'d> {
     }
 
     /// `Desk.chances`: [the batting side wins, a draw, the bowling side wins], or null without the table.
-    fn three_chances(&self, inn: &TestInnings, left: i64) -> Value {
+    pub(crate) fn three_chances(&self, inn: &TestInnings, left: i64) -> Value {
         let Some(w) = self.wdl else { return Value::Null };
         let (pw, pd) = w.probs(inn.number, inn.wkts, inn.x(), left as f64);
         json!([
@@ -403,7 +410,7 @@ impl<'d> TestMatch<'d> {
     }
 
     /// `since`: the balls the person has not been shown (at most SINCE_MAX): this innings', led by the end of the one
-    /// before when it finished after the last question.
+    /// before when it finished after the last question. One man's: those of all of them worth showing him.
     fn since(&mut self, team: usize, inn: &TestInnings) -> Vec<Value> {
         let log = &inn.ball_log;
         let rest = |log: &[Value], k: usize| log[k.min(log.len())..].to_vec();
@@ -417,7 +424,10 @@ impl<'d> TestMatch<'d> {
             }
         };
         self.cap.seen[team] = Some((inn.number, log.len()));
-        out.split_off(out.len().saturating_sub(SINCE_MAX))
+        match &self.cap.man[team] {
+            None => out.split_off(out.len().saturating_sub(SINCE_MAX)),
+            Some(me) => one_player::shown(out.split_off(out.len().saturating_sub(400)), me),
+        }
     }
 
     // -------------------------------------------------------------------------------------- bars and pace
@@ -793,8 +803,12 @@ impl<'d> TestMatch<'d> {
                 return true;
             }
         }
-        if !self.manual(team, "ball", Some(inn.number)) || !self.pause(team, inn) || self.ball_mode(team, inn) {
-            return false; // (ball by ball: its first ball asks)
+        if self.cap.man[team].is_some()
+            || !self.manual(team, "ball", Some(inn.number))
+            || !self.pause(team, inn)
+            || self.ball_mode(team, inn)
+        {
+            return false; // (ball by ball, or one man: the ball itself asks)
         }
         let q = self.bars_question(team, inn, None);
         let ans = self.ask(team, "ball", q, Some(inn), true).await;
@@ -885,6 +899,9 @@ impl<'d> TestMatch<'d> {
         let change = on.is_none_or(|o| o["bowler"] != self.pool[default].name.as_str() || o["day"] != self.clock.day);
         if self.manual(team, "bowler", number) && (change || due || self.key_moment(inn)) && !self.fast(team, inn) {
             pick = self.ask_bowler(inn, n, default, default).await;
+        }
+        if self.cap.man[team].is_some() {
+            return pick; // his balls ask for themselves
         }
         if self.ball_mode(team, inn) {
             for again in [true, false] {
@@ -1014,8 +1031,9 @@ impl<'d> TestMatch<'d> {
             if !self.manual(t, "result", None) {
                 continue;
             }
-            let more = json!({"since": self.since(t, &last), "result": r["text"], "winner": r["winner"],
-                              "pom": card["player_of_match"], "scores": innings_scores(card)});
+            let mut more = json!({"since": self.since(t, &last), "result": r["text"], "winner": r["winner"],
+                                  "pom": card["player_of_match"], "scores": innings_scores(card)});
+            put(&mut more, self.his_result(t, card));
             open.push(self.question(t, "result", Some(last.number), self.live(&last), more));
         }
         if !open.is_empty() {

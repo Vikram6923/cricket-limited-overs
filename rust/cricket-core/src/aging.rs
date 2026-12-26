@@ -8,6 +8,7 @@ use crate::history::IntlYears;
 use crate::py;
 use crate::pymath::log;
 use crate::tournament::{int, list, s};
+use indexmap::IndexMap;
 use serde::Deserialize;
 use serde_json::Value;
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -43,6 +44,8 @@ pub struct Drift {
 pub type Debut = (String, i64, bool);
 /// side -> player -> competition -> record row
 type Comps = HashMap<String, HashMap<String, HashMap<String, Vec<f64>>>>;
+/// nation -> its squad
+type Squads = IndexMap<String, Vec<String>>;
 
 /// What auctions and careers keep of the data (Python's `lru_cache`s).
 #[derive(Default)]
@@ -58,6 +61,8 @@ pub(crate) struct CareerCache {
     pub(crate) priors: Mutex<HashMap<String, Arc<[Prior; 2]>>>,
     comps: OnceLock<Comps>,
     intl: [OnceLock<IntlYears>; 3],
+    /// by format: nation -> its squad of today (pathway.rs)
+    pub(crate) nations: [OnceLock<Arc<Squads>>; 3],
     pub(crate) tests: crate::test_career::TestCareerCache,
 }
 

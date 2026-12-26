@@ -45,7 +45,8 @@ NORMAL_BARS = 5   # the middle of the 9-bar dials: the engine's own intent (what
 # A shot may also say where the ball met the bat (contact: middle, edge, miss; engine/ballmodel.py,
 # CONTACT_GIVEN). Then the ball is rolled given that, and q counts only off the middle: an edge or a miss is
 # already the bad part of a poor shot. For a ground shot or a big hit off the middle the timing counts there
-# (ballmodel.py: TIMED), and not by these slopes, which stay for blocks, leaves and shots with no contact said.
+# (ballmodel.py: TIMED), and not by these slopes, which stay for blocks and shots with no contact said. A ball left alone
+# scores nothing off the bat, whatever its bars (ballmodel.py: left).
 SHOT_BARS = {"leave": 1, "block": 2, "ground": 5, "loft": 8}
 GUESSES = ("yorker", "full", "good", "short")      # the lengths a batter can say he expects (two players, step 11)
 SHOT_SLOPES = {"wkt": -0.9, "four": 0.6, "six": 0.6, "runs": 0.3, "dot": -0.35}

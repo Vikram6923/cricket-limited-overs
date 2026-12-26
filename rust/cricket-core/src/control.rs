@@ -9,6 +9,7 @@
 //!     step = match step {
 //!         Step::Ask(questions) => run.step(answers_to(questions))?,   // one answer per question, in order
 //!         Step::Played(card) => run.step(vec![])?,                    // only if `report_matches` was asked for
+//!         Step::Next(fixture) => run.step(vec![])?,                   // only in a career's competition (`resume`)
 //!         Step::Done(result) => break,
 //!     };
 //! }
@@ -21,10 +22,12 @@
 //! answers give the same match, and a T20 replays in a few milliseconds. A saved match belongs to the engine version
 //! that played it.
 
+use crate::data::Player;
+use crate::one_player::with_him;
 pub use crate::scorebook::take_seen_card;
 use indexmap::IndexMap;
 use serde::Deserialize;
-use serde_json::Value;
+use serde_json::{Value, json};
 use std::collections::BTreeSet;
 use std::future::Future;
 use std::pin::Pin;
@@ -33,7 +36,7 @@ use std::task::{Context, Poll, Waker};
 
 pub const TEST_KINDS: [&str; 4] = ["declare", "follow_on", "new_ball", "nightwatchman"];
 /// Every kind of decision (`KINDS`).
-pub const KINDS: [&str; 11] = [
+pub const KINDS: [&str; 12] = [
     "toss",
     "xi",
     "bowler",
@@ -41,6 +44,7 @@ pub const KINDS: [&str; 11] = [
     "impact",
     "result",
     "ball",
+    "catch",
     "declare",
     "follow_on",
     "new_ball",
@@ -48,12 +52,21 @@ pub const KINDS: [&str; 11] = [
 ];
 
 /// How a side is captained, in a spec's `control`: `manual` lists the kinds the person decides (default: all but
-/// "ball").
+/// "ball" and "catch"; of one man, "ball").
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ControlSpec {
     #[serde(default)]
     pub manual: Option<Vec<String>>,
+    /// the person is one man of the side, this one, and not its captain (`OneMan`, one_player.rs)
+    #[serde(default)]
+    pub player: Option<String>,
+    /// one man: he is in the XI whatever the selection says (default: he is)
+    #[serde(default)]
+    pub sure: Option<bool>,
+    /// one man: he leads the side in a career, and is asked the captain's questions among `manual` too
+    #[serde(default)]
+    pub leads: bool,
     /// send each ball's result for every shot with the question (`Controller.ready_balls`)
     #[serde(default)]
     pub ready: bool,
@@ -67,6 +80,16 @@ struct Skip {
     innings: Option<i64>,
 }
 
+/// One man of the side (`OneMan`): who he is, whether the XI must have him, and what his captain told him.
+#[derive(Clone, Debug)]
+struct Man {
+    player: String,
+    sure: bool,
+    leads: bool,
+    told: Vec<Value>,
+    now: Value,
+}
+
 /// `Controller`: which decisions of a side are the person's, now.
 #[derive(Clone, Debug)]
 struct Controller {
@@ -75,24 +98,50 @@ struct Controller {
     ready: bool,
     /// the match's balls the person has not been shown, when no question followed them
     last_balls: Vec<Value>,
+    man: Option<Man>,
 }
 
 impl Controller {
     fn new(spec: &ControlSpec) -> Controller {
         let manual_kinds = match &spec.manual {
             Some(v) => v.iter().cloned().collect(),
-            None => KINDS.iter().filter(|k| **k != "ball").map(|k| k.to_string()).collect(),
+            None if spec.player.is_some() => BTreeSet::from(["ball".to_string()]),
+            None => KINDS
+                .iter()
+                .filter(|k| **k != "ball" && **k != "catch")
+                .map(|k| k.to_string())
+                .collect(),
         };
         Controller {
             manual_kinds,
             skip: None,
             ready: spec.ready,
             last_balls: Vec::new(),
+            man: spec.player.as_ref().map(|p| Man {
+                player: p.clone(),
+                sure: spec.sure.unwrap_or(true),
+                leads: spec.leads,
+                told: Vec::new(),
+                now: Value::Null,
+            }),
         }
     }
 
-    /// `manual`: is this decision the person's, now?
+    /// `manual`: is this decision the person's, now? One man's XI question is his only to be put in the side
+    /// (`Desk::ask` answers it), unless he leads it.
     fn manual(&self, kind: &str, match_key: &str, innings: Option<i64>) -> bool {
+        match &self.man {
+            Some(m) if kind == "xi" => m.sure || self.asks_xi(match_key, innings),
+            _ => self.theirs(kind, match_key, innings),
+        }
+    }
+
+    /// Is the person really asked for the XI: the captain, or the one man who leads the side?
+    fn asks_xi(&self, match_key: &str, innings: Option<i64>) -> bool {
+        self.man.as_ref().is_none_or(|m| m.leads) && self.theirs("xi", match_key, innings)
+    }
+
+    fn theirs(&self, kind: &str, match_key: &str, innings: Option<i64>) -> bool {
         if !self.manual_kinds.contains(kind) {
             return false;
         }
@@ -173,6 +222,18 @@ struct Inner {
     last_card: Option<Value>,
     report: bool,
     played: Option<Value>,
+    career: Option<Arc<Resumed>>,
+    next: Option<Value>,
+}
+
+/// Players no ratings know, for a run's squads, and what a career as one player goes on with.
+#[derive(Default)]
+pub struct Resumed {
+    /// a career's competition goes on from the last match of his side: match number -> the card of a match already
+    /// played. None: a run like any other
+    pub cards: Option<IndexMap<i64, Value>>,
+    /// the players its squads name by their place here ({"nth", "id"})
+    pub men: Vec<Player>,
 }
 
 /// Where the match and the people meet: the controllers of the sides that people captain, the open questions and
@@ -203,8 +264,50 @@ impl Desk {
         self.0.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    pub(crate) fn captains(&self, team: &str) -> bool {
+    /// Does a person play for this side, as its captain or as one man of it?
+    pub(crate) fn controls(&self, team: &str) -> bool {
         self.lock().controllers.contains_key(team)
+    }
+
+    /// The one man of this side a person plays as; None: its captain, or the computer's side.
+    pub(crate) fn man(&self, team: &str) -> Option<String> {
+        let d = self.lock();
+        d.controllers.get(team)?.man.as_ref().map(|m| m.player.clone())
+    }
+
+    /// `his_ball`: keep what the one man of this side is told before a ball of his.
+    pub(crate) fn tell(&self, team: &str, now: Value) {
+        let mut d = self.lock();
+        let Some(m) = d.controllers.get_mut(team).and_then(|c| c.man.as_mut()) else {
+            return;
+        };
+        let new = |last: &Value| ["match", "innings", "side", "id"].iter().any(|k| last[*k] != now[*k]);
+        if m.told.last().is_none_or(new) {
+            m.told.push(now.clone());
+        }
+        m.now = now;
+    }
+
+    /// What he was told with the coming ball.
+    pub(crate) fn told_now(&self, team: &str) -> Value {
+        let d = self.lock();
+        let m = d.controllers.get(team).and_then(|c| c.man.as_ref());
+        m.map_or(Value::Null, |m| m.now.clone())
+    }
+
+    /// What his captain told him since this was last asked (`told`, cleared).
+    pub fn take_told(&self, team: &str) -> Vec<Value> {
+        let mut d = self.lock();
+        let m = d.controllers.get_mut(team).and_then(|c| c.man.as_mut());
+        m.map_or_else(Vec::new, |m| std::mem::take(&mut m.told))
+    }
+
+    /// A career's one man, before his next match: is he sure of his place, and does he lead the side?
+    pub fn set_man(&self, team: &str, sure: bool, leads: bool) {
+        let mut d = self.lock();
+        if let Some(m) = d.controllers.get_mut(team).and_then(|c| c.man.as_mut()) {
+            (m.sure, m.leads) = (sure, leads);
+        }
     }
 
     pub(crate) fn manual(&self, team: &str, kind: &str, match_key: &str, innings: Option<i64>) -> bool {
@@ -229,6 +332,16 @@ impl Desk {
         self.lock().context = context;
     }
 
+    /// What a career goes on with, if it is one's.
+    pub(crate) fn resumed(&self) -> Option<Arc<Resumed>> {
+        self.players().filter(|r| r.cards.is_some())
+    }
+
+    /// The players this run's squads name by their place.
+    pub(crate) fn players(&self) -> Option<Arc<Resumed>> {
+        self.lock().career.clone()
+    }
+
     pub(crate) fn set_last_card(&self, card: &Value) {
         let mut d = self.lock();
         if !d.controllers.is_empty() {
@@ -236,18 +349,40 @@ impl Desk {
         }
     }
 
-    /// `ask_all`: open these questions together and wait for all the answers.
+    /// `ask_all`: open these questions together and wait for all the answers. The XI question of one man who does not
+    /// lead his side is answered here: with him in it.
     pub(crate) async fn ask(&self, questions: Vec<Question>) -> Vec<Value> {
+        let mut out: Vec<Option<Value>> = Vec::with_capacity(questions.len());
         {
             let mut d = self.lock();
-            d.asked = questions;
+            let mut asked = Vec::new();
+            for q in questions {
+                let c = d.controllers.get(&q.team).filter(|_| q.q["kind"] == "xi");
+                let m = c.and_then(|c| c.man.as_ref().map(|m| (c, m)));
+                let key = q.q["match_key"].as_str().unwrap_or("");
+                match m.filter(|(c, _)| !c.asks_xi(key, q.q["innings"].as_i64())) {
+                    Some((_, m)) => out.push(Some(with_him(&q.q, &m.player))),
+                    None => {
+                        out.push(None);
+                        asked.push(q);
+                    }
+                }
+            }
+            if asked.is_empty() {
+                return out.into_iter().flatten().collect();
+            }
+            d.asked = asked;
             d.answers = None;
         }
-        std::future::poll_fn(|_| match self.lock().answers.take() {
+        let answers = std::future::poll_fn(|_| match self.lock().answers.take() {
             Some(a) => Poll::Ready(a),
             None => Poll::Pending,
         })
-        .await
+        .await;
+        let mut answers = answers.into_iter();
+        out.into_iter()
+            .map(|a| a.or_else(|| answers.next()).unwrap_or(Value::Null))
+            .collect()
     }
 
     /// A match is over: stop here once if the caller wants to hear of every match.
@@ -259,16 +394,37 @@ impl Desk {
             }
             d.played = Some(card.clone());
         }
-        let mut told = false;
-        std::future::poll_fn(|_| {
-            if std::mem::replace(&mut told, true) {
-                Poll::Ready(())
-            } else {
-                Poll::Pending
-            }
-        })
-        .await
+        stop_once().await
     }
+
+    /// `before`: a career's competition stops here before every match it plays.
+    pub(crate) async fn match_next(&self, a: &Value, b: &Value) {
+        {
+            let mut d = self.lock();
+            if d.career.as_ref().is_none_or(|r| r.cards.is_none()) {
+                return;
+            }
+            let mut m = json!({"teams": [a["name"], b["name"]]});
+            for k in ["stage", "match_no", "knockout", "venue"] {
+                m[k] = d.context[k].clone();
+            }
+            d.next = Some(m);
+        }
+        stop_once().await
+    }
+}
+
+/// Give the caller of the run its turn, once.
+async fn stop_once() {
+    let mut told = false;
+    std::future::poll_fn(|_| {
+        if std::mem::replace(&mut told, true) {
+            Poll::Ready(())
+        } else {
+            Poll::Pending
+        }
+    })
+    .await
 }
 
 /// What a run needs next.
@@ -278,6 +434,8 @@ pub enum Step<T> {
     Ask(Vec<Question>),
     /// nothing: a match of the competition is over (`report_matches`); step on with no answers
     Played(Value),
+    /// nothing: this match comes next (`resume`: a career's competition, which may be left here)
+    Next(Value),
     Done(T),
 }
 
@@ -304,6 +462,12 @@ impl<'d, T> Run<'d, T> {
         self.desk.lock().report = on;
     }
 
+    /// Before the first step: the players its squads name, and the matches of this competition already played. The run
+    /// takes those as they are, plays its league in match days, and stops before every match (`Step::Next`).
+    pub fn resume(&mut self, from: Resumed) {
+        self.desk.lock().career = Some(Arc::new(from));
+    }
+
     /// Where the match being played belongs in its competition: stage, match number, knockout, venue
     /// (`Controller.context`).
     pub fn context(&self) -> Value {
@@ -317,6 +481,11 @@ impl<'d, T> Run<'d, T> {
         let c = d.controllers.get(team)?;
         let kinds = c.manual_kinds.iter().cloned().collect();
         Some((kinds, c.skip.as_ref().map(|s| s.scope.clone())))
+    }
+
+    /// Where the people of this run answer (a career sets its man there before each of his matches).
+    pub fn desk(&self) -> &Desk {
+        &self.desk
     }
 
     /// The balls of the match just finished that no question brought the captain of `team` (`Controller.last_balls`).
@@ -359,6 +528,9 @@ impl<'d, T> Run<'d, T> {
                 if let Some(card) = d.played.take() {
                     return Ok(Step::Played(card));
                 }
+                if let Some(m) = d.next.take() {
+                    return Ok(Step::Next(m));
+                }
                 self.open = std::mem::take(&mut d.asked);
                 Ok(Step::Ask(self.open.clone()))
             }
@@ -371,7 +543,7 @@ impl<'d, T> Run<'d, T> {
         loop {
             match self.step(answers).expect("as many answers as questions") {
                 Step::Ask(qs) => answers = qs.iter().map(&mut decide).collect(),
-                Step::Played(_) => answers = Vec::new(),
+                Step::Played(_) | Step::Next(_) => answers = Vec::new(),
                 Step::Done(out) => return out,
             }
         }

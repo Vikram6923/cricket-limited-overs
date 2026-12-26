@@ -86,7 +86,7 @@ fn play_out<T>(mut run: Run<T>) -> (Vec<Vec<Answer>>, usize, T) {
                     })
                     .collect();
             }
-            Step::Played(_) => panic!("not asked for"),
+            Step::Played(_) | Step::Next(_) => panic!("not asked for"),
             Step::Done(card) => return (given, n, card),
         }
     }
@@ -186,6 +186,7 @@ fn a_series_with_a_captain_stops_after_each_match_if_asked() {
                 assert_eq!(card["match_no"], played);
                 answers = vec![];
             }
+            Step::Next(_) => panic!("not a career"),
             Step::Done(res) => break res.unwrap(),
         }
     };

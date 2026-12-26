@@ -38,7 +38,7 @@ import zlib
 from collections import Counter
 from functools import lru_cache
 
-from . import belief
+from . import belief, growth
 from .auction import MIN_PRICE, PURSE, Auction, _lot, first_cap, league_data, seen_balls
 from .data import DATA, METRICS, baseline, player as base_player, ratings, scale_indexes
 from .periods import load_years
@@ -223,6 +223,10 @@ class Career:
 
     def _player(self, pid: str, form: bool):
         r = self.players[pid]
+        if r.get("made"):                      # a created player (engine/growth.py): his skills, not a copied profile
+            p = growth.engine_player(r["made"], FMT, self.age(pid), r["form"] if form else None, pid, r.get("look"))
+            p.overseas = r["overseas"]
+            return p
         p = base_player(FMT, r["src"])
         p.id, p.name, p.overseas = pid, r["name"], r["overseas"]
         scale_indexes(p, self.factors(pid, form))
@@ -243,6 +247,8 @@ class Career:
         debutant prior, plus a scouting hint; times age, never this season's form. Auctions, retentions, releases
         and contracts use this. real: his _player(pid, False) if already built (left unchanged)."""
         r = self.players[pid]
+        if r.get("made"):
+            return growth.seen(r["made"], self.age(pid), r.get("obs"), real or self._player(pid, False))
         shift = r["born"] - profile(r["src"], r["joined"])[0] if r["made_up"] else 0
         # a career saved before players were observed: real record up to the first observed season
         real_until = r.get("obs_from", r["joined"]) if "obs" in r else self.year
@@ -326,6 +332,9 @@ class Career:
                 rows[side] = belief._add(rows.get(side), row)
             a = self.age(pid)
             for side, row in rows.items():
+                if r.get("made"):              # he changes as he grows: nothing to bring to one age
+                    r["obs"][side] = belief._add(r["obs"].get(side), row)
+                    continue
                 k = [math.exp(r["ref"][side][m] - log_f(side, m, a)) for m in METRICS]
                 r["obs"][side] = belief.accumulate(r["obs"].get(side), row, k)
 
@@ -495,10 +504,10 @@ class Career:
     def _base(self) -> dict:
         return baseline(FMT, self.league, self.cond_year())
 
-    def auction(self, seed: int | None = None) -> Auction:
+    def auction(self, seed: int | None = None, watch: str | None = None) -> Auction:
         if self.phase != "auction":
             raise ValueError("No auction is due.")
-        return Auction(self.pool(), user=self.user,
+        return Auction(self.pool(), user=self.user, watch=watch,
                        seed=seed if seed is not None else zlib.crc32(f"{self.seed}|auction|{self.year}".encode()))
 
     def apply_auction(self, a: Auction) -> None:
@@ -515,12 +524,14 @@ class Career:
         self._draw_form()
         self.phase = "season"
 
-    def auto_auction(self) -> None:
-        """Run the whole auction with the computer deciding for every team (also the user's)."""
-        a = self.auction()
+    def auto_auction(self, watch: str | None = None) -> None:
+        """Run the whole auction with the computer deciding for every team (also the user's). watch: a player whose
+        lot is kept in `watched` (how the bidding for him went)."""
+        a = self.auction(watch=watch)
         a.auto("all")
         while not a.done:
             a.act({"ids": a.question.get("suggested", [])} if a.question["kind"] in ("retain", "release") else {"auto": True})
+        self.watched = a.watched
         self.apply_auction(a)
 
     # ---------------------------------------------------------------- views

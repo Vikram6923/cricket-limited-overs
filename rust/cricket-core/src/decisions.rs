@@ -1,14 +1,16 @@
 //! A person's decisions in a limited-overs match: the captaincy half of engine/match.py (`manual` to `batter_turn`,
 //! `ball_turn`, the ball log and the live scorecard a captain sees). control.rs has the desk where the answers come in.
 
-use crate::ballmodel::{Hand, HandBall};
+use crate::ballmodel::{Hand, HandBall, Outcome};
 use crate::captain::{self, Pid, Quota};
-use crate::control::Question;
+use crate::control::{Desk, Question};
 use crate::data::{BaselineRates, phase_at};
+use crate::fielding::{self, Field};
 use crate::impact::N_SUBS;
 use crate::judge;
 use crate::look::look;
 use crate::r#match::{Innings, Match, apply_impact, base_for, replace};
+use crate::one_player;
 use crate::py;
 use crate::pymath;
 use crate::rain;
@@ -33,10 +35,12 @@ pub(crate) struct Pace {
     wkts: i64,
 }
 
-/// What a match keeps for the sides people captain; `sides` says which they are.
+/// What a match keeps for the sides people captain or play for; `sides` says which they are.
 #[derive(Default)]
 pub(crate) struct Captaincy {
     pub sides: [bool; 2],
+    /// the one man a person plays as; None: the side's captain
+    pub man: [Option<String>; 2],
     /// the person's calls, valued (`captain_log`)
     pub log: [Vec<Value>; 2],
     /// player id -> aggression bars
@@ -51,11 +55,17 @@ pub(crate) struct Captaincy {
 }
 
 impl Captaincy {
-    pub fn new(sides: [bool; 2]) -> Captaincy {
+    pub fn new(desk: &Desk, teams: [&str; 2]) -> Captaincy {
         Captaincy {
-            sides,
+            sides: teams.map(|t| desk.controls(t)),
+            man: teams.map(|t| desk.man(t)),
             ..Default::default()
         }
+    }
+
+    /// Is a person this side's captain, whose calls are valued?
+    pub fn captains(&self, team: usize) -> bool {
+        self.sides[team] && self.man[team].is_none()
     }
 
     pub fn any(&self) -> bool {
@@ -124,9 +134,11 @@ impl Innings {
     /// `key_moment`: in a Key-moments match, is the coming ball one the person plays?
     fn key_moment(&self) -> bool {
         let n = self.legal;
-        if self.super_over || n < 6 * KEY_FIRST_OVERS || n >= 6 * (self.max_overs - KEY_LAST_OVERS) {
-            return true;
-        }
+        self.super_over || n < 6 * KEY_FIRST_OVERS || n >= 6 * (self.max_overs - KEY_LAST_OVERS) || self.after_wicket()
+    }
+
+    /// `after_wicket`: has a wicket fallen in the last KEY_AFTER_WICKET balls?
+    pub(crate) fn after_wicket(&self) -> bool {
         let Some((o, b)) = self
             .fow
             .last()
@@ -136,7 +148,7 @@ impl Innings {
             return false;
         };
         let at = |x: &str| x.parse::<i64>().unwrap_or(0);
-        n - (6 * at(o) + at(b)) < KEY_AFTER_WICKET
+        self.legal - (6 * at(o) + at(b)) < KEY_AFTER_WICKET
     }
 
     /// `key_skip`: key moments: the person's side plays on through this ball.
@@ -152,6 +164,13 @@ impl Innings {
         let mut items: Vec<Item> = Vec::new();
         let pi = m.fmt.phase_index(ph).expect("a phase");
         for team in [self.bat, self.bowl] {
+            let me = m.cap.man[team].clone();
+            if let Some(me) = &me {
+                let Some(now) = one_player::his_ball(m, self, team, bowler, me) else {
+                    continue;
+                };
+                m.desk.tell(&m.teams[team].name, now);
+            }
             if !m.manual(team, "ball", Some(self.number)) {
                 continue;
             }
@@ -159,7 +178,11 @@ impl Innings {
                 && (pc.until == "innings"
                     || (pc.until == "over" && pc.over == py::floordiv(self.legal, 6))
                     || (pc.until == "wicket" && self.wkts == pc.wkts)
-                    || (pc.until == "key" && !self.key_moment()))
+                    || ((pc.until == "key" || pc.until == "big")
+                        && !me.as_ref().map_or_else(
+                            || self.key_moment(),
+                            |me| one_player::key_moment(m, self, team, me, pc.until == "big"),
+                        )))
             {
                 continue;
             }
@@ -222,11 +245,17 @@ impl Innings {
                     let x = &m.pool[*p];
                     json!({"id": x.id, "name": x.name, "keeper": Some(*p) == m.teams[self.bowl].keeper,
                            "look": looks(*p)})
-                }).collect::<Vec<_>>(),
-                "default": null});
+                }).collect::<Vec<_>>()});
             if let Value::Object(more) = more {
                 q.extend(more);
             }
+            if let Some(me) = &me {
+                q.insert(
+                    "you".into(),
+                    one_player::extra(me, &m.desk.told_now(&m.teams[team].name)),
+                );
+            }
+            q.insert("default".into(), Value::Null);
             items.push((team, "ball", q.into()));
         }
         if items.is_empty() {
@@ -250,7 +279,7 @@ impl Innings {
                 m.cap.balls[team] = Some(b);
             }
             m.cap.pace[team] = id_of(&ans, "until")
-                .filter(|u| ["over", "wicket", "innings", "key"].contains(u))
+                .filter(|u| ["over", "wicket", "innings", "key", "big"].contains(u))
                 .map(|u| Pace {
                     until: u.into(),
                     inn: self.number,
@@ -258,6 +287,52 @@ impl Innings {
                     wkts: self.wkts,
                 });
         }
+    }
+
+    /// `fielding.field`: the ball's outcome after the hands of the one man of the fielding side, if a chance came to
+    /// him.
+    pub(crate) async fn field(
+        &mut self,
+        m: &mut Match<'_>,
+        bowler: Pid,
+        ph: &'static str,
+        base: &BaselineRates,
+        o: Outcome,
+    ) -> Outcome {
+        let team = self.bowl;
+        let Some(me) = m.cap.man[team].clone() else { return o };
+        // to the end of the innings: the computer takes his catches as well (`played_on`)
+        let pc = m.cap.pace[team].as_ref();
+        let on = pc.is_some_and(|pc| pc.until == "innings" && pc.inn == self.number);
+        if on || !fielding::fields(&m.pool, &m.teams[team], bowler, &me) || !m.manual(team, "catch", Some(self.number))
+        {
+            return o;
+        }
+        let pi = m.fmt.phase_index(ph).expect("a phase");
+        let btype = m.pool[bowler].bowl_type.as_deref().filter(|t| !t.is_empty());
+        let chance = Field {
+            pool: &m.pool,
+            team: &m.teams[team],
+            book: self,
+            bowler,
+            me: &me,
+            key: &m.key,
+            rng: &m.rng,
+            mix: m.model.mix(ph, btype.unwrap_or("unknown")),
+            wkt: base.wkt,
+            free_hit: self.free_hit,
+        }
+        .chance(
+            &o,
+            (
+                m.pool[self.cards[self.striker].p].bat[pi].wkt,
+                m.pool[bowler].bowl[pi].wkt,
+            ),
+        );
+        let Some((rng, q)) = chance else { return o };
+        let ans = m.ask(team, "catch", q, Some(&mut *self), true).await;
+        let needed = self.target.map(|t| t - self.runs);
+        fielding::hands(&m.pool, &m.teams[team], self, bowler, &me, (rng, ans), o, needed)
     }
 
     /// `bowler_turn`: each over in the field: the person's bowler (and Impact Player substitution, if made).
@@ -507,7 +582,7 @@ impl Match<'_> {
 
     /// `log`: one of the person's calls for the captaincy report (delta: runs gained against the computer's call).
     fn log(&mut self, team: usize, kind: &str, when: &str, you: &str, computer: &str, delta: Option<f64>) {
-        if self.cap.sides[team] {
+        if self.cap.captains(team) {
             self.cap.log[team].push(json!({"kind": kind, "when": when, "you": you, "computer": computer,
                 "changed": you != computer, "delta": delta.map(|d| py::round(d, 2))}));
         }
@@ -589,7 +664,8 @@ impl Match<'_> {
         answers
     }
 
-    /// `since`: the balls `team`'s captain hasn't been shown yet (at most 18), for the field replay.
+    /// `since`: the balls `team`'s captain hasn't been shown yet (at most 18), for the field replay; one man's: of all
+    /// of them, those worth showing him.
     fn since(&mut self, team: usize, inn: &Innings) -> Vec<Value> {
         let log = &inn.ball_log;
         let mut out: Vec<Value> = Vec::new();
@@ -605,7 +681,10 @@ impl Match<'_> {
             }
         }
         self.cap.shown[team] = Some((inn.number, log.len()));
-        out.split_off(out.len().saturating_sub(18))
+        match &self.cap.man[team] {
+            None => out.split_off(out.len().saturating_sub(18)),
+            Some(me) => one_player::shown(out.split_off(out.len().saturating_sub(400)), me),
+        }
     }
 
     /// `bars_of`: a player's aggression bars; NORMAL_BARS when ball by ball is the computer's.
@@ -1018,7 +1097,13 @@ impl Match<'_> {
         let items = [0, 1]
             .into_iter()
             .filter(|t| self.cap.sides[*t])
-            .map(|t| (t, "result", q.clone()))
+            .map(|t| {
+                let mut q = q.clone();
+                if let Some(me) = &self.cap.man[t] {
+                    q["mine"] = one_player::his_match(card, me);
+                }
+                (t, "result", q)
+            })
             .collect();
         self.ask_all(items, Some(&mut last), true).await;
         for t in [0, 1] {

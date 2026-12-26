@@ -192,5 +192,8 @@ mod tests {
         assert_eq!(round(0.125, 2), 0.12);
         assert_eq!(round(2.675, 2), 2.67); // 2.675 is just below 2.675 in binary
         assert_eq!(round(0.375, 2), 0.38);
+        // and so does text: f"{x:.1f}"
+        let text = [8.25, 0.25, 0.35, 26.75, 12.75].map(|x| format!("{x:.1}"));
+        assert_eq!(text, ["8.2", "0.2", "0.3", "26.8", "12.8"]);
     }
 }

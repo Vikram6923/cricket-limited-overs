@@ -85,12 +85,14 @@ function testBowlerCard(p, sug, fig) {
 /* down to the balls, to bat or bowl each of them (engine/test_balls.py): the button of the over's bars, where the
    3D's own (captain.js: b3Toggle) is once he is there and goes back */
 function testPlayChip(q) {
+  if (q.you) return '';                         // one man of the side: always ball by ball, only his
   if (q.by_ball) return b3Can(q) ? '' : '<button class="b3-tog" id="cap-overs" title="Finish this over, then set the bars over by over again">Over by over</button>';
   return q.can_play ? `<button class="b3-tog" id="cap-balls" title="Play every ball from here; Sim over plays on, and the same button goes back to overs">${BAT3D.supported()
     ? (q.side === 'bat' ? '&#127951; Play shots' : '&#127919; Bowl yourself') : 'Ball by ball'}</button>` : '';
 }
 /* the chips beside the bars: Farm the strike (batting with the tail) and Declare, or Change bowler (in the field) */
 function testBarChips(q) {
+  if (q.you) return q.can_declare ? '<button class="ns-chip" id="cap-declare">Declare</button>' : '';
   const farm = q.side === 'bat' && q.tail ? `<button class="ns-chip" id="cap-farm" title="Batting with the tail: farm the strike">Farm: ${q.tail.on ? 'on' : 'off'} &#9662;</button>` : '';
   if (q.side === 'bat' && q.can_declare) return farm + '<button class="ns-chip" id="cap-declare">Declare</button>';
   if (farm) return farm;

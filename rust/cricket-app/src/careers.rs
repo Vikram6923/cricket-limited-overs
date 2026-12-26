@@ -27,7 +27,7 @@ pub(crate) fn folder(id: &str) -> String {
     format!("careers/{}/", safe(id))
 }
 
-fn unknown<T>() -> Answer<T> {
+pub(crate) fn unknown<T>() -> Answer<T> {
     Err(Fail::Http(404, "Unknown career.".into()))
 }
 
@@ -140,7 +140,7 @@ impl<H: Host> App<H> {
     }
 
     /// Is a season of this career being played?
-    fn season_on(&self, id: &str) -> Answer<()> {
+    pub(crate) fn season_on(&self, id: &str) -> Answer<()> {
         if self.busy() && self.job.as_ref().and_then(|j| j.career_id()) == Some(&safe(id)) {
             return Err(Fail::Http(409, SEASON_ON.into()));
         }

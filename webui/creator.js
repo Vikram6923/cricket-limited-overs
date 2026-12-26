@@ -4,12 +4,17 @@
    from it is saved as his own (data/looks.json, /api/look/<id>) and every match after that dresses him in it.
    The preview is the 3D view's own figure (BAT3D.preview), dressed again as each control moves. */
 
-const LOOK = {id: null, made: null, rec: null, opts: null, team: '', prev: null, gear: 'bat', view: 'body', timer: 0, editable: true};
+const LOOK = {id: null, made: null, rec: null, opts: null, team: '', prev: null, gear: 'bat', view: 'body', timer: 0, editable: true,
+  own: null};                       // own: a player he is making ({body, back, done}): his look is kept with him, not by id
 
 const lkClone = o => JSON.parse(JSON.stringify(o));
 const lkName = k => k.replace(/-/g, ' ').replace(/^./, c => c.toUpperCase());
 
-async function openLook(p) {
+async function openLook(p, own) {
+  LOOK.own = own || null;
+  $('lk-face').hidden = !own;
+  $('lk-back').textContent = own ? '‹ Back' : '‹ Players';
+  $('lk-save').textContent = own ? 'Use this look' : 'Save his look';
   showView('v-look');
   Object.assign(LOOK, {id: p.id, team: p.team || '', made: null, rec: null});
   $('lk-name').textContent = p.name;
@@ -17,11 +22,12 @@ async function openLook(p) {
   $('lk-form').innerHTML = '<div class="md-wait" role="status">Loading…</div>';
   $('lk-msg').textContent = '';
   let d;
-  try { d = await api('/api/look/' + encodeURIComponent(p.id) + '?fmt=' + ($('b-fmt') ? $('b-fmt').value : 't20')); }
+  try { d = own ? await api('/api/mine/look', own.body) : await api('/api/look/' + encodeURIComponent(p.id) + '?fmt=' + ($('b-fmt') ? $('b-fmt').value : 't20')); }
   catch (e) { $('lk-form').innerHTML = `<div class="err">${esc(e.message)}</div>`; return; }
   Object.assign(LOOK, {made: d.made, rec: lkClone(d.look), opts: d.options, editable: d.editable});
   lkForm();
   lkStatus(d.own);
+  if (own) $('lk-reset').disabled = false;
   if (!LOOK.prev && typeof BAT3D !== 'undefined' && BAT3D.preview) {
     $('lk-3d').innerHTML = '<div class="muted lk-wait">Getting him ready…</div>';
     LOOK.prev = await BAT3D.preview($('lk-3d')).catch(() => null);
@@ -39,7 +45,7 @@ function lkSoon() {                     // a slider moving: dress him again at m
   LOOK.timer = setTimeout(lkShow, 80);
 }
 function lkStatus(own) {
-  $('lk-state').textContent = own ? 'His own look (saved)' : 'Made from his id (nothing saved)';
+  $('lk-state').textContent = LOOK.own ? 'The look of your player' : own ? 'His own look (saved)' : 'Made from his id (nothing saved)';
   $('lk-save').disabled = !LOOK.editable;
   $('lk-reset').disabled = !LOOK.editable || !own;
   if (!LOOK.editable) $('lk-msg').textContent = 'Looks can only be saved when the simulator runs on your own computer.';
@@ -60,6 +66,7 @@ function lkDiff() {
 }
 async function lkSave() {
   $('lk-msg').textContent = '';
+  if (LOOK.own) { const rec = lkDiff(); LOOK.own.done(Object.keys(rec).length ? rec : null); showView(LOOK.own.back); return; }
   try {
     const d = await api('/api/look/' + encodeURIComponent(LOOK.id), {look: lkDiff()});
     lkStatus(d.own);
@@ -67,6 +74,7 @@ async function lkSave() {
   } catch (e) { $('lk-msg').textContent = e.message; }
 }
 async function lkReset() {
+  if (LOOK.own) { LOOK.rec = lkClone(LOOK.made); lkForm(); lkStatus(null); lkShow(); $('lk-reset').disabled = false; return; }
   try {
     await api('/api/look/' + encodeURIComponent(LOOK.id) + '/reset', {});
     LOOK.rec = lkClone(LOOK.made);
@@ -134,8 +142,15 @@ function lkSet(el) {
   lkSoon();
 }
 
+async function lkFace() {               // another made face for a player he is making
+  const b = LOOK.own.body = {...LOOK.own.body, face: 1 + Math.floor(Math.random() * 1e6), look: null};
+  try { const d = await api('/api/mine/look', b); LOOK.made = d.made; LOOK.rec = lkClone(d.look); lkForm(); lkShow(); }
+  catch (e) { $('lk-msg').textContent = e.message; }
+}
+
 function initCreator() {
-  $('lk-back').onclick = () => showView('v-builder');
+  $('lk-face').onclick = lkFace;
+  $('lk-back').onclick = () => showView(LOOK.own ? LOOK.own.back : 'v-builder');
   $('lk-save').onclick = lkSave;
   $('lk-reset').onclick = lkReset;
   document.querySelectorAll('#lk-gear button').forEach(b => b.onclick = () => {
