@@ -97,6 +97,7 @@ select option{background:#0f1726}
 .checklist label{display:flex;gap:9px;align-items:center;padding:6px 8px;border-radius:7px;cursor:pointer;font-size:.86rem}
 .checklist label:hover{background:var(--panel2)}
 .checks{display:grid;grid-template-columns:1fr 1fr;gap:6px 12px;font-size:.84rem}
+.checks[hidden]{display:none}
 .checks label{display:flex;align-items:center;gap:7px;cursor:pointer}
 .hl-row{display:grid;grid-template-columns:76px 76px 1fr 32px;gap:6px;margin-bottom:6px}
 .x{border:1px solid var(--border2);border-radius:9px;color:var(--muted)}
