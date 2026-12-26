@@ -300,6 +300,27 @@ def selection(_=None) -> str:
     return f"selection: shown as it is done; trust of a captain {got}; safe at his first trials after a move"
 
 
+def difficulty(_=None) -> str:
+    """The realistic career is the one of before; an easier one starts higher and can become more; it is kept in a save."""
+    old = growth.create("Arjun Test", "fast", seed=5)
+    assert old == growth.create("Arjun Test", "fast", seed=5, difficulty="real") and "difficulty" not in old
+    lvl, top = {}, {}
+    for d in growth.DIFFICULTY:
+        men = [growth.create("A B", "middle", seed=s, difficulty=d) for s in range(400)]
+        lvl[d], top[d] = growth.overall(men[0]), sorted(m["ceiling"] for m in men)
+    assert lvl["real"] < lvl["easy"] < lvl["star"] < 50, lvl          # still a boy of 16 in a local side
+    assert all(top["real"][q] < top["easy"][q] < top["star"][q] for q in (40, 200)), "more in him, for the unlucky too"
+    c = again(make("middle", 3, difficulty="star"))
+    assert c.view()["difficulty"] == "star" and make("middle", 3).view()["difficulty"] == "real"
+    try:
+        growth.create("A B", "middle", difficulty="nonsense")
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("an unknown difficulty")
+    return f"difficulty: level at 16 {({k: round(v) for k, v in lvl.items()})}, middle limit {({k: round(v[200]) for k, v in top.items()})}"
+
+
 def web() -> str:
     import web_ui
     web_ui.LOCAL.root = Path(tempfile.mkdtemp())
@@ -307,6 +328,10 @@ def web() -> str:
     post = lambda u, b: (lambda r: (r.status_code, r.get_json()))(c.post(u, json=b))
     assert post("/api/pc/new", {"name": "", "type": "opener", "state": "Kerala"})[0] == 400
     assert post("/api/pc/new", {"name": "Arjun Test", "type": "opener", "state": "Nowhere"})[0] == 400
+    assert post("/api/pc/new", {"name": "Arjun Test", "type": "opener", "state": "Kerala", "difficulty": "nonsense"})[0] == 400
+    code, e = post("/api/pc/new", {"name": "Arjun Test", "type": "opener", "state": "Kerala", "seed": "8", "difficulty": "easy"})
+    assert code == 200 and e["state"]["difficulty"] == "easy", e
+    assert post("/api/pc/delete", {"id": e["id"]})[0] == 200
     code, d = post("/api/pc/new", {"name": "Arjun Test", "type": "opener", "state": "Kerala", "seed": "8", "points": {"power": 5}, "skip": True})
     assert code == 200 and d["state"]["age"] == 16, d           # no skipping before a career has got there
     code, f = post("/api/pc/new", {"name": "Sam Test", "type": "fast", "nation": "Australia", "state": "Perth Scorchers"})
@@ -363,7 +388,8 @@ def web() -> str:
 
 def main() -> None:
     with ProcessPoolExecutor(5) as ex:
-        jobs = [ex.submit(resume), ex.submit(web), ex.submit(one_day), ex.submit(long_game), ex.submit(every_format), ex.submit(selection)]
+        jobs = [ex.submit(resume), ex.submit(web), ex.submit(one_day), ex.submit(long_game), ex.submit(every_format), ex.submit(selection),
+                ex.submit(difficulty)]
         got = [ex.submit(seasons, t) for t in ((74, 1), (74, 2), (30, 3))]
         cost = [ex.submit(prices, k) for k in (0, 2)]
         for j in jobs:

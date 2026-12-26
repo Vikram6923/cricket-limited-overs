@@ -229,6 +229,21 @@ possible play is measured in testing.
 | India | about 10% |
 | An all-time great | under 1% |
 
+**Measured in whole careers (December 2026), the computer playing him, by 26:** 32 realistic careers, and 12 at each of
+the two easier levels a player can choose when he makes him (`growth.DIFFICULTY`: a higher start and a higher limit).
+With so few careers a share can be 10 to 28 points off.
+
+| Reaches | Realistic | Easier | Future star |
+|---|---|---|---|
+| A state squad (middle age) | 91% (20) | 100% (19) | 100% (18) |
+| The IPL | 34% | 67% | 75% |
+| India, in any format | 41% | 50% | 83% |
+
+India comes four times as often as the target above, which was set for T20 alone, before one-day matches and Tests.
+In T20 it was 4 of the 16 careers where the format was noted. The quick model used to miss this: it left out what raises
+his limit during a career (about 7 points by 26, most of it from the coach's advice on technique), his form and trust in
+the selectors' eyes, and India's other formats.
+
 These are game numbers. In real life almost nobody from district cricket plays in the IPL. "Realistic" and "Fast"
 pace settings move them.
 

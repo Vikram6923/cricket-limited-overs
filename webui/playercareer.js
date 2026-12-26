@@ -53,9 +53,17 @@ async function pcNew(world) {
   $('pn-nation').disabled = !!old;
   pcNation();
   fillSelect($('pn-pace'), PCR.opts.paces.map(p => ({v: p.id, t: p.label})), true);
-  if (!pcNew.set) { $('pn-pace').value = 'normal'; $('pn-state').value = 'Kerala'; pcNew.set = true; }
+  fillSelect($('pn-hard'), PCR.opts.difficulties.map(x => ({v: x.id, t: x.label})), true);
+  if (!pcNew.set) { $('pn-hard').value = 'real'; $('pn-pace').value = 'normal'; $('pn-state').value = 'Kerala'; pcNew.set = true; }
+  pcHard();
   $('pn-skip-box').hidden = !PCR.opts.skip;
   $('pn-world').hidden = !PCR.world;
+}
+/* what the difficulty chosen means, and the skills he starts with in it */
+function pcHard() {
+  const x = PCR.opts.difficulties.find(d => d.id === $('pn-hard').value) || PCR.opts.difficulties[0];
+  $('pn-hhint').textContent = x.text;
+  PCR.form.up = x.up; PCR.form.draw();
 }
 /* the sides of the country chosen */
 function pcNation() {
@@ -76,7 +84,7 @@ async function pcStart() {
   $('pn-msg').textContent = ''; $('pn-go').disabled = true;
   try {
     const d = await pcWait('Setting up his world', () => api('/api/pc/new', {...PCR.form.value(), nation: $('pn-nation').value, state: $('pn-state').value,
-      pace: $('pn-pace').value, skip: $('pn-skip').checked && PCR.opts.skip, world: PCR.world}));
+      pace: $('pn-pace').value, difficulty: $('pn-hard').value, skip: $('pn-skip').checked && PCR.opts.skip, world: PCR.world}));
     PCR.form = null; pcShow(d);
   } catch (e) { $('pn-msg').textContent = e.message; }
   $('pn-go').disabled = false;
@@ -91,7 +99,7 @@ function pcShow(d, last) {
   showView('v-pc'); $('go-btn').disabled = false;
   const s = d.state;
   $('pc-head').innerHTML = `${avatar(s.name, s.team || s.state, 'lg')}<div><h2>${esc(s.name)}</h2>
-    <span class="muted">${s.age} · ${esc(s.type)} · ${esc([s.team && dn(s.team), s.abroad ? `plays abroad, from ${s.state}` : s.in_state || s.club === s.state ? s.state : `${s.club}, ${s.state}`].filter(Boolean).join(' · '))}</span></div>
+    <span class="muted">${s.age} · ${esc(s.type)}${s.difficulty !== 'real' ? ` · ${s.difficulty === 'star' ? 'future star' : 'easier career'}` : ''} · ${esc([s.team && dn(s.team), s.abroad ? `plays abroad, from ${s.state}` : s.in_state || s.club === s.state ? s.state : `${s.club}, ${s.state}`].filter(Boolean).join(' · '))}</span></div>
     <div class="pc-lvl"><b>${Math.round(s.level)}</b><span>level</span></div>`;
   $('pc-steps').innerHTML = s.over ? '' : `<span>${esc(s.season)}</span>` + s.steps.map((k, i) =>
     `<i class="${k === s.todo.step ? 'on' : i < s.steps.indexOf(s.todo.step) ? 'done' : ''}" title="${esc(pcStep(k))}"></i>`).join('') + `<span>${esc(pcStep(s.todo.step))}</span>`;
@@ -322,7 +330,7 @@ async function pcDone(st) {
 }
 function initPlayerCareer() {
   $('pc-new').onclick = () => pcNew(); $('pn-go').onclick = pcStart;
-  $('pn-nation').onchange = pcNation;
+  $('pn-nation').onchange = pcNation; $('pn-hard').onchange = pcHard;
   $('pn-back').onclick = $('pc-back').onclick = () => navTo('careers');
   $('pn-look').onclick = () => makerLook(PCR.form, 'v-pcnew', $('pn-state').value, $('pn-nation').value);
   pcDrawList();

@@ -13,6 +13,13 @@ from engine import player_career as PC
 from engine.leagues import LEAGUES
 
 
+LATER_START = 42             # his level when he skips the early years
+# how hard a career is (growth.DIFFICULTY), in words; the figures are those of scripts/career_targets.py
+DIFFICULTIES = (("real", "Realistic", "Most reach a state side, usually at about 20. About one Indian in three plays in the IPL, and luck decides a good deal of how far he can go."), 
+                ("easy", "Easier", "He starts better and has more in him: a state side at about 19, then an even chance of the IPL and of India."), 
+                ("star", "Future star", "A rare talent: a state side at about 18, and most play for India. The matches are as hard as ever."))
+
+
 class CareerMan(PC.Man, WaitingController):
     """The person playing as him: picked on merit, or because the career owes him a match."""
 
@@ -135,8 +142,8 @@ def api_pc():
     nations = [{"id": "India", "league": "Mushtaq Ali Trophy", "sides": sorted(t["name"] for t in s["teams"])}] + \
         [{"id": n, "league": LEAGUES[k].label, "sides": H.sides(n), "ipl": n not in H.NO_IPL} for n, k in H.HOME.items()]
     return jsonify(careers=got, nations=nations, skip=any(h["reached_state"] for h in got),
-                   paces=[{"id": "fast", "label": "Quick: he improves faster"}, {"id": "normal", "label": "Normal: about one Indian in three reaches the IPL"},
-                          {"id": "slow", "label": "Hard: he improves slowly"}])
+                   difficulties=[{"id": k, "label": a, "text": b, "up": growth.DIFFICULTY[k][0] - growth.START} for k, a, b in DIFFICULTIES],
+                   paces=[{"id": "fast", "label": "Quickly"}, {"id": "normal", "label": "Normally"}, {"id": "slow", "label": "Slowly"}])
 
 
 @app.post("/api/pc/new")
@@ -152,7 +159,11 @@ def api_pc_new():
         later = bool(d.get("skip")) and any(h["reached_state"] for h in players_list())
         world = load_player(str(d["world"])) if d.get("world") else None
         nation = world.nation if world else str(d.get("nation") or "India")
-        rec = created_record({**d, "nation": nation}, seed, **({"start": 42} if later else {}))
+        hard = str(d.get("difficulty") or "real")
+        if hard not in growth.DIFFICULTY:
+            raise ValueError("Choose how hard the career is.")
+        rec = created_record({**d, "nation": nation}, seed, difficulty=hard,
+                             **({"start": LATER_START + growth.DIFFICULTY[hard][0] - growth.START} if later else {}))
         c = PC.PlayerCareer(rec, str(d.get("state") or ""), seed=seed, pace=d.get("pace") or "normal", age=19 if later else PC.START_AGE,
                             at_state=later, nation=nation, world=world.next_world() if world else None)
         c.rec["look"] = look_of(d)

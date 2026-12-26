@@ -171,6 +171,9 @@ on a phone too. Modes:
   had to be better than. A man who has just moved to another state is safe at his first trials there. Doing what the captain asks earns trust, whatever comes of it. How he grows, how good
   the made-up men of the local and Under-19 sides are, and how many careers reach each level are assumptions
   (`engine/growth.py`, `engine/pathway.py`, `engine/player_career.py`; `scripts/career_targets.py` measures the last).
+  You choose how hard it is when you make him: Realistic, Easier (he starts better and has more in him) or Future
+  star. Only he changes: the matches, the sides and the selectors are the same. Played by the computer, about a third of
+  realistic players and two thirds of the easier ones reach the IPL by 26.
   The local league has eight sides with real names (`engine/local_sides.py`): districts of his state in India, club
   sides in Australia, England and New Zealand's cities, districts in Pakistan, Sri Lanka and Bangladesh, towns and
   suburbs in South Africa, parishes and regions in the West Indies.

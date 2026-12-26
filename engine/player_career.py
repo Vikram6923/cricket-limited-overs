@@ -1554,7 +1554,8 @@ class PlayerCareer:
                 "todo": t, "card": self.card() if not self.over else None, "india": self.india_card(), "trust": round(self.trust), "form": self.log[-FORM_N:],
                 "form_runs": round(self.form_runs(), 1), "news": self.news[-40:][::-1], "totals": real, "seasons":
                 {k: v for k, v in self.totals.items() if "|" in k}, "log": self.log[-60:][::-1], "history": self.history[::-1], "books": self.books(),
-                "life": self._life(), "comps": self.labels, "nation": self.nation, "pace": self.pace, "over": self.over, "abroad": self.abroad,
+                "life": self._life(), "comps": self.labels, "nation": self.nation, "pace": self.pace,
+                "difficulty": me.get("difficulty", "real"), "over": self.over, "abroad": self.abroad,
                 "steps": self.steps(),
                 "training": {"focus": [{"id": k, "label": v} for k, v in growth.FOCUS_LABEL.items()
                                        if kinds.get("bowls") or k not in ("bowling", "death", "new_ball")],
