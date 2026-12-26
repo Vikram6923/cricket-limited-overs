@@ -14,7 +14,7 @@ from . import growth
 GAP = 3                          # seasons before the same decision can come again: never within two
 CHANCE = 0.72                    # that a step of the year brings a decision, if one fits
 MOST = 9                         # a season
-FEES = {"district": 0.02, "u19": 0.1, "state": 0.5, "oneday": 0.6, "ranji": 2.4, "u19wc": 0.5, "odis": 6.0, "odiwc": 6.0, "tests": 15.0, "series": 3.0, "worldcup": 3.0, "ipl": 7.5, "abroad": 0.0}    # lakh a match
+FEES = {"district": 0.02, "district_od": 0.02, "district_long": 0.03, "u19": 0.1, "u19_od": 0.1, "u19_long": 0.3, "u23_od": 0.2, "u23_long": 0.6, "state": 0.5, "oneday": 0.6, "ranji": 2.4, "u19wc": 0.5, "odis": 6.0, "odiwc": 6.0, "tests": 15.0, "series": 3.0, "worldcup": 3.0, "ipl": 7.5, "abroad": 0.0}    # lakh a match
 HOME_FEE = 4.0                   # a match in the league of another country
 STAFF = {"coach": ("A personal coach", 6, "He improves 8% faster."), "physio": ("A physio", 4, "A third fewer injuries."),
          "bats": ("A bat maker", 2, "The middle of the bat is a little bigger: 2 points of power while you pay him.")}
@@ -70,7 +70,7 @@ def new_step(c, step: str) -> None:
     L = c.life
     L["event"] = None
     heal(c, WEEKS.get(step, 0))
-    away = (step in ("state", "oneday", "ranji") and not c.in_state()) or (step == "ipl" and not c.team())       # played without him
+    away = (step == "state" and not c.in_state()) or (step == "ipl" and not c.team())       # played without him
     if not away and L["injury"] is None and c.rec.get("retired") is None and L["count"] < MOST:
         rng = c._rng("event", c.year, step)
         if rng.random() < CHANCE:
@@ -106,6 +106,7 @@ def after_match(c, row: dict) -> None:
     L["money"], L["earned"] = round(L["money"] + fee, 2), round(L["earned"] + fee, 2)
     kind = c.me["type"]
     risk = RISK * L["risk"] * {"fast": 1.7, "swing": 1.4, "bowl_ar": 1.3}.get(kind, 1.0) * (0.67 if "physio" in L["staff"] else 1.0)
+    risk *= c.share(row["c"])
     risk *= 1.3 - c.me["skills"]["fitness"] / 200 + max(0, c.age - 31) * 0.08
     rng = c._rng("injury", c.year, row["c"], row["no"])
     if L["injury"] is None and rng.random() < risk:
@@ -154,7 +155,7 @@ def new_year(c) -> None:
             L["money"] = round(L["money"] - STAFF[who][1], 2)
     L.update(count=0, risk=1.0, boost=1.0, goals=[], said=None)
     c._leads_check()
-    L["stuck"] = 0 if c.in_state() or c.team() else L["stuck"] + 1
+    L["stuck"] = 0 if c.any_state() or c.team() else L["stuck"] + 1
     pick_people(c)
 
 
@@ -337,7 +338,7 @@ def _friend_near(c):
 
 
 ALWAYS = lambda c: True                                                                    # noqa: E731
-TRAINING, QUIET, BEFORE = ("summer", "camp", "spring"), ("trials", "auction", "end"), ("district", "state", "ipl", "u19", "oneday", "ranji", "odis", "odiwc", "tests", "series", "worldcup", "away_summer", "away_autumn", "away_winter")
+TRAINING, QUIET, BEFORE = ("summer", "camp", "spring"), ("trials", "auction", "end"), ("district", "state", "district_od", "district_long", "u19_od", "u19_long", "u23_od", "u23_long", "ipl", "u19", "oneday", "ranji", "odis", "odiwc", "tests", "series", "worldcup", "away_summer", "away_autumn", "away_winter")
 
 # id, title, when (steps), if, text, options: (label, hint, effect, what came of it)
 EVENTS = [
@@ -370,7 +371,7 @@ EVENTS = [
          text=lambda c: "A private league offers you a month of matches for good money.",
          options=lambda c: [("Play it", "Money and practice; a tired body", {"money": 4.0, "work": .12, "risk": 1.3}, "Four lakh, and a month of cricket in the heat."),
                             ("Rest", "Fresh for the season", {"risk": .7}, "You rest properly for once.")]),
-    dict(id="scout", title="Somebody is watching", when=("district", "state", "u19"), **{"if": lambda c: not c.team()},
+    dict(id="scout", title="Somebody is watching", when=("district", "district_od", "district_long", "state", "u19", "u19_od", "u19_long", "u23_od", "u23_long"), **{"if": lambda c: not c.team()},
          text=lambda c: "A scout has written down your name and asks whether you would come to a trial on your free day.",
          options=lambda c: [("Go", "They see more of what you are, good or bad", {"seen": 160, "risk": 1.1}, "They watched you for three hours and wrote a lot."),
                             ("Rest for the match", "Fresh for the match that counts", {"form": 3.0}, "You say you will let the matches speak.")]),

@@ -140,13 +140,19 @@ function pcTodo(last) {
   } else if (t.kind === 'info') {
     const r = t.report;
     el.innerHTML = `${lastHtml}${said}<h3>${esc(r.title)}</h3>${t.step === 'auction' ? '<div id="pc-lot"></div>' : ''}<p class="pc-say" id="pc-say">${esc(r.text)}</p>
-      ${t.step === 'end' ? pcReview(r) : ''}<div class="pc-act"><button class="btn go" id="pc-go">${r.must_stop ? 'End his career' : t.step === 'end' ? 'Next season' : 'Go on'}</button>
+      ${r.places ? pcPlaces(r.places) : ''}${t.step === 'end' ? pcReview(r) : ''}<div class="pc-act"><button class="btn go" id="pc-go">${r.must_stop ? 'End his career' : t.step === 'end' ? 'Next season' : 'Go on'}</button>
       ${r.may_go ? '<button class="btn sec" id="pc-abroad">Play abroad</button>' : ''}${r.may_stop && !r.must_stop ? '<button class="btn sec quiet" id="pc-stop">Retire</button>' : ''}</div>`;
     if ($('pc-abroad')) $('pc-abroad').onclick = () => { if (confirm('Leave Indian cricket for the leagues abroad? You give up your state, the IPL and India, and cannot come back.')) pcAnswer({abroad: true}); };
     if ($('pc-stop')) $('pc-stop').onclick = () => { if (confirm(`End ${s.name}'s career now? He cannot come back.`)) pcAnswer({retire: true}); };
     $('pc-go').onclick = () => pcAnswer({});
     if (t.step === 'auction' && r.lot) pcLot(r);
   } else pcOver(el);
+}
+/* the trials: where he stands in each format */
+function pcPlaces(rows) {
+  const side = {state: PCR.s.state, u23: 'Under-23', u19: 'Under-19'};
+  return `<div class="tblwrap"><table class="pc-t"><tr><th>Format</th><th>Picked for</th><th>Place in the queue</th></tr>${rows.map(p =>
+    `<tr class="${p.place ? 'me' : ''}"><th>${esc(p.fmt[0].toUpperCase() + p.fmt.slice(1))}</th><td>${esc(side[p.place] || 'No side')}</td><td>${nth(p.rank)} of ${p.of} for ${esc(dn(PCR.s.state))}</td></tr>`).join('')}</table></div>`;
 }
 /* the career in one page */
 function pcOver(el) {
@@ -203,7 +209,7 @@ function pcTotalsRow(name, x) {
 /* beside it: where he stands, what he can do, how it has been going */
 function pcSide() {
   const s = PCR.s, c = s.card, grew = (PCR.did && PCR.did.grew) || {};
-  $('pc-sel').innerHTML = c ? `<h3>Selection: ${esc(dn(c.side))}</h3>
+  $('pc-sel').innerHTML = c ? `<h3>Selection: ${esc(dn(c.side))}${c.fmt && c.fmt !== 'T20' ? ', ' + esc(c.fmt) : ''}</h3>
     <div class="pc-rank"><b>${nth(c.rank)}</b><span>of ${c.of} ${esc(c.group)}<br><span class="muted">${c.picked} of them play</span></span>
       <span class="pc-tag ${c.in ? 'ok' : ''}">${c.squad ? c.in ? 'In the XI' : 'On the bench' : c.in ? 'Good enough for the XI' : 'Not in the side'}</span></div>
     ${c.ahead.length ? `<div class="small">Just ahead: ${c.ahead.map(a => `${esc(a.name)} <span class="muted">(${a.gap} runs a match better)</span>`).join(', ')}</div>` : ''}
@@ -237,8 +243,9 @@ function pcBook() {
       + (tb && tb.length ? `<div class="tblwrap"><table class="pc-t"><tr><th>Table</th><th>P</th><th>W</th><th>L</th>${long ? '<th>D</th>' : ''}<th>Pts</th><th${long ? ' title="Runs a wicket made over runs a wicket conceded">Ratio' : '>NRR'}</th></tr>${tb.map(r => `<tr class="${r.team === t.team ? 'me' : ''}"><th>${esc(dn(r.team))}</th><td>${r.played}</td><td>${r.won}</td><td>${r.lost}</td>${long ? `<td>${r.drawn}</td>` : ''}<td>${r.points}</td><td>${Number(r.nrr).toFixed(2)}</td></tr>`).join('')}</table></div>` : '');
     el.querySelectorAll('[data-n]').forEach(b => b.onclick = () => pcCard(b.dataset.c, +b.dataset.n));
   } else if (PCR.tab === 'figures') {
-    const rows = Object.entries(s.totals), by = Object.entries(s.seasons).reverse();
-    el.innerHTML = rows.length ? `<div class="tblwrap"><table class="pc-t">${pcTotalsHead}${rows.map(([k, x]) => pcTotalsRow(s.comps[k], x)).join('')}</table></div>
+    const by = Object.entries(s.seasons).reverse();
+    el.innerHTML = s.books.length ? `<div class="tblwrap"><table class="pc-t">${pcTotalsHead}${s.books.map(b => pcTotalsRow(b.name, b)).join('')}</table></div>
+      ${s.books.map(b => `<h3>${esc(b.name)}</h3><div class="tblwrap"><table class="pc-t">${pcTotalsHead}${b.comps.map(k => pcTotalsRow(s.comps[k], s.totals[k])).join('')}</table></div>`).join('')}
       <h3>Season by season</h3><div class="tblwrap"><table class="pc-t">${pcTotalsHead}${by.map(([k, x]) => pcTotalsRow(k.split('|')[1] + ' ' + s.comps[k.split('|')[0]], x)).join('')}</table></div>` : '<p class="muted">No matches yet.</p>';
   } else el.innerHTML = `<ul class="pc-story">${s.news.map(n => `<li class="${n.big ? 'big' : ''}"><span class="muted small">${esc(n.season)}, aged ${n.age}</span>${esc(n.text)}</li>`).join('')}</ul>`;
 }
@@ -256,8 +263,13 @@ async function pcCard(comp, no) {
 async function pcAnswer(a) {
   const t = PCR.s.todo, words = t.step === 'camp' || t.step === 'trials' ? 'On to the next step' : t.step === 'end' ? 'A new season' : 'One moment';
   $('pc-todo').querySelectorAll('button').forEach(b => b.disabled = true);
-  try { pcShow(await pcWait(words, () => api('/api/pc/answer', {id: PCR.id, ...a}))); }
+  try { pcShow(await pcWait(words, () => api('/api/pc/answer', {id: PCR.id, ...a}))); pcWithout(); }
   catch (e) { toast(e.message, true); pcTodo(); }
+}
+/* a competition he is not in needs no click: it is played, and is a line of his story */
+function pcWithout() {
+  const t = PCR.s.todo;
+  if (t.kind === 'comp' && !t.team) pcPlay('rest');
 }
 async function pcPlay(how) {
   PCR.seen = PCR.s.todo.mine ? PCR.s.todo.mine.length : 0; PCR.was = PCR.s.todo.step;
@@ -275,6 +287,7 @@ async function pcDone(st) {
   // the last match of his side: in the competition still open, or, when it has just ended, the newest of his log
   const mine = t.kind === 'comp' && t.mine && t.mine.length ? t.mine : d.state.log.slice(0, 1).filter(r => h && r.c === h.comp && r.s === h.season);
   pcShow(d, mine[mine.length - 1]);
+  pcWithout();
 }
 function initPlayerCareer() {
   $('pc-new').onclick = () => pcNew(); $('pn-go').onclick = pcStart;

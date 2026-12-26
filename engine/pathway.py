@@ -4,7 +4,7 @@ There is no data on district or age-group cricket, so these sides are made up, t
 are real (engine/local_sides.py): each man is a created player
 (engine/growth.py) with a level drawn around the standard of the cricket, named from the real players of his state
 or nation. The standards are ASSUMED: an ordinary district man about 27 of 100, an Under-19 state side about 37, an
-Under-19 national side about 50 (a middle state player is 50, by measurement).
+Under-23 one about 43, an Under-19 national side about 50 (a middle state player is 50, by measurement).
 
 The district clubs are kept from year to year (their men grow, leave and are replaced), so that a club mate of 16 is
 still there at 20. Under-19 sides are made for each season."""
@@ -21,7 +21,7 @@ from .data import DATA, Player, ratings
 SIDE = ("opener", "opener", "middle", "middle", "finisher", "keeper", "bat_ar", "bowl_ar", "fast", "swing", "off", "leg",
         "left_arm")
 MORE = ("middle", "fast")                       # a squad of 15
-DISTRICT, U19_STATE, U19_NATION = (27, 6.5), (37, 6.0), (50, 5.5)      # level: mean and spread
+DISTRICT, U19_STATE, U23_STATE, U19_NATION = (27, 6.5), (37, 6.0), (43, 6.0), (50, 5.5)      # level: mean and spread
 U19_NATIONS = {"India": 2, "Australia": 1, "England": 0, "Pakistan": 0, "South Africa": -1, "Bangladesh": -2,
                "New Zealand": -3, "Sri Lanka": -3, "West Indies": -3, "Afghanistan": -3}
 SIDES = {"t20": ("India", "Australia", "England", "South Africa", "Pakistan", "New Zealand", "West Indies", "Afghanistan"),
@@ -113,8 +113,8 @@ def side(rng: random.Random, pool, standard: tuple, year: int, pid: str, ages: t
                 nation) for i, k in enumerate(kinds)]
 
 
-def players(recs: list[dict], year: int) -> list[Player]:
-    return [growth.engine_player(r, age=year - r["born"], pid=r["id"], look=r.get("look")) for r in recs]
+def players(recs: list[dict], year: int, fmt: str = "t20") -> list[Player]:
+    return [growth.engine_player(r, fmt, age=year - r["born"], pid=r["id"], look=r.get("look")) for r in recs]
 
 
 # ------------------------------------------------------------------------------------------------ district cricket
