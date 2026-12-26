@@ -774,7 +774,7 @@ def api_mine_options():
                           for k, t in growth.TYPES.items()],
                    strengths=[{"id": k, "label": a, "skill": b} for k, (a, b) in growth.STRENGTHS.items()],
                    skills=[{"id": k, "label": growth.LABELS[k]} for k in growth.SKILLS], points=growth.POINTS, most=growth.MOST,
-                   levels=[[27, "a district side"], [50, "a state side"], [70, "an IPL side"], [88, "the best in the world"]])
+                   levels=[[27, "a local side"], [50, "a state side"], [70, "an IPL side"], [88, "the best in the world"]])
 
 
 @app.get("/api/mine")

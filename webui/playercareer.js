@@ -84,7 +84,7 @@ function pcShow(d, last) {
   showView('v-pc'); $('go-btn').disabled = false;
   const s = d.state;
   $('pc-head').innerHTML = `${avatar(s.name, s.team || s.state, 'lg')}<div><h2>${esc(s.name)}</h2>
-    <span class="muted">${s.age} · ${esc(s.type)} · ${esc([s.team && dn(s.team), s.abroad ? `plays abroad, from ${s.state}` : s.in_state ? s.state : `${s.club}, ${s.state}`].filter(Boolean).join(' · '))}</span></div>
+    <span class="muted">${s.age} · ${esc(s.type)} · ${esc([s.team && dn(s.team), s.abroad ? `plays abroad, from ${s.state}` : s.in_state || s.club === s.state ? s.state : `${s.club}, ${s.state}`].filter(Boolean).join(' · '))}</span></div>
     <div class="pc-lvl"><b>${Math.round(s.level)}</b><span>level</span></div>`;
   $('pc-steps').innerHTML = s.over ? '' : `<span>${esc(s.season)}</span>` + s.steps.map((k, i) =>
     `<i class="${k === s.todo.step ? 'on' : i < s.steps.indexOf(s.todo.step) ? 'done' : ''}" title="${esc(pcStep(k))}"></i>`).join('') + `<span>${esc(pcStep(s.todo.step))}</span>`;

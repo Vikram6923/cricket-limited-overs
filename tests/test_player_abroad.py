@@ -66,6 +66,33 @@ def leagues_abroad() -> str:
     return f"abroad: {legs}, paid {paid} lakh"
 
 
+def local_sides() -> str:
+    """Eight different real names below every side of every country and every Indian state, a career that uses those of
+    his own side, and new ones when he moves; a career saved with the old names goes on with them."""
+    from engine import home_league as H
+    from engine import local_sides as L
+    sides = [("India", s) for s in make("fast", 3).world.franchises] + [(n, s) for n in H.HOME for s in H.sides(n)]
+    for n, s in sides:
+        names = L.clubs(n, s)
+        assert len(set(names)) == 8 and names != L.OTHER and all(x == x.strip() and x for x in names), (n, s, names)
+    assert L.clubs("Pakistan", "A new side") == L.OTHER and L.league("Goa", "Goa") == "Taluka League"
+    c = make("fast", 4)
+    assert tuple(c.clubs) == L.clubs("India", "Kerala") and c.club in c.clubs and c.labels["district"] == "District League"
+    c.move("Goa")
+    assert tuple(c.clubs) == L.clubs("India", "Goa") and c.club in c.clubs and c.labels["district"] == "Taluka League"
+    d = json.loads(json.dumps(c.to_json()))
+    d["club"] = L.OTHER[list(d["clubs"]).index(d["club"])]
+    d["clubs"] = dict(zip(L.OTHER, d["clubs"].values()))
+    old = PC.PlayerCareer.from_json(d)
+    for x in (c, old):
+        while x.todo()["kind"] != "comp":
+            x.answer({"choice": 0})
+        x.play({}, matches=None)
+    assert tuple(old.clubs) == L.OTHER and old.totals["district"]["m"] == c.totals["district"]["m"] >= 5
+    json.dumps(c.view())
+    return f"local sides: {len(sides)} sides, eight real names each"
+
+
 def other_worlds() -> str:
     """The world of every other nation, years on: full sides, the overseas men replaced and never too many, the
     newcomers of the right country, and a national squad to pick."""
@@ -122,7 +149,7 @@ def foreigner(n: str) -> str:
 
 def main() -> None:
     with ProcessPoolExecutor(4) as ex:
-        for j in [ex.submit(leagues_abroad), ex.submit(other_worlds), ex.submit(foreigner, "Australia"), ex.submit(foreigner, "England")]:
+        for j in [ex.submit(local_sides), ex.submit(leagues_abroad), ex.submit(other_worlds), ex.submit(foreigner, "Australia"), ex.submit(foreigner, "England")]:
             print(j.result())
     print("All checks passed.")
 

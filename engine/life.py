@@ -168,7 +168,7 @@ def goal_options(c) -> list[dict]:
     bats = "bat" in growth.TYPES[c.me["type"]]["main"]
     bowls = growth.TYPES[c.me["type"]].get("bowls", 0) >= 1.5
     k = _where(c)
-    name = {"abroad": "the leagues abroad", "ipl": "the IPL", "state": f"the {c.labels['state']}", "district": "the district league"}[k]
+    name = {"abroad": "the leagues abroad", "ipl": "the IPL", "state": f"the {c.labels['state']}", "district": f"the {c.labels['district']}"}[k]
     out = []
     was = [v for key, v in c.totals.items() if key.startswith(k + "|")][-1:]
     m = was[0]["m"] if was else 7
@@ -339,7 +339,7 @@ EVENTS = [
          options=lambda c: [("Stay every night", "You learn more; tired legs get hurt", {"work": .22, "risk": 1.35}, "A long month. The ball comes on nicely."),
                             ("Go home and sleep", "Fresh for the season", {"risk": .75}, "You start the season fresh.")]),
     dict(id="friend_nets", title="An old friend", when=TRAINING, **{"if": _friend_near},
-         text=lambda c: f"{_friend(c)}, who came up with you in the district, is short of practice and asks for your time.",
+         text=lambda c: f"{_friend(c)}, who came up with you in the {c.labels['district']}, is short of practice and asks for your time.",
          options=lambda c: [("Train together", "Good for both, less of your own plan", {"skill": {"rotation": .8, "accuracy": .8}, "boost": .97}, "Good weeks. Bowling and batting against somebody who knows you teaches a lot."),
                             ("Keep to your own plan", "More of what you need", {"work": .10}, "You get your own work done.")]),
     dict(id="rival_picked", title="The other man for your place", when=BEFORE, **{"if": lambda c: bool(c.life["rival"])},

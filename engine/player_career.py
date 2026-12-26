@@ -20,7 +20,7 @@ import json
 import random
 import zlib
 
-from . import abroad, growth, home_league, life, pathway, test_selection, test_value
+from . import abroad, growth, home_league, life, local_sides, pathway, test_selection, test_value
 from .captain import WICKET_VALUE
 from .career import FMT
 from .control import Controller
@@ -147,13 +147,13 @@ class PlayerCareer:
             "cap_year": None, "joined": self.world.year, "made_up": False, "form": {}, "retired": None, "teams": {}, "obs": {},
             "made": me, "look": None}
         self.world._draw_form()
-        self.clubs = pathway.district(self._rng("district"), self._names(state), self.world.year, nation)
+        self.clubs = pathway.district(self._rng("district"), self._names(state), self.world.year, nation, state)
         self.club = self._rng("club").choice(list(self.clubs))
         self.step, self.event, self.trust, self.form, self.owe = 0, None, 50.0, [], 0
         self.log, self.totals, self.news, self.report, self.work = [], {}, [], None, 0.0
         self.u19, self.picked, self.history, self.flags, self.over = False, {}, [], {}, None
         self.best = {"bat": [], "bowl": []}
-        self.say(f"{self.name}, {age}, joins {self.club} in {self.state}.")
+        self.say(f"{self.name}, {age}, joins {self.club}{'' if self.club == self.state else f' in {self.state}'}.")
         life.start(self)
         if at_state:                           # a later career may start with the state side
             self.world.squads[self.state][ME] = 0
@@ -201,8 +201,9 @@ class PlayerCareer:
 
     @property
     def labels(self) -> dict:
-        """The competitions' names in his country."""
-        return {**COMP_LABEL, "state": self.world.league_label, "u19": "Under-19 T20 Cup"} if self.foreign else COMP_LABEL
+        """The competitions' names in his country, and in his part of it."""
+        out = {**COMP_LABEL, "district": local_sides.league(self.nation, self.state)}
+        return {**out, "state": self.world.league_label, "u19": "Under-19 T20 Cup"} if self.foreign else out
 
     def locals(self, side: str) -> list[str]:
         """The men of a state side he competes with: all but its overseas men, where there are any."""
@@ -1111,7 +1112,7 @@ class PlayerCareer:
             if "state" in self.life["leads"]:
                 self.life["leads"].remove("state")
             self.mark("state_squad", f"Picked in the {to} squad for the first time.")
-        self.clubs = pathway.district(self._rng("district", to, self.year), self._names(to), self.year, self.nation)
+        self.clubs = pathway.district(self._rng("district", to, self.year), self._names(to), self.year, self.nation, to)
         for i, m in enumerate(m for men in self.clubs.values() for m in men):
             m["id"] = f"dm{self.year}-{i:03d}"
         self.club = self._rng("club", to, self.year).choice(list(self.clubs))
@@ -1193,7 +1194,7 @@ class PlayerCareer:
         home = m("state", "oneday", "ranji")
         if home:
             return f"A good {side} cricketer" if home >= 60 else "He played for his state" if side == "state" else f"He played for {self.state}"
-        return "He played in the leagues abroad" if m("abroad") else "A district cricketer, and proud of it"
+        return "He played in the leagues abroad" if m("abroad") else f"A {'district' if self.labels['district'] == 'District League' else 'local'} cricketer, and proud of it"
 
     def _joined(self, men: list[dict]) -> None:
         """District men good enough for better cricket go to the state's squad, as anybody would."""

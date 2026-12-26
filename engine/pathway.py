@@ -1,6 +1,7 @@
 """The cricket below the state side, and the national sides, for a career as one player (engine/player_career.py).
 
-There is no data on district or age-group cricket, so these sides are made up: each man is a created player
+There is no data on district or age-group cricket, so these sides are made up, though the names of the district ones
+are real (engine/local_sides.py): each man is a created player
 (engine/growth.py) with a level drawn around the standard of the cricket, named from the real players of his state
 or nation. The standards are ASSUMED: an ordinary district man about 27 of 100, an Under-19 state side about 37, an
 Under-19 national side about 50 (a middle state player is 50, by measurement).
@@ -13,10 +14,9 @@ import json
 import random
 from functools import lru_cache
 
-from . import growth
+from . import growth, local_sides
 from .data import DATA, Player, ratings
 
-CLUBS = ("North", "South", "East", "West", "Central", "City", "Riverside", "Hill")
 # a side of 13: enough of every kind for any XI
 SIDE = ("opener", "opener", "middle", "middle", "finisher", "keeper", "bat_ar", "bowl_ar", "fast", "swing", "off", "leg",
         "left_arm")
@@ -127,11 +127,11 @@ def opponents(nation: str, fmt: str) -> list[str]:
     return [n for n in SIDES[fmt] if n != nation][:8 if fmt == "test" else 7]
 
 
-def district(rng: random.Random, pool, year: int, nation: str = "India") -> dict:
-    """The clubs as a career finds them: club -> its men."""
+def district(rng: random.Random, pool, year: int, nation: str = "India", side: str = "") -> dict:
+    """The local sides below a state or league side, as a career finds them: club -> its men."""
     out, taken = {}, set()
-    for c, club in enumerate(CLUBS):
-        out[f"{club} District"] = [
+    for c, club in enumerate(local_sides.clubs(nation, side)):
+        out[club] = [
             man(rng, k, pool, taken, min(rng.gauss(*DISTRICT), TOO_GOOD - 2), rng.randint(17, 30), year, f"d{c}-{year}-{i:02d}",
                 nation)
             for i, k in enumerate(SIDE)]
