@@ -92,7 +92,7 @@ def heal(c, matches: int) -> None:
 
 
 def hurt(c, what: str | None = None, matches: int | None = None, rng=None) -> None:
-    rng = rng or c._rng("hurt", c.year, c.step)
+    rng = rng or c._rng("hurt", c.year, c.part)
     name, lo, hi = rng.choices(INJURIES, (5, 3, 4, 4, 4, 1))[0]
     n = matches or rng.randint(lo, hi)
     c.life["injury"] = {"what": what or name, "left": n, "of": n}

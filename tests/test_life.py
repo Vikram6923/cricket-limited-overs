@@ -96,7 +96,7 @@ def repeats() -> str:
     c = make("bat_ar", 8, start=55, age=18, at_state=True)
     seen, a_year = {}, []
     for y in range(40):
-        for step in PC.STEPS:
+        for step in PC.STEPS_2:                # on the days a squad is named nothing comes up
             life.new_step(c, step)
             e = c.life["event"]
             if e:

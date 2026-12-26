@@ -240,6 +240,66 @@ def every_format(_=None) -> str:
     return "every format: " + ", ".join(f"{k} {sum(x[0] for x in v)}" for k, v in seen.items())
 
 
+def selection(_=None) -> str:
+    """How near he is to his country's side is shown all year and is what the selectors do; the squads are named on a day of
+    their own; a draw is no defeat for a captain; a man who has just moved is safe at his first trials."""
+    from types import SimpleNamespace
+    c = make("bat_ar", 8, start=62, age=22, at_state=True)
+    card = c.india_card()
+    assert [r["fmt"] for r in card["rows"]] == ["T20", "ODI", "Test"] and all(r["looked"] for r in card["rows"]), card
+    json.dumps(c.view())
+    for f in PC.FORMATS:
+        q, names = c.india_queue(f), [r["id"] for r in c.india(f)]
+        kind = [r["id"] for r in c.all_indians(f) if r["group"] == next(x for x in c.all_indians(f) if x["id"] == PC.ME)["group"]]
+        assert q["rank"] == kind.index(PC.ME) + 1 and q["in"] == (PC.ME in names) and len(set(names)) == 15, q
+        assert all(a["gap"] >= 0 for a in q["ahead"]), q
+    boy = make("bat_ar", 8)
+    assert boy.india_card() is None and not any(k in boy.steps() for k in PC.PICKS) and not any(boy.applies(k) for k in PC.PICKS)
+    # the day: one for each format, before the matches, with the squad that then plays; reading it changes nothing else
+    for k, first in PC.PICKS.items():
+        d = again(c)
+        d.step, d.life["event"] = PC.STEPS.index(k), None
+        if d.applies(k):
+            r, life = d.todo()["report"], copy.deepcopy(d.life)
+            fmt = PC.FORMAT.get(first, PC.FMT)
+            ids = d.picked[d._india_key(fmt)]
+            assert [m["me"] for m in r["squad"]] == [i == PC.ME for i in ids] and r["in"] == (PC.ME in ids) == d._select(first), r
+            assert sum(m["xi"] for m in r["squad"]) == 11 and d.life == life and again(d).todo()["report"] == r
+            if not r["in"]:
+                assert any(n["text"].startswith("Not in India's") for n in d.news)
+    assert c.applies("pick_t20"), "a good all-rounder is on the list"
+    # saved before there were such days
+    old = {**json.loads(json.dumps(c.to_json())), "version": 2, "step": PC.STEPS_2.index("series")}
+    assert PC.PlayerCareer.from_json(old).key() == "series"
+    # the captain's trust
+    got = {}
+    for winner in ("Kerala", "Goa", None):
+        d = again(c)
+        d.life["leads"], d.trust = ["state"], 50.0
+        d.event = {"comp": "ranji", "team": "Kerala", "seen": [], "mine": [], "next": None}
+        real, PC.his_match = PC.his_match, lambda *_: {"bat": [], "bowl": [], "catches": 0}
+        try:
+            d._after({"match_no": 1, "xi": {"Kerala": [{"id": PC.ME}]}, "result": {"winner": winner, "text": ""}, "teams": ["Kerala", "Goa"], "stage": "League"},
+                     SimpleNamespace(told=[]))
+        except KeyError as e:
+            raise AssertionError(f"the card needs {e}") from e
+        finally:
+            PC.his_match = real
+        got[winner] = d.log[-1]["trust"]
+    assert got["Kerala"] == 2 and got["Goa"] == -1.8 and got[None] == 0, got
+    # he moves: a poor man keeps his place once, and once only
+    d = make("bat_ar", 8, start=30, age=22, at_state=True)
+    d.move("Goa")
+    assert d.in_state() and d.place("odi") == "state"
+    first = d._trials()
+    assert first["in"] and all(p["place"] == "state" for p in first["places"]) and "just joined" in first["text"], first
+    second = d._trials()
+    assert not second["in"] and not d.in_state(), second
+    p = second["places"][0]
+    assert p["bar"]["gap"] > 0 and p["bar"]["name"] and "bar" not in first["places"][0], p
+    return f"selection: shown as it is done; trust of a captain {got}; safe at his first trials after a move"
+
+
 def web() -> str:
     import web_ui
     web_ui.LOCAL.root = Path(tempfile.mkdtemp())
@@ -303,7 +363,7 @@ def web() -> str:
 
 def main() -> None:
     with ProcessPoolExecutor(5) as ex:
-        jobs = [ex.submit(resume), ex.submit(web), ex.submit(one_day), ex.submit(long_game), ex.submit(every_format)]
+        jobs = [ex.submit(resume), ex.submit(web), ex.submit(one_day), ex.submit(long_game), ex.submit(every_format), ex.submit(selection)]
         got = [ex.submit(seasons, t) for t in ((74, 1), (74, 2), (30, 3))]
         cost = [ex.submit(prices, k) for k in (0, 2)]
         for j in jobs:

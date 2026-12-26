@@ -97,7 +97,7 @@ function pcShow(d, last) {
     `<i class="${k === s.todo.step ? 'on' : i < s.steps.indexOf(s.todo.step) ? 'done' : ''}" title="${esc(pcStep(k))}"></i>`).join('') + `<span>${esc(pcStep(s.todo.step))}</span>`;
   pcTodo(last); pcSide(); pcBook();
 }
-const pcStep = k => (PC_WHAT[k] || [])[0] || PCR.s.comps[k] || {trials: PCR.s.nation === 'India' ? 'State trials' : 'Squad trials', away_summer: 'Leagues abroad: summer', away_autumn: 'Leagues abroad: autumn', away_winter: 'Leagues abroad: winter', auction: 'IPL auction', end: 'End of the season'}[k] || k;
+const pcStep = k => (PC_WHAT[k] || [])[0] || PCR.s.comps[k] || {trials: PCR.s.nation === 'India' ? 'State trials' : 'Squad trials', away_summer: 'Leagues abroad: summer', away_autumn: 'Leagues abroad: autumn', away_winter: 'Leagues abroad: winter', auction: 'IPL auction', end: 'End of the season', pick_odi: 'ODI squad named', pick_test: 'Test squad named', pick_t20: 'T20 squad named'}[k] || k;
 
 function pcTodo(last) {
   const s = PCR.s, t = s.todo, el = $('pc-todo');
@@ -140,7 +140,7 @@ function pcTodo(last) {
   } else if (t.kind === 'info') {
     const r = t.report;
     el.innerHTML = `${lastHtml}${said}<h3>${esc(r.title)}</h3>${t.step === 'auction' ? '<div id="pc-lot"></div>' : ''}<p class="pc-say" id="pc-say">${esc(r.text)}</p>
-      ${r.places ? pcPlaces(r.places) : ''}${t.step === 'end' ? pcReview(r) : ''}<div class="pc-act"><button class="btn go" id="pc-go">${r.must_stop ? 'End his career' : t.step === 'end' ? 'Next season' : 'Go on'}</button>
+      ${r.places ? pcPlaces(r.places) : ''}${r.squad ? pcSquad(r) : ''}${t.step === 'end' ? pcReview(r) : ''}<div class="pc-act"><button class="btn go" id="pc-go">${r.must_stop ? 'End his career' : t.step === 'end' ? 'Next season' : 'Go on'}</button>
       ${r.may_go ? '<button class="btn sec" id="pc-abroad">Play abroad</button>' : ''}${r.may_stop && !r.must_stop ? '<button class="btn sec quiet" id="pc-stop">Retire</button>' : ''}</div>`;
     if ($('pc-abroad')) $('pc-abroad').onclick = () => { if (confirm('Leave Indian cricket for the leagues abroad? You give up your state, the IPL and India, and cannot come back.')) pcAnswer({abroad: true}); };
     if ($('pc-stop')) $('pc-stop').onclick = () => { if (confirm(`End ${s.name}'s career now? He cannot come back.`)) pcAnswer({retire: true}); };
@@ -152,7 +152,37 @@ function pcTodo(last) {
 function pcPlaces(rows) {
   const side = {u23: 'Under-23', u19: 'Under-19'};
   return `<div class="tblwrap"><table class="pc-t"><tr><th>Format</th><th>Picked for</th><th>In the queue</th></tr>${rows.map(p =>
-    `<tr class="${p.place ? 'me' : ''}"><th>${esc(p.fmt[0].toUpperCase() + p.fmt.slice(1))}</th><td>${esc(p.place === 'state' ? dn(p.side) : side[p.place] || 'No side')}</td><td>${nth(p.rank)} of ${p.of}<br><span class="muted">${esc(dn(p.side))}</span></td></tr>`).join('')}</table></div>`;
+    `<tr class="${p.place ? 'me' : ''}"><th>${esc(p.fmt[0].toUpperCase() + p.fmt.slice(1))}</th><td>${esc(p.place === 'state' ? dn(p.side) : side[p.place] || 'No side')}</td><td>${nth(p.rank)} of ${p.of}<br><span class="muted">${esc(dn(p.side))}</span></td></tr>`).join('')}</table></div>${rows.map(pcQueue).join('')}`;
+}
+const pcAhead = a => a.length ? `Just ahead: ${a.map(x => `${esc(x.name)} <span class="muted">(${x.gap > 0 ? `${x.gap} runs a match better` : 'level'})</span>`).join(', ')}` : '';
+/* why he is in a side or not: who is ahead, and what he missed by */
+function pcQueue(p) {
+  if (!p.ahead) return '';                     // trials saved before this was kept
+  const bar = p.bar ? `He had to be better than ${esc(p.bar.name)}${p.bar.gap > 0 ? `, and was ${p.bar.gap} runs a match short` : ''}.` : '';
+  const text = [bar, pcAhead(p.ahead)].filter(Boolean).join(' ');
+  return text ? `<p class="small"><b>${esc(p.fmt[0].toUpperCase() + p.fmt.slice(1))}</b> ${text}</p>` : '';
+}
+/* the day a squad for his country is named */
+function pcSquad(r) {
+  const kind = {wk: 'keeper', bat: 'batter', ar: 'all-rounder', bowl: 'bowler'};
+  const list = rows => `<ul class="pc-squad">${rows.map(m => `<li class="${m.me ? 'me' : ''}">${esc(m.name)} <span>${kind[m.group]}</span></li>`).join('')}</ul>`;
+  return `${r.ahead.length ? `<p class="small">${pcAhead(r.ahead)}</p>` : ''}${r.help ? `<p class="small muted">What would help most: ${esc(r.help.toLowerCase())}.</p>` : ''}
+    <h4>Best XI</h4>${list(r.squad.filter(m => m.xi))}<h4>Cover</h4>${list(r.squad.filter(m => !m.xi))}`;
+}
+/* how near he is to his country's side, in each format, all year */
+function pcIndia() {
+  const d = PCR.s.india, el = $('pc-india');
+  el.style.display = d ? '' : 'none';
+  if (!d) return;
+  el.innerHTML = `<h3>${esc(d.nation)}: how close he is</h3>${d.rows.map(r => {
+    if (!r.looked) return `<div class="pc-ind"><div><b>${r.fmt}</b><span class="muted">Not looked at until he plays it for ${esc(dn(PCR.s.state))}</span></div></div>`;
+    const tag = r.named ? 'In the squad' : r.named === false ? 'Left out this winter' : r.in ? 'Would be picked' : 'Would miss out';
+    const today = r.named === null ? '' : r.in ? 'Picked today, he would be in it.' : 'Picked today, he would miss out.';
+    const move = !r.up ? '' : ` <span class="${r.up > 0 ? 'pc-up' : 'pc-down'}">${r.up > 0 ? 'up' : 'down'} ${Math.abs(r.up)} this season</span>`;
+    return `<div class="pc-ind"><div><b>${r.fmt}</b><span>${nth(r.rank)} of ${r.of} ${esc(r.group)}${move}</span><span class="pc-tag ${(r.named === null ? r.in : r.named) ? 'ok' : ''}">${tag}</span></div>
+      <p class="small">${esc(today)} ${esc(r.why.slice(r.why.indexOf('. ') + 2).replace(/\byou are\b/g, 'he is').replace(/\bYou are\b/g, 'He is'))}</p>
+      <p class="small muted">${r.ahead.length ? pcAhead(r.ahead) + '. ' : ''}Would help most: ${esc(r.help.toLowerCase())}.</p></div>`;
+  }).join('')}`;
 }
 /* the career in one page */
 function pcOver(el) {
@@ -212,11 +242,12 @@ function pcSide() {
   $('pc-sel').innerHTML = c ? `<h3>Selection: ${esc(dn(c.side))}${c.fmt && c.fmt !== 'T20' ? ', ' + esc(c.fmt) : ''}</h3>
     <div class="pc-rank"><b>${nth(c.rank)}</b><span>of ${c.of} ${esc(c.group)}<br><span class="muted">${c.picked} of them play</span></span>
       <span class="pc-tag ${c.in ? 'ok' : ''}">${c.squad ? c.in ? 'In the XI' : 'On the bench' : c.in ? 'Good enough for the XI' : 'Not in the side'}</span></div>
-    ${c.ahead.length ? `<div class="small">Just ahead: ${c.ahead.map(a => `${esc(a.name)} <span class="muted">(${a.gap} runs a match better)</span>`).join(', ')}</div>` : ''}
+    ${c.ahead.length ? `<div class="small">${pcAhead(c.ahead)}</div>` : ''}
     <div class="small muted">What would help most: ${esc(c.help.skill.toLowerCase())}.</div>
     <div class="pc-bar"><span>Captain's trust</span><i class="mk-bar"><i style="width:${s.trust}%"></i></i><b>${s.trust}</b></div>
     <div class="pc-form"><span class="small">Last matches</span>${s.form.length ? s.form.map(r => `<i class="${pcHow(r)}" title="${esc(pcLine(r))} v ${esc(r.opp)}"></i>`).join('') : '<span class="muted small">none yet</span>'}</div>` : '';
   $('pc-sel').style.display = c ? '' : 'none';
+  pcIndia();
   $('pc-skills').innerHTML = `<h3>What he can do</h3>${s.skills.map(k => `<div class="pc-bar"><span>${esc(k.label)}</span><i class="mk-bar"><i style="width:${k.v}%"></i></i><b>${Math.round(k.v)}${grew[k.id] >= .5 ? `<em>+${Math.round(grew[k.id])}</em>` : ''}</b></div>`).join('')}
     ${pcAged(s.aged) ? `<p class="small">${esc(pcAged(s.aged))}</p>` : ''}<p class="muted small">Coaches: ${esc(s.ceiling)}.</p>`;
   const L = s.life;

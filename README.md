@@ -165,7 +165,10 @@ on a phone too. Modes:
   rest of a competition; you can stop after any match. He is picked by the same selection model as everybody, on what
   teams *believe* of him: an ordinary man of his age at first, then what his record says, with his last matches and
   his captain's trust adding a little. The selection card shows his place among the men of his kind, who is just
-  ahead and what would help most. Doing what the captain asks earns trust, whatever comes of it. How he grows, how good
+  ahead and what would help most. From his first state place a second card shows all year how near he is to India in T20,
+  ODI and Test cricket: his place in the queue, who is ahead and by how much, and whether he would be picked today. Each
+  winter the squads of 15 are named on a day of their own, with the reason he is in or out, and the trials say whom he
+  had to be better than. A man who has just moved to another state is safe at his first trials there. Doing what the captain asks earns trust, whatever comes of it. How he grows, how good
   the made-up men of the local and Under-19 sides are, and how many careers reach each level are assumptions
   (`engine/growth.py`, `engine/pathway.py`, `engine/player_career.py`; `scripts/career_targets.py` measures the last).
   The local league has eight sides with real names (`engine/local_sides.py`): districts of his state in India, club
