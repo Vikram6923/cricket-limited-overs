@@ -193,7 +193,12 @@ on a phone too. Modes:
   where the Indian has his state, then for his country in all three formats; he is an overseas player in the IPL (not a
   Pakistani) and may play in the leagues abroad whenever his own is not on. His world is `engine/home_league.py`: it
   starts from the league's last season in the data and keeps its squads from year to year, without the real drafts.
-  He has no domestic one-day or first-class competition, and money is in rupees everywhere.
+  He has his country's one-day cup and first-class competition too (One-Day Cup and Sheffield Shield, County Championship,
+  Ford Trophy and Plunket Shield, Quaid-e-Azam Trophy, 4-Day Series, National Cricket League, Super50 Cup and West Indies
+  Championship; Sri Lanka's four-day league is made up). The counties and New Zealand's provinces are the same sides in
+  every format; elsewhere the men of a franchise play for the side it belongs to (the Sixers' and the Thunder's for New
+  South Wales), an assumption, and a short squad is filled with made-up men. An English man plays the counties of his
+  division, as it was in 2026, once each. Money is in rupees everywhere.
   In the field the catches that come to him are his to hold, in every match played as one man (`engine/fielding.py`): a
   ring closes on the hands and he presses as they meet; the level of the 3D view sets how close is close enough. The
   data knows no dropped catches, so he also gets a few chances the engine did not count: a man who holds 80% (an

@@ -132,7 +132,7 @@ def other_worlds() -> str:
             assert len(sq) >= 16 and sum(p in away for p in sq) >= w.want[t], (n, t, len(sq))
             assert all(w.players[p]["nation"] == n for p in sq if p.startswith("hx") and p not in away)
         assert len(c.india()) == 15 and all(w.players[r["id"]]["nation"] == n for r in c.india())
-        assert not {"oneday", "ranji"} & set(c.steps()) and ("ipl" in c.steps()) == (n != "Pakistan")
+        assert {"oneday", "ranji"} <= set(c.steps()) and ("ipl" in c.steps()) == (n != "Pakistan")
     return f"other worlds: {len(H.HOME)} countries, 6 years on"
 
 
@@ -168,9 +168,46 @@ def foreigner(n: str) -> str:
     return f"{n}: " + ", ".join(f"{k} {v['m']}" for k, v in c.totals.items() if "|" not in k)
 
 
+def longer(n: str) -> str:
+    """One-day and first-class cricket in his country: every side has a team, he plays for the right one, and the parts
+    of the year are as long as they said."""
+    from engine import home_league as H
+    side = H.sides(n)[0]
+    c = PC.PlayerCareer(growth.create("A B", "fast", seed=2, start=74, ceiling=80, nation=n), side, seed=2, age=22, at_state=True, nation=n)
+    for s in H.sides(n):
+        assert n in ("England", "New Zealand") or H.plays_for(n, s) != s, (n, s)
+    got = {}
+    for k in ("oneday", "ranji"):
+        c.step, c.event = PC.STEPS.index(k), None
+        assert c.applies(k)
+        c._open(k)
+        ev, cards = c.event, {}
+        fmt = PC.FORMAT[k]
+        assert c.card()["side"] == H.plays_for(n, side), "the card is about the side of this part of the year"
+        c.totals.setdefault("state", {})["m"] = 90                    # T20s are no experience of longer cricket
+        assert c.experience(PC.ME, fmt) == growth.SCHOOL
+        del c.totals["state"]
+        for sp in c._args()[1]["teams"]:
+            assert len(sp["squad"]) >= 11 and any(p.keeper for p in sp["squad"]), (n, sp["name"])
+        while c.key() == k:
+            if c.todo()["kind"] == "comp":
+                c.play(cards, matches=3)
+            else:
+                c.answer({"choice": 0})
+        h = c.history[-1]
+        assert len(cards) == ev["total"] and h["team"] == H.plays_for(n, side) and h["champion"] in ev["teams"], (n, k, len(cards), ev["total"], h)
+        assert h["m"] >= 1, (n, k, h)
+        got[k] = h["m"]
+    b = {x["name"]: x["m"] for x in c.books()}
+    assert b == {"List A": got["oneday"], "First-class": got["ranji"]}, b
+    if n == "England":
+        assert "Division" in c.history[-1]["label"]
+    return f"longer cricket: {n}, {H.plays_for(n, side)}, {got['oneday']} one-day and {got['ranji']} four-day matches"
+
+
 def main() -> None:
     with ProcessPoolExecutor(4) as ex:
-        for j in [ex.submit(one_county), ex.submit(local_sides), ex.submit(leagues_abroad), ex.submit(other_worlds), ex.submit(foreigner, "Australia"), ex.submit(foreigner, "England")]:
+        for j in [ex.submit(one_county), ex.submit(local_sides), ex.submit(leagues_abroad), ex.submit(other_worlds), ex.submit(foreigner, "Australia"), ex.submit(foreigner, "England"), *(ex.submit(longer, n) for n in PC.home_league.HOME)]:
             print(j.result())
     print("All checks passed.")
 

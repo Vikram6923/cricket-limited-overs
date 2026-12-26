@@ -150,9 +150,9 @@ function pcTodo(last) {
 }
 /* the trials: where he stands in each format */
 function pcPlaces(rows) {
-  const side = {state: PCR.s.state, u23: 'Under-23', u19: 'Under-19'};
-  return `<div class="tblwrap"><table class="pc-t"><tr><th>Format</th><th>Picked for</th><th>Place in the queue</th></tr>${rows.map(p =>
-    `<tr class="${p.place ? 'me' : ''}"><th>${esc(p.fmt[0].toUpperCase() + p.fmt.slice(1))}</th><td>${esc(side[p.place] || 'No side')}</td><td>${nth(p.rank)} of ${p.of} for ${esc(dn(PCR.s.state))}</td></tr>`).join('')}</table></div>`;
+  const side = {u23: 'Under-23', u19: 'Under-19'};
+  return `<div class="tblwrap"><table class="pc-t"><tr><th>Format</th><th>Picked for</th><th>In the queue</th></tr>${rows.map(p =>
+    `<tr class="${p.place ? 'me' : ''}"><th>${esc(p.fmt[0].toUpperCase() + p.fmt.slice(1))}</th><td>${esc(p.place === 'state' ? dn(p.side) : side[p.place] || 'No side')}</td><td>${nth(p.rank)} of ${p.of}<br><span class="muted">${esc(dn(p.side))}</span></td></tr>`).join('')}</table></div>`;
 }
 /* the career in one page */
 function pcOver(el) {

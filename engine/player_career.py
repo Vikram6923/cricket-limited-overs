@@ -42,6 +42,7 @@ COMPS = (*LOCAL, *YOUTH, "state", "oneday", "ranji", "u19wc", "odis", "odiwc", "
 FORMAT = {**dict.fromkeys(("district_od", "u19_od", "u23_od", "oneday", "odis", "odiwc"), "odi"),
           **dict.fromkeys(("district_long", "u19_long", "u23_long", "ranji", "tests"), "test")}      # the others are T20
 FORMATS = (FMT, "odi", "test")
+AT_HOME = (*(k for k in (*LOCAL, *YOUTH) if k in FORMAT), "oneday", "ranji")       # one-day and longer cricket below India
 FORMAT_WORDS = {FMT: "T20", "odi": "one-day", "test": "four-day"}
 BOOKS = {"T20": ("state", "ipl", "abroad", "series", "worldcup"), "List A": ("oneday", "odis", "odiwc"), "First-class": ("ranji", "tests"),
          "Local and youth": (*LOCAL, *YOUTH, "u19wc")}       # how a career's figures are added up
@@ -71,6 +72,7 @@ LOOKING = 2                  # states a year that would take a man from outside 
 MOVE_ENTRY = 0.9             # and he must be better than this share of its men of his kind: it has its own youngsters
 ONE_DAY = (2, 8)            # the one-day trophy: groups, and states in each
 SIDE_OF = {"state": "state", "oneday": "state", "ranji": "state", "tests": "india", "ipl": "ipl", "odis": "india", "odiwc": "india", "series": "india", "worldcup": "india"}
+ONE_LEAGUE = 9               # abroad, a one-day cup of more sides than this has two groups
 RANJI = 8                    # the Ranji Trophy: the states of his group
 LONG_MARK = 0.3              # a match over days is worth this much of its runs, against a T20 (innings are that much longer)
 # what "do as the captain asks" means by format: runs a ball for an attack, too slow for one, tight bowling, loose
@@ -231,7 +233,8 @@ class PlayerCareer:
         league = local_sides.league(self.nation, self.state)
         place = league.rsplit(" ", 1)[0]       # "District League": the District One-Day Cup
         out = {**COMP_LABEL, "district": league, "district_od": f"{place} One-Day Cup", "district_long": f"{place} Two-Day League"}
-        return {**out, "state": self.world.league_label, "u19": "Under-19 T20 Cup", "u19_od": "Under-19 One-Day Cup", "u19_long": "Under-19 Four-Day Cup",
+        one_day, long = home_league.LONGER[self.nation][:2] if self.foreign else ("", "")
+        return {**out, "state": self.world.league_label, "oneday": one_day, "ranji": long, "u19": "Under-19 T20 Cup", "u19_od": "Under-19 One-Day Cup", "u19_long": "Under-19 Four-Day Cup",
                 "u23_od": "Under-23 One-Day Cup", "u23_long": "Under-23 Four-Day Cup"} if self.foreign else out
 
     def locals(self, side: str) -> list[str]:
@@ -241,7 +244,7 @@ class PlayerCareer:
 
     def standard(self, k: str) -> int:
         """The level of cricket."""
-        return home_league.STANDARD[self.world.league] if self.foreign and k == "state" else STANDARD[k]
+        return home_league.STANDARD[self.world.league] if self.foreign and k in ("state", "oneday", "ranji") else STANDARD[k]
 
     def say(self, text: str, big: bool = False) -> None:
         self.news.append({"season": self.world.season_label, "age": self.age, "text": text, **({"big": True} if big else {})})
@@ -273,16 +276,38 @@ class PlayerCareer:
         if fmt == FMT:
             return "state" if self.in_state() else "u19" if self.u19 else None
         got = self.flags.get("place") or {}
-        return got[fmt] if fmt in got else "state" if self.in_state() and not self.foreign else None
+        return got[fmt] if fmt in got else "state" if self.in_state() else None
 
     def any_state(self) -> bool:
         """Is he a state player in any format?"""
         return any(self.place(f) == "state" for f in FORMATS)
 
+    def home(self, fmt: str = FMT) -> str:
+        """His side in a format: his state, or, abroad, the side his franchise's men play longer cricket for."""
+        return home_league.plays_for(self.nation, self.state) if self.foreign and fmt != FMT else self.state
+
+    def men_of(self, side: str, fmt: str) -> list[str]:
+        """The men a side has for a format, without him."""
+        if fmt == FMT or not self.foreign:
+            return [p for p in self.world.squads[side] if p != ME]
+        return [p for s in self.world.franchises if home_league.plays_for(self.nation, s) == side for p in self.locals(s) if p != ME]
+
     def squad_of(self, side: str, fmt: str) -> list[str]:
-        """A state's men for a format: its squad, with or without him."""
-        ids = [p for p in self.world.squads[side] if p != ME]
-        return [*ids, ME] if side == self.state and self.place(fmt) == "state" else ids
+        """A side's men for a format, with or without him."""
+        ids = self.men_of(side, fmt)
+        return [*ids, ME] if side == self.home(fmt) and self.place(fmt) == "state" else ids
+
+    def _state_side(self, side: str, fmt: str) -> dict:
+        """A state's, county's or province's side for one-day or four-day cricket. Made-up men fill a short squad."""
+        men = [self._format_man(p, fmt) for p in self.squad_of(side, fmt)]
+        short = home_league.LONG_SQUAD - len(men) if self.foreign else 0
+        if short > 0 or self.foreign and not any(p.keeper for p in men):
+            std = (self.standard("state") - 4, 4.0)
+            more = pathway.players(pathway.side(self._rng("longer", self.year, side), self._names(side), std, self.year, f"l{self.year}-{side}-", ages=(20, 30),
+                                                nation=self.nation), self.year, fmt)
+            more.sort(key=lambda p: not (p.keeper and not any(m.keeper for m in men)))         # the keeper first, when there is none
+            men += more[:max(short, 1)]
+        return {"name": side, "nation": self.nation, "squad": men}
 
     # ---------------------------------------------------------------- what they think of him
     def value(self, p, fmt: str = FMT) -> float:
@@ -418,9 +443,13 @@ class PlayerCareer:
         where, squad = self._next_side(fmt)
         if not squad:
             return None
-        hopes = fmt != FMT and where == self.state and self.place(fmt) != "state"
+        hopes = fmt != FMT and where == self.home(fmt) and self.place(fmt) != "state"
         rows = self.trial_rows(fmt) if hopes else self.rows(squad, fmt)
         mine = next(r for r in rows if r["id"] == ME)
+        if fmt != FMT and not hopes and not abroad.deal(self):       # as the captain will pick them
+            for r in rows:
+                if r["id"] in self.world.players or r["id"] == ME:
+                    r["p"].caps = self.experience(r["id"], fmt)
         xi = self.pick([r["p"] for r in rows], FMT if hopes else fmt) or []
         ids = {p.id for p in xi}
         kind = [r for r in rows if r["group"] == mine["group"]]
@@ -437,20 +466,20 @@ class PlayerCareer:
 
     def _in_side(self, where: str, fmt: str = FMT) -> bool:
         place = self.place(fmt)
-        return bool(abroad.deal(self)) or where == self.team() or where == self.club or where == self.state and place == "state" \
+        return bool(abroad.deal(self)) or where == self.team() or where == self.club or where == self.home(fmt) and place == "state" \
             or where == f"{self.state} Under-19" and place == "u19" or where == f"{self.state} Under-23" and place == "u23"
 
     def _next_side(self, fmt: str = FMT) -> tuple[str, list]:
         d = abroad.deal(self)
         if d or self.abroad:
             return (d["team"], [*abroad.squad(d), ME]) if d else ("", [])
-        if self.team():
+        if self.team() and fmt == FMT:
             return self.team(), list(self.ipl.squads[self.team()])
         if fmt != FMT:
             place = self.place(fmt)
             young = None if place == "state" or self.age > U23_AGE or place == "u23" else "u23" if self.age > U19_AGE or place == "u19" else "u19"
             if not young:
-                return self.state, [*self.squad_of(self.state, fmt), *([] if place == "state" else [ME])]
+                return self.home(fmt), [*self.squad_of(self.home(fmt), fmt), *([] if place == "state" else [ME])]
             return f"{self.state} Under-{young[1:]}", [*pathway.players(self._youth_men(self.state, young), self.year, fmt), ME]
         if self.in_state() or self.age > U19_AGE or self.u19:
             return self.state, list(dict.fromkeys([*self.world.squads[self.state], ME]))
@@ -497,7 +526,7 @@ class PlayerCareer:
         if k == "worldcup":
             return wc and self._select("worldcup")
         if k in ("oneday", "ranji"):
-            return self.place(FORMAT[k]) == "state" and not self.foreign
+            return self.place(FORMAT[k]) == "state"
         if k in ("odis", "tests"):
             return self._select(k)
         if k == "odiwc":
@@ -607,11 +636,14 @@ class PlayerCareer:
             if self.u19:
                 self.mark("u19", f"Picked for {self.state} Under-19.")
         kind = [r for r in rows if r["group"] == mine["group"]]
-        places = [{"fmt": FORMAT_WORDS[FMT], "place": self.place(), "rank": kind.index(mine) + 1, "of": len(kind)}]
+        places = [{"fmt": FORMAT_WORDS[FMT], "place": self.place(), "side": self.state, "rank": kind.index(mine) + 1, "of": len(kind)}]
         places += [self._trial(f) for f in FORMATS[1:]]
-        got = [(p["fmt"], p["place"]) for p in places if p["place"]]
-        names = {"state": f"the {self.state} squad", "u19": f"the {self.state} Under-19 side", "u23": f"the {self.state} Under-23 side"}
-        said = [f"{names[s]} for {' and '.join(f for f, p in got if p == s)} cricket" for s in names if any(p == s for _, p in got)]
+        got = {}
+        for p in places:
+            if p["place"]:
+                side = f"the {p['side']} squad" if p["place"] == "state" else f"the {self.state} Under-{p['place'][1:]} side"
+                got.setdefault(side, []).append(p["fmt"])
+        said = [f"{side} for {' and '.join(fs)} cricket" for side, fs in got.items()]
         return {"title": f"{self.state} trials", "places": places, "in": ok, "was": was, "u19": self.u19, "rank": kind.index(mine) + 1, "of": len(kind),
                 "group": ROLE_WORDS[mine["group"]],
                 "text": (f"You are in {', and in '.join(said)}." if said
@@ -640,22 +672,21 @@ class PlayerCareer:
         """The state's men and him, for its side in a format. Few of them have a record in it, and the estimates put the
         bowlers low, so a man of the same level would find these sides much easier to get into. The bar is the T20
         side's for all of them: he counts as the T20 player of the level he has in this format."""
-        rows = self.rows(list(dict.fromkeys([*self.locals(self.state), ME])))
+        rows = self.rows([*(self.men_of(self.home(fmt), fmt) if self.foreign else [p for p in self.locals(self.state) if p != ME]), ME])
         mine = next(r for r in rows if r["id"] == ME)
         mine["value"] = round(self.value(growth.engine_player(self._ordinary(self.level_in(fmt)))), 2)
         return sorted(rows, key=lambda r: -r["value"])
 
     def _trial(self, fmt: str) -> dict:
-        """The trials of the one-day or the four-day side: the state's (not in a country where it plays only T20), then
-        those of his age. A man can be wanted in one format and not in another."""
+        """The trials of the one-day or the four-day side: the state's, then those of his age. A man can be wanted in one format and not in another."""
         was, place = self.place(fmt), None
         rows = self.trial_rows(fmt)
         mine = next(r for r in rows if r["id"] == ME)
-        if not self.foreign and self.good_enough(rows, mine, was == "state"):
+        if self.good_enough(rows, mine, was == "state", HOME_ENTRY if self.foreign else None):
             place = "state"
             if was != "state":
                 self.owe = CHANCE
-                self.mark(f"state_{fmt}", f"Picked in {self.state}'s {FORMAT_WORDS[fmt]} squad for the first time.")
+                self.mark(f"state_{fmt}", f"Picked in {self.home(fmt)}'s {FORMAT_WORDS[fmt]} squad for the first time.")
         else:
             for side, age in (("u19", U19_AGE), ("u23", U23_AGE)):
                 if self.age <= age:
@@ -665,10 +696,10 @@ class PlayerCareer:
                         self.mark(side, f"Picked for {self.state} Under-{side[1:]}.")
                         break
             if was == "state":
-                self.say(f"Left out of {self.state}'s {FORMAT_WORDS[fmt]} squad.", True)
+                self.say(f"Left out of {self.home(fmt)}'s {FORMAT_WORDS[fmt]} squad.", True)
         self.flags.setdefault("place", {})[fmt] = place
         kind = [r for r in rows if r["group"] == mine["group"]]
-        return {"fmt": FORMAT_WORDS[fmt], "place": place, "rank": kind.index(mine) + 1, "of": len(kind)}
+        return {"fmt": FORMAT_WORDS[fmt], "place": place, "side": self.home(fmt), "rank": kind.index(mine) + 1, "of": len(kind)}
 
     def eligible(self) -> bool:
         return not self.abroad and (self.age >= IPL_AGE or bool(self.totals.get("state", {}).get("m")))
@@ -804,6 +835,17 @@ class PlayerCareer:
         self._live.append(p)
         self._refresh()
 
+    def experience(self, pid: str, fmt: str) -> int:
+        """What a selector of domestic one-day or longer cricket counts as a man's experience: his internationals in the
+        format, and no less than a beginner has. Not his T20s, which are what in_format carries over: the selection
+        models are fitted on matches in the format, and with T20s the best man of a side could be left out all year."""
+        if pid == ME:
+            n = sum(self.totals.get(k, {}).get("m", 0) for k in FOR_INDIA if FORMAT.get(k) == fmt)
+        else:
+            rec = self.world.players[pid]
+            n = 0 if rec.get("made") else rated_player(fmt, rec["src"]).caps
+        return max(growth.SCHOOL, n)
+
     def _format_man(self, pid: str, fmt: str):
         """He or another man of the world, for a one-day match or a Test: as good as he is, picked on what is thought of him."""
         p = self.in_format(pid, fmt)
@@ -811,6 +853,8 @@ class PlayerCareer:
             self._mark(p)
         else:
             p.seen_as = self.in_format(pid, fmt, True)
+            if self.event and self.event["comp"] in AT_HOME:
+                p.seen_as.caps = self.experience(pid, fmt)
         return p
 
     def _open(self, k: str) -> None:
@@ -842,9 +886,17 @@ class PlayerCareer:
         elif k == "state":
             ev.update(team=self.state if self.in_state() else None, total=self.world.match_total())
         elif k == "oneday":
-            ev.update(team=self.state, teams=self._one_day_teams(), total=ONE_DAY[0] * ONE_DAY[1] * (ONE_DAY[1] - 1) // 2 + 7)
+            teams = self._one_day_teams()
+            n, both = len(teams), len(teams) > ONE_LEAGUE
+            ev.update(team=self.home("odi"), teams=teams, total=(sum(g * (g - 1) // 2 for g in ((n + 1) // 2, n // 2)) if both else n * (n - 1) // 2) + 3) if self.foreign else \
+                ev.update(team=self.state, teams=teams, total=ONE_DAY[0] * ONE_DAY[1] * (ONE_DAY[1] - 1) // 2 + 7)
         elif k == "ranji":
-            ev.update(team=self.state, teams=self._one_day_teams("ranji", RANJI), total=RANJI * (RANJI - 1) // 2 + 3)
+            teams = self._one_day_teams("ranji", RANJI)
+            n = len(teams)
+            ev.update(team=self.home("test"), teams=teams, total=n * (n - 1) // 2 + ((home_league.LONGER[self.nation][2] == "final") if self.foreign else 3))
+            if self.nation == "England":
+                div = home_league.division(self.home("test"), teams)[0]
+                ev["label"] = f"{self.labels[k]} {div} {self.world.season_label}"
         elif k == "ipl":
             ev.update(team=self.team(), total=self.world.background_matches(), label=f"IPL {self.ipl.season_label}")
         elif k in abroad.WINDOWS:
@@ -865,6 +917,12 @@ class PlayerCareer:
         """The states of the one-day trophy or his Ranji group: his, and the best others. (The real one has them all; the rest would only
         be matches nobody sees.)"""
         w = self.world
+        if self.foreign:
+            teams = sorted({home_league.plays_for(self.nation, s) for s in w.franchises})
+            if k == "ranji" and self.nation == "England":
+                teams = home_league.division(self.home("test"), teams)[1]
+            self._rng(k, self.year).shuffle(teams)
+            return teams
         order = [s for s in [*w.elite(), *w.plate] if s != self.state]
         self._rng(k, self.year).shuffle(order)
         teams = [self.state, *sorted(order, key=lambda s: s in w.plate)[:n - 1]]
@@ -901,6 +959,12 @@ class PlayerCareer:
         common = {"fmt": fmt, "seed": ev["seed"]}
         dom = {**common, "comp": w.league, "year": w.cond_year(), "win_points": 4}
         intl = {**common, "comp": {FMT: "t20i_full", "odi": "odi", "test": "test"}[fmt], "year": w.cond_year()}
+        if k in ("oneday", "ranji") and self.foreign:
+            specs = [self._state_side(s, fmt) for s in ev["teams"]]
+            if k == "oneday":
+                return play_tournament, {**intl, "teams": specs, "groups": 2 if len(specs) > ONE_LEAGUE else None, "knockout": "semis", "win_points": 4}
+            _, _, end, comp = home_league.LONGER[self.nation]
+            return play_tournament, {**intl, "comp": comp, "teams": specs, "knockout": end, **self._grounds(), "match_kw": {"days": DAYS[k]}}
         if k == "oneday":
             specs = [{"name": s, "squad": [self._format_man(pid, fmt) for pid in self.squad_of(s, fmt)]} for s in ev["teams"]]
             return play_tournament, {**intl, "teams": specs, "groups": ONE_DAY[0], "knockout": "qf", "win_points": 4}
@@ -1006,6 +1070,8 @@ class PlayerCareer:
     def _event_base(self) -> dict:
         """The scoring of the cricket being played."""
         d = abroad.deal(self)
+        if self.foreign and self.event["comp"] == "ranji":
+            return baseline("test", home_league.LONGER[self.nation][3], self.world.cond_year())
         return abroad.base(self, d) if d else self._base(FORMAT.get(self.event["comp"], FMT))
 
     def _mark_of(self, m: dict) -> float:
@@ -1075,6 +1141,8 @@ class PlayerCareer:
         fmt = FORMAT.get(self.event["comp"]) if self.event else None
         for p in self._live:
             p.seen_as = self.in_format(ME, fmt, True) if fmt else self.for_match()
+            if fmt and self.event["comp"] in AT_HOME:
+                p.seen_as.caps = self.experience(ME, fmt)
             p.overseas = p.seen_as.overseas = bool(self.event) and self.event["comp"] in (("abroad", "ipl") if self.foreign else ("abroad",))
 
     def _followed(self, told: list[dict], m: dict) -> int:
@@ -1124,8 +1192,8 @@ class PlayerCareer:
         vs = f"against {row['opp']}"
         firsts = {"state": f"{'D' if self.foreign else 'State d'}ebut for {self.state}, {vs}.", "ipl": f"IPL debut for {row['team']}, {vs}.",
                   "series": f"{self.nation} debut, {vs}.", "worldcup": f"World Cup debut, {vs}.",
-                  "oneday": f"One-day debut for {self.state}, {vs}.", "odis": f"ODI debut, {vs}.",
-                  "abroad": f"A first match abroad, for {row['team']}, {vs}.", "ranji": f"Ranji Trophy debut for {self.state}, {vs}.", "tests": f"Test debut, {vs}.", "odiwc": f"ODI World Cup debut, {vs}."}
+                  "oneday": f"One-day debut for {row['team']}, {vs}.", "odis": f"ODI debut, {vs}.",
+                  "abroad": f"A first match abroad, for {row['team']}, {vs}.", "ranji": f"{where} debut for {row['team']}, {vs}.", "tests": f"Test debut, {vs}.", "odiwc": f"ODI World Cup debut, {vs}."}
         if k in firsts:
             self.mark(f"debut_{k}", firsts[k])
             if k in FOR_INDIA and self.rec["cap_year"] is None:
@@ -1408,8 +1476,7 @@ class PlayerCareer:
     def steps(self) -> list[str]:
         """The parts of a year that can come up for him."""
         ways = abroad.windows(self)
-        never = ("oneday", "ranji") if self.foreign else ()
-        never += (YOUTH[:3] if self.age > U19_AGE else ()) + (("u19wc",) if self.age > U19_AGE else ()) + (YOUTH[3:] if self.age > U23_AGE else ()) + (LOCAL if self.team() else ())
+        never = (YOUTH[:3] if self.age > U19_AGE else ()) + (("u19wc",) if self.age > U19_AGE else ()) + (YOUTH[3:] if self.age > U23_AGE else ()) + (LOCAL if self.team() else ())
         never += ("auction", "ipl") if self.nation in home_league.NO_IPL else ()
         return [k for k in STEPS if (k in ways if k in abroad.WINDOWS else k in (*TRAIN, "end") if self.abroad else k not in never)]
 
