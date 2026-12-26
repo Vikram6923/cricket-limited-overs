@@ -20,7 +20,10 @@ RATED = set(json.loads((ROOT / "data" / "ratings_t20.json").read_text(encoding="
 
 def test_every_season_is_complete():
     seasons = competitions()["sma"]["seasons"]
-    assert seasons[0]["season"] == "2025-26" and seasons[0]["squads"] == "latest"
+    new, old = seasons[:2]
+    assert (new["season"], new["squads"]) == ("2026-27", "real") and (old["season"], old["squads"]) == ("2025-26", "latest")
+    assert [len(g) for g in new["format"]["groups"].values()] == [8] * 4 and len(new["format"]["plate"]["teams"]) == 6
+    assert new["real"] == {"winner": "Baroda", "runner_up": "Andhra"} and "Kerala" in {t["name"] for t in new["teams"]}
     assert {"2018-19", "2019-20", "2020-21", "2021-22"} <= {s["season"] for s in seasons}
     assert not LEAGUES["sma"].league_season, "SMAT seasons live here, not in League Season"
     for s in seasons:
@@ -34,6 +37,16 @@ def test_every_season_is_complete():
         assert f["win_points"] == 4 and s["venues"]
         args = tournament_args(season("sma", s["season"]))
         assert len(args["teams"]) + len((args.get("plate") or {}).get("teams", [])) == len(names)
+
+
+def test_home_grounds_have_their_pitch():
+    """Cricsheet renamed grounds; the league seasons' home grounds must still be found in the fitted table."""
+    from engine.conditions import venue_factor
+    from engine.auction import league_data
+    assert venue_factor("t20", "Marvel Stadium, Melbourne") == venue_factor("t20", "Docklands Stadium, Melbourne")
+    lost = {t["home_venue"] for c in league_data().values() for s in c["seasons"] for t in s["teams"]
+            if t.get("home_venue") and not venue_factor("t20", t["home_venue"])["known"]}
+    assert not lost, lost
 
 
 def test_a_season_plays_through():

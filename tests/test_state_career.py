@@ -16,7 +16,7 @@ from engine.tournament import play_tournament  # noqa: E402
 
 
 def test_start_and_checks():
-    assert set(start_seasons()) == {"2020-21", "2021-22", "2025-26"}, "the seasons with a Plate"
+    assert set(start_seasons()) == {"2020-21", "2021-22", "2025-26", "2026-27"}, "the seasons with a Plate"
     for bad in (("2019-20", None), ("2021-22", "Nowhere")):
         try:
             StateCareer(*bad)

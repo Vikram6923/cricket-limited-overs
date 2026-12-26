@@ -20,8 +20,8 @@ from engine import player_career as PC  # noqa: E402
 
 
 def make(kind="fast", seed=5, **kw):
-    age, at = kw.pop("age", 16), kw.pop("at_state", False)
-    return PC.PlayerCareer(growth.create("Arjun Test", kind, seed=seed, **kw), "Kerala", seed=seed, age=age, at_state=at)
+    age, at, season = kw.pop("age", 16), kw.pop("at_state", False), kw.pop("season", None)
+    return PC.PlayerCareer(growth.create("Arjun Test", kind, seed=seed, **kw), "Kerala", season=season, seed=seed, age=age, at_state=at)
 
 
 def again(c):
@@ -63,8 +63,8 @@ def seasons(task) -> tuple:
     """Two seasons from the state squad of a man of this level."""
     lvl, seed = task
     c = make("middle", seed, start=lvl, ceiling=95 if lvl > 60 else 30, age=20, at_state=True)
-    benched = 0
-    while c.world.year < 2027:
+    benched, start = 0, c.world.year
+    while c.world.year < start + 2:
         t = c.todo()
         assert t["kind"] in ("train", "info", "comp", "event"), t
         if t["kind"] != "comp":
@@ -88,7 +88,7 @@ def seasons(task) -> tuple:
 def prices(k: int) -> tuple:
     """What teams pay for a real uncapped player and for the created one when they believe exactly the same of both
     (his twin), over a dozen auctions: (his name, average price, the twin's, was the twin's lot kept)."""
-    c = make("middle", 1, start=60, age=22, at_state=True)
+    c = make("middle", 1, start=60, age=22, at_state=True, season="2025-26")     # the real newcomers of IPL 2027 are for sale
     w, ip = c.world, c.ipl
     ip.phase = "advance"
     ip.advance(w._noticed())
@@ -126,12 +126,14 @@ def one_day() -> str:
         assert len(ids) >= 14 and any(player("odi", i).keeper for i in ids), n
     squad = c.india("odi")
     assert len({r["id"] for r in squad}) == 15 and any(r["group"] == "wk" for r in squad)
+    cup = (c.year + 1) % 4 == 3                      # a World Cup in his first winter
     while c.key() != "spring":
         c.answer({"choice": 0}) if c.todo()["kind"] != "comp" else c.play({}, matches=None)
     overs = max(b[2] for r in c.log if PC.FORMAT.get(r["c"]) == "odi" for b in r["bowl"] or [[0, 0, 0]])
     m = {k: c.totals.get(k, {}).get("m", 0) for k in PC.FORMAT}
     assert m["oneday"] >= 4 and overs <= 60 and any(x[1] > 40 for r in c.log if r["c"] == "oneday" for x in r["bat"]), (m, overs)
-    assert "odis" in {h["comp"] for h in c.history} and c.picked["india_odi"] and "odiwc" not in {h["comp"] for h in c.history}
+    comps = {h["comp"] for h in c.history}
+    assert "odis" in comps and c.picked["india_odi"] and ("odiwc" in comps) == cup, comps
     return f"one-day: {m['oneday']} state matches, {m['odis']} for India"
 
 
@@ -147,8 +149,6 @@ def long_game() -> str:
     assert abs(p.bat["all"]["runs"] - src.bat["all"]["runs"] * w.factors(known)["bat"]["runs"]) < 1e-9
     for n, ids in PC.pathway.test_squads().items():
         assert len(ids) == 15 and any(player("test", i).keeper for i in ids), n
-    squad = c.india("test")
-    assert len({r["id"] for r in squad}) == 15 and sum(r["group"] == "bowl" for r in squad) >= 4
     flags, team, mine = dict(c.flags), c.team, c.world.squads[c.state].pop(PC.ME, None)      # only the four-day side has him
     c.team, c.flags["place"] = (lambda: None), {"odi": None, "test": "state"}
     looked = {f: PC.ME in {r["id"] for r in c.indians(f)} for f in PC.FORMATS}
@@ -158,6 +158,8 @@ def long_game() -> str:
     if mine is not None:
         c.world.squads[c.state][PC.ME] = mine
     assert looked == {"t20": False, "odi": False, "test": True} and not none, (looked, none)
+    squad = c.india("test")
+    assert len({r["id"] for r in squad}) == 15 and sum(r["group"] == "bowl" for r in squad) >= 4
     c.totals["ipl"] = {"m": 80}                     # selectors count experience: he has some
     c.step = PC.STEPS.index("ranji")                # straight to it: the rest of the year is tested elsewhere
     c.event = None
@@ -186,7 +188,7 @@ def long_game() -> str:
 def every_format(_=None) -> str:
     """A boy of 16 plays all three formats: local, then Under-19 and Under-23 where he is picked; the state picks each
     format by itself; his figures add up; the rest of the year is news; a career saved before all this goes on."""
-    c = make("opener", 4, start=34, ceiling=60)
+    c = make("opener", 8, start=34, ceiling=60)
     seen, trials = {}, []
     while c.age < 18:
         t = c.todo()
@@ -245,7 +247,7 @@ def web() -> str:
     post = lambda u, b: (lambda r: (r.status_code, r.get_json()))(c.post(u, json=b))
     assert post("/api/pc/new", {"name": "", "type": "opener", "state": "Kerala"})[0] == 400
     assert post("/api/pc/new", {"name": "Arjun Test", "type": "opener", "state": "Nowhere"})[0] == 400
-    code, d = post("/api/pc/new", {"name": "Arjun Test", "type": "opener", "state": "Kerala", "seed": "7", "points": {"power": 5}, "skip": True})
+    code, d = post("/api/pc/new", {"name": "Arjun Test", "type": "opener", "state": "Kerala", "seed": "8", "points": {"power": 5}, "skip": True})
     assert code == 200 and d["state"]["age"] == 16, d           # no skipping before a career has got there
     code, f = post("/api/pc/new", {"name": "Sam Test", "type": "fast", "nation": "Australia", "state": "Perth Scorchers"})
     assert code == 200 and f["state"]["nation"] == "Australia" and f["state"]["look"]["face"].endswith("@Australia"), f

@@ -64,7 +64,7 @@ def strike_share(use_tail: bool, seeds) -> float:
 
 
 def test_the_computers_batters_farm_the_strike():
-    seeds = range(40)
+    seeds = range(120)                         # 40 left the share uncertain by 3 points
     on, off = strike_share(True, seeds), strike_share(False, seeds)
     assert on > off + 0.04 and on > 0.5, (on, off)
     a, b = play(7), play(7)

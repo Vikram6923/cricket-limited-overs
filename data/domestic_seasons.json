@@ -4,6 +4,988 @@
   "short": "SMAT",
   "seasons": [
    {
+    "season": "2026-27",
+    "year": 2026,
+    "squads": "real",
+    "format": {
+     "groups": {
+      "Elite, Group A": [
+       "Baroda",
+       "Bengal",
+       "Chandigarh",
+       "Jharkhand",
+       "Karnataka",
+       "Mizoram",
+       "Rajasthan",
+       "Uttar Pradesh"
+      ],
+      "Elite, Group B": [
+       "Bihar",
+       "Delhi",
+       "Haryana",
+       "Jammu & Kashmir",
+       "Punjab",
+       "Railways",
+       "Saurashtra",
+       "Tamil Nadu"
+      ],
+      "Elite, Group C": [
+       "Andhra",
+       "Assam",
+       "Himachal Pradesh",
+       "Kerala",
+       "Madhya Pradesh",
+       "Maharashtra",
+       "Puducherry",
+       "Tripura"
+      ],
+      "Elite, Group D": [
+       "Chhattisgarh",
+       "Goa",
+       "Gujarat",
+       "Hyderabad",
+       "Mumbai",
+       "Odisha",
+       "Uttarakhand",
+       "Vidarbha"
+      ]
+     },
+     "advance": 2,
+     "knockout": "super_league",
+     "win_points": 4,
+     "plate": {
+      "knockout": "final",
+      "advance": 0,
+      "teams": [
+       "Arunachal Pradesh",
+       "Manipur",
+       "Meghalaya",
+       "Nagaland",
+       "Services",
+       "Sikkim"
+      ],
+      "group_name": "Plate"
+     }
+    },
+    "teams": [
+     {
+      "name": "Andhra",
+      "players": [
+       "82eb91c3",
+       "22c7586c",
+       "b63e358a",
+       "b11d8647",
+       "5b7c8d40",
+       "bf6e03ea",
+       "13343b2e",
+       "c27b5a0e",
+       "cbf58a86",
+       "d32b772a",
+       "2a6afc6f",
+       "48bf9d5c",
+       "51ec3919",
+       "0e694d74",
+       "aad0c365"
+      ],
+      "short": false,
+      "topped_up": 0
+     },
+     {
+      "name": "Arunachal Pradesh",
+      "players": [
+       "047fc26e",
+       "dde809f3",
+       "a878a0d8",
+       "d3885f28",
+       "451db894",
+       "8d6505d3",
+       "25a678be",
+       "83fe4923",
+       "e7fe505b",
+       "455a7563",
+       "d6ac52e8",
+       "504c207f",
+       "d2b99c2d",
+       "c16f70b4",
+       "95b9b36c",
+       "867afb25",
+       "67c0cb24"
+      ],
+      "short": false,
+      "topped_up": 0
+     },
+     {
+      "name": "Assam",
+      "players": [
+       "9cd9e3f4",
+       "a454fa21",
+       "bb3ccb17",
+       "64959652",
+       "1144c662",
+       "97114e80",
+       "14857cf9",
+       "53a48bc0",
+       "3d8348d0",
+       "7cc093f4",
+       "61cb9a6b",
+       "230d4301",
+       "4dba8fda",
+       "b2c38dce",
+       "8dda536a",
+       "7f1bedd3",
+       "c0f2a876",
+       "2f41c981"
+      ],
+      "short": false,
+      "topped_up": 0
+     },
+     {
+      "name": "Baroda",
+      "players": [
+       "0ebaa16a",
+       "af863475",
+       "04d1cdd2",
+       "5b8c830e",
+       "800d2d97",
+       "4312e8f9",
+       "b8527c3d",
+       "7e435410",
+       "73ad96ed",
+       "6d797d07",
+       "21fde4d1",
+       "2e802011",
+       "46a38fa4",
+       "6b71b6d0",
+       "e85f3659",
+       "1c29d51f",
+       "c5eff91b"
+      ],
+      "short": false,
+      "topped_up": 0
+     },
+     {
+      "name": "Bengal",
+      "players": [
+       "ad3b6e95",
+       "72147266",
+       "10b58586",
+       "2b5d1312",
+       "ee96e425",
+       "24e3f53e",
+       "8cf9814c",
+       "2cffab74",
+       "d4b8ea98",
+       "f7220198",
+       "9397e507",
+       "f9e6e7ef",
+       "c452d7a6",
+       "de044fe5",
+       "df962d7e"
+      ],
+      "short": false,
+      "topped_up": 0
+     },
+     {
+      "name": "Bihar",
+      "players": [
+       "99300c53",
+       "f5fe9a33",
+       "5f119c74",
+       "404bd4e2",
+       "5b2a1532",
+       "7700398a",
+       "6e6f4676",
+       "39e2f727",
+       "4cb5e3d1",
+       "8d280b24",
+       "1dd054e5",
+       "afab6988",
+       "db30a370",
+       "6a0fd443",
+       "5e4e7863",
+       "078a8b99",
+       "470f446b",
+       "65d905ea",
+       "5fd3f9db",
+       "ffc83d1f"
+      ],
+      "short": false,
+      "topped_up": 0
+     },
+     {
+      "name": "Chandigarh",
+      "players": [
+       "c03e2850",
+       "05f904a0",
+       "e4bfcaad",
+       "48b74711",
+       "44cb17b4",
+       "d221c0cf",
+       "5c6a08e1",
+       "b26f46c8",
+       "f2d02d09",
+       "ce820073",
+       "59a9b9e3",
+       "f9c73b71",
+       "81f99e97",
+       "2eff4e42",
+       "eaadb041",
+       "637ba570",
+       "6762e8b1"
+      ],
+      "short": false,
+      "topped_up": 0
+     },
+     {
+      "name": "Chhattisgarh",
+      "players": [
+       "16e94e65",
+       "31ee319e",
+       "9c20688d",
+       "30225730",
+       "81049310",
+       "6c6cc94c",
+       "929cc56c",
+       "325cf2cd",
+       "c0348ab9",
+       "24ac7b81",
+       "a8307bfc",
+       "d330f9b9",
+       "b51f72a5",
+       "cdc6bdba",
+       "05ac372b"
+      ],
+      "short": false,
+      "topped_up": 0
+     },
+     {
+      "name": "Delhi",
+      "players": [
+       "b5797845",
+       "dd7e9b3b",
+       "f12fe2a1",
+       "ebcfef83",
+       "13fc5c6d",
+       "9440ef41",
+       "fb2d1dda",
+       "b1ad996b",
+       "5bb1a1c4",
+       "30df8c66",
+       "872b03f7",
+       "a083ee2a",
+       "d7cdefa9",
+       "77b1aa15",
+       "c8f5f961",
+       "80b2fb19",
+       "15794f37",
+       "2b801189",
+       "66f64c91"
+      ],
+      "short": false,
+      "topped_up": 0
+     },
+     {
+      "name": "Goa",
+      "players": [
+       "3f3552d1",
+       "9385de2e",
+       "d3c1f849",
+       "ad427b5c",
+       "ce2b42ae",
+       "2d209101",
+       "f6cb1703",
+       "1f1056c4",
+       "eddd1d42",
+       "0fe0cb24",
+       "4f16777d",
+       "e3751ee2",
+       "f35f5913",
+       "b9228ad0"
+      ],
+      "short": false,
+      "topped_up": 0
+     },
+     {
+      "name": "Gujarat",
+      "players": [
+       "8053c798",
+       "cf59b3f0",
+       "84d9c311",
+       "df064e1a",
+       "01ada0ed",
+       "9e7225b0",
+       "f986ca1a",
+       "de85a35e",
+       "08dedb04",
+       "4765ad1e",
+       "59c8c5b5",
+       "2fda74a2",
+       "93b5bd93",
+       "f6738869",
+       "0e5c9f44",
+       "76ed445f",
+       "c15ddd7e"
+      ],
+      "short": false,
+      "topped_up": 0
+     },
+     {
+      "name": "Haryana",
+      "players": [
+       "9765545f",
+       "3cea23da",
+       "0dc5fa25",
+       "ec181c76",
+       "39a2dfa8",
+       "8998a68f",
+       "57ee1fde",
+       "224fe44d",
+       "0d95f92f",
+       "4014f320",
+       "3cc3f44d",
+       "8172bf2c",
+       "837ce9c6",
+       "f0a99c08",
+       "ff73e7f6"
+      ],
+      "short": false,
+      "topped_up": 0
+     },
+     {
+      "name": "Himachal Pradesh",
+      "players": [
+       "fcd1dd35",
+       "8a0ae9da",
+       "4a9a8c3d",
+       "d1a60072",
+       "4590ff8b",
+       "ac46cd16",
+       "999a84f9",
+       "3bf3be9c",
+       "29d8f4f5",
+       "773340d5",
+       "8f2c445f",
+       "f00bafba",
+       "c2107f94",
+       "2303d458"
+      ],
+      "short": false,
+      "topped_up": 0
+     },
+     {
+      "name": "Hyderabad",
+      "players": [
+       "d25e7bb5",
+       "6412d3de",
+       "7bdcc4d2",
+       "36459128",
+       "9d7ad127",
+       "adee5bbd",
+       "f1809c03",
+       "7b5b6311",
+       "70a9b353",
+       "e6e9b619",
+       "038ff851",
+       "7ee9cd01",
+       "9e29431f",
+       "8189237d",
+       "0a7cfa54"
+      ],
+      "short": false,
+      "topped_up": 0
+     },
+     {
+      "name": "Jammu & Kashmir",
+      "players": [
+       "6375ef6a",
+       "d8a90827",
+       "8e514b4c",
+       "133bbd61",
+       "a8b0d073",
+       "38b43687",
+       "9a75ac07",
+       "0cdf3678",
+       "38c3881d",
+       "4885bbe6",
+       "c99b9c89",
+       "1b7b0fa7",
+       "b10e8c85",
+       "734062e6",
+       "b58ed666",
+       "81c08fa3"
+      ],
+      "short": false,
+      "topped_up": 0
+     },
+     {
+      "name": "Jharkhand",
+      "players": [
+       "26d76ad9",
+       "b2a55ac1",
+       "fbfa9af0",
+       "e4cdf230",
+       "cca2aa1a",
+       "26d4bd85",
+       "9813ef6c",
+       "92500ad5",
+       "18582dcd",
+       "456af189",
+       "0a989091",
+       "87657dc6",
+       "bafd0398",
+       "25c0ad45",
+       "bc6d8229",
+       "88a4a356",
+       "c25a0380",
+       "d0487eb9"
+      ],
+      "short": false,
+      "topped_up": 0
+     },
+     {
+      "name": "Karnataka",
+      "players": [
+       "c1e53c3f",
+       "73aee6dd",
+       "93b4fc78",
+       "944533a5",
+       "ed5a5510",
+       "a689af4b",
+       "bf6d24ef",
+       "6b3fb8f8",
+       "489f4135",
+       "54e52590",
+       "d3da1c8e",
+       "3bad68e0",
+       "0890552f",
+       "02dfebbe",
+       "8b1dd4e6",
+       "0372c4c5",
+       "d4d929b0",
+       "c3b46fe3"
+      ],
+      "short": false,
+      "topped_up": 0
+     },
+     {
+      "name": "Kerala",
+      "players": [
+       "a4cc73aa",
+       "47ff3985",
+       "0494fa6e",
+       "3dc70ddd",
+       "798cc28e",
+       "96513a65",
+       "4ae89f36",
+       "a6004ded",
+       "cc777ffa",
+       "518d090c",
+       "c5215e7c",
+       "c4782a9f",
+       "6b41a0ba",
+       "51a9483e",
+       "8e3c0673",
+       "ab3d7496",
+       "1e030637",
+       "b2f8de7f",
+       "a3cf4642"
+      ],
+      "short": false,
+      "topped_up": 0
+     },
+     {
+      "name": "Madhya Pradesh",
+      "players": [
+       "7b44eb3e",
+       "c740ea83",
+       "891b9757",
+       "4de4c0e9",
+       "eef2536f",
+       "f6d8a7ab",
+       "5f9fd2d6",
+       "a3b0600d",
+       "3c29632a",
+       "d8d67045",
+       "d315e02f",
+       "2c693be3",
+       "21b7d47e",
+       "de33074a",
+       "721906a8"
+      ],
+      "short": false,
+      "topped_up": 0
+     },
+     {
+      "name": "Maharashtra",
+      "players": [
+       "8b3e9c7c",
+       "2d140b79",
+       "926c7443",
+       "765a4731",
+       "996e8568",
+       "c695b423",
+       "dee07622",
+       "6ec88d62",
+       "aab48321",
+       "386a79ff",
+       "e743ab52",
+       "45a43fe2",
+       "77255a9e",
+       "3eca5982",
+       "7f42d2d4",
+       "a0a32602",
+       "20081969",
+       "ca099aeb"
+      ],
+      "short": false,
+      "topped_up": 0
+     },
+     {
+      "name": "Manipur",
+      "players": [
+       "5e2e0150",
+       "c681b315",
+       "f9900488",
+       "61b9410c",
+       "90dd5193",
+       "ca82673d",
+       "075d569e",
+       "7ef0c030",
+       "b892fd2c",
+       "54d14f0e",
+       "755f8595",
+       "6f2093a8",
+       "6cc2794b",
+       "f3ba1bdc",
+       "6ac70ba6",
+       "846ced82"
+      ],
+      "short": false,
+      "topped_up": 0
+     },
+     {
+      "name": "Meghalaya",
+      "players": [
+       "2df87089",
+       "39f9e2bc",
+       "3dbd8ae8",
+       "18d05ead",
+       "e1e7f950",
+       "0f60513c",
+       "324a6e1e",
+       "d912d8d3",
+       "cf495041",
+       "57c81c1f",
+       "42046ec9",
+       "33226c9e",
+       "2f41e857"
+      ],
+      "short": false,
+      "topped_up": 0
+     },
+     {
+      "name": "Mizoram",
+      "players": [
+       "33001741",
+       "08b6bcfe",
+       "d644b8b2",
+       "7ba6ef29",
+       "34607fb7",
+       "030f3089",
+       "301762cd",
+       "64e78590",
+       "4cfda770",
+       "78d41c6f",
+       "054fc648",
+       "e19c424c",
+       "6e8bd270",
+       "8ddb1519",
+       "d73c6245"
+      ],
+      "short": false,
+      "topped_up": 0
+     },
+     {
+      "name": "Mumbai",
+      "players": [
+       "d7017798",
+       "d621b427",
+       "271f83cd",
+       "a4e37e47",
+       "46a9bea1",
+       "f088b960",
+       "1abb78f8",
+       "d6cd318e",
+       "79b35258",
+       "3082eac3",
+       "1a310194",
+       "970ddd24",
+       "85ec8e33",
+       "7e83cef2"
+      ],
+      "short": false,
+      "topped_up": 0
+     },
+     {
+      "name": "Nagaland",
+      "players": [
+       "e49574d6",
+       "96477053",
+       "b5c5dd26",
+       "d4753890",
+       "cf9d3356",
+       "5b4d1d4e",
+       "76a33e00",
+       "3515cb4e",
+       "1f022416",
+       "b13c506b",
+       "f95306b4",
+       "f8140c6e"
+      ],
+      "short": false,
+      "topped_up": 0
+     },
+     {
+      "name": "Odisha",
+      "players": [
+       "48cc6100",
+       "f21b0b6a",
+       "fd05ef4f",
+       "0edcb652",
+       "8f607eea",
+       "f9368491",
+       "e0c30d35",
+       "1425fb3e",
+       "eee86626",
+       "bc0c1f0d",
+       "347fb4e1",
+       "56182069",
+       "51d787b7",
+       "c2df3333",
+       "151f102d",
+       "bca46fdb",
+       "ff6a3efe",
+       "ad7e8407"
+      ],
+      "short": false,
+      "topped_up": 0
+     },
+     {
+      "name": "Puducherry",
+      "players": [
+       "37185bd8",
+       "378daa89",
+       "fdb68cc0",
+       "8da6dbf1",
+       "5b437ef5",
+       "73b87e4e",
+       "26989d80",
+       "b17bd27b",
+       "81dd1b12",
+       "266849c1",
+       "3e5dc16b",
+       "c9f2fc04",
+       "24d94623",
+       "00f48a81",
+       "40bc5492",
+       "8db0c0e1",
+       "e712d75a",
+       "8a891ca9"
+      ],
+      "short": false,
+      "topped_up": 0
+     },
+     {
+      "name": "Punjab",
+      "players": [
+       "d7423da1",
+       "be24ead0",
+       "09919b95",
+       "889e817b",
+       "1399b39c",
+       "c05edf8e",
+       "ab302ce2",
+       "cc1e8c68",
+       "e48a4814",
+       "fffa744b",
+       "b0f2baf4",
+       "9418198b",
+       "1a4900b4",
+       "5b615e7c",
+       "a0b59259",
+       "f29185a1",
+       "2098d644",
+       "ba87f6ab",
+       "8dabfbc3"
+      ],
+      "short": false,
+      "topped_up": 0
+     },
+     {
+      "name": "Railways",
+      "players": [
+       "c7cd4aaf",
+       "2843d331",
+       "af7f15f3",
+       "548516a6",
+       "4be6369e",
+       "80ffea17",
+       "202b8343",
+       "285c81ca",
+       "e53af640",
+       "691d15fb",
+       "5fcedc6c",
+       "5aa28e1e",
+       "e4e4920c",
+       "954201f2",
+       "b962a465",
+       "ae064749",
+       "ac23a41b",
+       "dd73b2ff"
+      ],
+      "short": false,
+      "topped_up": 0
+     },
+     {
+      "name": "Rajasthan",
+      "players": [
+       "aa5d8c9e",
+       "da934ee8",
+       "7b679de5",
+       "e3851766",
+       "025c4400",
+       "1c84109e",
+       "23eeb873",
+       "d9450c4f",
+       "2ed569a0",
+       "12d1b853",
+       "c963cbef",
+       "bacbb5f8",
+       "1ba7984e",
+       "4738ba32",
+       "60129fad",
+       "ea6746e4",
+       "8bed0966"
+      ],
+      "short": false,
+      "topped_up": 0
+     },
+     {
+      "name": "Saurashtra",
+      "players": [
+       "d30c6f81",
+       "9c86350f",
+       "75a16532",
+       "663b5e34",
+       "ba19f1be",
+       "a24c3894",
+       "09be0581",
+       "2cdce1be",
+       "1e66c162",
+       "49c05e35",
+       "09a3f653",
+       "f301c88c"
+      ],
+      "short": false,
+      "topped_up": 0
+     },
+     {
+      "name": "Services",
+      "players": [
+       "b6f4a655",
+       "7f61c403",
+       "791b8fac",
+       "4052ab5c",
+       "f5cf7ae0",
+       "12f75dbd",
+       "6a58e069",
+       "b665b8cf",
+       "8b8eefb4",
+       "caabc8e4",
+       "90da29ea",
+       "2bbb4244",
+       "58471746",
+       "f24659b4",
+       "9a26999c"
+      ],
+      "short": false,
+      "topped_up": 0
+     },
+     {
+      "name": "Sikkim",
+      "players": [
+       "43cb1837",
+       "0906e912",
+       "60c6038a",
+       "911d04ad",
+       "09a71776",
+       "f21b01e1",
+       "ed7a9e46",
+       "56d262dc",
+       "dd967d0d",
+       "61a3c20c",
+       "4856aa31",
+       "febe4bfa"
+      ],
+      "short": false,
+      "topped_up": 0
+     },
+     {
+      "name": "Tamil Nadu",
+      "players": [
+       "7a545b5c",
+       "248dec76",
+       "bf944ed9",
+       "c7a995d3",
+       "cc61ee8f",
+       "cd649e47",
+       "7dcb9bc9",
+       "cf0ccafa",
+       "bd54eef5",
+       "59de09fb",
+       "70eb694b",
+       "2a3be47a",
+       "fce12645",
+       "b07cf263",
+       "5b7ab5a9",
+       "a0dea270",
+       "eb19d010"
+      ],
+      "short": false,
+      "topped_up": 0
+     },
+     {
+      "name": "Tripura",
+      "players": [
+       "b01f02cc",
+       "c3a96caf",
+       "52cb36a0",
+       "4c983959",
+       "92cadfe2",
+       "38f548aa",
+       "f38fcf70",
+       "8c5b0ce7",
+       "92673ce8",
+       "35b67232",
+       "601398c4",
+       "1569122e",
+       "b823cc1a",
+       "00335246",
+       "9ca777ff",
+       "82684381",
+       "4a54b9ae",
+       "15d7af0a",
+       "f9422446"
+      ],
+      "short": false,
+      "topped_up": 0
+     },
+     {
+      "name": "Uttar Pradesh",
+      "players": [
+       "39ed0d2f",
+       "5f2732f7",
+       "f89d3b11",
+       "e148e6bd",
+       "989006c5",
+       "2e81a32d",
+       "7210d461",
+       "c33d8116",
+       "36619795",
+       "fe04825d",
+       "49110249",
+       "24d3786e",
+       "8d2c70ad",
+       "53c5c146",
+       "c38d3503",
+       "4374fe14",
+       "f6683eaa",
+       "bb965e9a",
+       "5d2eea49",
+       "3f906330",
+       "82c10dac"
+      ],
+      "short": false,
+      "topped_up": 0
+     },
+     {
+      "name": "Uttarakhand",
+      "players": [
+       "d38c03d4",
+       "3689dd34",
+       "355c487c",
+       "1730e08e",
+       "126e8cb3",
+       "4125d931",
+       "3fe9caca",
+       "f0714c6b",
+       "6e8d1234",
+       "de00b96c",
+       "fb47b84c",
+       "e51e96b9",
+       "4db01c9e",
+       "4bd09374",
+       "766a9384",
+       "eed13805",
+       "e4f696c8",
+       "5d2f485c",
+       "70286e5b",
+       "34aee48b",
+       "538a6307"
+      ],
+      "short": false,
+      "topped_up": 0
+     },
+     {
+      "name": "Vidarbha",
+      "players": [
+       "1ac746c8",
+       "9e6032fa",
+       "a6f6cdbc",
+       "9caa1cad",
+       "c489ef5c",
+       "5f06c5a8",
+       "6b2ff18f",
+       "11061889",
+       "f2dbbff5",
+       "17196bf7",
+       "4b31f3a3",
+       "25228673",
+       "cd8d2859",
+       "ece7b6b3",
+       "2d5ed72c",
+       "e2f3201a",
+       "5e941faa"
+      ],
+      "short": false,
+      "topped_up": 0
+     }
+    ],
+    "venues": [
+     "Bandra Kurla Complex, Mumbai",
+     "Wankhede Stadium, Mumbai",
+     "Holkar Cricket Stadium, Indore",
+     "Daly College Ground, Indore",
+     "Punjab Cricket Association IS Bindra Stadium, Mohali, Chandigarh",
+     "Maharaja Yadavindra Singh International Cricket Stadium, New Chandigarh",
+     "Eden Gardens, Kolkata",
+     "Jadavpur University Campus 2nd Ground, Kolkata",
+     "Nagaland Cricket Stadium, Sovima",
+     "Vidarbha Cricket Association Ground, Nagpur",
+     "Vidarbha Cricket Association Stadium, Jamtha, Nagpur",
+     "Sovima Cricket Ground"
+    ],
+    "knockout_venues": [
+     "Vidarbha Cricket Association Stadium, Jamtha, Nagpur"
+    ],
+    "impact_player": false,
+    "real": {
+     "winner": "Baroda",
+     "runner_up": "Andhra"
+    },
+    "matches_in_data": 133
+   },
+   {
     "season": "2025-26",
     "year": 2025,
     "squads": "latest",
@@ -89,6 +1071,7 @@
        "f088b960",
        "6c19c6e5",
        "d7017798",
+       "c9f2fc04",
        "378daa89",
        "79b35258",
        "c695b423",
@@ -119,7 +1102,9 @@
        "a717c88e",
        "e0c30d35",
        "ec9fc54b",
-       "e2f3201a"
+       "e2f3201a",
+       "5e941faa",
+       "5f06c5a8"
       ],
       "short": false,
       "topped_up": 0
@@ -172,7 +1157,9 @@
        "871e9faf",
        "4ae89f36",
        "ade90de7",
-       "c5215e7c"
+       "c5215e7c",
+       "518d090c",
+       "96513a65"
       ],
       "short": false,
       "topped_up": 0
@@ -225,7 +1212,9 @@
        "21e6f277",
        "fac3af0f",
        "f67fe815",
-       "ff9c2522"
+       "ff9c2522",
+       "a454fa21",
+       "14857cf9"
       ],
       "short": false,
       "topped_up": 0
@@ -259,20 +1248,20 @@
      {
       "name": "Odisha",
       "players": [
+       "bca46fdb",
+       "347fb4e1",
+       "bc0c1f0d",
        "552b228c",
+       "f21b0b6a",
+       "56182069",
+       "48cc6100",
        "c69a7b5c",
        "0861a8d6",
        "a73f1f24",
-       "7db2113f",
-       "bca46fdb",
-       "d8fee704",
-       "25284a3c",
-       "d4d4adcd",
-       "4666d699",
-       "eec98aed"
+       "7db2113f"
       ],
       "short": false,
-      "topped_up": 10
+      "topped_up": 4
      },
      {
       "name": "Madhya Pradesh",
@@ -336,6 +1325,8 @@
        "8d2c70ad",
        "989006c5",
        "9e67cfd0",
+       "2a6afc6f",
+       "49110249",
        "36619795"
       ],
       "short": false,
@@ -355,7 +1346,9 @@
        "eafd2271",
        "e7024d78",
        "376025f1",
-       "d7b3a420"
+       "911d04ad",
+       "d7b3a420",
+       "1730e08e"
       ],
       "short": false,
       "topped_up": 0
@@ -376,7 +1369,8 @@
        "2c3643f8",
        "8e514b4c",
        "1b7b0fa7",
-       "7c3c0337"
+       "7c3c0337",
+       "734062e6"
       ],
       "short": false,
       "topped_up": 0
@@ -395,6 +1389,7 @@
        "adee5bbd",
        "14d6a8d5",
        "cb6793af",
+       "038ff851",
        "763abbaf",
        "9805eb7e",
        "22850fa3",
@@ -403,7 +1398,8 @@
        "9ff77e41",
        "c58fb16b",
        "926cd9e5",
-       "2f49c897"
+       "2f49c897",
+       "9d7ad127"
       ],
       "short": false,
       "topped_up": 0
@@ -411,20 +1407,20 @@
      {
       "name": "Maharashtra",
       "players": [
-       "765a4731",
-       "45a43fe2",
        "09a71776",
+       "765a4731",
+       "ca099aeb",
+       "45a43fe2",
+       "20081969",
+       "a0a32602",
        "9ed95736",
        "ccae927b",
        "99d63244",
        "cb461421",
-       "487f5721",
-       "ca099aeb",
-       "c4ab5dd8",
-       "76b0c2ac"
+       "487f5721"
       ],
       "short": false,
-      "topped_up": 9
+      "topped_up": 5
      },
      {
       "name": "Goa",
@@ -451,7 +1447,8 @@
        "6d96ee66",
        "3a0dc16e",
        "9a2d95ac",
-       "6c7a68d0"
+       "6c7a68d0",
+       "b9228ad0"
       ],
       "short": false,
       "topped_up": 0
@@ -475,7 +1472,12 @@
        "31833a36",
        "afab6988",
        "3e47a8f8",
-       "7700398a"
+       "7700398a",
+       "456af189",
+       "5f119c74",
+       "65d905ea",
+       "caabc8e4",
+       "5b2a1532"
       ],
       "short": false,
       "topped_up": 0
@@ -641,6 +1643,7 @@
        "3bc10d5b",
        "c224c5ef",
        "8be38ec4",
+       "fcd1dd35",
        "ac64c2ef"
       ],
       "short": false,
@@ -649,20 +1652,20 @@
      {
       "name": "Services",
       "players": [
+       "58471746",
+       "791b8fac",
+       "f5cf7ae0",
+       "12f75dbd",
+       "6a58e069",
        "2fcb040c",
        "a63563c0",
        "904585d1",
        "fa73f373",
        "71ee052e",
-       "f8c7484e",
-       "0d64d81c",
-       "7cc7fe19",
-       "92ac032e",
-       "58471746",
-       "be271641"
+       "f8c7484e"
       ],
       "short": false,
-      "topped_up": 11
+      "topped_up": 6
      },
      {
       "name": "Puducherry",
@@ -685,6 +1688,7 @@
        "fcc9954f",
        "cf49b5ed",
        "6dd34184",
+       "8da6dbf1",
        "5b615e7c"
       ],
       "short": false,
@@ -719,7 +1723,8 @@
        "34f27721",
        "f0380005",
        "919a3be2",
-       "0c94f480"
+       "0c94f480",
+       "d7cdefa9"
       ],
       "short": false,
       "topped_up": 0
@@ -770,7 +1775,10 @@
        "73ad96ed",
        "e941cd33",
        "23eeb873",
-       "f9d99806"
+       "7ba6ef29",
+       "f9d99806",
+       "aa5d8c9e",
+       "4738ba32"
       ],
       "short": false,
       "topped_up": 0
@@ -778,20 +1786,20 @@
      {
       "name": "Jharkhand",
       "players": [
+       "26d76ad9",
        "e4cdf230",
+       "b2a55ac1",
+       "cca2aa1a",
+       "bc6d8229",
        "57ca01b3",
        "752f7486",
-       "26d76ad9",
+       "88a4a356",
        "709b0bac",
        "9d80c5e1",
-       "8b018008",
-       "dded65e7",
-       "b2a55ac1",
-       "fe608a7e",
-       "35dee2d1"
+       "8b018008"
       ],
       "short": false,
-      "topped_up": 8
+      "topped_up": 3
      },
      {
       "name": "Karnataka",
@@ -814,7 +1822,8 @@
        "d3da1c8e",
        "7ccfdbcb",
        "ed5a5510",
-       "b17e2f24"
+       "b17e2f24",
+       "f2dbbff5"
       ],
       "short": false,
       "topped_up": 0
@@ -837,9 +1846,11 @@
        "5b627626",
        "33ffc3dd",
        "2e78f685",
+       "b07cf263",
        "c03f1114",
        "cf0ccafa",
-       "495d42a5"
+       "495d42a5",
+       "70eb694b"
       ],
       "short": false,
       "topped_up": 0
@@ -890,6 +1901,7 @@
        "35b67232",
        "6a48fcbd",
        "7c8ce592",
+       "38f548aa",
        "b4296080",
        "0bf15e52"
       ],
@@ -943,7 +1955,10 @@
        "54a0e487",
        "6b4ce914",
        "63798865",
-       "f879ff6b"
+       "f879ff6b",
+       "64e78590",
+       "301762cd",
+       "e19c424c"
       ],
       "short": false,
       "topped_up": 0
@@ -964,7 +1979,9 @@
        "d71f1559",
        "2f41e857",
        "57c81c1f",
-       "a4966c30"
+       "a4966c30",
+       "2df87089",
+       "324a6e1e"
       ],
       "short": false,
       "topped_up": 0
@@ -1000,17 +2017,17 @@
        "60c6038a",
        "61a3c20c",
        "dd967d0d",
+       "febe4bfa",
+       "f21b01e1",
        "dc501d26",
        "2c06dca9",
        "9ad3a550",
-       "febe4bfa",
-       "f21b01e1",
        "8c6958d9",
        "13d4fba2",
        "8799dc6d"
       ],
       "short": false,
-      "topped_up": 11
+      "topped_up": 6
      },
      {
       "name": "Arunachal Pradesh",
@@ -1029,7 +2046,11 @@
        "03be7a88",
        "fc1deb2b",
        "b66a5046",
-       "757efa0f"
+       "757efa0f",
+       "d6ac52e8",
+       "451db894",
+       "d2b99c2d",
+       "455a7563"
       ],
       "short": false,
       "topped_up": 0
@@ -4362,7 +5383,8 @@
        "a584021c",
        "40fd2e48",
        "2c76b512",
-       "fdf8d681"
+       "fdf8d681",
+       "a0a32602"
       ],
       "short": false,
       "topped_up": 0

@@ -1421,5 +1421,67 @@
    "ducks per inns": 0.6176056338028169,
    "chase won %": 50.563380281690144
   }
+ },
+ {
+  "when": "2026-12-26T18:00:25",
+  "suite": "ipl",
+  "label": "new match data to 21 Dec 2026",
+  "flags": {
+   "use_venue": true,
+   "use_pitch": true,
+   "use_matchups": true,
+   "use_spin": true,
+   "use_depth": true
+  },
+  "fixtures": 355,
+  "reps": 2,
+  "real": {
+   "1st inns runs mean": 186.27323943661972,
+   "1st inns runs sd": 35.15961574942046,
+   "1st inns wkts": 6.27887323943662,
+   "1st inns runs p10": 144,
+   "1st inns runs p90": 228,
+   "1st inns all out %": 7.887323943661972,
+   "2nd inns runs mean": 172.02535211267605,
+   "2nd inns runs sd": 33.45464753629046,
+   "2nd inns wkts": 5.969014084507042,
+   "1st inns powerplay RPO": 9.075117370892018,
+   "1st inns powerplay wkts": 1.4253521126760564,
+   "1st inns middle RPO": 8.653587268458127,
+   "1st inns middle wkts": 2.4112676056338027,
+   "1st inns death RPO": 11.044104929374459,
+   "1st inns death wkts": 2.4422535211267604,
+   "fours per inns": 15.091549295774648,
+   "sixes per inns": 8.505633802816902,
+   "extras per inns": 8.894366197183098,
+   "50+ scores per inns": 1.0183098591549296,
+   "100+ scores per inns": 0.08028169014084507,
+   "ducks per inns": 0.6352112676056338,
+   "chase won %": 52.40793201133145
+  },
+  "sim": {
+   "1st inns runs mean": 189.11267605633802,
+   "1st inns runs sd": 32.83233089492204,
+   "1st inns wkts": 6.366197183098592,
+   "1st inns runs p10": 148,
+   "1st inns runs p90": 231,
+   "1st inns all out %": 9.43661971830986,
+   "2nd inns runs mean": 171.57746478873239,
+   "2nd inns runs sd": 32.044934108582716,
+   "2nd inns wkts": 5.919718309859155,
+   "1st inns powerplay RPO": 9.21924882629108,
+   "1st inns powerplay wkts": 1.4169014084507043,
+   "1st inns middle RPO": 8.814845770104736,
+   "1st inns middle wkts": 2.388732394366197,
+   "1st inns death RPO": 11.19639761125024,
+   "1st inns death wkts": 2.5605633802816903,
+   "fours per inns": 15.016197183098592,
+   "sixes per inns": 8.792957746478873,
+   "extras per inns": 9.151408450704226,
+   "50+ scores per inns": 1.0021126760563381,
+   "100+ scores per inns": 0.09507042253521127,
+   "ducks per inns": 0.5922535211267606,
+   "chase won %": 48.59154929577465
+  }
  }
 ]

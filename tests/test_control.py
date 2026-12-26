@@ -151,7 +151,9 @@ def test_key_moments_pause():
                            toss="a", decision="bat" if seed % 2 else "bowl")
         check_card(c)
         for inn in c["innings"][:2]:
-            want = {n for n in range(inn["balls"]) if key(inn, n)}
+            last = str((inn["overs_log"][-1]["balls"] or [""])[-1])
+            extra = "wd" in last or "nb" in last     # ended on a wide or no-ball: that ball was asked about too
+            want = {n for n in range(inn["balls"] + extra) if key(inn, n)}
             got = {n for i, n in k.balls if i == inn["number"]}
             assert got == want, (seed, inn["number"], sorted(got ^ want))
             assert all(key(inn, n) for i, n in k.bowlers if i == inn["number"]), (seed, k.bowlers)
@@ -194,7 +196,9 @@ def test_captaincy_report_and_levels():
         check_card(c)
         log = c["captaincy"][a["name"]]
         kinds |= {d["kind"] for d in log}
-        assert all(d["delta"] is not None for d in log if d["kind"] in ("bowler", "xi") and not d["changed"])
+        subbed = {d["when"] for d in log if d["kind"] == "impact" and d["you"] != "wait"}   # the bowler then has no value
+        assert all(d["delta"] is not None for d in log
+                   if d["kind"] in ("bowler", "xi") and not d["changed"] and d["when"] not in subbed)
         cards.append(c)
     assert {"toss", "xi", "bowler", "batter", "impact"} <= kinds, kinds
     r = season_report(cards, a["name"])

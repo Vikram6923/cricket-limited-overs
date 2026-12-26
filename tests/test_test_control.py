@@ -150,7 +150,7 @@ def test_declaration():
     assert seen >= 3, seen
     # never declaring: no innings of the person's side is declared, while the computer's still are
     mine = theirs = asked = 0
-    for seed in range(40, 70):
+    for seed in range(40, 80):
         cap = Captain("India", manual={"declare"}, declare=lambda q: False)
         card = play(seed, {"India": cap})
         asked += len(cap.asked)

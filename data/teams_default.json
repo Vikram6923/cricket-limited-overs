@@ -2307,7 +2307,7 @@
    "f787e0eb"
   ],
   "max_overseas": 4,
-  "home_venue": "MA Chidambaram Stadium, Chepauk, Chennai"
+  "home_venue": "MA Chidambaram Stadium"
  },
  {
   "name": "Delhi Capitals 2027",
@@ -2411,7 +2411,7 @@
    "57590dbb"
   ],
   "max_overseas": 4,
-  "home_venue": "Arun Jaitley Stadium, Delhi"
+  "home_venue": "Arun Jaitley Stadium"
  },
  {
   "name": "Gujarat Titans 2027",
@@ -2799,6 +2799,10 @@
    {
     "id": "64839cb3",
     "name": "M Pathirana"
+   },
+   {
+    "id": "eb19d010",
+    "name": "J Subramanyan"
    },
    {
     "id": "989006c5",
@@ -3234,6 +3238,6 @@
    "9eb1455b"
   ],
   "max_overseas": 4,
-  "home_venue": "Rajiv Gandhi International Stadium, Uppal, Hyderabad"
+  "home_venue": "Rajiv Gandhi International Stadium, Uppal"
  }
 ]

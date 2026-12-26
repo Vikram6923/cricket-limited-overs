@@ -187,11 +187,19 @@ def test_an_ipl_side_plays_an_odi_and_a_test():
         assert st["status"] == "done", st
 
 
+def no_odi_record() -> int:
+    """How many of the side have never played an ODI: it falls as they are capped."""
+    rated = json.loads((ROOT / "data" / "ratings_odi.json").read_text(encoding="utf-8"))["players"]
+    n = sum(p["id"] not in rated for p in _team(CSK)["players"])
+    assert n >= 3
+    return n
+
+
 def test_the_setup_screen_is_told_who_is_estimated():
     cl = _client()
     teams = {t["name"]: t for t in cl.get("/api/meta").get_json()["teams"]}
     est = [p for p in teams[CSK]["players"] if p.get("est", {}).get("odi")]
-    assert len(est) == 9 and all(p["est"]["odi"] == "t20" for p in est)
+    assert len(est) == no_odi_record() and all(p["est"]["odi"] == "t20" for p in est)
     fc = [p for p in teams[CSK]["players"] if p.get("est_with", {}).get("test") == "first_class"]
     assert len(fc) >= 10 and all("test" in p["est"] for p in fc)
     assert not any("t20" in p.get("est", {}) for p in teams[CSK]["players"])
@@ -205,7 +213,7 @@ def test_only_a_player_rated_nowhere_stops_a_side():
     t["players"] = t["players"][:-1] + [{"id": "00000000", "name": "Nobody"}]
     err = web_ui.wrong_format(t, "odi", [])
     assert err.startswith(f"{CSK} cannot play an ODI match:") and "Nobody" in err and "no record in any format" in err
-    assert len(web_ui.estimated(_team(CSK), "odi")) == 9
+    assert len(web_ui.estimated(_team(CSK), "odi")) == no_odi_record()
 
 
 def main():

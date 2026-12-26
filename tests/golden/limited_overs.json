@@ -1,140 +1,140 @@
 {
  "t20i_xi": {
   "results": [
-   "Match tied; Australia T20 2024 won the super over (Australia T20 2024 22/1, India T20 2024 11/0) | 197/7, 197/9",
-   "India T20 2024 won by 7 wickets (24 balls left) | 186/7, 187/3",
+   "Australia T20 2024 won by 6 wickets (14 balls left) | 172/8, 173/4",
+   "India T20 2024 won by 7 wickets (20 balls left) | 186/7, 187/3",
    "India T20 2024 won by 9 wickets (37 balls left) | 118/10, 119/1",
    "India T20 2024 won by 4 wickets (1 ball left) | 180/5, 183/6",
    "India T20 2024 won by 6 wickets (48 balls left) | 108/10, 112/4",
    "India T20 2024 won by 5 wickets (10 balls left) | 174/7, 176/5",
-   "Australia T20 2024 won by 6 wickets (7 balls left) | 145/9, 146/4",
-   "Australia T20 2024 won by 7 wickets (1 ball left) | 219/7, 222/3"
+   "India T20 2024 won by 30 runs | 145/9, 115/10",
+   "India T20 2024 won by 80 runs | 230/5, 150/10"
   ],
-  "sha256": "ba8a9e2c4f1ab80ece77a7f8c5b6c93393ed1f5c2727547930373df8485490f7"
+  "sha256": "c3dde8d1a06fdeaff0f5cb46d2a52c9d57cfac2108482f461e62375b1b92c83a"
  },
  "t20i_squads_venue": {
   "results": [
-   "Australia T20 2024 won by 16 runs | 175/7, 159/10",
-   "Pakistan T20 2024 won by 18 runs | 169/6, 151/6",
-   "South Africa T20 2024 won by 40 runs | 199/8, 159/10",
-   "West Indies T20 2024 won by 7 wickets (32 balls left) | 165/6, 166/3"
+   "Australia T20 2024 won by 3 runs | 207/5, 204/8",
+   "Pakistan T20 2024 won by 25 runs | 189/4, 164/8",
+   "South Africa T20 2024 won by 61 runs | 199/8, 138/10",
+   "Afghanistan T20 2024 won by 5 runs | 188/3, 183/8"
   ],
-  "sha256": "a6cc7bcbbbbd529883f2159edc246f0933441bf101b18eac2b3601d4d7b63875"
+  "sha256": "7034c072bc4d0d936d0cb3a306e4c4d08b1640f6e8eacf6e8ca3229fbcbee7ae"
  },
  "odi_xi": {
   "results": [
-   "India ODI 2023 won by 76 runs | 363/4, 287/10",
-   "Australia ODI 2023 won by 2 wickets (41 balls left) | 177/10, 179/8",
-   "India ODI 2023 won by 9 wickets (59 balls left) | 250/10, 251/1",
-   "Australia ODI 2023 won by 53 runs | 286/10, 233/10",
-   "Australia ODI 2023 won by 7 wickets (41 balls left) | 274/10, 277/3",
-   "India ODI 2023 won by 7 wickets (169 balls left) | 90/10, 91/3"
+   "India ODI 2023 won by 9 runs | 314/6, 305/4",
+   "India ODI 2023 won by 11 runs | 236/10, 225/10",
+   "India ODI 2023 won by 8 wickets (39 balls left) | 279/10, 280/2",
+   "Australia ODI 2023 won by 78 runs | 384/7, 306/10",
+   "Australia ODI 2023 won by 4 wickets (13 balls left) | 325/8, 326/6",
+   "India ODI 2023 won by 4 wickets (172 balls left) | 120/10, 121/6"
   ],
-  "sha256": "34476287ac1ae78559f9bfb355672d75f3b12460e7c8346ffce8185f828b6a56"
+  "sha256": "85a6abf9a5e5853fb2d717428ceefba6686af22cb32caeb494670fef217d57f2"
  },
  "odi_squads_venue": {
   "results": [
-   "Australia ODI 2023 won by 9 wickets (108 balls left) | 181/10, 182/1",
-   "India ODI 2023 won by 63 runs | 284/7, 221/10",
-   "India ODI 2023 won by 127 runs | 306/10, 179/10"
+   "Australia ODI 2023 won by 4 wickets (42 balls left) | 264/10, 268/6",
+   "India ODI 2023 won by 110 runs | 291/9, 181/10",
+   "India ODI 2023 won by 55 runs | 281/10, 226/10"
   ],
-  "sha256": "b69fc9f5e85cc37fb53c76e90a9ccce0da5e2be10c0b9a4f0e7c60ebd65733a7"
+  "sha256": "73f4e6eb14ea7b9432cf36f81b21fa439e0e3b8727ffb589faca6932bca8fab0"
  },
  "t20i_rain": {
   "results": [
-   "England T20 2024 won by 4 wickets (11 balls left) | 127/9, 128/6",
-   "No result | 164/8, 13/0",
-   "England T20 2024 won by 15 runs | 175/6, 160/4",
-   "India T20 2024 won by 65 runs | 200/6, 135/10",
-   "England T20 2024 won by 2 wickets (0 balls left) | 169/4, 173/8",
-   "India T20 2024 won by 78 runs | 196/4, 118/10",
-   "India T20 2024 won by 8 wickets (61 balls left) | 94/10, 95/2",
-   "England T20 2024 won by 8 wickets (66 balls left) | 80/10, 85/2"
+   "England T20 2024 won by 8 wickets (38 balls left) | 118/9, 119/2",
+   "No result | 168/8, 18/0",
+   "England T20 2024 won by 1 run | 171/5, 170/5",
+   "India T20 2024 won by 18 runs | 237/5, 219/8",
+   "India T20 2024 won by 9 runs | 141/4, 132/10",
+   "India T20 2024 won by 125 runs | 186/6, 61/10",
+   "India T20 2024 won by 6 wickets (5 balls left) | 186/8, 188/4",
+   "England T20 2024 won by 6 wickets (61 balls left) | 81/10, 86/4"
   ],
-  "sha256": "fad0c58f2cc7fbb0684bdd26e1610073d69f92b92c862390df651cb2a872d925"
+  "sha256": "db5294ec706ded3928dae4d4775d22d58acebc311a96b6f567c87457d6518219"
  },
  "odi_rain": {
   "results": [
-   "Match tied; India ODI 2023 won the 2 super overs (Australia ODI 2023 7/2, India ODI 2023 10/1) | 291/9, 291/6",
-   "India ODI 2023 won by 25 runs | 267/10, 242/10",
-   "No result | 129/2",
-   "India ODI 2023 won by 64 runs | 379/8, 315/10",
-   "Australia ODI 2023 won by 58 runs | 389/6, 331/8",
-   "Australia ODI 2023 won by 8 wickets (26 balls left) (DLS method) | 302/10, 299/2",
-   "India ODI 2023 won by 7 runs | 282/9, 275/10",
-   "Australia ODI 2023 won by 94 runs | 305/8, 211/10"
+   "Australia ODI 2023 won by 8 runs | 313/8, 305/6",
+   "Australia ODI 2023 won by 4 wickets (2 balls left) | 280/10, 281/6",
+   "No result | 117/3",
+   "India ODI 2023 won by 160 runs | 436/7, 276/10",
+   "Australia ODI 2023 won by 15 runs | 372/8, 357/10",
+   "Australia ODI 2023 won by 6 wickets (3 balls left) (DLS method) | 337/7, 336/4",
+   "India ODI 2023 won by 108 runs | 314/7, 206/10",
+   "India ODI 2023 won by 4 wickets (5 balls left) | 269/4, 273/6"
   ],
-  "sha256": "95142c841aa2162301c3577461f41f8f01e232acbe93113319deed50274d9574"
+  "sha256": "5c50ab53ae73f38b1742f633e77459fac4e813ef98816b4fc184a504adba1407"
  },
  "ipl_impact": {
   "results": [
-   "Chennai Super Kings 2024 won by 7 wickets (0 balls left) | 200/4, 203/3",
-   "Gujarat Titans 2024 won by 15 runs | 201/8, 186/6",
-   "Mumbai Indians 2024 won by 21 runs | 205/5, 184/5",
-   "Rajasthan Royals 2024 won by 75 runs | 201/3, 126/10"
+   "Delhi Capitals 2024 won by 8 runs | 203/4, 195/3",
+   "Kolkata Knight Riders 2024 won by 7 wickets (10 balls left) | 210/9, 211/3",
+   "Lucknow Super Giants 2024 won by 6 wickets (0 balls left) | 187/6, 191/4",
+   "Rajasthan Royals 2024 won by 72 runs | 207/3, 135/10"
   ],
-  "sha256": "64086f4e9aec8c3bb2fd70a9852a0e9da7802510a134f1ad02787a1d849635bc"
+  "sha256": "6a957e9cf5327da2a519ef146b96ae437a6c6c9c2f2d894ff7a4bc8bf06e1aac"
  },
  "ipl_2019_no_impact": {
   "results": [
-   "Chennai Super Kings 2019 won by 46 runs | 187/4, 141/10",
+   "Chennai Super Kings 2019 won by 16 runs | 173/6, 157/5",
    "Delhi Capitals 2019 won by 56 runs | 175/7, 119/10"
   ],
-  "sha256": "571ec38922ec3f4c1e6b325963522cd76b1928d8b765a325727d8567f525109e"
+  "sha256": "5d579560739d9aac6798cda29fd82a5217b7e36c1302ea217b4ca45bfc6188b0"
  },
  "classic_odi": {
   "results": [
-   "India 2011 won by 7 wickets (15 balls left) | 283/5, 286/3",
-   "India 2011 won by 2 wickets (2 balls left) | 293/7, 294/8"
+   "India 2011 won by 8 wickets (55 balls left) | 281/4, 282/2",
+   "India 2011 won by 5 wickets (5 balls left) | 262/7, 263/5"
   ],
-  "sha256": "585013aee035a199927cf1cb55fdcf5dd652f63406eaffea592c9d70985df0c8"
+  "sha256": "9f84d35fe90131f8f8f56e46b8e05964baa51b7ed20c2bb70a8795c79dc6a087"
  },
  "classic_pre2002": {
   "results": [
    "India 2011 won by 9 wickets (73 balls left) | 206/6, 207/1"
   ],
-  "sha256": "9fd755f451c1b09548c1ff8cd441efd7602e214934b86683bd839e761b383f48"
+  "sha256": "9071bdeb307b9b4478fb2295d19a8b9bda7e83ee6f912bf00caedd07822c7281"
  },
  "classic_t20": {
   "results": [
-   "Pakistan 2007-10 won by 7 wickets (5 balls left) | 155/3, 156/3",
+   "India 2007-10 won by 1 run | 155/3, 154/6",
    "Pakistan 2007-10 won by 7 wickets (19 balls left) | 183/6, 184/3"
   ],
-  "sha256": "12678fc70d54b3ca69daef6020bdba5aacd15a77a8d39025e10a39f0be674050"
+  "sha256": "dbaa9187f3ee9560302f562e161a506d88c40c2a355773095e1c0571e58113c7"
  },
  "weaker_captains": {
   "results": [
-   "India T20 2024 won by 9 wickets (45 balls left) | 167/7, 168/1",
-   "Australia T20 2024 won by 8 wickets (14 balls left) | 193/7, 196/2",
-   "Australia T20 2024 won by 5 wickets (8 balls left) | 164/5, 170/5"
+   "India T20 2024 won by 9 wickets (33 balls left) | 179/7, 183/1",
+   "Australia T20 2024 won by 9 wickets (10 balls left) | 193/7, 197/1",
+   "Australia T20 2024 won by 4 wickets (7 balls left) | 138/6, 142/6"
   ],
-  "sha256": "2123d737cb7284937513aca4f6caf27a1fb0b93d26f04519d9657ff8bf7832e0"
+  "sha256": "85d37f09297f2d7500097c625391498f119cb5bd61aaffe0ac9fb9796d1859ad"
  },
  "flags_off": {
   "results": [
-   "India T20 2024 won by 5 wickets (20 balls left) | 170/7, 174/5",
-   "Australia ODI 2023 won by 5 wickets (12 balls left) (DLS method) | 202/6, 202/5"
+   "India T20 2024 won by 7 wickets (19 balls left) | 147/10, 148/3",
+   "Australia ODI 2023 won by 8 wickets (10 balls left) (DLS method) | 202/6, 202/2"
   ],
-  "sha256": "a344c87788b4a0defeeb3bc7b7594946904eb1b0fc1d3b5c743fae64bfe91b03"
+  "sha256": "0a12b5f09c09ad574e08b2ded1d2ddc9ef97f6cf65873e0c74f8d1b435d7c14b"
  },
  "series": {
   "results": [
-   "India ODI 2023 won by 81 runs | 408/5, 327/10",
-   "India ODI 2023 won by 3 wickets (8 balls left) | 264/8, 265/7",
-   "India ODI 2023 won by 94 runs | 361/7, 267/10"
+   "Australia ODI 2023 won by 6 wickets (33 balls left) | 379/9, 380/4",
+   "India ODI 2023 won by 5 wickets (39 balls left) | 265/8, 266/5",
+   "India ODI 2023 won by 57 runs | 375/5, 318/10"
   ],
-  "sha256": "6bc895147e49c85b1467de2e4292960b7c316f590caee16f25d7e012b067295b"
+  "sha256": "b6c7bc4f3691633fca3f97e5e6a6bc809848e6b624f7dd773599010e6398090a"
  },
  "tournament": {
   "results": [
-   "Australia T20 2024 won by 6 wickets (5 balls left) | 154/8, 155/4",
-   "England T20 2024 won by 7 wickets (0 balls left) | 165/8, 166/3",
-   "India T20 2024 won by 10 wickets (6 balls left) | 88/5, 90/0",
-   "Australia T20 2024 won by 18 runs | 231/5, 213/5",
+   "India T20 2024 won by 39 runs | 140/9, 101/7",
+   "India T20 2024 won by 78 runs | 202/4, 124/10",
+   "South Africa T20 2024 won by 11 runs | 103/4, 92/5",
+   "Australia T20 2024 won by 10 runs | 245/5, 235/3",
    "South Africa T20 2024 won by 12 runs | 136/6, 124/10",
-   "England T20 2024 won by 57 runs | 196/6, 139/9",
-   "England T20 2024 won by 7 wickets (47 balls left) | 93/10, 95/3"
+   "England T20 2024 won by 30 runs | 191/9, 161/8",
+   "India T20 2024 won by 6 wickets (6 balls left) | 191/3, 193/4"
   ],
-  "sha256": "19b049397b49d31aeefef37244e201aecd1f788f43c624db6439e3e11f73e91c"
+  "sha256": "41bdccc91d97375b470e4244870e20eddb406dda07bb3f741cbca9896775d3e0"
  }
 }

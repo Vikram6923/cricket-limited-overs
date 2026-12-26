@@ -350,17 +350,17 @@
   "first_inns_avg_complete": 329.4
  },
  "2026": {
-  "matches": 23,
-  "inns": 85,
-  "runs": 23455,
-  "balls": 39454,
-  "wkts": 784,
-  "first_inns_n": 23,
-  "first_inns_runs": 7423,
-  "first_inns_complete": 23,
-  "first_inns_complete_runs": 7423,
-  "rpo": 3.57,
-  "runs_per_wkt": 29.92,
-  "first_inns_avg_complete": 322.7
+  "matches": 33,
+  "inns": 121,
+  "runs": 34761,
+  "balls": 59216,
+  "wkts": 1082,
+  "first_inns_n": 33,
+  "first_inns_runs": 10661,
+  "first_inns_complete": 33,
+  "first_inns_complete_runs": 10661,
+  "rpo": 3.52,
+  "runs_per_wkt": 32.13,
+  "first_inns_avg_complete": 323.1
  }
 }

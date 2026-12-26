@@ -1,7 +1,7 @@
 {
  "min_number": 1578,
- "max_number": 2640,
- "missing_count": 164,
+ "max_number": 2652,
+ "missing_count": 166,
  "note": "Afghanistan men's matches are withheld by Cricsheet and never appear here",
  "listed_missing": [
   {
@@ -813,7 +813,9 @@
   2574,
   2604,
   2621,
-  2636
+  2636,
+  2642,
+  2644
  ],
  "by_decade": {
   "2000s": {
@@ -823,7 +825,7 @@
    "have": 429
   },
   "2020s": {
-   "have": 253
+   "have": 263
   }
  },
  "by_year": {
@@ -953,9 +955,9 @@
    "pct": 97.6
   },
   "2026": {
-   "have": 23,
-   "span": 25,
-   "pct": 92.0
+   "have": 33,
+   "span": 37,
+   "pct": 89.2
   }
  }
 }

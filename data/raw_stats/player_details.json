@@ -200,6 +200,20 @@
   "source": "wikipedia + wikipedia squad table",
   "cricinfo_id": "1363432"
  },
+ "038ff851": {
+  "title": "Bhavesh Seth",
+  "name": "Bhavesh Seth",
+  "dob": "1997-10-07",
+  "bat_hand": "right",
+  "bowl": {
+   "type": null,
+   "kind": null,
+   "arm": null
+  },
+  "bowling_text": null,
+  "source": "wikipedia + wikipedia squad table",
+  "cricinfo_id": "1292544"
+ },
  "03be7a88": {
   "title": "Kumar Nyompu",
   "name": "Kumar Nyompu",
@@ -242,6 +256,20 @@
   "source": "wikipedia",
   "cricinfo_id": "1259674"
  },
+ "04d1cdd2": {
+  "name": "Raj Limbani",
+  "dob": "2005-02-02",
+  "bat_hand": "left",
+  "bowl": {
+   "type": "pace",
+   "kind": "medium",
+   "arm": "right"
+  },
+  "bowling_text": "Right-arm medium",
+  "title": "Baroda cricket team",
+  "source": "wikipedia squad table",
+  "cricinfo_id": "1410814"
+ },
  "054fc648": {
   "name": "F Lalmuanzuala",
   "dob": "1998-08-20",
@@ -255,6 +283,20 @@
   "title": "Mizoram cricket team",
   "source": "wikipedia squad table",
   "cricinfo_id": "1339019"
+ },
+ "05f904a0": {
+  "name": "Arjun Azad",
+  "dob": "2001-08-08",
+  "bat_hand": "right",
+  "bowl": {
+   "type": "spin",
+   "kind": "leg_spin",
+   "arm": "right"
+  },
+  "bowling_text": "Right-arm leg break",
+  "title": "Chandigarh cricket team",
+  "source": "wikipedia squad table",
+  "cricinfo_id": "1175464"
  },
  "069a5170": {
   "title": "Oli Patterson",
@@ -345,6 +387,34 @@
   "source": "wikipedia + wikipedia squad table",
   "cricinfo_id": "956035"
  },
+ "08b6bcfe": {
+  "title": "Chinmay Sutar",
+  "name": "Chinmay Sutar",
+  "dob": "1997-05-03",
+  "bat_hand": "right",
+  "bowl": {
+   "type": "spin",
+   "kind": "leg_spin",
+   "arm": "right"
+  },
+  "bowling_text": "Right-arm legbreak",
+  "source": "wikipedia + wikipedia squad table",
+  "cricinfo_id": "1206494"
+ },
+ "0906e912": {
+  "name": "Parth Palawat",
+  "dob": "1999-06-14",
+  "bat_hand": "right",
+  "bowl": {
+   "type": "spin",
+   "kind": "off_spin",
+   "arm": "right"
+  },
+  "bowling_text": "Right-arm off break",
+  "title": "Sikkim cricket team",
+  "source": "wikipedia squad table",
+  "cricinfo_id": "1319135"
+ },
  "098229a5": {
   "title": "Charlie Stobo",
   "name": "Charlie Stobo",
@@ -373,6 +443,20 @@
   "source": "wikipedia + wikipedia squad table",
   "cricinfo_id": "1211064"
  },
+ "09be0581": {
+  "name": "Siddhant Rana",
+  "dob": "2001-02-18",
+  "bat_hand": "right",
+  "bowl": {
+   "type": null,
+   "kind": null,
+   "arm": null
+  },
+  "bowling_text": null,
+  "title": "Saurashtra cricket team",
+  "source": "wikipedia squad table",
+  "cricinfo_id": "1395868"
+ },
  "0a396666": {
   "title": "Mitch Wagstaff",
   "name": "Mitch Wagstaff",
@@ -386,6 +470,34 @@
   "bowling_text": "Right-arm leg break",
   "source": "wikipedia",
   "cricinfo_id": "1197013"
+ },
+ "0a4736eb": {
+  "title": "Asif Ali (cricketer)",
+  "name": "Asif Ali",
+  "dob": "1991-10-01",
+  "bat_hand": "right",
+  "bowl": {
+   "type": "spin",
+   "kind": "off_spin",
+   "arm": "right"
+  },
+  "bowling_text": "Right-arm off break",
+  "source": "wikipedia + wikipedia squad table",
+  "cricinfo_id": "1457570"
+ },
+ "0a989091": {
+  "name": "Shubh Sharma",
+  "dob": "2002-11-06",
+  "bat_hand": "right",
+  "bowl": {
+   "type": "pace",
+   "kind": "medium",
+   "arm": "right"
+  },
+  "bowling_text": "Right-arm medium",
+  "title": "Jharkhand cricket team",
+  "source": "wikipedia squad table",
+  "cricinfo_id": "1512256"
  },
  "0b2f7328": {
   "dob": "2007-06-20",
@@ -406,6 +518,20 @@
   "source": "wikipedia",
   "cricinfo_id": "527292"
  },
+ "0cdf3678": {
+  "title": "Yawer Hassan",
+  "name": "Yawer Hassan",
+  "dob": "2003-04-12",
+  "bat_hand": "right",
+  "bowl": {
+   "type": "pace",
+   "kind": "medium",
+   "arm": "right"
+  },
+  "bowling_text": "Right-arm medium",
+  "source": "wikipedia + wikipedia squad table",
+  "cricinfo_id": "1469936"
+ },
  "0d39a026": {
   "title": "Asif Mehmood (cricketer)",
   "name": "Asif Mehmood",
@@ -419,6 +545,34 @@
   "bowling_text": "Right-arm medium",
   "source": "wikipedia + wikipedia squad table",
   "cricinfo_id": "827423"
+ },
+ "0d95f92f": {
+  "name": "Anuj Thakral",
+  "dob": "2002-10-15",
+  "bat_hand": "right",
+  "bowl": {
+   "type": "pace",
+   "kind": "medium_fast",
+   "arm": "right"
+  },
+  "bowling_text": "Right-arm medium-fast",
+  "title": "Haryana cricket team",
+  "source": "wikipedia squad table",
+  "cricinfo_id": "1468628"
+ },
+ "0dc5fa25": {
+  "name": "Yashvardhan Dalal",
+  "dob": null,
+  "bat_hand": "right",
+  "bowl": {
+   "type": null,
+   "kind": null,
+   "arm": null
+  },
+  "bowling_text": null,
+  "title": "Haryana cricket team",
+  "source": "wikipedia squad table",
+  "cricinfo_id": "1472392"
  },
  "0dde7f22": {
   "title": "Steve McGiffin",
@@ -461,6 +615,20 @@
   "bowling_text": "Right arm fast",
   "source": "wikipedia + wikipedia squad table",
   "cricinfo_id": "1263694"
+ },
+ "0e5c9f44": {
+  "name": "Japagnya Bhatt",
+  "dob": "2001-09-27",
+  "bat_hand": "left",
+  "bowl": {
+   "type": "pace",
+   "kind": "medium",
+   "arm": "left"
+  },
+  "bowling_text": "Left-arm medium",
+  "title": "Gujarat cricket team",
+  "source": "wikipedia squad table",
+  "cricinfo_id": "1512409"
  },
  "0e9b0f64": {
   "title": "Ali Majid",
@@ -594,6 +762,20 @@
   "source": "wikipedia + wikipedia squad table",
   "cricinfo_id": "1206492"
  },
+ "1144c662": {
+  "name": "Rohit Sen",
+  "dob": "2004-03-15",
+  "bat_hand": "right",
+  "bowl": {
+   "type": null,
+   "kind": null,
+   "arm": null
+  },
+  "bowling_text": null,
+  "title": "Assam cricket team",
+  "source": "wikipedia squad table",
+  "cricinfo_id": "1512259"
+ },
  "11722dfe": {
   "title": "Jayden Goodwin",
   "name": "Jayden Goodwin",
@@ -649,6 +831,48 @@
   "bowling_text": "Right-arm medium",
   "source": "wikipedia + wikipedia squad table",
   "cricinfo_id": "1438209"
+ },
+ "12d1b853": {
+  "name": "Himashu Nehra",
+  "dob": "2004-08-08",
+  "bat_hand": "left",
+  "bowl": {
+   "type": "spin",
+   "kind": "left_arm_orthodox",
+   "arm": "left"
+  },
+  "bowling_text": "Slow left-arm orthodox",
+  "title": "Rajasthan cricket team",
+  "source": "wikipedia squad table",
+  "cricinfo_id": "1354215"
+ },
+ "12f75dbd": {
+  "title": "Arjun Sharma",
+  "name": "Arjun Sharma",
+  "dob": "1996-05-21",
+  "bat_hand": null,
+  "bowl": {
+   "type": null,
+   "kind": null,
+   "arm": null
+  },
+  "bowling_text": null,
+  "source": "wikipedia",
+  "cricinfo_id": "731473"
+ },
+ "13343b2e": {
+  "title": "Bailapudi Yeswanth",
+  "name": "Bailapudi Yeswanth",
+  "dob": "2005-03-16",
+  "bat_hand": "right",
+  "bowl": {
+   "type": "spin",
+   "kind": "leg_spin",
+   "arm": "right"
+  },
+  "bowling_text": "Right-arm legbreak",
+  "source": "wikipedia",
+  "cricinfo_id": "1441778"
  },
  "133bbd61": {
   "name": "Brijesh Sharma",
@@ -733,6 +957,20 @@
   "bowling_text": "Right-arm legbreak",
   "source": "wikipedia + wikipedia squad table",
   "cricinfo_id": "1460529"
+ },
+ "1425fb3e": {
+  "name": "Badal Biswal",
+  "dob": "2004-08-02",
+  "bat_hand": "right",
+  "bowl": {
+   "type": "pace",
+   "kind": "medium",
+   "arm": "right"
+  },
+  "bowling_text": "Right-arm medium",
+  "title": "Odisha cricket team",
+  "source": "wikipedia squad table",
+  "cricinfo_id": "1505664"
  },
  "144fdfd4": {
   "title": "Yogesh Tiwari",
@@ -832,6 +1070,20 @@
   "source": "wikipedia squad table",
   "cricinfo_id": "1292621"
  },
+ "16e94e65": {
+  "title": "Vikalp Tiwari",
+  "name": "Vikalp Tiwari",
+  "dob": "2009-09-24",
+  "bat_hand": "left",
+  "bowl": {
+   "type": "spin",
+   "kind": "left_arm_orthodox",
+   "arm": "left"
+  },
+  "bowling_text": "Slow Left-Arm Orthodox",
+  "source": "wikipedia + wikipedia squad table",
+  "cricinfo_id": "1490397"
+ },
  "17196bf7": {
   "title": "Parth Rekhade",
   "name": "Parth Rekhade",
@@ -902,6 +1154,34 @@
   "source": "wikipedia",
   "cricinfo_id": "1246446"
  },
+ "18582dcd": {
+  "name": "Harsh Raj",
+  "dob": "2004-11-09",
+  "bat_hand": "right",
+  "bowl": {
+   "type": "pace",
+   "kind": "medium",
+   "arm": "left"
+  },
+  "bowling_text": "Left-arm medium",
+  "title": "Jharkhand cricket team",
+  "source": "wikipedia squad table",
+  "cricinfo_id": "1403211"
+ },
+ "18d05ead": {
+  "title": "Srinivas Sharath",
+  "name": "Srinivas Sharath",
+  "dob": "1996-03-01",
+  "bat_hand": null,
+  "bowl": {
+   "type": null,
+   "kind": null,
+   "arm": null
+  },
+  "bowling_text": null,
+  "source": "wikipedia",
+  "cricinfo_id": "916903"
+ },
  "1917d713": {
   "title": "Hamza Shaikh",
   "name": "Hamza Shaikh",
@@ -929,6 +1209,20 @@
   "bowling_text": null,
   "source": "wikipedia",
   "cricinfo_id": "677075"
+ },
+ "1a310194": {
+  "name": "Maxwell Swaminathan",
+  "dob": "1999-01-18",
+  "bat_hand": "right",
+  "bowl": {
+   "type": "spin",
+   "kind": "off_spin",
+   "arm": "right"
+  },
+  "bowling_text": "Right-arm off break",
+  "title": "Mumbai cricket team",
+  "source": "wikipedia squad table",
+  "cricinfo_id": "1299925"
  },
  "1ae701d0": {
   "title": "Ajay Rohera",
@@ -1056,6 +1350,20 @@
   "title": "Manipur cricket team",
   "cricinfo_id": "1201540"
  },
+ "1e030637": {
+  "title": "Vignesh Puthur",
+  "name": "Vignesh Puthur",
+  "dob": "2001-03-02",
+  "bat_hand": "right",
+  "bowl": {
+   "type": "spin",
+   "kind": "left_arm_wrist",
+   "arm": "left"
+  },
+  "bowling_text": "Left-arm wrist spin",
+  "source": "wikipedia + wikipedia squad table",
+  "cricinfo_id": "1460388"
+ },
  "1e0d4dcb": {
   "title": "Finlay Bean",
   "name": "Finlay Bean",
@@ -1069,6 +1377,20 @@
   "bowling_text": null,
   "source": "wikipedia",
   "cricinfo_id": "1182629"
+ },
+ "1f022416": {
+  "name": "Anil Gupta",
+  "dob": "2005-03-01",
+  "bat_hand": "right",
+  "bowl": {
+   "type": "pace",
+   "kind": "medium",
+   "arm": "right"
+  },
+  "bowling_text": "Right-arm medium",
+  "title": "Nagaland cricket team",
+  "source": "wikipedia squad table",
+  "cricinfo_id": "1415172"
  },
  "1f1056c4": {
   "name": "Shubham Tari",
@@ -1125,6 +1447,20 @@
   "bowling_text": "Right arm fast medium",
   "source": "wikipedia + wikipedia squad table",
   "cricinfo_id": "1414819"
+ },
+ "202b8343": {
+  "name": "Eshaan Goyal",
+  "dob": "2003-07-07",
+  "bat_hand": "left",
+  "bowl": {
+   "type": "spin",
+   "kind": "leg_spin",
+   "arm": "right"
+  },
+  "bowling_text": "Right-arm leg-break",
+  "title": "Railways cricket team",
+  "source": "wikipedia squad table",
+  "cricinfo_id": "1556682"
  },
  "2057b225": {
   "title": "Kumar Rajnish",
@@ -1285,6 +1621,20 @@
   "source": "wikipedia",
   "cricinfo_id": "1201466"
  },
+ "2303d458": {
+  "name": "Hritik Kalia",
+  "dob": "2000-01-17",
+  "bat_hand": "right",
+  "bowl": {
+   "type": "pace",
+   "kind": "medium",
+   "arm": "left"
+  },
+  "bowling_text": "Left-arm medium",
+  "title": "Himachal Pradesh cricket team",
+  "source": "wikipedia squad table",
+  "cricinfo_id": "1403189"
+ },
  "236c8ffb": {
   "title": "Michael Snedden",
   "name": "Michael Snedden",
@@ -1355,6 +1705,34 @@
   "source": "wikipedia + wikipedia squad table",
   "cricinfo_id": "1146769"
  },
+ "248dec76": {
+  "name": "B Sachin",
+  "dob": "2003-08-30",
+  "bat_hand": "left",
+  "bowl": {
+   "type": null,
+   "kind": null,
+   "arm": null
+  },
+  "bowling_text": null,
+  "title": "Tamil Nadu cricket team",
+  "source": "wikipedia squad table",
+  "cricinfo_id": "1380104"
+ },
+ "24ac7b81": {
+  "title": "Aayush Pandey",
+  "name": "Aayush Pandey",
+  "dob": "2003-09-19",
+  "bat_hand": "left",
+  "bowl": {
+   "type": "spin",
+   "kind": "off_spin",
+   "arm": "right"
+  },
+  "bowling_text": "Right-arm off break",
+  "source": "wikipedia + wikipedia squad table",
+  "cricinfo_id": "1339044"
+ },
  "24d163d7": {
   "title": "Himanshu Bisht",
   "name": "Himanshu Bisht",
@@ -1368,6 +1746,20 @@
   "bowling_text": null,
   "source": "wikipedia",
   "cricinfo_id": "1175434"
+ },
+ "24d3786e": {
+  "name": "Siddarth Yadav",
+  "dob": "2003-08-13",
+  "bat_hand": "left",
+  "bowl": {
+   "type": "spin",
+   "kind": "off_spin",
+   "arm": "right"
+  },
+  "bowling_text": "Right-arm off break",
+  "title": "Uttar Pradesh cricket team",
+  "source": "wikipedia squad table",
+  "cricinfo_id": "1292499"
  },
  "24d72446": {
   "title": "Ravindu Fernando",
@@ -1472,6 +1864,20 @@
   "title": "Himachal Pradesh cricket team",
   "cricinfo_id": "1132064"
  },
+ "266849c1": {
+  "title": "Raghav Goyal",
+  "name": "Raghav Goyal",
+  "dob": "2001-01-26",
+  "bat_hand": "left",
+  "bowl": {
+   "type": "spin",
+   "kind": "left_arm_wrist",
+   "arm": "left"
+  },
+  "bowling_text": "Left-arm unorthodox spin",
+  "source": "wikipedia",
+  "cricinfo_id": "1350770"
+ },
  "267468de": {
   "title": "Nathan Edward",
   "name": "Nathan Edward",
@@ -1499,6 +1905,20 @@
   "bowling_text": "Right-arm medium",
   "source": "wikipedia + wikipedia squad table",
   "cricinfo_id": "1398125"
+ },
+ "26d4bd85": {
+  "name": "Md Kounain Quraishi",
+  "dob": "2002-09-29",
+  "bat_hand": "right",
+  "bowl": {
+   "type": "spin",
+   "kind": "off_spin",
+   "arm": "right"
+  },
+  "bowling_text": "Right-arm off break",
+  "title": "Jharkhand cricket team",
+  "source": "wikipedia squad table",
+  "cricinfo_id": "1512254"
  },
  "2767c22a": {
   "title": "Jarrod McKay",
@@ -1556,6 +1976,20 @@
   "source": "wikipedia + wikipedia squad table",
   "cricinfo_id": "642523"
  },
+ "285c81ca": {
+  "name": "Toufik Uddin Mondal",
+  "dob": "2002-11-09",
+  "bat_hand": "left",
+  "bowl": {
+   "type": "spin",
+   "kind": "off_spin",
+   "arm": "right"
+  },
+  "bowling_text": "Right-arm off-break",
+  "title": "Railways cricket team",
+  "source": "wikipedia squad table",
+  "cricinfo_id": "1277588"
+ },
  "28b61a48": {
   "title": "Ghazi Ghori",
   "name": "Ghazi Ghori",
@@ -1583,6 +2017,20 @@
   "title": "St Lucia Kings",
   "source": "wikipedia squad table",
   "cricinfo_id": "1460142"
+ },
+ "29d8f4f5": {
+  "name": "Aryaman Singh",
+  "dob": "2002-04-30",
+  "bat_hand": "right",
+  "bowl": {
+   "type": "spin",
+   "kind": "left_arm_orthodox",
+   "arm": "left"
+  },
+  "bowling_text": "Slow left-arm orthodox",
+  "title": "Himachal Pradesh cricket team",
+  "source": "wikipedia squad table",
+  "cricinfo_id": "1319150"
  },
  "29e676b0": {
   "title": "Rivaldo Moonsamy",
@@ -1776,10 +2224,37 @@
   "source": "wikipedia squad table",
   "cricinfo_id": "1171130"
  },
+ "2e703aaa": {
+  "title": "Romaine Morrison",
+  "name": "Romaine Morrison",
+  "dob": "1995-10-12",
+  "bat_hand": null,
+  "bowl": {
+   "type": null,
+   "kind": null,
+   "arm": null
+  },
+  "bowling_text": null,
+  "source": "wikipedia",
+  "cricinfo_id": "1124724"
+ },
  "2eca67f5": {
   "title": "Joe Clarke (cricketer)",
   "name": "Joe Clarke",
   "dob": "1996-05-26",
+  "bat_hand": "right",
+  "bowl": {
+   "type": "spin",
+   "kind": "off_spin",
+   "arm": "right"
+  },
+  "bowling_text": "Right-arm off break",
+  "source": "wikipedia + wikipedia squad table",
+  "cricinfo_id": "571911"
+ },
+ "2eff4e42": {
+  "name": "Nikhil Thakur",
+  "dob": "1998-03-15",
   "bat_hand": "right",
   "bowl": {
    "type": null,
@@ -1787,8 +2262,23 @@
    "arm": null
   },
   "bowling_text": null,
-  "source": "wikipedia + wikipedia squad table",
-  "cricinfo_id": "571911"
+  "title": "Chandigarh cricket team",
+  "source": "wikipedia squad table",
+  "cricinfo_id": "1506866"
+ },
+ "2f41c981": {
+  "name": "Ayushman Malakar",
+  "dob": "2005-10-21",
+  "bat_hand": "right",
+  "bowl": {
+   "type": "pace",
+   "kind": "medium",
+   "arm": "right"
+  },
+  "bowling_text": "Right-arm medium",
+  "title": "Assam cricket team",
+  "source": "wikipedia squad table",
+  "cricinfo_id": "1505956"
  },
  "2f41e857": {
   "name": "Riboklang Hynniewta",
@@ -1845,6 +2335,20 @@
   "bowling_text": "Right-arm off break",
   "source": "wikipedia + wikipedia squad table",
   "cricinfo_id": "1260207"
+ },
+ "301762cd": {
+  "title": "Sumit Lama",
+  "name": "Sumit Lama",
+  "dob": "1996-02-26",
+  "bat_hand": "right",
+  "bowl": {
+   "type": "pace",
+   "kind": "medium",
+   "arm": "right"
+  },
+  "bowling_text": "Right-arm medium",
+  "source": "wikipedia + wikipedia squad table",
+  "cricinfo_id": "1201555"
  },
  "30829ea2": {
   "title": "Yuvraj Singh (cricketer, born 1998)",
@@ -1929,6 +2433,34 @@
   "bowling_text": "Right-arm off-break",
   "source": "wikipedia + wikipedia squad table",
   "cricinfo_id": "1345983"
+ },
+ "324a6e1e": {
+  "title": "Swarajeet Das",
+  "name": "Swarajeet Das",
+  "dob": "1995-03-23",
+  "bat_hand": "right",
+  "bowl": {
+   "type": "pace",
+   "kind": "medium",
+   "arm": "right"
+  },
+  "bowling_text": "Right-arm medium",
+  "source": "wikipedia + wikipedia squad table",
+  "cricinfo_id": "1168059"
+ },
+ "325cf2cd": {
+  "name": "Dev Aditya Singh",
+  "dob": "2003-11-06",
+  "bat_hand": "right",
+  "bowl": {
+   "type": "pace",
+   "kind": "medium",
+   "arm": "right"
+  },
+  "bowling_text": "Right-arm medium",
+  "title": "Chhattisgarh cricket team",
+  "source": "wikipedia squad table",
+  "cricinfo_id": "1513027"
  },
  "327c7253": {
   "title": "Manish Golamaru",
@@ -2057,6 +2589,20 @@
   "source": "wikipedia",
   "cricinfo_id": "1300569"
  },
+ "34607fb7": {
+  "name": "Khiangte Vanrotlinga",
+  "dob": "2004-12-06",
+  "bat_hand": "left",
+  "bowl": {
+   "type": "pace",
+   "kind": "medium",
+   "arm": "right"
+  },
+  "bowling_text": "Right-arm medium",
+  "title": "Mizoram cricket team",
+  "source": "wikipedia squad table",
+  "cricinfo_id": "1460693"
+ },
  "347fb4e1": {
   "dob": "1996-10-10",
   "source": "wikidata + wikipedia squad table",
@@ -2085,6 +2631,20 @@
   "source": "wikipedia + wikipedia squad table",
   "cricinfo_id": "1246497"
  },
+ "3515cb4e": {
+  "name": "Neizekho Rupreo",
+  "dob": "2006-10-03",
+  "bat_hand": "left",
+  "bowl": {
+   "type": "spin",
+   "kind": "left_arm_orthodox",
+   "arm": "left"
+  },
+  "bowling_text": "Slow left arm orthodox",
+  "title": "Nagaland cricket team",
+  "source": "wikipedia squad table",
+  "cricinfo_id": "1557621"
+ },
  "353de846": {
   "title": "Freddie McCann",
   "name": "Freddie McCann",
@@ -2098,6 +2658,20 @@
   "bowling_text": "Right arm off break",
   "source": "wikipedia + wikipedia squad table",
   "cricinfo_id": "1318252"
+ },
+ "355c487c": {
+  "title": "Tejaswi Jaiswal",
+  "name": "Tejaswi Jaiswal",
+  "dob": "1997-03-02",
+  "bat_hand": "left",
+  "bowl": {
+   "type": "pace",
+   "kind": "medium",
+   "arm": "right"
+  },
+  "bowling_text": "Right-arm medium",
+  "source": "wikipedia + wikipedia squad table",
+  "cricinfo_id": "1454594"
  },
  "35dee2d1": {
   "dob": "1998-12-11",
@@ -2131,6 +2705,48 @@
   "bowling_text": "—",
   "source": "wikipedia + wikipedia squad table",
   "cricinfo_id": "1389615"
+ },
+ "36459128": {
+  "name": "Pranav Varma",
+  "dob": "2004-11-15",
+  "bat_hand": "left",
+  "bowl": {
+   "type": "spin",
+   "kind": "left_arm_orthodox",
+   "arm": "left"
+  },
+  "bowling_text": "Slow left-arm orthodox",
+  "title": "Hyderabad cricket team",
+  "source": "wikipedia squad table",
+  "cricinfo_id": "1518214"
+ },
+ "3689dd34": {
+  "name": "Janmejay Joshi",
+  "dob": "2001-06-21",
+  "bat_hand": "left",
+  "bowl": {
+   "type": "pace",
+   "kind": "medium_fast",
+   "arm": "right"
+  },
+  "bowling_text": "Right-arm medium-fast",
+  "title": "Uttarakhand cricket team",
+  "source": "wikipedia squad table",
+  "cricinfo_id": "1106443"
+ },
+ "37185bd8": {
+  "name": "Pugazhendi Akash",
+  "dob": "2003-11-28",
+  "bat_hand": "left",
+  "bowl": {
+   "type": "spin",
+   "kind": "off_spin",
+   "arm": "right"
+  },
+  "bowling_text": "Right-arm off break",
+  "title": "Puducherry cricket team",
+  "source": "wikipedia squad table",
+  "cricinfo_id": "1324969"
  },
  "3752f712": {
   "title": "Iqbal Hossain Emon",
@@ -2272,6 +2888,20 @@
   "source": "wikipedia",
   "cricinfo_id": "1126182"
  },
+ "3bad68e0": {
+  "name": "Shreesha Achar",
+  "dob": "1996-01-24",
+  "bat_hand": "left",
+  "bowl": {
+   "type": "spin",
+   "kind": "left_arm_orthodox",
+   "arm": "left"
+  },
+  "bowling_text": "Slow left-arm orthodox",
+  "title": "Karnataka cricket team",
+  "source": "wikipedia squad table",
+  "cricinfo_id": "1199063"
+ },
  "3bc10d5b": {
   "title": "Pankaj Jaswal",
   "name": "Pankaj Jaswal",
@@ -2285,6 +2915,20 @@
   "bowling_text": null,
   "source": "wikipedia",
   "cricinfo_id": "652359"
+ },
+ "3bf3be9c": {
+  "name": "Arpit Guleria",
+  "dob": "1997-04-26",
+  "bat_hand": "right",
+  "bowl": {
+   "type": "pace",
+   "kind": "medium",
+   "arm": "right"
+  },
+  "bowling_text": "Right-arm medium",
+  "title": "Himachal Pradesh cricket team",
+  "source": "wikipedia squad table",
+  "cricinfo_id": "1167306"
  },
  "3c29632a": {
   "name": "Tripuresh Singh",
@@ -2328,6 +2972,20 @@
   "source": "wikipedia squad table",
   "cricinfo_id": "1524814"
  },
+ "3cc3f44d": {
+  "name": "Arsh Ranga",
+  "dob": "2004-11-13",
+  "bat_hand": "left",
+  "bowl": {
+   "type": null,
+   "kind": null,
+   "arm": null
+  },
+  "bowling_text": null,
+  "title": "Haryana cricket team",
+  "source": "wikipedia squad table",
+  "cricinfo_id": "1468312"
+ },
  "3d4ad40e": {
   "title": "Bryce Street",
   "name": "Bryce Street",
@@ -2341,6 +2999,20 @@
   "bowling_text": "Right-arm medium",
   "source": "wikipedia",
   "cricinfo_id": "943417"
+ },
+ "3dc70ddd": {
+  "name": "Karthik Nair",
+  "dob": "1996-08-04",
+  "bat_hand": "right",
+  "bowl": {
+   "type": "spin",
+   "kind": "leg_spin",
+   "arm": "right"
+  },
+  "bowling_text": "Right-arm leg break",
+  "title": "Kerala cricket team",
+  "source": "wikipedia squad table",
+  "cricinfo_id": "1273911"
  },
  "3decbc22": {
   "title": "Jaganath Sinivas",
@@ -2389,6 +3061,48 @@
   "source": "wikipedia + wikipedia squad table",
   "cricinfo_id": "1276111"
  },
+ "3eca5982": {
+  "name": "Kiran Chormale",
+  "dob": "2005-10-11",
+  "bat_hand": "right",
+  "bowl": {
+   "type": "spin",
+   "kind": "off_spin",
+   "arm": "right"
+  },
+  "bowling_text": "Right-arm off break",
+  "title": "Maharashtra cricket team",
+  "source": "wikipedia squad table",
+  "cricinfo_id": "1408686"
+ },
+ "3f3552d1": {
+  "title": "Abhinav Tejrana",
+  "name": "Abhinav Tejrana",
+  "dob": "2000-12-17",
+  "bat_hand": "left",
+  "bowl": {
+   "type": "spin",
+   "kind": "off_spin",
+   "arm": "right"
+  },
+  "bowling_text": "Right arm Offbreak",
+  "source": "wikipedia + wikipedia squad table",
+  "cricinfo_id": "1507113"
+ },
+ "3f906330": {
+  "title": "Kartik Yadav",
+  "name": "Kartik Yadav",
+  "dob": "2006-11-01",
+  "bat_hand": "left",
+  "bowl": {
+   "type": "spin",
+   "kind": "left_arm_orthodox",
+   "arm": "left"
+  },
+  "bowling_text": "Slow Left arm Orthodox",
+  "source": "wikipedia + wikipedia squad table",
+  "cricinfo_id": "1449094"
+ },
  "3f9ec1d2": {
   "title": "Callum Stow",
   "name": "Callum Stow",
@@ -2402,6 +3116,34 @@
   "bowling_text": "Left-arm wrist spin",
   "source": "wikipedia + wikipedia squad table",
   "cricinfo_id": "1446918"
+ },
+ "3fe9caca": {
+  "title": "Agnivesh Ayachi",
+  "name": "Agnivesh Ayachi",
+  "dob": "1995-06-15",
+  "bat_hand": "right",
+  "bowl": {
+   "type": "pace",
+   "kind": "medium",
+   "arm": "right"
+  },
+  "bowling_text": "Right arm medium",
+  "source": "wikipedia + wikipedia squad table",
+  "cricinfo_id": "1083577"
+ },
+ "4014f320": {
+  "name": "Kanishk Chouhan",
+  "dob": "2006-09-26",
+  "bat_hand": "right",
+  "bowl": {
+   "type": "spin",
+   "kind": "off_spin",
+   "arm": "right"
+  },
+  "bowling_text": "Right-arm off break",
+  "title": "Haryana cricket team",
+  "source": "wikipedia squad table",
+  "cricinfo_id": "1490396"
  },
  "4046c8ea": {
   "title": "Sunil Salam",
@@ -2535,10 +3277,38 @@
   "source": "wikipedia",
   "cricinfo_id": "949473"
  },
+ "4374fe14": {
+  "name": "Yash Garg",
+  "dob": "2000-10-31",
+  "bat_hand": "left",
+  "bowl": {
+   "type": "spin",
+   "kind": "left_arm_orthodox",
+   "arm": "left"
+  },
+  "bowling_text": "Slow left-arm orthodox",
+  "title": "Uttar Pradesh cricket team",
+  "source": "wikipedia squad table",
+  "cricinfo_id": "1449031"
+ },
  "43be3821": {
   "dob": "1995-12-02",
   "source": "wikidata",
   "cricinfo_id": "1246494"
+ },
+ "43cb1837": {
+  "name": "Amit Rajera",
+  "dob": "1999-12-01",
+  "bat_hand": "right",
+  "bowl": {
+   "type": null,
+   "kind": null,
+   "arm": null
+  },
+  "bowling_text": null,
+  "title": "Sikkim cricket team",
+  "source": "wikipedia squad table",
+  "cricinfo_id": "1504710"
  },
  "442461fa": {
   "title": "Mitchell Perry",
@@ -2610,6 +3380,20 @@
   "source": "wikipedia",
   "cricinfo_id": "956319"
  },
+ "455a7563": {
+  "title": "Nabam Tempol",
+  "name": "Nabam Tempol",
+  "dob": "1994-09-25",
+  "bat_hand": "right",
+  "bowl": {
+   "type": "pace",
+   "kind": "medium_fast",
+   "arm": "right"
+  },
+  "bowling_text": "Right arm medium fast",
+  "source": "wikipedia + wikipedia squad table",
+  "cricinfo_id": "1206040"
+ },
  "457cab44": {
   "title": "Danial Ibrahim",
   "name": "Danial Ibrahim",
@@ -2623,6 +3407,20 @@
   "bowling_text": "Right-arm fast-medium",
   "source": "wikipedia",
   "cricinfo_id": "1260070"
+ },
+ "4590ff8b": {
+  "name": "Mridul Surroch",
+  "dob": "2003-07-01",
+  "bat_hand": "right",
+  "bowl": {
+   "type": "spin",
+   "kind": "off_spin",
+   "arm": "right"
+  },
+  "bowling_text": "Right-arm off-break",
+  "title": "Himachal Pradesh cricket team",
+  "source": "wikipedia squad table",
+  "cricinfo_id": "1460522"
  },
  "4666d699": {
   "title": "Harshit Rathod",
@@ -2653,6 +3451,20 @@
   "dob_wikidata": "2005-02-01",
   "cricinfo_id": "1415033"
  },
+ "46a38fa4": {
+  "name": "Hemant Punde",
+  "dob": "1998-03-09",
+  "bat_hand": "left",
+  "bowl": {
+   "type": "spin",
+   "kind": "left_arm_orthodox",
+   "arm": "left"
+  },
+  "bowling_text": "Slow left-arm orthodox",
+  "title": "Baroda cricket team",
+  "source": "wikipedia squad table",
+  "cricinfo_id": "1292530"
+ },
  "46e4a4e0": {
   "title": "Mitchell Van Buuren",
   "name": "Mitchell Van Buuren",
@@ -2666,6 +3478,20 @@
   "bowling_text": null,
   "source": "wikipedia",
   "cricinfo_id": "698199"
+ },
+ "4738ba32": {
+  "title": "Kukna Ajay Singh",
+  "name": "Kukna Ajay Singh",
+  "dob": "1996-12-13",
+  "bat_hand": "left",
+  "bowl": {
+   "type": "spin",
+   "kind": "left_arm_orthodox",
+   "arm": "left"
+  },
+  "bowling_text": "Slow left arm orthodox",
+  "source": "wikipedia + wikipedia squad table",
+  "cricinfo_id": "923639"
  },
  "473b7fff": {
   "title": "Jack Hope-Bell",
@@ -2722,6 +3548,48 @@
   "title": "Lahore Qalandars",
   "source": "wikipedia squad table",
   "cricinfo_id": "1334388"
+ },
+ "489f4135": {
+  "name": "Shikhar Shetty",
+  "dob": "2005-08-27",
+  "bat_hand": "right",
+  "bowl": {
+   "type": "spin",
+   "kind": "left_arm_orthodox",
+   "arm": "left"
+  },
+  "bowling_text": "Slow left-arm orthodox",
+  "title": "Karnataka cricket team",
+  "source": "wikipedia squad table",
+  "cricinfo_id": "1447591"
+ },
+ "48b74711": {
+  "name": "Chiragvir Dhindsa",
+  "dob": "2001-01-30",
+  "bat_hand": "right",
+  "bowl": {
+   "type": "spin",
+   "kind": "off_spin",
+   "arm": "right"
+  },
+  "bowling_text": "Right-arm off break",
+  "title": "Chandigarh cricket team",
+  "source": "wikipedia squad table",
+  "cricinfo_id": "1460559"
+ },
+ "48cc6100": {
+  "title": "Swastik Samal",
+  "name": "Swastik Samal",
+  "dob": "2000-07-27",
+  "bat_hand": "right",
+  "bowl": {
+   "type": "spin",
+   "kind": "leg_spin",
+   "arm": "right"
+  },
+  "bowling_text": "Right-arm leg break",
+  "source": "wikipedia + wikipedia squad table",
+  "cricinfo_id": "1175445"
  },
  "49110249": {
   "title": "Madhav Kaushik",
@@ -2822,6 +3690,20 @@
   "source": "wikipedia",
   "cricinfo_id": "1153148"
  },
+ "4be6369e": {
+  "name": "Zubair Ali",
+  "dob": "2000-12-22",
+  "bat_hand": "right",
+  "bowl": {
+   "type": "pace",
+   "kind": "medium",
+   "arm": "right"
+  },
+  "bowling_text": "Right-arm medium",
+  "title": "Railways cricket team",
+  "source": "wikipedia squad table",
+  "cricinfo_id": "1349366"
+ },
  "4c895bc1": {
   "title": "Ken McClure",
   "name": "Ken McClure",
@@ -2911,6 +3793,34 @@
   "source": "wikipedia",
   "cricinfo_id": "1206026"
  },
+ "4db01c9e": {
+  "name": "Shashwat Dangwal",
+  "dob": "2003-09-12",
+  "bat_hand": "left",
+  "bowl": {
+   "type": "spin",
+   "kind": "off_spin",
+   "arm": "right"
+  },
+  "bowling_text": "Right-arm off break",
+  "title": "Uttarakhand cricket team",
+  "source": "wikipedia squad table",
+  "cricinfo_id": "1292518"
+ },
+ "4dba8fda": {
+  "name": "Abdul Ajij Kuraishi",
+  "dob": null,
+  "bat_hand": "right",
+  "bowl": {
+   "type": "pace",
+   "kind": "medium",
+   "arm": "right"
+  },
+  "bowling_text": "Right-arm medium",
+  "title": "Assam cricket team",
+  "source": "wikipedia squad table",
+  "cricinfo_id": "1421153"
+ },
  "4de02539": {
   "title": "Jordan Sussex",
   "name": "Jordan Sussex",
@@ -2938,6 +3848,20 @@
   "title": "Madhya Pradesh cricket team",
   "source": "wikipedia squad table",
   "cricinfo_id": "1460342"
+ },
+ "4f16777d": {
+  "name": "Azaan Thota",
+  "dob": "2002-01-12",
+  "bat_hand": "left",
+  "bowl": {
+   "type": "spin",
+   "kind": "off_spin",
+   "arm": "right"
+  },
+  "bowling_text": "Right-arm off break",
+  "title": "Goa cricket team",
+  "source": "wikipedia squad table",
+  "cricinfo_id": "1462998"
  },
  "4f3ab93a": {
   "title": "Khari Campbell",
@@ -3042,6 +3966,20 @@
   "source": "wikidata",
   "cricinfo_id": "1159740"
  },
+ "504c207f": {
+  "name": "Techi Sania",
+  "dob": "2001-11-13",
+  "bat_hand": "right",
+  "bowl": {
+   "type": "pace",
+   "kind": "medium",
+   "arm": "right"
+  },
+  "bowling_text": "Right-arm medium",
+  "title": "Arunachal Pradesh cricket team",
+  "source": "wikipedia squad table",
+  "cricinfo_id": "1512659"
+ },
  "50c09020": {
   "dob": "2002-06-17",
   "source": "wikidata + wikipedia squad table",
@@ -3097,6 +4035,34 @@
   "title": "Kerala cricket team",
   "source": "wikipedia squad table",
   "cricinfo_id": "1287066"
+ },
+ "51a9483e": {
+  "name": "Akhil Scaria",
+  "dob": "1998-10-05",
+  "bat_hand": "left",
+  "bowl": {
+   "type": "pace",
+   "kind": "medium",
+   "arm": "right"
+  },
+  "bowling_text": "Right-arm medium",
+  "title": "Kerala cricket team",
+  "source": "wikipedia squad table",
+  "cricinfo_id": "1344398"
+ },
+ "51d787b7": {
+  "name": "Vageesh Sharma",
+  "dob": "1998-10-03",
+  "bat_hand": "right",
+  "bowl": {
+   "type": "pace",
+   "kind": "medium",
+   "arm": "right"
+  },
+  "bowling_text": "Right-arm medium",
+  "title": "Odisha cricket team",
+  "source": "wikipedia squad table",
+  "cricinfo_id": "1512639"
  },
  "51e68a46": {
   "dob": "1991-11-14",
@@ -3229,6 +4195,20 @@
   "source": "wikipedia",
   "cricinfo_id": "1081443"
  },
+ "53a48bc0": {
+  "name": "Pradyun Saikia",
+  "dob": "2003-01-17",
+  "bat_hand": "left",
+  "bowl": {
+   "type": "spin",
+   "kind": "off_spin",
+   "arm": "right"
+  },
+  "bowling_text": "Right-arm off break",
+  "title": "Assam cricket team",
+  "source": "wikipedia squad table",
+  "cricinfo_id": "1403188"
+ },
  "53c5c146": {
   "title": "Abhishek Goswami",
   "name": "Abhishek Goswami",
@@ -3285,6 +4265,20 @@
   "source": "wikipedia squad table",
   "cricinfo_id": "1461577"
  },
+ "56182069": {
+  "name": "Aditya Rout",
+  "dob": "2003-10-27",
+  "bat_hand": "right",
+  "bowl": {
+   "type": "pace",
+   "kind": "medium",
+   "arm": "right"
+  },
+  "bowling_text": "Right-arm medium",
+  "title": "Odisha cricket team",
+  "source": "wikipedia squad table",
+  "cricinfo_id": "1247318"
+ },
  "5663eaa5": {
   "title": "Nitin Sharma",
   "name": "Nitin Sharma",
@@ -3312,6 +4306,20 @@
   "bowling_text": "Right-arm medium-fast",
   "source": "wikipedia",
   "cricinfo_id": "1339100"
+ },
+ "56d262dc": {
+  "title": "Ankur Malik",
+  "name": "Ankur Malik",
+  "dob": "2003-11-05",
+  "bat_hand": "right",
+  "bowl": {
+   "type": "spin",
+   "kind": "off_spin",
+   "arm": "right"
+  },
+  "bowling_text": "Right-arm offbreak",
+  "source": "wikipedia + wikipedia squad table",
+  "cricinfo_id": "1287083"
  },
  "56d471f2": {
   "title": "Fraser Sheat",
@@ -3458,6 +4466,20 @@
   "source": "wikipedia",
   "cricinfo_id": "1159951"
  },
+ "59de09fb": {
+  "name": "Sunny Sandhu",
+  "dob": "2003-10-15",
+  "bat_hand": "right",
+  "bowl": {
+   "type": "pace",
+   "kind": "medium",
+   "arm": "right"
+  },
+  "bowling_text": "Right-arm medium",
+  "title": "Tamil Nadu cricket team",
+  "source": "wikipedia squad table",
+  "cricinfo_id": "1320766"
+ },
  "5a27f465": {
   "name": "Taylor Bettelheim",
   "dob": "2001-04-05",
@@ -3471,6 +4493,20 @@
   "title": "Central Stags",
   "source": "wikipedia squad table",
   "cricinfo_id": "1511555"
+ },
+ "5aa28e1e": {
+  "name": "Atal Bihari Rai",
+  "dob": "1999-08-05",
+  "bat_hand": "right",
+  "bowl": {
+   "type": "pace",
+   "kind": "medium",
+   "arm": "right"
+  },
+  "bowling_text": "Right-arm medium",
+  "title": "Railways cricket team",
+  "source": "wikipedia squad table",
+  "cricinfo_id": "1212758"
  },
  "5b181080": {
   "title": "Siddhesh Neral",
@@ -3487,6 +4523,34 @@
   "dob_wikidata": "1994-05-03",
   "cricinfo_id": "604560"
  },
+ "5b2a1532": {
+  "title": "Prashant Singh (cricketer)",
+  "name": "Prashant Singh",
+  "dob": "2000-09-17",
+  "bat_hand": null,
+  "bowl": {
+   "type": "pace",
+   "kind": "medium",
+   "arm": "right"
+  },
+  "bowling_text": "Right-arm medium",
+  "source": "wikipedia",
+  "cricinfo_id": "1175479"
+ },
+ "5b437ef5": {
+  "name": "Badal Rawat",
+  "dob": "2009-01-10",
+  "bat_hand": "right",
+  "bowl": {
+   "type": "spin",
+   "kind": "left_arm_orthodox",
+   "arm": "left"
+  },
+  "bowling_text": "Slow left-arm orthodox",
+  "title": "Puducherry cricket team",
+  "source": "wikipedia squad table",
+  "cricinfo_id": "1562294"
+ },
  "5b4d1d4e": {
   "dob": "1997-11-12",
   "source": "wikidata + wikipedia squad table",
@@ -3500,6 +4564,20 @@
   "bowling_text": "Right-arm medium",
   "title": "Nagaland cricket team",
   "cricinfo_id": "1201603"
+ },
+ "5b7c8d40": {
+  "title": "SDNV Prasad",
+  "name": "SDNV Prasad",
+  "dob": "2003-01-11",
+  "bat_hand": "left",
+  "bowl": {
+   "type": null,
+   "kind": null,
+   "arm": null
+  },
+  "bowling_text": null,
+  "source": "wikipedia + wikipedia squad table",
+  "cricinfo_id": "1441764"
  },
  "5b8cf03a": {
   "title": "Yashasvi Rishav",
@@ -3528,6 +4606,20 @@
   "bowling_text": "Left-arm medium-fast",
   "source": "wikipedia",
   "cricinfo_id": "1416124"
+ },
+ "5c6a08e1": {
+  "name": "Rohit Dhanda",
+  "dob": "1997-11-19",
+  "bat_hand": "right",
+  "bowl": {
+   "type": "pace",
+   "kind": "medium",
+   "arm": "right"
+  },
+  "bowling_text": "Right-arm medium",
+  "title": "Chandigarh cricket team",
+  "source": "wikipedia squad table",
+  "cricinfo_id": "1339050"
  },
  "5c86c3c2": {
   "title": "James Taylor (cricketer, born 2001)",
@@ -3599,6 +4691,34 @@
   "source": "wikipedia",
   "cricinfo_id": "946453"
  },
+ "5e2e0150": {
+  "title": "Ulenyai Khwairakpam",
+  "name": "Ulenyai Khwairakpam",
+  "dob": "2003-12-27",
+  "bat_hand": "right",
+  "bowl": {
+   "type": null,
+   "kind": null,
+   "arm": null
+  },
+  "bowling_text": null,
+  "source": "wikipedia + wikipedia squad table",
+  "cricinfo_id": "1252387"
+ },
+ "5e4e7863": {
+  "name": "Himanshu Singh",
+  "dob": "1997-09-23",
+  "bat_hand": "right",
+  "bowl": {
+   "type": "spin",
+   "kind": "leg_spin",
+   "arm": "right"
+  },
+  "bowling_text": "Right-arm legbreak",
+  "title": "Bihar cricket team",
+  "source": "wikipedia squad table",
+  "cricinfo_id": "1345711"
+ },
  "5e941faa": {
   "title": "Yash Rathod",
   "name": "Yash Rathod",
@@ -3641,6 +4761,20 @@
   "source": "wikipedia",
   "cricinfo_id": "1314791"
  },
+ "5f06c5a8": {
+  "title": "Nachiket Bhute",
+  "name": "Nachiket Bhute",
+  "dob": "1999-11-01",
+  "bat_hand": "right",
+  "bowl": {
+   "type": "pace",
+   "kind": "medium",
+   "arm": "right"
+  },
+  "bowling_text": "Right-arm medium",
+  "source": "wikipedia + wikipedia squad table",
+  "cricinfo_id": "1210279"
+ },
  "5f119c74": {
   "title": "Suraj Kashyap",
   "name": "Suraj Kashyap",
@@ -3669,6 +4803,34 @@
   "source": "wikipedia + wikipedia squad table",
   "cricinfo_id": "1130300"
  },
+ "5f9fd2d6": {
+  "name": "Ankush Singh",
+  "dob": "1998-10-12",
+  "bat_hand": "left",
+  "bowl": {
+   "type": "spin",
+   "kind": "leg_spin",
+   "arm": "right"
+  },
+  "bowling_text": "Right-arm leg break",
+  "title": "Madhya Pradesh cricket team",
+  "source": "wikipedia squad table",
+  "cricinfo_id": "1161866"
+ },
+ "5fcedc6c": {
+  "name": "Pradhyumn Parikh",
+  "dob": "2001-02-12",
+  "bat_hand": "right",
+  "bowl": {
+   "type": "spin",
+   "kind": "leg_spin",
+   "arm": "right"
+  },
+  "bowling_text": "Right-arm leg-break",
+  "title": "Railways cricket team",
+  "source": "wikipedia squad table",
+  "cricinfo_id": "1556683"
+ },
  "5fd3f9db": {
   "dob": "1995-08-03",
   "source": "wikidata",
@@ -3687,6 +4849,20 @@
   "bowling_text": "Right-arm Leg Break",
   "source": "wikipedia + wikipedia squad table",
   "cricinfo_id": "1449074"
+ },
+ "60129fad": {
+  "name": "Honey Pratap Singh",
+  "dob": "2007-08-19",
+  "bat_hand": "right",
+  "bowl": {
+   "type": "pace",
+   "kind": "medium",
+   "arm": "right"
+  },
+  "bowling_text": "Right-arm medium",
+  "title": "Rajasthan cricket team",
+  "source": "wikipedia squad table",
+  "cricinfo_id": "1555582"
  },
  "601398c4": {
   "dob": "1999-11-15",
@@ -3903,6 +5079,20 @@
   "source": "wikipedia + wikipedia squad table",
   "cricinfo_id": "735845"
  },
+ "6412d3de": {
+  "title": "Abhirath Reddy",
+  "name": "Abhirath Reddy",
+  "dob": "1996-09-20",
+  "bat_hand": "right",
+  "bowl": {
+   "type": null,
+   "kind": null,
+   "arm": null
+  },
+  "bowling_text": null,
+  "source": "wikipedia",
+  "cricinfo_id": "1246434"
+ },
  "645eaa96": {
   "title": "Wasiqur Rahman",
   "name": "Wasiqur Rahman",
@@ -3986,6 +5176,20 @@
   "bowling_text": "Right-arm medium",
   "title": "Bihar cricket team",
   "cricinfo_id": "1214404"
+ },
+ "66f64c91": {
+  "title": "Ayush Doseja",
+  "name": "Ayush Doseja",
+  "dob": "2002-08-30",
+  "bat_hand": "left",
+  "bowl": {
+   "type": "spin",
+   "kind": "off_spin",
+   "arm": "right"
+  },
+  "bowling_text": "Right-arm off break",
+  "source": "wikipedia + wikipedia squad table",
+  "cricinfo_id": "1466880"
  },
  "6755cd5c": {
   "title": "Chris Cooke",
@@ -4114,6 +5318,34 @@
   "source": "wikipedia",
   "cricinfo_id": "1135343"
  },
+ "6a0fd443": {
+  "name": "Mohammed Izhar",
+  "dob": "2004-01-01",
+  "bat_hand": "right",
+  "bowl": {
+   "type": "pace",
+   "kind": "medium",
+   "arm": "left"
+  },
+  "bowling_text": "Left-arm medium",
+  "title": "Bihar cricket team",
+  "source": "wikipedia squad table",
+  "cricinfo_id": "1512648"
+ },
+ "6a58e069": {
+  "name": "Arun Bamal",
+  "dob": "1997-06-02",
+  "bat_hand": "left",
+  "bowl": {
+   "type": "spin",
+   "kind": "left_arm_orthodox",
+   "arm": "left"
+  },
+  "bowling_text": "Slow left-arm orthodox",
+  "title": "Services cricket team",
+  "source": "wikipedia squad table",
+  "cricinfo_id": "1123075"
+ },
  "6b0db726": {
   "title": "Jewel Andrew",
   "name": "Jewel Andrew",
@@ -4127,6 +5359,20 @@
   "bowling_text": null,
   "source": "wikipedia + wikipedia squad table",
   "cricinfo_id": "1394273"
+ },
+ "6b3fb8f8": {
+  "name": "Abhilash Shetty",
+  "dob": "1998-06-06",
+  "bat_hand": "left",
+  "bowl": {
+   "type": "pace",
+   "kind": "medium",
+   "arm": "left"
+  },
+  "bowling_text": "Left-arm medium",
+  "title": "Karnataka cricket team",
+  "source": "wikipedia squad table",
+  "cricinfo_id": "1155401"
  },
  "6b4ce914": {
   "dob": "1986-08-25",
@@ -4226,6 +5472,20 @@
   "source": "wikipedia",
   "cricinfo_id": "1246529"
  },
+ "6e8bd270": {
+  "name": "Sahil Sharma",
+  "dob": "2002-12-17",
+  "bat_hand": "left",
+  "bowl": {
+   "type": "spin",
+   "kind": "off_spin",
+   "arm": "right"
+  },
+  "bowling_text": "Right-arm off break",
+  "title": "Mizoram cricket team",
+  "source": "wikipedia squad table",
+  "cricinfo_id": "1510052"
+ },
  "6e8d1234": {
   "title": "Vijay Sharma (cricketer)",
   "name": "Vijay Sharma",
@@ -4310,6 +5570,20 @@
   "source": "wikipedia + wikipedia squad table",
   "cricinfo_id": "1212693"
  },
+ "70eb694b": {
+  "title": "V. Athisayaraj Davidson",
+  "name": "V. Athisayaraj Davidson",
+  "dob": "1992-06-06",
+  "bat_hand": null,
+  "bowl": {
+   "type": null,
+   "kind": null,
+   "arm": null
+  },
+  "bowling_text": null,
+  "source": "wikipedia",
+  "cricinfo_id": "1048737"
+ },
  "713835b9": {
   "name": "Praveen Maneesha",
   "dob": "2005-11-12",
@@ -4366,6 +5640,20 @@
   "bowling_text": "Right-arm off break",
   "source": "wikipedia",
   "cricinfo_id": "1175495"
+ },
+ "721906a8": {
+  "name": "Mangesh Yadav",
+  "dob": "2002-10-10",
+  "bat_hand": "left",
+  "bowl": {
+   "type": "pace",
+   "kind": "medium",
+   "arm": "left"
+  },
+  "bowling_text": "Left-arm medium",
+  "title": "Madhya Pradesh cricket team",
+  "source": "wikipedia squad table",
+  "cricinfo_id": "1515303"
  },
  "72bce4c1": {
   "name": "Nikhil Gorantla",
@@ -4450,6 +5738,34 @@
   "bowling_text": "{{n/a}}",
   "source": "wikipedia + wikipedia squad table",
   "cricinfo_id": "1325632"
+ },
+ "755f8595": {
+  "name": "Kiran Laishram",
+  "dob": "2001-11-08",
+  "bat_hand": "left",
+  "bowl": {
+   "type": "spin",
+   "kind": "left_arm_orthodox",
+   "arm": "left"
+  },
+  "bowling_text": "Slow left-arm orthodox",
+  "title": "Manipur cricket team",
+  "source": "wikipedia squad table",
+  "cricinfo_id": "1512422"
+ },
+ "75a16532": {
+  "name": "Harvansh Pangalia",
+  "dob": "2006-11-03",
+  "bat_hand": "left",
+  "bowl": {
+   "type": null,
+   "kind": null,
+   "arm": null
+  },
+  "bowling_text": null,
+  "title": "Saurashtra cricket team",
+  "source": "wikipedia squad table",
+  "cricinfo_id": "1450636"
  },
  "75cbed9b": {
   "title": "Stephen Eskinazi",
@@ -4764,6 +6080,20 @@
   "source": "wikipedia + wikipedia squad table",
   "cricinfo_id": "457280"
  },
+ "7bdcc4d2": {
+  "title": "Kodimela Himateja",
+  "name": "Kodimela Himateja",
+  "dob": "2001-09-06",
+  "bat_hand": "left",
+  "bowl": {
+   "type": "spin",
+   "kind": "off_spin",
+   "arm": "right"
+  },
+  "bowling_text": "Right arm Offbreak",
+  "source": "wikipedia + wikipedia squad table",
+  "cricinfo_id": "1454578"
+ },
  "7c8ce592": {
   "title": "Bishal Ghosh",
   "name": "Bishal Ghosh",
@@ -4890,6 +6220,20 @@
   "source": "wikipedia",
   "cricinfo_id": "1159949"
  },
+ "7f1bedd3": {
+  "name": "Bhargab Lahkar",
+  "dob": "2003-02-25",
+  "bat_hand": "right",
+  "bowl": {
+   "type": "spin",
+   "kind": "off_spin",
+   "arm": "right"
+  },
+  "bowling_text": "Right-arm off break",
+  "title": "Assam cricket team",
+  "source": "wikipedia squad table",
+  "cricinfo_id": "1505957"
+ },
  "7f2163a0": {
   "title": "Lachlan Hearne",
   "name": "Lachlan Hearne",
@@ -4903,6 +6247,34 @@
   "bowling_text": "Right-arm off break",
   "source": "wikipedia + wikipedia squad table",
   "cricinfo_id": "1170468"
+ },
+ "7f42d2d4": {
+  "name": "Tanay Sanghvi",
+  "dob": "2000-09-13",
+  "bat_hand": "left",
+  "bowl": {
+   "type": "pace",
+   "kind": "medium",
+   "arm": "right"
+  },
+  "bowling_text": "Right-arm medium",
+  "title": "Maharashtra cricket team",
+  "source": "wikipedia squad table",
+  "cricinfo_id": "1512248"
+ },
+ "7f61c403": {
+  "name": "Suraj Vashisht",
+  "dob": "2001-07-27",
+  "bat_hand": "right",
+  "bowl": {
+   "type": "spin",
+   "kind": "off_spin",
+   "arm": "right"
+  },
+  "bowling_text": "Right-arm off break",
+  "title": "Services cricket team",
+  "source": "wikipedia squad table",
+  "cricinfo_id": "380105"
  },
  "8053c798": {
   "name": "Aarya Desai",
@@ -4918,6 +6290,20 @@
   "source": "wikipedia squad table",
   "cricinfo_id": "1353014"
  },
+ "8172bf2c": {
+  "name": "Himanshu Kumar",
+  "dob": "2006-03-21",
+  "bat_hand": "right",
+  "bowl": {
+   "type": "pace",
+   "kind": "medium",
+   "arm": "right"
+  },
+  "bowling_text": "Right-arm medium",
+  "title": "Haryana cricket team",
+  "source": "wikipedia squad table",
+  "cricinfo_id": "1562305"
+ },
  "819ae1ad": {
   "title": "Felix Organ",
   "name": "Felix Organ",
@@ -4931,6 +6317,48 @@
   "bowling_text": "Right-arm off break",
   "source": "wikipedia + wikipedia squad table",
   "cricinfo_id": "862065"
+ },
+ "81ad0846": {
+  "title": "Abdullah Tarakhail",
+  "name": "Abdullah Tarakhail",
+  "dob": "2000-12-05",
+  "bat_hand": null,
+  "bowl": {
+   "type": null,
+   "kind": null,
+   "arm": null
+  },
+  "bowling_text": null,
+  "source": "wikipedia",
+  "cricinfo_id": "1176739"
+ },
+ "81dd1b12": {
+  "name": "R Ragavan",
+  "dob": "2006-01-21",
+  "bat_hand": "left",
+  "bowl": {
+   "type": "spin",
+   "kind": "off_spin",
+   "arm": "right"
+  },
+  "bowling_text": "Right-arm off break",
+  "title": "Puducherry cricket team",
+  "source": "wikipedia squad table",
+  "cricinfo_id": "1324952"
+ },
+ "81f99e97": {
+  "name": "Nejal Pajni",
+  "dob": "2000-11-26",
+  "bat_hand": "left",
+  "bowl": {
+   "type": "spin",
+   "kind": "off_spin",
+   "arm": "right"
+  },
+  "bowling_text": "Right-arm off break",
+  "title": "Chandigarh cricket team",
+  "source": "wikipedia squad table",
+  "cricinfo_id": "1210274"
  },
  "82585454": {
   "title": "Ekansh Singh",
@@ -5002,6 +6430,34 @@
   "source": "wikipedia + wikipedia squad table",
   "cricinfo_id": "777743"
  },
+ "837ce9c6": {
+  "name": "Parth Vats",
+  "dob": "2004-01-22",
+  "bat_hand": "left",
+  "bowl": {
+   "type": "spin",
+   "kind": "left_arm_orthodox",
+   "arm": "left"
+  },
+  "bowling_text": "Slow left-arm orthodox",
+  "title": "Haryana cricket team",
+  "source": "wikipedia squad table",
+  "cricinfo_id": "1459395"
+ },
+ "83fe4923": {
+  "name": "Likha Sonia",
+  "dob": "1998-05-30",
+  "bat_hand": "right",
+  "bowl": {
+   "type": "spin",
+   "kind": "off_spin",
+   "arm": "right"
+  },
+  "bowling_text": "Right-arm off break",
+  "title": "Arunachal Pradesh cricket team",
+  "source": "wikipedia squad table",
+  "cricinfo_id": "1409959"
+ },
  "848487cf": {
   "title": "Bharat Popli",
   "name": "Bharat Popli",
@@ -5072,6 +6528,20 @@
   "source": "wikipedia + wikipedia squad table",
   "cricinfo_id": "1336614"
  },
+ "867afb25": {
+  "name": "Yugvinder Saroha",
+  "dob": "2000-05-20",
+  "bat_hand": "right",
+  "bowl": {
+   "type": "spin",
+   "kind": "off_spin",
+   "arm": "right"
+  },
+  "bowling_text": "Right-arm off break",
+  "title": "Arunachal Pradesh cricket team",
+  "source": "wikipedia squad table",
+  "cricinfo_id": "1517052"
+ },
  "869b2e17": {
   "name": "Kamran Dhariwal",
   "dob": "2005-03-08",
@@ -5109,6 +6579,20 @@
   "dob": "1995-12-16",
   "source": "wikidata",
   "cricinfo_id": "956311"
+ },
+ "87657dc6": {
+  "title": "Pratyush Kumar (cricketer, born 2007)",
+  "name": "Pratyush Kumar",
+  "dob": "2007-09-10",
+  "bat_hand": "right",
+  "bowl": {
+   "type": "pace",
+   "kind": "medium",
+   "arm": "right"
+  },
+  "bowling_text": "Right-arm medium",
+  "source": "wikipedia + wikipedia squad table",
+  "cricinfo_id": "1540626"
  },
  "88211932": {
   "title": "Alfie Ogborne",
@@ -5151,6 +6635,20 @@
   "bowling_text": "Right-arm off break",
   "source": "wikipedia + wikipedia squad table",
   "cricinfo_id": "1062347"
+ },
+ "88a4a356": {
+  "title": "Nazim Siddiqui",
+  "name": "Nazim Siddiqui",
+  "dob": "1994-10-17",
+  "bat_hand": null,
+  "bowl": {
+   "type": null,
+   "kind": null,
+   "arm": null
+  },
+  "bowling_text": null,
+  "source": "wikipedia",
+  "cricinfo_id": "1122392"
  },
  "88fece92": {
   "title": "Abdullah Fazal",
@@ -5222,6 +6720,20 @@
   "source": "wikipedia",
   "cricinfo_id": "1441684"
  },
+ "8a891ca9": {
+  "name": "Vijai Raja",
+  "dob": "1999-01-11",
+  "bat_hand": "left",
+  "bowl": {
+   "type": "pace",
+   "kind": "medium",
+   "arm": "left"
+  },
+  "bowling_text": "Left-arm medium",
+  "title": "Puducherry cricket team",
+  "source": "wikipedia squad table",
+  "cricinfo_id": "1273932"
+ },
  "8b018008": {
   "title": "Vikash Singh",
   "name": "Vikash Singh",
@@ -5235,6 +6747,34 @@
   "bowling_text": "Left-arm medium",
   "source": "wikipedia + wikipedia squad table",
   "cricinfo_id": "720469"
+ },
+ "8b1dd4e6": {
+  "name": "Aneeshwar Gautam",
+  "dob": "2003-01-16",
+  "bat_hand": "left",
+  "bowl": {
+   "type": "spin",
+   "kind": "left_arm_orthodox",
+   "arm": "left"
+  },
+  "bowling_text": "Slow left-arm orthodox",
+  "title": "Karnataka cricket team",
+  "source": "wikipedia squad table",
+  "cricinfo_id": "1292513"
+ },
+ "8b8eefb4": {
+  "name": "Arun Kumar",
+  "dob": "2002-12-06",
+  "bat_hand": "right",
+  "bowl": {
+   "type": null,
+   "kind": null,
+   "arm": null
+  },
+  "bowling_text": null,
+  "title": "Services cricket team",
+  "source": "wikipedia squad table",
+  "cricinfo_id": "1454598"
  },
  "8be38ec4": {
   "title": "Digvijay Rangi",
@@ -5279,6 +6819,20 @@
   "dob_wikidata": "1995-04-10",
   "cricinfo_id": "629064"
  },
+ "8d280b24": {
+  "name": "Prithvi Raj",
+  "dob": "2009-03-24",
+  "bat_hand": "right",
+  "bowl": {
+   "type": "spin",
+   "kind": "leg_spin",
+   "arm": "right"
+  },
+  "bowling_text": "Right-arm legbreak",
+  "title": "Bihar cricket team",
+  "source": "wikipedia squad table",
+  "cricinfo_id": "1517861"
+ },
  "8d964ae6": {
   "title": "Shahid Aziz (cricketer)",
   "name": "Shahid Aziz",
@@ -5320,6 +6874,20 @@
   "bowling_text": "Slow left-arm orthodox",
   "source": "wikipedia + wikipedia squad table",
   "cricinfo_id": "1168743"
+ },
+ "8e3c0673": {
+  "name": "Nikhil Muraleedharan",
+  "dob": "2002-02-21",
+  "bat_hand": "left",
+  "bowl": {
+   "type": "pace",
+   "kind": "medium",
+   "arm": "right"
+  },
+  "bowling_text": "Right-arm medium",
+  "title": "Kerala cricket team",
+  "source": "wikipedia squad table",
+  "cricinfo_id": "1562273"
  },
  "8e5a4e1d": {
   "title": "Parth Kohli",
@@ -5419,6 +6987,20 @@
   "source": "wikipedia",
   "cricinfo_id": "1412740"
  },
+ "8f2c445f": {
+  "name": "Vipin Sharma",
+  "dob": "1998-05-27",
+  "bat_hand": "right",
+  "bowl": {
+   "type": "pace",
+   "kind": "medium",
+   "arm": "right"
+  },
+  "bowling_text": "Right-arm medium",
+  "title": "Himachal Pradesh cricket team",
+  "source": "wikipedia squad table",
+  "cricinfo_id": "1562276"
+ },
  "8f3f2d61": {
   "title": "Ryan Harrison (cricketer)",
   "name": "Ryan Harrison",
@@ -5465,6 +7047,20 @@
   "dob": "1991-12-03",
   "source": "wikidata",
   "cricinfo_id": "432344"
+ },
+ "90da29ea": {
+  "title": "Irfan Khan (Indian cricketer)",
+  "name": "Irfan Khan",
+  "dob": "1988-07-02",
+  "bat_hand": "right",
+  "bowl": {
+   "type": "pace",
+   "kind": "medium",
+   "arm": "right"
+  },
+  "bowling_text": "Right-arm medium",
+  "source": "wikipedia + wikipedia squad table",
+  "cricinfo_id": "430747"
  },
  "90dd5193": {
   "name": "Bidash Chingakham",
@@ -5550,6 +7146,20 @@
   "source": "wikipedia squad table",
   "cricinfo_id": "1451028"
  },
+ "929cc56c": {
+  "name": "Rahul Pradhan",
+  "dob": "2003-09-12",
+  "bat_hand": "left",
+  "bowl": {
+   "type": null,
+   "kind": null,
+   "arm": null
+  },
+  "bowling_text": null,
+  "title": "Chhattisgarh cricket team",
+  "source": "wikipedia squad table",
+  "cricinfo_id": "1556855"
+ },
  "92cadfe2": {
   "title": "Abhijit Sarkar (cricketer)",
   "name": "Abhijit Sarkar",
@@ -5620,6 +7230,34 @@
   "bowling_text": "Right-arm leg-break",
   "source": "wikipedia",
   "cricinfo_id": "1364325"
+ },
+ "954201f2": {
+  "name": "Raj Choudhary",
+  "dob": "1996-05-18",
+  "bat_hand": "left",
+  "bowl": {
+   "type": "spin",
+   "kind": "left_arm_orthodox",
+   "arm": "left"
+  },
+  "bowling_text": "Slow left-arm orthodox",
+  "title": "Railways cricket team",
+  "source": "wikipedia squad table",
+  "cricinfo_id": "1246456"
+ },
+ "95b9b36c": {
+  "name": "Biki Kumar",
+  "dob": "2001-06-10",
+  "bat_hand": "right",
+  "bowl": {
+   "type": null,
+   "kind": null,
+   "arm": null
+  },
+  "bowling_text": null,
+  "title": "Arunachal Pradesh cricket team",
+  "source": "wikipedia squad table",
+  "cricinfo_id": "1453945"
  },
  "9656afbf": {
   "title": "Ahmed Daniyal",
@@ -5720,6 +7358,20 @@
   "source": "wikipedia",
   "cricinfo_id": "1287056"
  },
+ "9813ef6c": {
+  "name": "Rajandeep Singh",
+  "dob": "2002-09-05",
+  "bat_hand": "right",
+  "bowl": {
+   "type": "spin",
+   "kind": "off_spin",
+   "arm": "right"
+  },
+  "bowling_text": "Right-arm off break",
+  "title": "Jharkhand cricket team",
+  "source": "wikipedia squad table",
+  "cricinfo_id": "1216140"
+ },
  "982dc390": {
   "title": "Shivam Sharma (cricketer, born 1995)",
   "name": "Shivam Sharma",
@@ -5762,6 +7414,20 @@
   "source": "wikipedia",
   "cricinfo_id": "1176738"
  },
+ "99300c53": {
+  "name": "Ayush Loharuka",
+  "dob": "2003-06-26",
+  "bat_hand": "right",
+  "bowl": {
+   "type": null,
+   "kind": null,
+   "arm": null
+  },
+  "bowling_text": null,
+  "title": "Bihar cricket team",
+  "source": "wikipedia squad table",
+  "cricinfo_id": "1454589"
+ },
  "99528b4b": {
   "title": "Henry Cooper (Northern Districts cricketer)",
   "name": "Henry Cooper",
@@ -5776,10 +7442,38 @@
   "source": "wikipedia",
   "cricinfo_id": "707111"
  },
+ "996e8568": {
+  "name": "Vicky Ostwal",
+  "dob": "2002-09-01",
+  "bat_hand": "right",
+  "bowl": {
+   "type": "spin",
+   "kind": "left_arm_orthodox",
+   "arm": "left"
+  },
+  "bowling_text": "Slow left arm orthodox",
+  "title": "Maharashtra cricket team",
+  "source": "wikipedia squad table",
+  "cricinfo_id": "1292520"
+ },
  "9983bb4e": {
   "dob": "2000-12-17",
   "source": "wikidata",
   "cricinfo_id": "1216039"
+ },
+ "999a84f9": {
+  "name": "Rohit Kumar",
+  "dob": "1999-06-11",
+  "bat_hand": "right",
+  "bowl": {
+   "type": "pace",
+   "kind": "medium",
+   "arm": "right"
+  },
+  "bowling_text": "Right-arm medium",
+  "title": "Himachal Pradesh cricket team",
+  "source": "wikipedia squad table",
+  "cricinfo_id": "1516753"
  },
  "99fdf8c9": {
   "title": "Rajesh Bishnoi (cricketer, born 1990)",
@@ -5809,10 +7503,38 @@
   "source": "wikipedia",
   "cricinfo_id": "1012835"
  },
+ "9a26999c": {
+  "title": "Shivam Tiwari",
+  "name": "Shivam Tiwari",
+  "dob": "1996-02-27",
+  "bat_hand": null,
+  "bowl": {
+   "type": null,
+   "kind": null,
+   "arm": null
+  },
+  "bowling_text": null,
+  "source": "wikipedia",
+  "cricinfo_id": "1162823"
+ },
  "9a2d95ac": {
   "dob": "1991-09-10",
   "source": "wikidata",
   "cricinfo_id": "735835"
+ },
+ "9a75ac07": {
+  "name": "Kawalpreet Singh",
+  "dob": "2002-05-06",
+  "bat_hand": "right",
+  "bowl": {
+   "type": "spin",
+   "kind": "off_spin",
+   "arm": "right"
+  },
+  "bowling_text": "Right-arm off break",
+  "title": "Jammu and Kashmir cricket team",
+  "source": "wikipedia squad table",
+  "cricinfo_id": "1210709"
  },
  "9ad3a550": {
   "title": "Sumit Singh (cricketer)",
@@ -5897,6 +7619,20 @@
   "bowling_text": "Right arm off spin",
   "source": "wikipedia + wikipedia squad table",
   "cricinfo_id": "1418371"
+ },
+ "9caa1cad": {
+  "name": "Yash Kadam",
+  "dob": "1999-12-29",
+  "bat_hand": "left",
+  "bowl": {
+   "type": "spin",
+   "kind": "off_spin",
+   "arm": "right"
+  },
+  "bowling_text": "Right-arm offbreak",
+  "title": "Vidarbha cricket team",
+  "source": "wikipedia squad table",
+  "cricinfo_id": "1409965"
  },
  "9cab5daf": {
   "title": "Nyeem Young",
@@ -6085,6 +7821,34 @@
   "source": "wikipedia",
   "cricinfo_id": "627632"
  },
+ "a0a32602": {
+  "title": "Hitesh Walunj",
+  "name": "Hitesh Walunj",
+  "dob": "1993-04-03",
+  "bat_hand": "right",
+  "bowl": {
+   "type": "spin",
+   "kind": "left_arm_orthodox",
+   "arm": "left"
+  },
+  "bowling_text": "Slow left arm orthodox",
+  "source": "wikipedia + wikipedia squad table",
+  "cricinfo_id": "714513"
+ },
+ "a0b59259": {
+  "title": "Kartik Chadha",
+  "name": "Kartik Chadha",
+  "dob": "2004-01-08",
+  "bat_hand": "left",
+  "bowl": {
+   "type": "spin",
+   "kind": "leg_spin",
+   "arm": "right"
+  },
+  "bowling_text": "Leg-break Googly",
+  "source": "wikipedia",
+  "cricinfo_id": "1460378"
+ },
  "a0b76243": {
   "dob": "2005-06-26",
   "source": "wikidata",
@@ -6235,6 +7999,20 @@
   "source": "wikipedia",
   "cricinfo_id": "594329"
  },
+ "a3cf4642": {
+  "name": "Krishna Devan",
+  "dob": "1999-04-08",
+  "bat_hand": "right",
+  "bowl": {
+   "type": null,
+   "kind": null,
+   "arm": null
+  },
+  "bowling_text": null,
+  "title": "Kerala cricket team",
+  "source": "wikipedia squad table",
+  "cricinfo_id": "1512368"
+ },
  "a4349861": {
   "title": "Joel Curtis",
   "name": "Joel Curtis",
@@ -6344,6 +8122,20 @@
   "source": "wikidata",
   "cricinfo_id": "1244750"
  },
+ "a6f6cdbc": {
+  "name": "Vedant Jajoo",
+  "dob": "2002-05-19",
+  "bat_hand": "right",
+  "bowl": {
+   "type": null,
+   "kind": null,
+   "arm": null
+  },
+  "bowling_text": null,
+  "title": "Vidarbha cricket team",
+  "source": "wikipedia squad table",
+  "cricinfo_id": "1562278"
+ },
  "a717c88e": {
   "title": "Sanjay Raghunath",
   "name": "Sanjay Raghunath",
@@ -6385,6 +8177,48 @@
   "title": "Nottinghamshire County Cricket Club",
   "source": "wikipedia squad table",
   "cricinfo_id": "1264861"
+ },
+ "a8307bfc": {
+  "name": "Prateek Yadav",
+  "dob": "1999-02-16",
+  "bat_hand": "left",
+  "bowl": {
+   "type": null,
+   "kind": null,
+   "arm": null
+  },
+  "bowling_text": null,
+  "title": "Chhattisgarh cricket team",
+  "source": "wikipedia squad table",
+  "cricinfo_id": "1246995"
+ },
+ "a878a0d8": {
+  "name": "Salil Malhotra",
+  "dob": "1997-06-02",
+  "bat_hand": "right",
+  "bowl": {
+   "type": "spin",
+   "kind": "off_spin",
+   "arm": "right"
+  },
+  "bowling_text": "Right-arm off break",
+  "title": "Arunachal Pradesh cricket team",
+  "source": "wikipedia squad table",
+  "cricinfo_id": "1415163"
+ },
+ "a8b0d073": {
+  "name": "Sunil Kumar",
+  "dob": "1997-03-11",
+  "bat_hand": "right",
+  "bowl": {
+   "type": "pace",
+   "kind": "medium",
+   "arm": "left"
+  },
+  "bowling_text": "Left-arm medium",
+  "title": "Jammu and Kashmir cricket team",
+  "source": "wikipedia squad table",
+  "cricinfo_id": "1339048"
  },
  "a90fd86c": {
   "name": "Shehzad Gul",
@@ -6456,6 +8290,20 @@
   "source": "wikipedia + wikipedia squad table",
   "cricinfo_id": "1205981"
  },
+ "aa5d8c9e": {
+  "title": "Abhijeet Tomar",
+  "name": "Abhijeet Tomar",
+  "dob": "1995-03-14",
+  "bat_hand": "right",
+  "bowl": {
+   "type": "spin",
+   "kind": "off_spin",
+   "arm": "right"
+  },
+  "bowling_text": "Right-arm off break",
+  "source": "wikipedia + wikipedia squad table",
+  "cricinfo_id": "1081183"
+ },
  "aa7176ba": {
   "title": "Aditya Thakare",
   "name": "Aditya Thakare",
@@ -6484,6 +8332,20 @@
   "source": "wikipedia + wikipedia squad table",
   "cricinfo_id": "985497"
  },
+ "aab48321": {
+  "name": "Siddhesh Veer",
+  "dob": "2001-02-21",
+  "bat_hand": "left",
+  "bowl": {
+   "type": "spin",
+   "kind": "off_spin",
+   "arm": "right"
+  },
+  "bowling_text": "Right-arm off break",
+  "title": "Maharashtra cricket team",
+  "source": "wikipedia squad table",
+  "cricinfo_id": "1175493"
+ },
  "aae2eb6c": {
   "title": "Harry Darley",
   "name": "Harry Darley",
@@ -6498,6 +8360,20 @@
   "source": "wikipedia",
   "cricinfo_id": "1325567"
  },
+ "ab302ce2": {
+  "title": "Vihaan Malhotra",
+  "name": "Vihaan Malhotra",
+  "dob": "2007-01-01",
+  "bat_hand": "left",
+  "bowl": {
+   "type": "spin",
+   "kind": "off_spin",
+   "arm": "right"
+  },
+  "bowling_text": "Right-arm Offbreak",
+  "source": "wikipedia",
+  "cricinfo_id": "1354132"
+ },
  "ab636882": {
   "title": "Mitesh Patel (cricketer)",
   "name": "Mitesh Patel",
@@ -6511,6 +8387,34 @@
   "bowling_text": null,
   "source": "wikipedia + wikipedia squad table",
   "cricinfo_id": "1122501"
+ },
+ "ac23a41b": {
+  "name": "Kunal Yadav",
+  "dob": "1999-12-23",
+  "bat_hand": "right",
+  "bowl": {
+   "type": "pace",
+   "kind": "medium",
+   "arm": "right"
+  },
+  "bowling_text": "Right-arm medium",
+  "title": "Railways cricket team",
+  "source": "wikipedia squad table",
+  "cricinfo_id": "1300838"
+ },
+ "ac46cd16": {
+  "name": "Vaibhav Kalta",
+  "dob": "2002-11-02",
+  "bat_hand": "right",
+  "bowl": {
+   "type": null,
+   "kind": null,
+   "arm": null
+  },
+  "bowling_text": null,
+  "title": "Himachal Pradesh cricket team",
+  "source": "wikipedia squad table",
+  "cricinfo_id": "1557485"
  },
  "ac64c2ef": {
   "dob": "1987-01-08",
@@ -6591,6 +8495,20 @@
   "bowling_text": null,
   "source": "wikipedia",
   "cricinfo_id": "1246438"
+ },
+ "ae064749": {
+  "name": "Kritagya Singh",
+  "dob": "2000-09-25",
+  "bat_hand": "left",
+  "bowl": {
+   "type": "spin",
+   "kind": "left_arm_orthodox",
+   "arm": "left"
+  },
+  "bowling_text": "Slow left-arm orthodox",
+  "title": "Railways cricket team",
+  "source": "wikipedia squad table",
+  "cricinfo_id": "1300837"
  },
  "ae5d2027": {
   "title": "Ashley Chandrasinghe",
@@ -6737,6 +8655,34 @@
   "source": "wikipedia",
   "cricinfo_id": "926651"
  },
+ "b17bd27b": {
+  "name": "Adil Ayub Tunda",
+  "dob": "2002-07-10",
+  "bat_hand": "right",
+  "bowl": {
+   "type": "pace",
+   "kind": "medium",
+   "arm": "right"
+  },
+  "bowling_text": "Right-arm medium",
+  "title": "Puducherry cricket team",
+  "source": "wikipedia squad table",
+  "cricinfo_id": "1446471"
+ },
+ "b26f46c8": {
+  "name": "Sanyam Saini",
+  "dob": "1999-07-02",
+  "bat_hand": "left",
+  "bowl": {
+   "type": "spin",
+   "kind": "off_spin",
+   "arm": "right"
+  },
+  "bowling_text": "Right-arm off break",
+  "title": "Chandigarh cricket team",
+  "source": "wikipedia squad table",
+  "cricinfo_id": "1514572"
+ },
  "b28f1115": {
   "title": "Merenka Jamir",
   "name": "Merenka Jamir",
@@ -6778,6 +8724,20 @@
   "bowling_text": "Slow left-arm orthodox",
   "source": "wikipedia + wikipedia squad table",
   "cricinfo_id": "1339014"
+ },
+ "b2f8de7f": {
+  "title": "Nedumankuzhy Basil",
+  "name": "Nedumankuzhy Basil",
+  "dob": "1996-10-20",
+  "bat_hand": "right",
+  "bowl": {
+   "type": "pace",
+   "kind": "fast_medium",
+   "arm": "right"
+  },
+  "bowling_text": "Right-arm fast-medium",
+  "source": "wikipedia + wikipedia squad table",
+  "cricinfo_id": "1214015"
  },
  "b3267eaa": {
   "title": "Cameron McClure",
@@ -6891,6 +8851,20 @@
   "source": "wikipedia",
   "cricinfo_id": "1175456"
  },
+ "b58ed666": {
+  "name": "Dikshant Kundal",
+  "dob": "2002-04-21",
+  "bat_hand": "right",
+  "bowl": {
+   "type": null,
+   "kind": null,
+   "arm": null
+  },
+  "bowling_text": null,
+  "title": "Jammu and Kashmir cricket team",
+  "source": "wikipedia squad table",
+  "cricinfo_id": "1518209"
+ },
  "b6d95d47": {
   "title": "Manvan Patel",
   "name": "Manvan Patel",
@@ -6904,6 +8878,20 @@
   "bowling_text": null,
   "source": "wikipedia",
   "cricinfo_id": "1246483"
+ },
+ "b6f4a655": {
+  "name": "Kunwar Pathak",
+  "dob": "1998-11-23",
+  "bat_hand": "left",
+  "bowl": {
+   "type": "spin",
+   "kind": "off_spin",
+   "arm": "right"
+  },
+  "bowling_text": "Right-arm off break",
+  "title": "Services cricket team",
+  "source": "wikipedia squad table",
+  "cricinfo_id": "1460519"
  },
  "b7096165": {
   "title": "Sebastian Morgan",
@@ -6931,7 +8919,7 @@
   },
   "bowling_text": null,
   "source": "wikipedia",
-  "cricinfo_id": "1328733"
+  "cricinfo_id": "1201552"
  },
  "b7b09ba5": {
   "title": "Shadrack Descarte",
@@ -7073,6 +9061,20 @@
   "bowling_text": null,
   "source": "wikipedia",
   "cricinfo_id": "1282470"
+ },
+ "bacbb5f8": {
+  "name": "Himanshu Rana",
+  "dob": "2002-11-11",
+  "bat_hand": "right",
+  "bowl": {
+   "type": "pace",
+   "kind": "medium",
+   "arm": "right"
+  },
+  "bowling_text": "Right-arm medium",
+  "title": "Rajasthan cricket team",
+  "source": "wikipedia squad table",
+  "cricinfo_id": "648717"
  },
  "bb3ccb17": {
   "title": "Akash Sengupta",
@@ -7282,6 +9284,20 @@
   "source": "wikipedia",
   "cricinfo_id": "1278003"
  },
+ "bf6d24ef": {
+  "name": "Rithesh Bhatkal",
+  "dob": "1993-05-16",
+  "bat_hand": "right",
+  "bowl": {
+   "type": "spin",
+   "kind": "off_spin",
+   "arm": "right"
+  },
+  "bowling_text": "Right-arm off break",
+  "title": "Karnataka cricket team",
+  "source": "wikipedia squad table",
+  "cricinfo_id": "777541"
+ },
  "bf88c51e": {
   "title": "Thomas O'Connor (cricketer)",
   "name": "Thomas O'Connor",
@@ -7295,6 +9311,34 @@
   "bowling_text": "Left-arm medium",
   "source": "wikipedia",
   "cricinfo_id": "1476858"
+ },
+ "bf944ed9": {
+  "name": "R Rajkumar",
+  "dob": "1993-09-21",
+  "bat_hand": "right",
+  "bowl": {
+   "type": "pace",
+   "kind": "medium",
+   "arm": "right"
+  },
+  "bowling_text": "Right-arm medium",
+  "title": "Tamil Nadu cricket team",
+  "source": "wikipedia squad table",
+  "cricinfo_id": "1048869"
+ },
+ "c0f2a876": {
+  "name": "Nihar Deka",
+  "dob": "2001-11-15",
+  "bat_hand": "right",
+  "bowl": {
+   "type": "spin",
+   "kind": "off_spin",
+   "arm": "right"
+  },
+  "bowling_text": "Right-arm off break",
+  "title": "Assam cricket team",
+  "source": "wikipedia squad table",
+  "cricinfo_id": "1287021"
  },
  "c133943b": {
   "dob": "1991-03-05",
@@ -7428,6 +9472,20 @@
   "source": "wikipedia + wikipedia squad table",
   "cricinfo_id": "1151300"
  },
+ "c25a0380": {
+  "name": "Saurabh Shekhar",
+  "dob": "1999-12-10",
+  "bat_hand": "right",
+  "bowl": {
+   "type": "pace",
+   "kind": "medium",
+   "arm": "right"
+  },
+  "bowling_text": "Right-arm medium",
+  "title": "Jharkhand cricket team",
+  "source": "wikipedia squad table",
+  "cricinfo_id": "1420387"
+ },
  "c2aaa4be": {
   "title": "Yash Kothari",
   "name": "Yash Kothari",
@@ -7442,6 +9500,20 @@
   "source": "wikipedia",
   "cricinfo_id": "1081525"
  },
+ "c2df3333": {
+  "name": "Sourav Gouda",
+  "dob": "1998-09-21",
+  "bat_hand": "right",
+  "bowl": {
+   "type": null,
+   "kind": null,
+   "arm": null
+  },
+  "bowling_text": null,
+  "title": "Odisha cricket team",
+  "source": "wikipedia squad table",
+  "cricinfo_id": "1509557"
+ },
  "c47a8b5c": {
   "name": "Ben Walkden",
   "dob": "2002-09-19",
@@ -7455,6 +9527,20 @@
   "title": "Lancashire County Cricket Club",
   "source": "wikipedia squad table",
   "cricinfo_id": "1261837"
+ },
+ "c489ef5c": {
+  "name": "Varun Bisht",
+  "dob": "2004-05-01",
+  "bat_hand": "right",
+  "bowl": {
+   "type": "spin",
+   "kind": "off_spin",
+   "arm": "right"
+  },
+  "bowling_text": "Right-arm offbreak",
+  "title": "Vidarbha cricket team",
+  "source": "wikipedia squad table",
+  "cricinfo_id": "1512354"
  },
  "c5215e7c": {
   "name": "Vaisakh Chandran",
@@ -7606,6 +9692,20 @@
   "source": "wikipedia",
   "cricinfo_id": "1206033"
  },
+ "c7cd4aaf": {
+  "name": "Jayant Lakhan",
+  "dob": "2001-10-02",
+  "bat_hand": "right",
+  "bowl": {
+   "type": "spin",
+   "kind": "off_spin",
+   "arm": "right"
+  },
+  "bowling_text": "Right-arm off-break",
+  "title": "Railways cricket team",
+  "source": "wikipedia squad table",
+  "cricinfo_id": "1562303"
+ },
  "c86b2f09": {
   "title": "Vineet Panwar",
   "name": "Vineet Panwar",
@@ -7648,6 +9748,20 @@
   "source": "wikipedia",
   "cricinfo_id": "1410575"
  },
+ "c963cbef": {
+  "title": "Arafat Khan",
+  "name": "Arafat Khan",
+  "dob": "1996-12-27",
+  "bat_hand": "right",
+  "bowl": {
+   "type": "pace",
+   "kind": "medium",
+   "arm": "right"
+  },
+  "bowling_text": "Right-arm medium",
+  "source": "wikipedia",
+  "cricinfo_id": "1081132"
+ },
  "c9b0f3df": {
   "title": "Irfan-ul-Haq",
   "name": "Irfan-ul-Haq",
@@ -7661,6 +9775,20 @@
   "bowling_text": null,
   "source": "wikipedia",
   "cricinfo_id": "1287062"
+ },
+ "c9f2fc04": {
+  "name": "Prasad Pawar",
+  "dob": "1995-01-31",
+  "bat_hand": "right",
+  "bowl": {
+   "type": null,
+   "kind": null,
+   "arm": null
+  },
+  "bowling_text": null,
+  "title": "Puducherry cricket team",
+  "source": "wikipedia squad table",
+  "cricinfo_id": "1292526"
  },
  "ca099aeb": {
   "title": "Ranjeet Nikam",
@@ -7708,6 +9836,20 @@
   "bowling_text": null,
   "source": "wikipedia",
   "cricinfo_id": "1246507"
+ },
+ "caabc8e4": {
+  "name": "Mohit Kumar",
+  "dob": "1996-09-25",
+  "bat_hand": "right",
+  "bowl": {
+   "type": "pace",
+   "kind": "medium",
+   "arm": "right"
+  },
+  "bowling_text": "Right-arm medium",
+  "title": "Services cricket team",
+  "source": "wikipedia squad table",
+  "cricinfo_id": "1175453"
  },
  "cb4f31e2": {
   "title": "Bandaru Ayyappa",
@@ -7868,6 +10010,20 @@
   "dob": "1992-12-18",
   "source": "wikidata",
   "cricinfo_id": "1161581"
+ },
+ "cd649e47": {
+  "name": "Tushar Raheja",
+  "dob": "2001-02-07",
+  "bat_hand": "left",
+  "bowl": {
+   "type": null,
+   "kind": null,
+   "arm": null
+  },
+  "bowling_text": null,
+  "title": "Tamil Nadu cricket team",
+  "source": "wikipedia squad table",
+  "cricinfo_id": "1151295"
  },
  "cd9c6d8e": {
   "title": "Harry Matthias",
@@ -8163,6 +10319,34 @@
   "bowling_text": "Right-arm medium",
   "source": "wikipedia + wikipedia squad table",
   "cricinfo_id": "1131753"
+ },
+ "d315e02f": {
+  "name": "Apurve Dwivedi",
+  "dob": "2000-10-27",
+  "bat_hand": "right",
+  "bowl": {
+   "type": null,
+   "kind": null,
+   "arm": null
+  },
+  "bowling_text": null,
+  "title": "Madhya Pradesh cricket team",
+  "source": "wikipedia squad table",
+  "cricinfo_id": "1540869"
+ },
+ "d32b772a": {
+  "name": "KS Narasimha Raju",
+  "dob": "2002-10-27",
+  "bat_hand": "right",
+  "bowl": {
+   "type": "pace",
+   "kind": "medium",
+   "arm": "right"
+  },
+  "bowling_text": "Right arm medium",
+  "title": "Andhra cricket team",
+  "source": "wikipedia squad table",
+  "cricinfo_id": "1324484"
  },
  "d3395043": {
   "title": "Shamyl Hussain",
@@ -8589,6 +10773,20 @@
   "source": "wikidata",
   "cricinfo_id": "941039"
  },
+ "de85a35e": {
+  "name": "Khilan Patel",
+  "dob": "2006-11-26",
+  "bat_hand": "left",
+  "bowl": {
+   "type": "spin",
+   "kind": "left_arm_orthodox",
+   "arm": "left"
+  },
+  "bowling_text": "Slow left-arm orthodox",
+  "title": "Gujarat cricket team",
+  "source": "wikipedia squad table",
+  "cricinfo_id": "1490148"
+ },
  "dee07622": {
   "title": "Ramakrishna Ghosh",
   "name": "Ramakrishna Ghosh",
@@ -8635,14 +10833,14 @@
   "title": "Lalit Yadav (Vidarbha cricketer)",
   "name": "Lalit Yadav",
   "dob": "1995-12-17",
-  "bat_hand": null,
+  "bat_hand": "right",
   "bowl": {
-   "type": null,
-   "kind": null,
-   "arm": null
+   "type": "pace",
+   "kind": "medium",
+   "arm": "right"
   },
-  "bowling_text": null,
-  "source": "wikipedia",
+  "bowling_text": "Right-arm medium",
+  "source": "wikipedia + wikipedia squad table",
   "cricinfo_id": "1060363"
  },
  "e0d9351c": {
@@ -8672,6 +10870,20 @@
   "title": "Worcestershire County Cricket Club",
   "source": "wikipedia squad table",
   "cricinfo_id": "1264773"
+ },
+ "e19c424c": {
+  "title": "Lalrempuia",
+  "name": "Lalrempuia",
+  "dob": "1993-01-15",
+  "bat_hand": "right",
+  "bowl": {
+   "type": "spin",
+   "kind": "off_spin",
+   "arm": "right"
+  },
+  "bowling_text": "Right arm offbreak",
+  "source": "wikipedia + wikipedia squad table",
+  "cricinfo_id": "1159757"
  },
  "e1b04bfb": {
   "name": "Chanchal Rathore",
@@ -8855,6 +11067,20 @@
   "source": "wikipedia + wikipedia squad table",
   "cricinfo_id": "1159812"
  },
+ "e4f696c8": {
+  "name": "Jagmohan Nagarkoti",
+  "dob": "2000-05-12",
+  "bat_hand": "right",
+  "bowl": {
+   "type": "pace",
+   "kind": "medium_fast",
+   "arm": "left"
+  },
+  "bowling_text": "Left-arm medium-fast",
+  "title": "Uttarakhand cricket team",
+  "source": "wikipedia squad table",
+  "cricinfo_id": "1409971"
+ },
  "e515ed23": {
   "dob": "2005-07-04",
   "source": "wikidata + wikipedia squad table",
@@ -8868,6 +11094,20 @@
   "bowling_text": "Right-arm leg-break",
   "title": "Otago cricket team",
   "cricinfo_id": "1412752"
+ },
+ "e51e96b9": {
+  "name": "Aanjaneya Suryavanshi",
+  "dob": "2003-01-26",
+  "bat_hand": "right",
+  "bowl": {
+   "type": "spin",
+   "kind": "off_spin",
+   "arm": "right"
+  },
+  "bowling_text": "Right-arm off break",
+  "title": "Uttarakhand cricket team",
+  "source": "wikipedia squad table",
+  "cricinfo_id": "1349371"
  },
  "e59077ea": {
   "title": "Sheridon Gumbs",
@@ -8910,6 +11150,20 @@
   "title": "Chandigarh cricket team",
   "source": "wikipedia squad table",
   "cricinfo_id": "1460560"
+ },
+ "e743ab52": {
+  "name": "Suraj Shinde",
+  "dob": "1996-09-18",
+  "bat_hand": "right",
+  "bowl": {
+   "type": null,
+   "kind": null,
+   "arm": null
+  },
+  "bowling_text": null,
+  "title": "Maharashtra cricket team",
+  "source": "wikipedia squad table",
+  "cricinfo_id": "1562280"
  },
  "e796c63a": {
   "title": "Zishan Motara",
@@ -9098,6 +11352,34 @@
   "source": "wikidata",
   "cricinfo_id": "1159713"
  },
+ "ea6746e4": {
+  "title": "Ramnivas Golada",
+  "name": "Ramnivas Golada",
+  "dob": "1994-10-23",
+  "bat_hand": "right",
+  "bowl": {
+   "type": "pace",
+   "kind": "medium",
+   "arm": "right"
+  },
+  "bowling_text": "Right-arm medium",
+  "source": "wikipedia + wikipedia squad table",
+  "cricinfo_id": "1081134"
+ },
+ "eaadb041": {
+  "title": "Raman Bishnoi",
+  "name": "Raman Bishnoi",
+  "dob": "1997-12-24",
+  "bat_hand": "right",
+  "bowl": {
+   "type": "pace",
+   "kind": "fast",
+   "arm": "left"
+  },
+  "bowling_text": "left arm fast",
+  "source": "wikipedia + wikipedia squad table",
+  "cricinfo_id": "1209160"
+ },
  "eafe8a94": {
   "title": "Ben Kellaway",
   "name": "Ben Kellaway",
@@ -9111,6 +11393,20 @@
   "bowling_text": "Right-arm off break Slow left-arm orthodox",
   "source": "wikipedia + wikipedia squad table",
   "cricinfo_id": "1200126"
+ },
+ "eb19d010": {
+  "title": "Jhathavedh Subramanyan",
+  "name": "Jhathavedh Subramanyan",
+  "dob": "1999-09-16",
+  "bat_hand": "right",
+  "bowl": {
+   "type": "spin",
+   "kind": "leg_spin",
+   "arm": "right"
+  },
+  "bowling_text": "Right-arm legbreak",
+  "source": "wikipedia + wikipedia squad table",
+  "cricinfo_id": "919531"
  },
  "eb5a659f": {
   "title": "Sylvester Mylliempdah",
@@ -9168,6 +11464,20 @@
   "source": "wikipedia",
   "cricinfo_id": "1185571"
  },
+ "ec181c76": {
+  "title": "Samant Jakhar",
+  "name": "Samant Jakhar",
+  "dob": "2004-01-28",
+  "bat_hand": "right",
+  "bowl": {
+   "type": "pace",
+   "kind": "medium",
+   "arm": "right"
+  },
+  "bowling_text": "Right-arm medium",
+  "source": "wikipedia + wikipedia squad table",
+  "cricinfo_id": "1512662"
+ },
  "ecbad6c6": {
   "title": "Harry Dixon (cricketer)",
   "name": "Harry Dixon",
@@ -9211,6 +11521,20 @@
   "source": "wikipedia + wikipedia squad table",
   "cricinfo_id": "1216167"
  },
+ "ed7a9e46": {
+  "name": "Robin Limboo",
+  "dob": "2002-07-10",
+  "bat_hand": "right",
+  "bowl": {
+   "type": "pace",
+   "kind": "medium",
+   "arm": "right"
+  },
+  "bowling_text": "Right-arm medium",
+  "title": "Sikkim cricket team",
+  "source": "wikipedia squad table",
+  "cricinfo_id": "1460695"
+ },
  "edcd7fdd": {
   "title": "Zahiduzzaman",
   "name": "Zahiduzzaman",
@@ -9225,6 +11549,20 @@
   "source": "wikipedia + wikipedia squad table",
   "cricinfo_id": "937535"
  },
+ "eddd1d42": {
+  "name": "Shivendra Bhujbal",
+  "dob": "2003-03-01",
+  "bat_hand": "right",
+  "bowl": {
+   "type": null,
+   "kind": null,
+   "arm": null
+  },
+  "bowling_text": null,
+  "title": "Goa cricket team",
+  "source": "wikipedia squad table",
+  "cricinfo_id": "1460688"
+ },
  "ee6ebf47": {
   "title": "Kai Smith",
   "name": "Kai Smith",
@@ -9238,6 +11576,20 @@
   "bowling_text": "—",
   "source": "wikipedia + wikipedia squad table",
   "cricinfo_id": "1178645"
+ },
+ "eee86626": {
+  "name": "Aasirwad Swain",
+  "dob": "2005-03-03",
+  "bat_hand": "right",
+  "bowl": {
+   "type": null,
+   "kind": null,
+   "arm": null
+  },
+  "bowling_text": null,
+  "title": "Odisha cricket team",
+  "source": "wikipedia squad table",
+  "cricinfo_id": "1339040"
  },
  "ef33e040": {
   "title": "Rahul Hazarika",
@@ -9294,6 +11646,34 @@
   "bowling_text": "—",
   "source": "wikipedia + wikipedia squad table",
   "cricinfo_id": "696241"
+ },
+ "f00bafba": {
+  "name": "Innesh Mahajan",
+  "dob": "2005-04-15",
+  "bat_hand": "left",
+  "bowl": {
+   "type": null,
+   "kind": null,
+   "arm": null
+  },
+  "bowling_text": null,
+  "title": "Himachal Pradesh cricket team",
+  "source": "wikipedia squad table",
+  "cricinfo_id": "1408672"
+ },
+ "f0714c6b": {
+  "name": "Aarav Mahajan",
+  "dob": "2006-06-25",
+  "bat_hand": "right",
+  "bowl": {
+   "type": "spin",
+   "kind": "off_spin",
+   "arm": "right"
+  },
+  "bowling_text": "Right-arm off break",
+  "title": "Uttarakhand cricket team",
+  "source": "wikipedia squad table",
+  "cricinfo_id": "1505665"
  },
  "f0f0f668": {
   "name": "Smit Patel",
@@ -9364,6 +11744,62 @@
   "title": "Sikkim cricket team",
   "source": "wikipedia squad table",
   "cricinfo_id": "777525"
+ },
+ "f21b0b6a": {
+  "title": "Gourav Choudhury",
+  "name": "Gourav Choudhury",
+  "dob": "1999-06-21",
+  "bat_hand": "right",
+  "bowl": {
+   "type": "pace",
+   "kind": "medium",
+   "arm": "right"
+  },
+  "bowling_text": "Right-arm medium",
+  "source": "wikipedia + wikipedia squad table",
+  "cricinfo_id": "1246459"
+ },
+ "f24659b4": {
+  "name": "Vishal Gaur",
+  "dob": "2001-07-03",
+  "bat_hand": "left",
+  "bowl": {
+   "type": "pace",
+   "kind": "medium",
+   "arm": "left"
+  },
+  "bowling_text": "Left-arm medium",
+  "title": "Services cricket team",
+  "source": "wikipedia squad table",
+  "cricinfo_id": "1460521"
+ },
+ "f2d02d09": {
+  "name": "Aarush Bhandari",
+  "dob": "2005-07-20",
+  "bat_hand": "right",
+  "bowl": {
+   "type": null,
+   "kind": null,
+   "arm": null
+  },
+  "bowling_text": null,
+  "title": "Chandigarh cricket team",
+  "source": "wikipedia squad table",
+  "cricinfo_id": "1562271"
+ },
+ "f35f5913": {
+  "name": "Yash Kasvankar",
+  "dob": null,
+  "bat_hand": "left",
+  "bowl": {
+   "type": "spin",
+   "kind": "off_spin",
+   "arm": "right"
+  },
+  "bowling_text": "Right-arm off break",
+  "title": "Goa cricket team",
+  "source": "wikipedia squad table",
+  "cricinfo_id": "1521419"
  },
  "f38fcf70": {
   "title": "Lakshay Thareja",
@@ -9538,6 +11974,20 @@
   "source": "wikipedia squad table",
   "cricinfo_id": "1287073"
  },
+ "f6738869": {
+  "name": "Amit Desai",
+  "dob": "2002-05-04",
+  "bat_hand": "right",
+  "bowl": {
+   "type": "spin",
+   "kind": "off_spin",
+   "arm": "right"
+  },
+  "bowling_text": "Right-arm off break",
+  "title": "Gujarat cricket team",
+  "source": "wikipedia squad table",
+  "cricinfo_id": "1512408"
+ },
  "f691e227": {
   "dob": "1999-02-02",
   "source": "wikidata",
@@ -9570,6 +12020,20 @@
   "bowling_text": "Right-arm off-break",
   "source": "wikipedia",
   "cricinfo_id": "1126082"
+ },
+ "f8140c6e": {
+  "name": "Saurav Kumar",
+  "dob": "2002-03-01",
+  "bat_hand": "right",
+  "bowl": {
+   "type": "pace",
+   "kind": "medium",
+   "arm": "right"
+  },
+  "bowling_text": "Right-arm medium bowler",
+  "title": "Nagaland cricket team",
+  "source": "wikipedia squad table",
+  "cricinfo_id": "1477472"
  },
  "f865034b": {
   "title": "Ronaldo Alimohamed",
@@ -9631,6 +12095,34 @@
   "bowling_text": "Right arm medium-fast",
   "source": "wikipedia + wikipedia squad table",
   "cricinfo_id": "599385"
+ },
+ "f9368491": {
+  "name": "Soumya Lenka",
+  "dob": "2003-08-18",
+  "bat_hand": "right",
+  "bowl": {
+   "type": "pace",
+   "kind": "medium",
+   "arm": "right"
+  },
+  "bowling_text": "Right-arm medium",
+  "title": "Odisha cricket team",
+  "source": "wikipedia squad table",
+  "cricinfo_id": "1512640"
+ },
+ "f95306b4": {
+  "name": "Akavi Yeptho",
+  "dob": "1997-09-02",
+  "bat_hand": "left",
+  "bowl": {
+   "type": "spin",
+   "kind": "off_spin",
+   "arm": "right"
+  },
+  "bowling_text": "Right-arm off break",
+  "title": "Nagaland cricket team",
+  "source": "wikipedia squad table",
+  "cricinfo_id": "1246490"
  },
  "f9900488": {
   "title": "Prafullomani Singh",
@@ -9744,6 +12236,20 @@
   "title": "Delhi Capitals",
   "cricinfo_id": "1460385"
  },
+ "fbfa9af0": {
+  "title": "Shikhar Mohan",
+  "name": "Shikhar Mohan",
+  "dob": "2005-05-18",
+  "bat_hand": "left",
+  "bowl": {
+   "type": "spin",
+   "kind": "left_arm_orthodox",
+   "arm": "left"
+  },
+  "bowling_text": "Slow left-arm orthodox",
+  "source": "wikipedia + wikipedia squad table",
+  "cricinfo_id": "1460696"
+ },
  "fbfea9c2": {
   "title": "Evan Jones (cricketer)",
   "name": "Evan Jones",
@@ -9828,6 +12334,20 @@
   "source": "wikipedia + wikipedia squad table",
   "cricinfo_id": "1209197"
  },
+ "fd05ef4f": {
+  "title": "Kartik Biswal",
+  "name": "Kartik Biswal",
+  "dob": "1997-06-30",
+  "bat_hand": null,
+  "bowl": {
+   "type": null,
+   "kind": null,
+   "arm": null
+  },
+  "bowling_text": null,
+  "source": "wikipedia",
+  "cricinfo_id": "1252328"
+ },
  "fd094249": {
   "title": "Michael Sclanders",
   "name": "Michael Sclanders",
@@ -9897,6 +12417,20 @@
   "bowling_text": "Right-arm off break",
   "source": "wikipedia",
   "cricinfo_id": "1276110"
+ },
+ "fe04825d": {
+  "title": "Adarsh Singh (cricketer)",
+  "name": "Adarsh Singh",
+  "dob": "2005-12-03",
+  "bat_hand": "left",
+  "bowl": {
+   "type": null,
+   "kind": null,
+   "arm": null
+  },
+  "bowling_text": null,
+  "source": "wikipedia",
+  "cricinfo_id": "1408678"
  },
  "fe0c5457": {
   "title": "Haseeb Hameed",

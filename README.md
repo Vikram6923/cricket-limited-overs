@@ -136,8 +136,8 @@ on a phone too. Modes:
   its conditions are those of 2026.
 - **Mushtaq Ali Trophy** (Seasons & careers): India's domestic T20 with its 38 state sides. A real season's groups
   and format, 4 points a win, then that season's knockouts (Super League, quarter-finals or preliminary
-  quarter-finals) and, from 2020-21, the Plate with promotion and relegation. Real squads for 2015-16 and 2017-18
-  to 2021-22; 2025-26 uses each player's latest state in the data. Captain any state or just watch. To run one
+  quarter-finals) and, from 2020-21, the Plate with promotion and relegation. Real squads for 2015-16, 2017-18
+  to 2021-22 and 2026-27; 2025-26 uses each player's latest state in the data. Captain any state or just watch. To run one
   state for years, start a Career and pick the Mushtaq Ali Trophy (below).
 - **First-class season** (Seasons & careers): four-day cricket at home. England's County Championship (2014-2019,
   2022-2026: two divisions, sides going up and down), Australia's Sheffield Shield (2017-18 to 2025-26: a
@@ -447,10 +447,10 @@ on a phone too. Modes:
   seasons and every squad with ages and current ratings. Careers are kept in `results/careers/` and can be
   reopened at any time.
 - **State career** (Career, league "Mushtaq Ali Trophy"): one of the 38 states season after season, from a real
-  season with a Plate (2020-21, 2021-22 or 2025-26), keeping that season's format. The Plate winner goes up, the
+  season with a Plate (2020-21, 2021-22, 2025-26 or 2026-27), keeping that season's format. The Plate winner goes up, the
   lowest Elite side goes down, and next season's Elite groups are dealt by finishing position. There is no auction:
-  a state's squad carries over. Players age, find form and retire as in franchise career; the real 2021-22 and
-  2025-26 seasons bring their debutants and the players who really changed state; seasons in between get about
+  a state's squad carries over. Players age, find form and retire as in franchise career; the real 2021-22,
+  2025-26 and 2026-27 seasons bring their debutants and the players who really changed state; seasons in between get about
   3 made-up newcomers per state (copies of real SMAT debutants, named from the state's own players) and a dozen
   uncapped players changing state. Squads stay between 16 and 22 (the least valuable players over 23 leave). The
   career page shows the season's groups, honours with who went up and down, your state's finish, squads and
@@ -798,7 +798,7 @@ save(res, "results/my_cup")
 
 ## How it works
 
-1. **Data**: [Cricsheet](https://cricsheet.org) ball-by-ball files for ODIs, T20Is, Tests, eleven T20 leagues, the
+1. **Data** (matches to 21 December 2026): [Cricsheet](https://cricsheet.org) ball-by-ball files for ODIs, T20Is, Tests, eleven T20 leagues, the
    Syed Mushtaq Ali Trophy (India's domestic T20) and three first-class competitions (County Championship,
    Sheffield Shield, Plunket Shield: they rate Test players' and county players' long-format skills together), plus Wikipedia/Wikidata for batting hand, bowling type, and career
    totals of Afghanistan players (Cricsheet withholds Afghanistan matches) and of ODI players from before Cricsheet
