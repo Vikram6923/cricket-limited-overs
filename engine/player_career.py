@@ -614,9 +614,10 @@ class PlayerCareer:
     def _trials(self) -> dict:
         """October: the state picks its squads, one for each format, and its Under-19 and Under-23 sides."""
         w, was = self.world, self.in_state()
+        new = self.flags.pop("signed", None) == self.state
         rows = self.rows(list(dict.fromkeys([*self.locals(self.state), ME])))
         mine = next(r for r in rows if r["id"] == ME)
-        ok = self.good_enough(rows, mine, was, HOME_ENTRY if self.foreign else None)
+        ok = was and new or self.good_enough(rows, mine, was, HOME_ENTRY if self.foreign else None)
         if ok and not was:
             w.squads[self.state][ME] = 0
             if len(w.squads[self.state]) > 22:
@@ -637,7 +638,7 @@ class PlayerCareer:
                 self.mark("u19", f"Picked for {self.state} Under-19.")
         kind = [r for r in rows if r["group"] == mine["group"]]
         places = [{"fmt": FORMAT_WORDS[FMT], "place": self.place(), "side": self.state, "rank": kind.index(mine) + 1, "of": len(kind)}]
-        places += [self._trial(f) for f in FORMATS[1:]]
+        places += [self._trial(f, new) for f in FORMATS[1:]]
         got = {}
         for p in places:
             if p["place"]:
@@ -677,12 +678,12 @@ class PlayerCareer:
         mine["value"] = round(self.value(growth.engine_player(self._ordinary(self.level_in(fmt)))), 2)
         return sorted(rows, key=lambda r: -r["value"])
 
-    def _trial(self, fmt: str) -> dict:
+    def _trial(self, fmt: str, new: bool = False) -> dict:
         """The trials of the one-day or the four-day side: the state's, then those of his age. A man can be wanted in one format and not in another."""
         was, place = self.place(fmt), None
         rows = self.trial_rows(fmt)
         mine = next(r for r in rows if r["id"] == ME)
-        if self.good_enough(rows, mine, was == "state", HOME_ENTRY if self.foreign else None):
+        if new and was == "state" or self.good_enough(rows, mine, was == "state", HOME_ENTRY if self.foreign else None):
             place = "state"
             if was != "state":
                 self.owe = CHANCE
@@ -1341,6 +1342,7 @@ class PlayerCareer:
         if inn or next(ok for s, _, ok in self._states() if s == to):
             w.squads[to][ME] = 0
             self.owe = CHANCE
+            self.flags["signed"] = to          # they asked for him: he keeps his place at his first trials there
             if "state" in self.life["leads"]:
                 self.life["leads"].remove("state")
             self.mark("state_squad", f"Picked in the {to} squad for the first time.")
