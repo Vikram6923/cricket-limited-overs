@@ -126,7 +126,7 @@ function pcTodo(last) {
         ${j ? `<p class="pc-hurt">Injured: ${esc(j.what)}. Out for about ${j.left} more match${j.left === 1 ? '' : 'es'}.</p>` : ''}
         <div class="pc-act">${j ? '<button class="btn go" data-how="sim">Watch this one from the side</button>' : '<button class="btn go" data-how="play">▶ Play the match</button><button class="btn sec" data-how="sim">Simulate the match</button>'}
           <button class="btn sec quiet" data-how="rest">Simulate the rest</button></div>
-        <p class="muted small">You bat and bowl for him; the captain picks the side. If you are left out, the match goes on without you.</p>`
+        <p class="muted small">You bat, bowl and catch for him; the captain picks the side. If you are left out, the match goes on without you.</p>`
       : `<h3>${esc(t.label)}</h3><p class="muted">You are not in it this year. It is played without you.</p>
         <div class="pc-act"><button class="btn go" data-how="rest">Go on</button></div>`);
     el.querySelectorAll('[data-how]').forEach(b => b.onclick = () => pcPlay(b.dataset.how));
@@ -166,18 +166,19 @@ function pcLot(r) {
   const line = b => `<div class="pc-bid">${badge(b.team)} <span>${esc(dn(b.team))}</span> <b>${crore(b.price)}</b></div>`;
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
   let i = 0;
-  const all = () => { clearInterval(pcLot.t); box.innerHTML = `<div class="kicker">Base price ${crore(r.lot.base)}</div>${log.slice(-6).map(line).join('')}`; say.style.visibility = ''; go.disabled = false; };
+  const secret = on => $('v-pc').classList.toggle('bidding', on);      // the rest of the page knows who bought him
+  const all = () => { clearInterval(pcLot.t); secret(false); box.innerHTML = `<div class="kicker">Base price ${crore(r.lot.base)}</div>${log.slice(-6).map(line).join('')}`; say.style.visibility = ''; go.disabled = false; };
   clearInterval(pcLot.t);
   if (!log.length || still) return all();
-  say.style.visibility = 'hidden';
+  say.style.visibility = 'hidden'; secret(true);
   box.innerHTML = `<div class="kicker">Base price ${crore(r.lot.base)}</div><p>Your name is called…</p>`;
   box.onclick = all;
   pcLot.t = setInterval(() => {
-    if (!box.isConnected) return clearInterval(pcLot.t);
+    if (!box.isConnected) { secret(false); return clearInterval(pcLot.t); }
     if (i >= log.length) return all();
     i++;
     box.innerHTML = `<div class="kicker">Base price ${crore(r.lot.base)}</div>${log.slice(Math.max(0, i - 6), i).map(line).join('')}`;
-  }, Math.max(250, Math.min(900, 9000 / log.length)));
+  }, Math.max(80, Math.min(900, 9000 / log.length)));
 }
 function pcReview(r) {
   const rows = Object.entries(r.totals);

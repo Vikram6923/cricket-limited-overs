@@ -1493,6 +1493,7 @@ body.b3-maxed.cap-ask .b3-go,body.b3-maxed.cap-ask:has(.bsheet.on) .cl-act{displ
 .pc-wrap{max-width:1080px}
 .pc-head{display:flex;gap:14px;align-items:center;margin-bottom:10px}
 .pc-head h2{margin:0}
+#v-pc.bidding :is(#pc-head,#pc-sel,#pc-life,#pc-book){visibility:hidden}
 .pc-lvl{margin-left:auto;text-align:right;line-height:1.05}
 .pc-lvl b{font:700 2.1rem var(--disp);display:block}.pc-lvl span{color:var(--muted);font-size:.78rem}
 .pc-steps{display:flex;align-items:center;gap:5px;margin-bottom:14px;font-size:.84rem;color:var(--muted)}
