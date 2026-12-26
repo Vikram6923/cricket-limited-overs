@@ -1176,12 +1176,24 @@ class PlayerCareer:
         pts = {"state": min(12, 0.15 * (g("state", "m") + g("oneday", "m"))), "ipl": min(28, 0.2 * g("ipl", "m") + 0.08 * g("abroad", "m")), "india": min(30, 0.45 * sum(g(k, "m") for k in FOR_INDIA)),
                "best": max(0, min(20, (self.flags.get("peak", 30) - 45) * 0.45)), "cups": min(10, 2.0 * cups)}
         n = round(sum(pts.values()))
-        words = next(w for at, w in ((85, "One of the greats"), (65, "A star of his time"), (45, "A fine career"), (28, "An IPL cricketer"),
-                                     (12, "A good state cricketer"), (4, "He played for his state"), (0, "A district cricketer, and proud of it")) if n >= at)
+        words = next(w for at, w in ((85, "One of the greats"), (65, "A star of his time"), (45, "A fine career"), (0, self._called())) if n >= at)
         return {"rating": n, "words": words, "points": {k: round(v, 1) for k, v in pts.items()}, "ranks": ranks, "cups": cups,
                 "best_bat": [r for _, _, r in inns][:5], "best_bowl": self.best["bowl"][:5], "firsts": [
                     {"season": x["season"], "age": x["age"], "text": x["text"]} for x in self.news if x.get("big")],
                 "peak": self.flags.get("peak"), "earned": self.life["earned"], "totals": big}
+
+    def _called(self) -> str:
+        """An ordinary career in a few words: the best cricket he played."""
+        m = lambda *ks: sum(self.totals.get(k, {}).get("m", 0) for k in ks)
+        side = "state" if self.nation == "India" else "league"
+        if m(*FOR_INDIA):
+            return f"He played for {self.nation}"
+        if m("ipl"):
+            return "An IPL cricketer"
+        home = m("state", "oneday", "ranji")
+        if home:
+            return f"A good {side} cricketer" if home >= 60 else "He played for his state" if side == "state" else f"He played for {self.state}"
+        return "He played in the leagues abroad" if m("abroad") else "A district cricketer, and proud of it"
 
     def _joined(self, men: list[dict]) -> None:
         """District men good enough for better cricket go to the state's squad, as anybody would."""

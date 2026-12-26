@@ -148,6 +148,13 @@ def end() -> str:
             c.answer({"choice": 0, "goal": 0, "retire": True})
     c = again(c)
     assert c.todo()["kind"] == "over" and c.over["words"] and c.over["best_bat"], c.over
+    keep, nation = c.totals, c.nation                     # the words say what he did, whatever the points
+    for did, n, want in (({}, "India", "A district cricketer, and proud of it"), ({"state": 9}, "India", "He played for his state"),
+                         ({"state": 50, "ranji": 20}, "India", "A good state cricketer"), ({"state": 70, "ipl": 1}, "India", "An IPL cricketer"),
+                         ({"state": 70, "odis": 2}, "India", "He played for India"), ({"state": 80}, "Pakistan", "A good league cricketer")):
+        c.totals, c.nation = {k: {"m": v} for k, v in did.items()}, n
+        assert c._called() == want, (did, n, c._called())
+    c.totals, c.nation = keep, nation
     assert not any(PC.ME in s for w in (c.world, c.ipl) for s in w.squads.values())
     json.dumps(c.view())
     w = c.next_world()
