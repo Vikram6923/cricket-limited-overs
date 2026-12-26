@@ -691,7 +691,7 @@ def api_run():
             job.career = _safe(p.get("career"))
         if cap:
             manual = set(p["manual"]) & set(KINDS) if isinstance(p.get("manual"), list) else set(DEFAULT_KINDS)
-            job.controller = (OnePlayer(cap, one, {"ball", "result"} if total > 1 else {"ball"}) if one
+            job.controller = (OnePlayer(cap, one, {"ball", "catch", "result"} if total > 1 else {"ball", "catch"}) if one
                               else WaitingController(cap, manual))
             job.controller.name = p["mine"]["name"] if one and p.get("mine") else None
             job.controller.ready_balls = True   # the 3D view shows a shot's result without waiting

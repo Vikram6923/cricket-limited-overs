@@ -8,7 +8,7 @@
 'use strict';
 
 const KIND_LABEL = {toss: 'Toss', xi: 'Playing XI', bowler: 'Bowlers', batter: 'Next batter', impact: 'Impact Player',
-  result: 'Stop after each of my matches', ball: 'Ball by ball',
+  result: 'Stop after each of my matches', ball: 'Ball by ball', catch: 'My catches',
   declare: 'Declarations', follow_on: 'Follow-on', new_ball: 'New ball', nightwatchman: 'Nightwatchman'};
 const TEST_ONLY_KINDS = ['declare', 'follow_on', 'new_ball', 'nightwatchman'];
 const CAP = {qid: null, q: null, auto: {}, manual: [], impact: true, view: 'st', vals: {}, land: null, striker: null};
@@ -95,7 +95,7 @@ function capMode(live) {
    quick play never needs two presses. */
 const MAIN_LABEL = {ball: '&#9654;&nbsp; Next ball <kbd class="full-only">Space</kbd>', bowler: 'Choose the bowler',
   batter: 'Choose the batter', impact: 'Impact Player', declare: 'Declare?', follow_on: 'Follow-on?', new_ball: 'New ball?',
-  nightwatchman: 'Nightwatchman?'};
+  nightwatchman: 'Nightwatchman?', catch: 'Catch it'};
 const MAIN_OVER = '&#9654;&nbsp; Next over <kbd class="full-only">Space</kbd>';
 function capReplay(q, ask, prev) {
   const gap = gapLine(prev, q);
@@ -103,7 +103,8 @@ function capReplay(q, ask, prev) {
   document.body.classList.toggle('cap-ask', q.kind !== 'ball');      // full screen: the button to the open question (style.css)
   // full screen: a ball that is not played in 3D is not shown there either (2D from here)
   if (q.kind === 'ball' && !b3On(q) && BAT3D.isFull()) BAT3D.unmount();
-  const evs = CAP.one ? (q.since || []).filter(e => e.batter_id === CAP.one.id || e.bowler === CAP.one.name).slice(-1)
+  const evs = q.kind === 'catch' ? []      // the ball is in the air now: no replay first
+    : CAP.one ? (q.since || []).filter(e => e.batter_id === CAP.one.id || e.bowler === CAP.one.name).slice(-1)
     : gap && (capLen() === 'key' || capTest(q)) ? (q.since || []).slice(-1) : q.since || [];   // the summary says the rest
   const land = now => {
     if (CAP.land !== land) return;
@@ -124,6 +125,7 @@ function capReplay(q, ask, prev) {
     if (/INPUT|SELECT|TEXTAREA/.test(e.target.tagName) || sheetOpen()) return;
     if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); skip(); }
   };
+  if (!evs.length && q.kind === 'catch') { land(); if (!BAT3D.isFull()) HL.idle($('hl-box'), {fmt: (q.state || {}).format}); return; }
   if (!evs.length) { land(); if (q.kind === 'ball' && !b3On(q)) HL.idle($('hl-box'), nextBall(q)); return; }
   if (BAT3D.isFull()) { BAT3D.meanwhile(prev, q, evs, $('cap-gap').textContent); land(); return; }
   HL.play(evs, $('hl-box'), {onLand: () => { land(false); fieldCard(B3SHOW.lastCard(prev, q, evs)); }, fmt: (q.state || {}).format});
@@ -251,7 +253,7 @@ function renderAuto() {
   const kinds = Object.keys(KIND_LABEL).filter(k => (k !== 'impact' || (!test && (CAP.impact || CAP.manual.includes('impact'))))
     && (test || !TEST_ONLY_KINDS.includes(k))
     && (k !== 'result' || (!mpOn() && CAP.total > 1))
-    && (k !== 'ball' || CAP.ballOn));
+    && (k !== 'ball' || CAP.ballOn) && (k !== 'catch' || CAP.one));
   const computer = k => CAP.auto[k] !== undefined ? CAP.auto[k] : !CAP.manual.includes(k);
   $('cap-auto').innerHTML = kinds.map(k => `<button class="tog ${computer(k) ? '' : 'on'}" data-k="${k}"
     title="${computer(k) ? 'The computer decides - click to decide yourself' : 'You decide - click to leave it to the computer'}">${test && k === 'ball' ? 'Bars, over by over' : KIND_LABEL[k]}</button>`).join('');
@@ -309,7 +311,7 @@ async function capSend(choice, extra = {}) {
 
 /* the screen of each kind of question (a function: the Test ones are in testcaptain.js, loaded after this file) */
 const askOf = kind => ({toss: qToss, xi: qXI, bowler: q => qPick(q, 'bowler'), batter: q => qPick(q, 'batter'), impact: qImpact,
-  result: qResult, ball: qBall, declare: qDeclare, follow_on: qFollowOn, new_ball: qNewBall, nightwatchman: qNight})[kind];
+  result: qResult, ball: qBall, declare: qDeclare, follow_on: qFollowOn, new_ball: qNewBall, nightwatchman: qNight, catch: qCatch})[kind];
 /* a question's screen: a sheet over the live screen, or the whole screen before the first ball */
 function capShow(kind, html, label) {
   if ($('v-captain').classList.contains('live')) {
@@ -317,6 +319,50 @@ function capShow(kind, html, label) {
     actMain(label, () => { const q = CAP.q; (askOf(kind) || (() => {}))(q); }, false);
     btns(false); $('cap-over-btn').style.display = 'none';
   } else $('cap-q').innerHTML = html;
+}
+
+/* A chance in the field for the one man you are (engine/fielding.py). The ring closes on the hands while the ball is
+   in the air: press when they meet. How close is enough goes with the 3D view's level. The flight begins when he
+   says he is ready, so a sheet that opens unasked costs nobody a catch. */
+const CATCH_WIN = {easy: .24, normal: .15, hard: .095};      // seconds either side
+function qCatch(q) {
+  const lvl = CATCH_WIN[localStorage.getItem('bat3d.level')] || CATCH_WIN.normal, T = q.flight || 1.8;
+  capShow('catch', `<h3>In the air, and it’s yours!</h3>
+    <div class="sb-line">${esc(q.batter.name)}, ${q.batter.runs} (${q.batter.balls}), off ${esc(q.bowler.name)}</div>
+    <button class="catch" id="cq" aria-describedby="cq-say"><i class="ring" id="cq-ring"></i><i class="ball"></i></button>
+    <div class="catch-say" id="cq-say" role="status">Press when you are ready. Then press again as the ring meets the hands.</div>
+    <div class="cap-actions"><button class="btn sec" id="cq-auto">Leave it to the computer</button></div>`, MAIN_LABEL.catch);
+  const btn = $('cq'), ring = $('cq-ring'), say = $('cq-say'), main = $('cap-main');
+  let t0 = 0, over = false;
+  const mine = () => CAP.q === q && document.body.contains(btn);
+  const end = off => {                                       // off: seconds late (early if below 0); null: never pressed
+    if (over) return;
+    over = true;
+    const held = off !== null && Math.abs(off) <= lvl;
+    btn.classList.add(held ? 'held' : 'down');
+    say.textContent = held ? 'Taken!' : off === null ? 'Dropped. You never moved.' : `Dropped. ${off < 0 ? 'Too early' : 'Too late'}.`;
+    $('cq-auto').disabled = true;
+    setTimeout(() => { if (mine()) capSend({held}); }, 1100);
+  };
+  const size = s => { ring.style.transform = `scale(${s})`; };
+  const step = now => {
+    if (over || !mine()) return;
+    const t = (now - t0) / 1000;
+    size(Math.max(.55, 1 + 2.2 * (1 - t / T)));
+    if (t > T + lvl + .15) { end(null); return; }
+    requestAnimationFrame(step);
+  };
+  const press = () => {
+    if (over) return;
+    if (!t0) { t0 = performance.now(); say.textContent = 'Wait for it…'; btn.classList.add('live'); requestAnimationFrame(step); return; }
+    end((performance.now() - t0) / 1000 - T);
+  };
+  size(3.2);
+  btn.onpointerdown = e => { e.preventDefault(); press(); };   // (a click comes with the finger's lift, too late)
+  btn.onkeydown = e => { if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) { e.preventDefault(); press(); } };
+  main.onclick = () => btn.focus();
+  $('cq-auto').onclick = () => { if (!over) { over = true; capSend(null); } };
+  setTimeout(() => btn.focus(), 0);
 }
 
 /* the two sides: from "A v B" (the match name) or the question's team and its opponent */

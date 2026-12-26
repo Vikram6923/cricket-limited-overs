@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 
 from . import judge
 from . import rain
-from . import captain, conditions
+from . import captain, conditions, fielding
 from .ballmodel import FEET, Q_STEPS, BallModel, step_q
 from .data import FORMATS, Player, baseline, basics, phase_at, player
 from .stand_in import estimate_info
@@ -359,6 +359,8 @@ class Innings(Scorebook):
             shot = self.m.shots.pop(self.bat.name, None) if self.m.shots else None   # a shot the person played
             bowled = self.m.balls.pop(self.bowl.name, None) if self.m.balls else None  # a ball the person bowled
             o = self.roll(self.m.rng, base, bowler, ph, sit, shot, bowled)
+            if self.m.control and not self.super_over:
+                o = fielding.field(self.m, self.m, self, bowler, ph, base, o)
             wp0 = self.m.wp_batting(self)
             striker = self.striker.p
             if o.legal:                       # counted first so events carry the ball they happened on
@@ -373,6 +375,7 @@ class Innings(Scorebook):
                 self._unlogged = (o, bowler, ph, seq, pre)
             self.apply(o, bowler, f, seq)
             self.flush_log()
+            fielding.tell(self)
             self.free_hit = (o.extra == "nb") or (self.free_hit and o.extra == "w")
             if self.chase_won() or self.wkts >= self.max_wkts:
                 self.done = True

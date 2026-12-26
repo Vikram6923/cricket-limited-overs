@@ -322,6 +322,10 @@ Ranji and Vijay Hazare seasons are not in our data. They can be made, but they w
 **Fielding.** Catching and throwing by hand is a new game inside the 3D view, for an average of perhaps one catch a
 match. I recommend waiting until the rest is good.
 
+**Built since (December 2026):** all of step 9, in a first form. Fielding is catches only, taken by timing a press on a
+closing ring, not a game inside the 3D view; throwing, run-outs and stumpings stay the engine's. Men of eight other
+countries can have a career too. What is assumed and left out is in the README, "A career as one player".
+
 ---
 
 ## 12. Testing

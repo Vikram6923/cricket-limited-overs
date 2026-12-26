@@ -301,6 +301,10 @@ class Scorebook:
             f.wkts += 1
         out.out = True
         out.how = how_out(k, self.bowl, bowler, self.rng)
+        if getattr(self, "caught_by", None):           # a catch a person held himself (engine/fielding.py)
+            by = next(p for p in self.bowl.players if p.id == self.caught_by)
+            out.how.update(fielder=by.name, fielder_id=by.id, text=dismissal_text(k, bowler, by))
+            self.caught_by = None
         self.wkts += 1
         self.fow.append({"wkt": self.wkts, "runs": self.runs, "over": self.ball_str(), "batter": out.p.name})
         p = self.pship

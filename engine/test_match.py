@@ -18,7 +18,7 @@ import math
 import random
 import zlib
 
-from . import conditions, test_captain, test_conditions, test_control, test_selection, test_wdl
+from . import conditions, fielding, test_captain, test_conditions, test_control, test_selection, test_wdl
 from .ballmodel import NO_SITUATION, BallModel, winning_delivery
 from .captain import choose_keeper
 from .data import FORMATS, Player, baseline, basics, player
@@ -275,6 +275,7 @@ class TestInnings(HandBalls, Scorebook):
             striker = self.striker
             if desk:                                  # with the person's bars (5 and 5: nothing changes)
                 o = self.roll(m.rng, base, bowler, PHASE, self.situation(bowler), shot, bowled)
+                o = fielding.field(m, desk, self, bowler, PHASE, base, o)
                 desk.ball(self, bowler, o, seq, shot, bowled)
             else:
                 o = m.model.delivery(m.rng, base, striker.p, bowler, PHASE, btype, self.situation(bowler), False)
@@ -289,6 +290,7 @@ class TestInnings(HandBalls, Scorebook):
             self.apply(o, bowler, f, seq)
             if desk:
                 desk.flush()
+                fielding.tell(self)
             if self.target is not None and self.runs >= self.target:
                 self.done, self.ended = True, "target"
             elif self.done:                           # next_batter found nobody left
