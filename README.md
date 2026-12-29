@@ -187,10 +187,11 @@ on a phone too. Modes:
   assumptions). His country comes first: he misses his state's matches on the days he is away with India, and plays them
   when he is left out or free. He may rest from a series, and a man who is only cover may play at home instead. The
   other countries' sides move on every year too: men age, retire and make room for new ones (`engine/nations.py`).
-  An Indian can also start in 2020-21 or 2021-22, among the players, squads and national sides of that season (Kohli and
+  An Indian can also start in any season from 2020-21, among the players, squads and national sides of that season (Kohli and
   Rohit were 32 and 33 in 2020). The men who really came to the IPL and to other countries' sides later come in their own
   year, until the data ends in 2026; new state players of 2022 to 2024 are made up. What happens is played, not copied,
-  and how good a man is comes from his whole career, so a star of 2025 may be picked before his time.
+  and how good a man is comes from his whole career, so a star of 2025 may be picked before his time. The data has no
+  state squads for 2022-23 to 2024-25: a start in one of those has squads put together from the real ones before and after.
   An all-rounder is compared with the other all-rounders, with the batters on his batting alone and with the bowlers on
   his bowling alone (as if he bowled as much as they do), and any of the three can win him a place at the trials, on the
   IPL auction's list or as India's cover; the screens show all three.

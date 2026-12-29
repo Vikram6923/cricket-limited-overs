@@ -69,7 +69,8 @@ function pcHard() {
 }
 /* a past start: whom he will meet */
 function pcYear() {
-  $('pn-yhint').textContent = $('pn-year').selectedIndex <= 0 ? '' : 'The players, squads and national sides of that season, and the men who really came after them. What happens then is played, not copied: nobody has to do what he did.';
+  $('pn-yhint').textContent = $('pn-year').selectedIndex <= 0 ? '' : 'The players, squads and national sides of that season, and the men who really came after them. What happens then is played, not copied: nobody has to do what he did.'
+    + (PCR.opts.seasons[$('pn-year').selectedIndex].between ? ' There are no state squads for this season in the data: they are put together from the real ones before and after it.' : '');
 }
 /* the sides of the country chosen */
 function pcNation() {

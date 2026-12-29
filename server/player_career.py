@@ -10,6 +10,7 @@ from flask import make_response
 from .runs import *  # noqa: F401,F403
 from .careers import SEASON_ON
 from engine import player_career as PC
+from engine.state_career import _presets
 from engine.leagues import LEAGUES
 
 
@@ -142,7 +143,8 @@ def api_pc():
     nations = [{"id": "India", "league": "Mushtaq Ali Trophy", "sides": sorted(t["name"] for t in s["teams"])}] + \
         [{"id": n, "league": LEAGUES[k].label, "sides": H.sides(n), "ipl": n not in H.NO_IPL} for n, k in H.HOME.items()]
     began = PC.starts()
-    seasons = [{"id": x, "label": f"{x}, today's players" if x == began[0] else x} for x in began]
+    seasons = [{"id": x, "label": f"{x}, today's players" if x == began[0] else x,
+                "between": x not in _presets()} for x in began]
     return jsonify(careers=got, nations=nations, seasons=seasons, skip=any(h["reached_state"] for h in got),
                    difficulties=[{"id": k, "label": a, "text": b, "up": growth.DIFFICULTY[k][0] - growth.START} for k, a, b in DIFFICULTIES],
                    paces=[{"id": "fast", "label": "Quickly"}, {"id": "normal", "label": "Normally"}, {"id": "slow", "label": "Slowly"}])

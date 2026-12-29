@@ -41,6 +41,7 @@ from .tournament import match_count, play_tournament
 
 COMP = "sma"
 SQUAD_MIN, SQUAD_MAX = 16, 22    # real presets: 13-23 players who played a season, 15-18 on average
+SHORT = 13                        # a real season's squad with fewer men gets made-up ones
 NEWCOMERS = 3                     # made-up newcomers per state a season (real: 3.3-4.5 debutants per state)
 MOVES = 12                        # made-up seasons: players who change state (real: 12-19 a season)
 PROSPECT = 23                     # this age or younger: never dropped
@@ -61,6 +62,35 @@ def start_seasons() -> list[str]:
 
 def _label(year: int) -> str:
     return f"{year}-{(year + 1) % 100:02d}"
+
+
+def _t20_years(pid: str) -> list[int]:
+    return [int(y) for side in ("bat", "bowl") for y in (load_years(FMT)[side].get(pid) or {})]
+
+
+@lru_cache(maxsize=None)
+def between(season: str) -> dict | None:
+    """A season the data has no squads for, put together from the real ones before and after it (the format is the one
+    before's): the men of both played on, and changed state halfway. Of the men of one only, the matches in the data say who
+    was there; the rest go, the oldest first, and come, the oldest first, in equal parts a year."""
+    ps, year = {int(k[:4]): _presets()[k] for k in start_seasons()}, int(season[:4])
+    a, b = max((y for y in ps if y < year), default=None), min((y for y in ps if y > year), default=None)
+    if a is None or b is None or year in ps or season != _label(year):
+        return None
+    was, will = ({p: t["name"] for t in ps[y]["teams"] for p in t["players"]} for y in (a, b))
+    part = (year - a) / (b - a)
+    squads = {t["name"]: [] for t in ps[a]["teams"]}
+    for p in was.keys() & will.keys():
+        squads.setdefault(was[p] if part < 0.5 else will[p], []).append(p)
+    born = lambda p: (profile(p, year)[0], p)
+    for st in squads:
+        old = sorted((p for p in was if was[p] == st and p not in will), key=born, reverse=True)
+        new = sorted((p for p in will if will[p] == st and p not in was), key=born)
+        stay, come = old[:round(len(old) * (1 - part))], new[:round(len(new) * part)]
+        squads[st] += stay + [p for p in old if p not in stay and max(_t20_years(p), default=0) > year]
+        squads[st] += come + [p for p in new if p not in come and min(_t20_years(p), default=9999) <= year]
+    return {**ps[a], "season": season, "year": year, "squads": "between",
+            "teams": [{"name": st, "players": sorted(ids)} for st, ids in squads.items()]}
 
 
 def _first_year(pid: str, fallback: int) -> int:
@@ -132,7 +162,7 @@ class StateCareer(Career):
         if _blank:
             return
         self.knowledge = check_knowledge(knowledge)
-        pre = _presets().get(season)
+        pre = _presets().get(season) or between(season)
         if not pre or not pre["format"].get("plate"):
             raise ValueError("A state career starts from a season with a Plate: " + ", ".join(start_seasons()) + ".")
         f, pl = pre["format"], pre["format"]["plate"]
@@ -166,20 +196,26 @@ class StateCareer(Career):
         """For a start in a year that is over: the men who played for India in it or the year before, and are in no squad of
         the data (a Test man is in no T20 side), join their states. No squad drops one of them for his T20s."""
         from . import history
+        near = sorted(_presets().values(), key=lambda s: abs(int(s["season"][:4]) - self.year))
+        states = lambda pid: [t["name"] for s in near for t in s["teams"] if pid in t["players"] and t["name"] in self.squads]
+        for pid in self.players:               # namesakes are one man in two squads of the data: he stays where he was the year before or after
+            here = [st for st in self.franchises if pid in self.squads[st]]
+            for st in here[1:] and set(here) - {next((s for s in states(pid)[len(here):] if s in here), here[0])}:
+                del self.squads[st][pid]
         out = []
         for fmt in ("test", "odi", FMT):
             for pid, by in history._intl_years(fmt).items():
                 if not any(by.get(y, {}).get("India") for y in (self.year - 1, self.year)) or not any(y >= self.year for y in by):
                     continue
                 if pid not in self.players:
-                    was = [t["name"] for k, s in sorted(_presets().items(), key=lambda x: abs(int(x[0][:4]) - self.year)) for t in s["teams"] if pid in t["players"]]
-                    st = next((s for s in was if s in self.franchises), None)
+                    st = next(iter(states(pid)), None)
                     if not st or not ratings(FMT)["players"].get(pid):
                         continue
                     self._add_real(pid, False)
                     self.squads[st][pid] = 0
                     out.append(pid)
                 self.players[pid]["nation"], self.players[pid]["keep"] = "India", True
+        self._new_men(self._rng("newcomers", self.year), lambda st: SHORT - len(self.squads[st]))
         self._draw_form()
         return out
 
@@ -342,7 +378,10 @@ class StateCareer(Career):
                     joined.append((pid, st))
         out = [f"The real {pre['season']} season: {len(joined)} players join or rejoin their state squads"
                + (f", {len(moved)} change state." if moved else ".")]
-        mine = [self.players[p]["name"] for p, st in joined if st == self.user]
+        extra, made = self._new_men(self._rng("newcomers", self.year), lambda st: SHORT - len(self.squads[st]))
+        if extra:
+            out.append(f"{extra} young players fill the squads that are short.")
+        mine = [self.players[p]["name"] for p, st in joined if st == self.user] + made
         if mine:
             out.append(f"New in {self.user}: {', '.join(mine)}.")
         return out + self._move_news(moved)
@@ -350,35 +389,7 @@ class StateCareer(Career):
     def _made_up_season(self) -> list[str]:
         """NEWCOMERS made-up players per state (more where a squad is short); MOVES players change state."""
         rng = self._rng("newcomers", self.year)
-        names: dict[str, list[str]] = {}
-        for r in self.players.values():
-            for st in set(r["teams"].values()):
-                names.setdefault(st, []).append(r["name"])
-        for st in self.franchises:
-            names.setdefault(st, []).extend(self.players[p]["name"] for p in self.squads[st])
-        taken = {r["name"] for r in self.players.values()} | {r["name"] for r in ratings(FMT)["players"].values()}
-        deb = _debutants()
-        mine, k = [], 0
-        for st in self.franchises:
-            n = max(NEWCOMERS + rng.choice((-1, 0, 0, 1)), SQUAD_MIN - len(self.squads[st]))
-            pool = [x for x in names[st] if " " in x] or [x for v in names.values() for x in v if " " in x]
-            for _ in range(n):
-                src, y = rng.choice(deb)
-                born, ref = profile(src, y)
-                for _ in range(50):
-                    name = f"{rng.choice(pool).split(' ')[0]} {rng.choice(pool).split(' ')[-1]}"
-                    if name not in taken:
-                        break
-                taken.add(name)
-                pid = f"sx{self.year}{k:04d}"
-                k += 1
-                self.players[pid] = {"id": pid, "src": src, "name": name, "nation": "India",
-                                     "born": self.year - (y - born), "ref": ref, "overseas": False, "cap_year": None,
-                                     "joined": self.year, "made_up": True, "form": {}, "retired": None, "teams": {},
-                                     "obs": {}}
-                self.squads[st][pid] = 0
-                if st == self.user:
-                    mine.append(name)
+        k, mine = self._new_men(rng, lambda st: max(NEWCOMERS + rng.choice((-1, 0, 0, 1)), SQUAD_MIN - len(self.squads[st])))
         out = [f"{k} young players make their state debuts."]
         if mine:
             out.append(f"New in {self.user}: {', '.join(mine)}.")
@@ -397,6 +408,39 @@ class StateCareer(Career):
             self._move(pid, a, b)
             moved.append((pid, a, b))
         return out + self._move_news(moved)
+
+    def _new_men(self, rng, need) -> tuple[int, list[str]]:
+        """need(state) made-up players for every state; how many, and the names of the user's."""
+        names: dict[str, list[str]] = {}
+        for r in self.players.values():
+            for st in set(r["teams"].values()):
+                names.setdefault(st, []).append(r["name"])
+        for st in self.franchises:
+            names.setdefault(st, []).extend(self.players[p]["name"] for p in self.squads[st])
+        taken = {r["name"] for r in self.players.values()} | {r["name"] for r in ratings(FMT)["players"].values()}
+        deb = _debutants()
+        mine, k = [], 0
+        for st in self.franchises:
+            n = need(st)
+            pool = [x for x in names[st] if " " in x] or [x for v in names.values() for x in v if " " in x]
+            for _ in range(n):
+                src, y = rng.choice(deb)
+                born, ref = profile(src, y)
+                for _ in range(50):
+                    name = f"{rng.choice(pool).split(' ')[0]} {rng.choice(pool).split(' ')[-1]}"
+                    if name not in taken:
+                        break
+                taken.add(name)
+                pid = f"sx{self.year}{k:04d}"
+                k += 1
+                self.players[pid] = {"id": pid, "src": src, "name": name, "nation": "India",
+                                     "born": self.year - (y - born), "ref": ref, "overseas": False, "cap_year": None,
+                                     "joined": self.year, "made_up": True, "form": {}, "retired": None, "teams": {},
+                                     "obs": {}}
+                self.squads[st][pid] = 0
+                if st == self.user:
+                    mine.append(name)
+        return k, mine
 
     def _trim(self) -> list[str]:
         """Squads over SQUAD_MAX drop their least valuable players older than PROSPECT."""

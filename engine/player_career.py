@@ -52,7 +52,8 @@ COMPS = (*LOCAL, *YOUTH, "state", "oneday", "ranji", "u19wc", "odis", "odiwc", "
 FORMAT = {**dict.fromkeys(("district_od", "u19_od", "u23_od", "oneday", "odis", "odiwc"), "odi"),
           **dict.fromkeys(("district_long", "u19_long", "u23_long", "ranji", "tests"), "test")}      # the others are T20
 FORMATS = (FMT, "odi", "test")
-PAST = ("2021-22", "2020-21")    # an Indian may start in one of these too: the states' real squads are known, and there is a Plate
+FIRST = 2020                     # an Indian may start in any season from this one: before it the states have no Plate
+PAST = tuple(f"{y}-{(y + 1) % 100:02d}" for y in range(int(max(start_seasons())[:4]) - 1, FIRST - 1, -1))
 AT_HOME = (*(k for k in (*LOCAL, *YOUTH) if k in FORMAT), "oneday", "ranji")       # one-day and longer cricket below India
 FORMAT_WORDS = {FMT: "T20", "odi": "one-day", "test": "four-day"}
 INDIA_WORDS = {FMT: "T20", "odi": "ODI", "test": "Test"}

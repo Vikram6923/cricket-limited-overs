@@ -16,7 +16,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from engine import life, nations as N, tours as T  # noqa: E402
 from engine import player_career as PC  # noqa: E402
-from test_player_career import again, make  # noqa: E402
+from engine.state_career import _presets  # noqa: E402
+from test_player_career import again, make, to_matches  # noqa: E402
 
 SEEN = {"bat": [4000, 8000, 4000 * 1.3, 90, 180, 1400, 1500, 500, 400, 250, 180, 7000]}      # selectors have seen it all
 
@@ -214,6 +215,8 @@ def past(season: str) -> str:
     c = make("opener", 3, season=season)
     w, name = c.world, lambda ids, players: {players[p]["name"] for p in ids}
     assert c.year == year and c.ipl.season_label == str(year + 1) and len(c.ipl.franchises) == (8 if year == 2020 else 10)
+    assert len(w.franchises) == 38 and all(13 <= len(s) <= 30 for s in w.squads.values()), {k: len(s) for k, s in w.squads.items()}
+    assert len([p for s in w.squads.values() for p in s]) == len({p for s in w.squads.values() for p in s}), "a man is in one state only"
     alive = {r["name"]: r for r in w.players.values()}
     assert {"V Kohli", "RG Sharma", "CA Pujara", "JJ Bumrah", "Kuldeep Yadav", "MA Agarwal"} <= set(alive) and "V Suryavanshi" not in alive
     assert year - alive["V Kohli"]["born"] == year - 1988 and all(alive[n]["nation"] == "India" for n in ("CA Pujara", "MA Agarwal"))
@@ -251,9 +254,33 @@ def past(season: str) -> str:
     return f"past: {season}, with {sum(r['name'] in ('V Kohli', 'RG Sharma') for r in w.players.values())} of Kohli and Rohit, and the national sides of then"
 
 
+def gap(year: int) -> str:
+    """The seasons with no state squads in the data can be started in too, and lead into the real one after them."""
+    season = f"{year}-{year - 1999}"
+    assert PC.starts() == ["2026-27", "2025-26", "2024-25", "2023-24", "2022-23", "2021-22", "2020-21"]
+    c = make("opener", 3, season=season)
+    w, s = c.world, c.sides()
+    assert c.year == year and c.ipl.season_label == str(year + 1) and len(c.ipl.franchises) == 10 and s.data == year
+    ids = [p for q in w.squads.values() for p in q]
+    size = [len(q) for q in w.squads.values()]
+    assert len(w.franchises) == 38 and len(ids) == len(set(ids)) and min(size) >= 13 and max(size) <= 30, sorted(size)
+    assert {"V Kohli", "RG Sharma", "JJ Bumrah"} <= {r["name"] for r in w.players.values()}
+    young = [w.players[p]["name"] for p in ids if w.age(p) < 14]
+    assert not young, young
+    for n in N.NATIONS:
+        assert len(s.side(n, "t20")) >= 12, n
+    c = to_matches(again(c))
+    assert c.year == year
+    w.squads["Goa"] = dict(list(w.squads["Goa"].items())[:9])
+    w.year, w.season_label = 2026, "2026-27"
+    w._real_season(_presets()["2026-27"])
+    assert all(len(s) >= 13 for s in w.squads.values()), "a real season leaves no side short"
+    return f"gap: {season}, {len(ids)} state players, {min(size)}-{max(size)} a side"
+
+
 def main() -> None:
     with ProcessPoolExecutor(4) as ex:
-        for j in [ex.submit(sides_age, 1), ex.submit(sides_age, 2), *(ex.submit(past, s) for s in PC.PAST), *map(ex.submit, (first_india, calendar, choices, captain, old_save))]:
+        for j in [ex.submit(sides_age, 1), ex.submit(sides_age, 2), *(ex.submit(past, s) for s in ("2020-21", "2021-22")), *(ex.submit(gap, y) for y in (2022, 2023, 2024, 2025)), *map(ex.submit, (first_india, calendar, choices, captain, old_save))]:
             print(j.result())
     print("All checks passed.")
 
