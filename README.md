@@ -402,12 +402,17 @@ on a phone too. Modes:
     bowler's figures and this over is up at all times. When a batter is out a card shows his score (a duck walks past
     if he made none), and each over ends with a summary. The 2D field shows the cards too. Now and then a small
     panel shows the chase, the partnership, the bowlers or, in a series, league or career, the season so far
-    ("412 runs this season"). A round map shows where the fielders are.
+    ("412 runs this season"). On a wide screen the bar also shows the run rate and the rate required. A round map shows where the fielders are.
+  - **Umpire reviews (DRS)** in the 3D view, against the computer: when an lbw or caught-behind decision goes against
+    you, review it or accept it before the ball is scored. Ball tracking or a simulated edge trace then shows the
+    answer. You have two reviews an innings (three in a Test) and keep one that overturns the decision or comes back
+    as umpire's call; the score bar shows how many are left.
   - **Celebrations** in the 3D view: the picture cuts to the players for a fifty (bat raised, a glove touch), a hundred (helmet
     off, bat and helmet raised to the stands, his partner's pat on the shoulder), a 50 or 100 partnership (gloves, then
     both bats up), five wickets (the ball held up to both sides, the others clapping), a hat-trick and the win. During
     play the bowler, keeper and close fielders appeal, the batters acknowledge each other after a run, and a fielder
-    beaten to the rope shows it. A tap moves on; a switch turns the shots off. See
+    beaten to the rope shows it; after a four or six the non-striker raises a glove, and the boundary boards show FOUR,
+    SIX or WICKET as the crowd rises from the side the ball went. A tap moves on; a switch turns the shots off. See
     [docs/celebrations.md](docs/celebrations.md). A rain break brings a shower over the ground before play goes on.
   - **The ground**: a painted wall with its rail and gates under the stands, boundary boards that stay readable
     under lights, and sun shadows for every player by day, on phones' Fast graphics too. At night the crowd shows under the lights. See [docs/bowling_plan.md](docs/bowling_plan.md).
@@ -973,6 +978,7 @@ python tests/test_usage.py             # the hosted site's usage counts: who is 
 python tests/test_live_play.py         # the live 3D screen without a GPU: ball numbering, timing taps, quality steps, quick start
 python tests/test_arms.py              # 3D poses: no arm inside the chest or the shoulders, in strokes, stances and fielding
 python tests/test_season_book.py       # the players' numbers so far in a series, season or career
+python tests/test_drs.py               # reviews: when one is offered, how many are kept, and never another ball of the match changed
 python tests/test_test_balls.py        # a Test played ball by ball by the person
 python tests/test_animation.py         # 3D poses: the bat meets the ball, the bowler's release, fielders' runs and pickups, running between the wickets
 python tests/test_run_outs.py          # 3D run-outs and singles: a real pick-up and throw every time, nobody standing about with the ball (needs Node)
@@ -991,6 +997,7 @@ engine/            match engine (library)
   captain.py       XI selection, batting order, bowling plan, toss
   situation.py     settling in, intent, par, matchups, win probability
   ballphys.py      the 3D view's ball physics in Python, a twin of webui/ballphys.js, for tests
+  drs.py           umpire reviews on balls the person plays in 3D
   conditions.py    venue factor, pitch of the day
   periods.py       ratings for a year range
   selection.py     XI selection learned from real XIs

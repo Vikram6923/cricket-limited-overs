@@ -681,15 +681,24 @@ const B3BODY = (() => {
     f.head.rotateX(-drive*(.4*load+.62*through));
     // The capture's recovery sometimes folds the chest almost horizontally.
     // Let the delivery complete before supporting the trunk over the legs.
-    if (D.move && tau>.10) {
+    if (D.move && tau>.035) {
       const world=f.spine.getWorldQuaternion(new T.Quaternion());
       const up=V(0,1,0).applyQuaternion(world), upright=V(0,1,0);
-      const tilt=up.angleTo(upright), limit=spin?.91:1.13;
-      const correction=Math.max(0,tilt-limit)*smooth((tau-.10)/.20);
+      const tilt=up.angleTo(upright), limit=spin?.91:1.02;
+      // Support the chest before the low point of the arm swing.
+      const correction=Math.max(0,tilt-limit)*smooth((tau-.035)/.105);
       if(correction>0) {
         const axis=up.clone().cross(upright).normalize();
         world.premultiply(new T.Quaternion().setFromAxisAngle(axis,correction));
         f.spine.quaternion.copy(f.spine.parent.getWorldQuaternion(new T.Quaternion()).invert().multiply(world));
+      }
+      // Counter the shoulder roll as the bowler sights the striker again.
+      const sight=smooth((tau-.035)/.14)*(1-smooth((tau-.32)/.28));
+      if (sight>0) {
+        const local=f.spine.worldToLocal(V(0,.85,0)).sub(f.head.position);
+        const yaw=clamp(Math.atan2(local.x,local.z),-.94,.94);
+        const pitch=clamp(Math.atan2(-local.y,Math.hypot(local.x,local.z)),-.82,.52);
+        f.head.quaternion.slerp(new T.Quaternion().setFromEuler(new T.Euler(pitch,yaw,0,'YXZ')),.75*sight);
       }
     }
     const set=smooth((tau+.39)/.24), snap=smooth((tau+.055)/.13);

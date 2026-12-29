@@ -23,6 +23,33 @@ class AnimationTests(unittest.TestCase):
         cls.report = json.loads(subprocess.check_output(
             ["node", "scripts/audit_animation.mjs"], cwd=ROOT, text=True, encoding="utf-8"))
 
+    def test_guard_taps(self):
+        for hand in ("left", "right"):
+            start, first, down, second, rest, pickup = self.report["taps"][hand]
+            self.assertEqual(start, down)
+            self.assertEqual(start, rest)
+            self.assertGreater(first, second)
+            self.assertGreater(second, rest)
+            self.assertGreater(pickup, first)
+
+    def test_bowler_tracks_shot(self):
+        early, spin, eyes, turn = self.report["followShot"]
+        self.assertEqual(early, [0, 0])
+        self.assertGreater(spin[0], 0)
+        self.assertGreater(eyes[0], .1)
+        self.assertEqual(eyes[1], 0)
+        self.assertGreater(turn[1], .2)
+
+    def test_keeper_returns(self):
+        near, other_side, far = self.report["keeperReturns"]
+        self.assertGreater(far["duration"], near["duration"])
+        self.assertGreater(far["rise"], other_side["rise"])
+        for case in self.report["keeperReturns"]:
+            self.assertGreater(case["belowHead"], .30, case)
+            self.assertAlmostEqual(case["rise"], 9.81 * case["duration"] ** 2 / 8, delta=.001)
+            for key in ("receipt", "held", "seam", "seek"):
+                self.assertLess(case[key], .1, case)
+
     def test_hits(self):
         bat = self.report["batting"]
         self.assertEqual(bat["middles"], 144)
@@ -155,6 +182,8 @@ class AnimationTests(unittest.TestCase):
             self.assertLess(case["peak"], 15, case)
             if case["kind"].startswith("dive"):
                 self.assertLess(case["bootPeak"], 5, case)
+            if case["kind"] == "diveStop":
+                self.assertGreater(case["headAtTake"], .23, case)
 
     def test_boundary_slides(self):
         self.assertIn("fieldDivePush", self.report["clips"])
@@ -185,6 +214,12 @@ class AnimationTests(unittest.TestCase):
         self.assertGreater(gesture["boundary"], 10, gesture)
         self.assertLess(max(gesture["appealBoot"], gesture["grip"], gesture["chaser"], gesture["boundaryBoot"]), .01, gesture)
         self.assertLess(gesture["decisionSeam"], .08, gesture)
+        salute, reduced, close, open_hands = self.report["responses"]
+        self.assertGreater(salute["glove"], 15)
+        self.assertLess(salute["grip"], .1)
+        self.assertLess(reduced["glove"], .1)
+        self.assertGreater(open_hands["clap"] - close["clap"], 15)
+        self.assertLess(close["foot"], .1)
 
     def test_batting_pad_clearance(self):
         self.assertEqual(len(self.report["battingPads"]), 3)

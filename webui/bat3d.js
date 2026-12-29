@@ -1365,11 +1365,12 @@ const BAT3D = (() => {
       <div class="b3-rel" hidden aria-hidden="true"><i class="b3-rel-win"></i><i class="b3-rel-mid"></i><i class="b3-rel-dot"></i><span class="b3-rel-w"></span></div>
       <button class="b3-trk" type="button" hidden title="Ball tracking of the last ball (T)">&#x25CE; Tracking</button>
       <div class="b3-flash"></div><div class="b3-fb"></div><div class="b3-up"></div>
+      <section class="b3-drs" hidden role="region" aria-label="Decision review" aria-live="polite"></section>
       <div class="b3-card" aria-hidden="true"></div><div class="b3-say" aria-live="polite"></div><div class="b3-cap" aria-hidden="true"></div>
       <div class="b3-hk" hidden></div>
       <div class="b3-nets" hidden><div class="b3-nets-h"><b>Nets</b><span class="b3-nets-k" role="radiogroup" aria-label="Bowler">${Object.entries(NETS_KINDS).map(([k, v]) => `<button type="button" data-k="${k}" role="radio">${v.word}</button>`).join('')}</span><button class="b3-nets-x" type="button" title="Back to the match">Leave</button></div>
         <div class="b3-nets-ch" aria-hidden="true"><i class="b3-nets-win"></i><i class="b3-nets-mid"></i></div><div class="b3-nets-s"></div></div>
-      <div class="b3-rp" hidden>REPLAY <small>tap to skip</small></div>
+      <div class="b3-rp" hidden><b>REPLAY</b><span></span><small>tap to skip</small></div>
       <div class="b3-hint"></div>
       <div class="b3-coach" hidden><button type="button">Nets</button><button type="button">Calibrate</button></div>
       <svg class="b3-sw" aria-hidden="true"><path class="b3-sw-g"/><path/></svg>
@@ -2081,7 +2082,11 @@ const BAT3D = (() => {
   }
   function crowdUp(level, dur, what) {
     SND.crowd(level, dur, what);
-    if (!S.reduced && !S.rp) S.cheer = {t0: performance.now(), dur: dur * 1000, a: Math.min(1, level)};
+    if (S.reduced || S.rp) return;
+    const b=S.ballM.position, z=b.z-BP.CENTRE_Z;
+    const nearRope=Math.hypot(b.x,z)>BP.ROPE*.68;
+    S.cheer = {t0:performance.now(),dur:dur*1000,a:Math.min(1,level),
+      angle:Math.atan2(b.x,-z),spread:nearRope ? .36 : what==='appeal' ? .06 : .12};
   }
   /* rain (engine/rain.py decides when and how much play it costs; the page says so): a shower over the ground when
      a break has just happened, the light going grey under it, for RAIN_S seconds, then it clears for play. Drops
@@ -2125,7 +2130,33 @@ const BAT3D = (() => {
     const cheering=S.cheer && !S.reduced && !S.rp;
     const seconds=cheering?(now-c.t0)/1000:now/1000;
     const strength=cheering?c.a*Math.min(1,(c.dur-now+c.t0)/600):-1;
-    S.lit.pavilion.react(seconds,strength,S.reduced?0:1);
+    S.lit.pavilion.react(seconds,strength,S.reduced?0:1,c?.angle,c?.spread);
+    const P=S.post;
+    const result=P && (S.st==='post'||S.st==='hold') && S.said && !S.show &&
+      S.postT-P.sayT<2.6 ? P.board : null;
+    const L=S.lit;
+    if ((result||null)!==(L.boardResult||null)) {
+      L.boardResult=result;
+      L.boardBase ||= L.boardM.map;
+      L.boardCards ||= {};
+      const map=result ? (L.boardCards[result] ||= resultBoard(result)) : L.boardBase;
+      L.boardM.map=L.boardM.emissiveMap=map;
+    }
+  }
+  // Reuse the perimeter mesh and switch its diffuse and illuminated faces together.
+  function resultBoard(word) {
+    const map=canvasTex(1024,96,(g,w,h)=>{
+      const accent=word==='WICKET'?'#ff5968':word==='SIX'?'#ffcf44':'#39e2ce';
+      g.fillStyle='#07192d';g.fillRect(0,0,w,h);
+      g.fillStyle=accent;g.fillRect(0,0,w/2,h);
+      g.font='900 84px Arial';g.textAlign='center';g.textBaseline='middle';
+      for (let i=0;i<2;i++) {
+        g.fillStyle=i?accent:'#07192d';
+        g.fillText(word,w*(.25+.5*i),h*.55,w*.44);
+      }
+    });
+    map.wrapS=T.RepeatWrapping;map.repeat.set(-32,1);
+    return map;
   }
   /* how much of a body is drawn, by how tall (drawn pixels) he is on the screen (B3BODY.detail): all of it over
      110 px, the far body under it, the far body in one piece under 45 px (where a part's picture is a few pixels:
@@ -3323,6 +3354,7 @@ const BAT3D = (() => {
     // where his feet were, for the engine: out of his ground (out: a miss can be stumped), in it (in: hardly ever),
     // or moved across or away (a miss after making room can bowl him)
     const feet = fw && (fw.kind === 'out' || fw.kind === 'leg' || fw.kind === 'off') ? fw.kind : 'in';
+    if (S.q.reviews && S.track?.pad && !far) more.padReview=padVerdict(S.track);
     if (S.onShot) S.onShot({intent: shot.intent, q: Math.round(shot.q * 1000) / 1000, angle: Math.round(shot.angle * 10) / 10,
       ...(shot.contact ? {contact: shot.contact} : {}), ...more, feet, ...(S.q.bowler && S.q.bowler.p_wide !== undefined ? {wide} : {})});
   }
@@ -3402,6 +3434,15 @@ const BAT3D = (() => {
     const el = S.wrap.querySelector('.b3-tv');
     el.hidden = !m;
     el.innerHTML = B3SHOW.bar(m);
+    const decision=bump && (S.res?.shot?.drs || S.res?.bowled?.drs);
+    const left=decision?.remaining ?? S.q?.reviews;
+    if (m && Number.isInteger(left) && !m.superOver) {
+      const badge=document.createElement('span');
+      badge.className='tv-reviews';
+      badge.textContent='DRS '+left;
+      badge.title=reviewCount(left);
+      el.querySelector('.tv-sc')?.append(badge);
+    }
     el.setAttribute('aria-label', B3SHOW.barText(m));
     el.classList.toggle('bump', !!bump);
   }
@@ -3456,9 +3497,24 @@ const BAT3D = (() => {
     S.mapQ = null; render();
   }
   function tvLand(e) {
+    const P=S.post;
+    P.board=P.wk?'WICKET':e.runs===6?'SIX':e.runs===4?'FOUR':null;
     if (!S.tvm || S.q.nets) return;
-    tvBar(B3SHOW.after(S.tvm, e), true);
+    const score=B3SHOW.after(S.tvm,e);
+    tvBar(score,true);
+    resultCaption(P,score);
     S.wrap.querySelector('.b3-up').textContent = B3SHOW.teamMark(S.tvm, e);
+  }
+  function resultCaption(P,score) {
+    if (P.board && score) {
+      const f=S.wrap.querySelector('.b3-flash');
+      const player=score.out==='off'?score.off:score.on;
+      const label=document.createElement('b'), detail=document.createElement('span');
+      label.textContent=P.label;
+      detail.textContent=player.name+'  '+player.runs+' ('+player.balls+')';
+      f.replaceChildren(label,detail);
+      f.dataset.result=P.board;
+    }
   }
   /* what the ball was worth, once it is over and seen again (P.show: b3show.js, moments): a card for each, one after
      the other, and with it the shot of the people it is about (b3scene.js) unless he has those off, has asked for
@@ -3666,6 +3722,16 @@ const BAT3D = (() => {
      core is white-hot and glows (added light); by day white is lost on the pale sky, so it is tinted a deep orange. */
   function trailStep(dt) {
     const b = S.ballM.position, pts = S.trailPts, prev = S.trailPrev;
+    // Fade before the gather so the flight ribbon never follows the hands.
+    let approach=1;
+    for (const m of S.post.moves) {
+      const take=m.catchT ?? m.pickT;
+      if (take!==undefined) approach=Math.min(approach,keeperEase((take-S.postT)/.10));
+    }
+    if (!approach) {
+      pts.length=0; S.trailOn=2; S.trail.visible=false;
+      return;
+    }
     const v = prev && dt > 0 ? b.distanceTo(prev) / dt : 0;
     S.trailPrev = b.clone();
     for (const q of pts) q.age += dt;
@@ -3692,7 +3758,7 @@ const BAT3D = (() => {
       view.subVectors(cam, p);
       side.crossVectors(tan, view);
       if (side.lengthSq() < 1e-12) side.set(1, 0, 0);
-      const fade = Math.pow(life, 1.3) * Math.sqrt(k);              // older and further back: thinner and fainter
+      const fade = Math.pow(life, 1.3) * Math.sqrt(k) * approach;
       side.normalize().multiplyScalar(view.length() * perPx * 7 * (0.15 + 0.85 * fade));
       const a = Math.min(1, 1.15 * fade), o = 8 * i;
       P[o] = p.x + side.x; P[o + 1] = p.y + side.y; P[o + 2] = p.z + side.z; P[o + 3] = a;
@@ -3727,10 +3793,95 @@ const BAT3D = (() => {
     loop();
   }
   /* the engine's answer for this ball (a ball_log record): show it, then done() */
+  function padVerdict(tr) {
+    if (!tr?.pad) return 'no_pad';
+    if (!tr.out) return 'missing';
+    return [tr.impact.v,tr.wickets.v].includes("UMPIRE'S CALL")?'marginal':'hitting';
+  }
+  function requestReview(q,send) {
+    if (!S) return;
+    S.drs={q,send,age:0};
+    S.waitFrom=0;
+  }
+  const reviewCount=n=>n+' review'+(n===1?'':'s')+' left';
+  function clearReview() {
+    if (!S.drs) return;
+    const panel=S.wrap.querySelector('.b3-drs');
+    panel.hidden=true; panel.replaceChildren();
+    S.wrap.classList.remove('b3-reviewing');
+    if (S.drs.camera) {
+      hkStop();
+      S.camera.position.copy(S.drs.camera.p);
+      S.camera.quaternion.copy(S.drs.camera.q);
+      S.ballM.visible=true;
+      S.trailOn=0;
+    }
+    S.drs=null;
+  }
+  function reviewStep(dt) {
+    const r=S.drs, q=r.q, panel=S.wrap.querySelector('.b3-drs');
+    const lbw=q.appeal==='lbw', name=lbw?'LBW':'Caught behind';
+    const call=out=>out?'OUT':'NOT OUT';
+    r.age+=dt;
+    if (!r.open) {
+      r.open=true;
+      S.wrap.classList.add('b3-reviewing');
+      panel.hidden=false;
+      panel.innerHTML=`<small>ON-FIELD DECISION · ${name}</small><strong>${call(q.given)}</strong>
+        <p></p><div><button type="button">Review</button><button type="button">Accept decision</button></div>
+        <footer>${lbw?'Keep your review on an overturn or umpire’s call.':'Keep your review if the decision is overturned.'}</footer>`;
+      panel.querySelector('p').textContent=q.batter+' · '+reviewCount(q.remaining);
+      panel.querySelectorAll('button').forEach((button,i)=>button.onclick=()=>{
+        if (r.sent || S.drs!==r) return;
+        r.sent=true;
+        panel.textContent=i===0?'Review requested…':'Decision accepted';
+        r.send(i===0,lbw?padVerdict(S.track):undefined);
+      });
+      SND.crowd(.57,1.2,'appeal');
+    }
+    if (!S.res) return;
+    const verdict=S.res.shot?.drs || S.res.bowled?.drs;
+    if (!verdict?.reviewed) { clearReview();startPost();return; }
+    if (!r.checking) {
+      r.checking=true;r.age=0;
+      panel.innerHTML='<small>THIRD UMPIRE</small><strong></strong><p></p>';
+      panel.querySelector('strong').textContent=lbw?'Ball tracking':'Checking the edge';
+      if (lbw && S.track?.pad) {
+        r.camera={p:S.camera.position.clone(),q:S.camera.quaternion.clone()};
+        hkStart(S.track,0);
+      } else if (!lbw) {
+        // A simulated contact trace, never presented as recorded audio.
+        const trace=document.createElement('canvas');
+        trace.width=540;trace.height=92;panel.append(trace);
+        const ctx=trace.getContext('2d');
+        ctx.fillStyle='#243c53';ctx.fillRect(269,0,2,92);
+        ctx.strokeStyle='#59edda';ctx.lineWidth=2;ctx.beginPath();
+        for(let x=0;x<540;x++){
+          const amp=3+(verdict.out?38*Math.exp(-(((x-270)/14)**2)):0);
+          ctx.lineTo(x,46+amp*Math.sin(x*1.7)*Math.cos(x*.37));
+        }
+        ctx.stroke();
+        panel.querySelector('p').textContent='Simulated contact trace';
+      }
+    }
+    if (r.camera) { S.postT=r.age;hkStep(); }
+    const reveal=r.camera?3.65:1.6;
+    if (!r.shown && r.age>=reveal) {
+      r.shown=true;
+      const changed=verdict.out!==verdict.given;
+      const reason=verdict.umpires_call?'Umpire’s call':lbw?
+        (S.track?.pad?'Ball tracking':'No pad contact'):(verdict.out?'Edge detected':'No edge');
+      panel.innerHTML=`<small>${changed?'DECISION OVERTURNED':'DECISION STANDS'}</small>
+        <strong>${call(verdict.out)}</strong><p>${reason} · Review ${changed||verdict.umpires_call?'retained':'lost'}</p>
+        <footer>${reviewCount(verdict.remaining)}</footer>`;
+    }
+    if (r.age>=reveal+2.05) { clearReview();startPost(); }
+  }
   function result(e, done) {
     if (!S) { done(); return; }
     if (S.sentAt) S.responseMs = performance.now() - S.sentAt;
     S.res = e; S.done = done;
+    if (S.drs) return;
     if (S.waitNote) S.wrap.querySelector('.b3-hint').textContent = '';
     if (S.mode === 'bowl' && !S.shot && S.bowled) cpuPlay(e);
     if (S.st === 'wait' || (S.shot && S.simT >= S.tcEff)) startPost();
@@ -3836,6 +3987,9 @@ const BAT3D = (() => {
 
   function tick(dt, now) {
     const d = S.d;
+    if (S.drs && S.st==='wait') { reviewStep(dt); return; }
+    if (S.drs && S.mode==='bowl' && S.st==='flight' && !S.shot)
+      cpuPlay({wicket:S.drs.q.appeal,n:S.drs.q.delivery_n});
     if (S.warmQ && S.warmQ.length) warmNext();
     if (S.st === 'runup') {
       S.realT = Math.max(0, (now - S.runStart) / 1000);
@@ -4096,8 +4250,8 @@ const BAT3D = (() => {
     }
   }
 
-  function keeperPose(f, P, look) {
-    const a = P.gloves, u = S.postT-a.t, g = f.g;
+  function keeperPose(f, P, look, time=S.postT) {
+    const a = P.gloves, u = time-a.t, g = f.g;
     const smooth = keeperEase;
     const prep = smooth(1+u/0.25), give = smooth(u/0.25);
     const meet = new T.Vector3(...a.p);
@@ -4105,7 +4259,7 @@ const BAT3D = (() => {
     const dive = a.dive ? smooth(1+u/0.32) : 0;
     const drop = dive*smooth(u/0.22);
     const sweep = P.breakT === undefined ? 0 : smooth(u/(P.breakT-a.t));
-    const show = P.snapThrow ? smooth((S.postT-P.breakT)/0.36)
+    const show = P.snapThrow ? smooth((time-P.breakT)/0.36)
       : P.wk ? smooth((u-(a.dive ? 1.48 : 0.34))/0.36) : 0;
     const atX = meet.x-sign*0.76*(a.dive ? 1 : 0);
     g.position.x = lerp(a.start,atX,smooth(1+u/a.travel)) + sign*0.19*drop;
@@ -4116,7 +4270,17 @@ const BAT3D = (() => {
     }
     const point = meet.clone();
     point.y = lerp(point.y,Math.max(0.78,point.y),give);
-    point.z += 0.09*give;
+    // Cushion a clean take before lifting it. Keep a stumping's sweep immediate.
+    const clean = !a.dive && P.breakT === undefined && !P.snapThrow;
+    // At ankle height lift clear of the knees before drawing back.
+    const cushion=clean ? smooth((meet.y-.32)/.48) : 0;
+    point.z += .09*lerp(give,smooth(u/(S.d.spin ? .15 : .095)),cushion);
+    if (P.lob) {
+      const t=time-P.lob.release, load=smooth((t+.39)/.19), push=smooth((t+.2)/.27);
+      point.x += P.lob.side*(.40*push-.10*load);
+      point.y = lerp(point.y,.72,load)+.47*push;
+      point.z -= .14*push;
+    }
     if (a.dive) {
       point.x += sign*0.14*drop;
       point.y = lerp(point.y,0.24,drop);
@@ -4127,7 +4291,7 @@ const BAT3D = (() => {
     }
     if (P.breakT !== undefined && !P.snapThrow) point.lerp(new T.Vector3(0,0.71,0.025),sweep);
     if (P.snapThrow) {
-      const k = S.postT-P.snapThrow.release;
+      const k = time-P.snapThrow.release;
       point.lerp(P.snapThrow.from,smooth(1+k/0.18));
       point.z -= 0.12*smooth(k/0.12);
     }
@@ -4177,12 +4341,8 @@ const BAT3D = (() => {
       f.head.rotation.set(lerp(f.head.rotation.x,.24,gaze),
         lerp(f.head.rotation.y,-sign*.14,gaze),-sign*.25*drop*(1-smooth((u-.3)/.55)),'YXZ');
     }
-    if (P.lob) {
-      const push = smooth((u-0.76)/0.29);
-      point.y += 0.32*push;
-      point.z -= 0.23*push;
-    }
-    const release = P.lob ? u-1 : P.snapThrow ? S.postT-P.snapThrow.release : -1;
+    const release = P.lob ? time-P.lob.release : P.snapThrow ? time-P.snapThrow.release : -1;
+    if (P.lob) lookAcross(f,P.lob.target,smooth((release+.36)/.26),.26);
     const reach = prep*(1-smooth(release/.29));
     const close = smooth((u+.055)/.14)*(1-smooth((release+.04)/.12));
     gloves(f,point,close,reach);
@@ -4192,7 +4352,13 @@ const BAT3D = (() => {
   function people(dt, tau, skip = new Set()) {
     const d = S.d, F = S.figs, ball = S.ballM.visible && tau >= 0 ? S.ballM.position : null;
     const look = ball || new T.Vector3(S.bowlD.rel.x, 1.9, F.bowl.g.position.z + 0.5);
-    if (!skip.has(F.bowl)) { B3BODY.bowl(F.bowl, tau, S.bowlD, dt); nearlyHands(F.bowl, tau); footfalls(tau); }
+    if (!skip.has(F.bowl)) {
+      B3BODY.bowl(F.bowl, tau, S.bowlD, dt);
+      if ((S.st==='post'||S.st==='hold') && S.post && !S.post.still && ball)
+        followShot(F.bowl,ball,S.postT,d.spin);
+      nearlyHands(F.bowl, tau);
+      footfalls(tau);
+    }
     if (S.st === 'runup' || (S.st === 'flight' && tau < 0)) {
       const hand = S.bowlD.arm > 0 ? F.bowl.hR : F.bowl.hL;
       hand.getWorldPosition(S.ballM.position);
@@ -4246,6 +4412,8 @@ const BAT3D = (() => {
       const sawShot=(S.st==='post'||S.st==='hold') && S.post && !S.post.still && ball;
       const delay=clamp(fl.prof?.react??.15,.06,.40)+.014*(i%4);
       fieldRead(fg,look,tau,i,close,sawShot?S.postT:null,delay,S.reduced);
+      const lob=S.st==='post'||S.st==='hold' ? S.post?.lob : null;
+      if (lob && fg===lob.f) receive(lob,S.postT-lob.take,keeperEase);
     }
   }
   /* A man changing from one thing to another (waiting, walking in, set for the ball) does it over a quarter of a second,
@@ -4353,13 +4521,17 @@ const BAT3D = (() => {
     }
     const w = ease((u + 0.29) / 0.26);
     if (!w) return;
-    const give = ease(u / 0.24);
-    const pocket = g.localToWorld(new T.Vector3(0, 1.19, 0.34));
+    // Bend the elbows promptly on impact and slow the ball into the chest.
+    const give = 1-Math.pow(1-clamp(u/(high ? .29 : .24),0,1),2);
+    // A slip stays crouched for the keeper's return. Draw it below the
+    // sternum so his hands don't rise into his chin as the elbows fold.
+    const pocket = g.localToWorld(new T.Vector3(0, m===S.post?.lob ? .91 : 1.19, 0.34));
     const centre = target.clone().lerp(pocket, give);
     centre.y += (high ? 0.04 : 0.09) * (1 - ease((u + 0.14) / 0.14));
     // Keep sight of the descending ball even when the source actor
     // was looking straight ahead at the passer.
-    const gaze = f.spine.worldToLocal(centre.clone()).sub(f.head.position);
+    const eye = S.ballM.position.clone().lerp(centre,ease((u+.08)/.08));
+    const gaze = f.spine.worldToLocal(eye).sub(f.head.position);
     const nod = clamp(Math.atan2(-gaze.y, Math.hypot(gaze.x,gaze.z)), -0.62, 0.75);
     f.head.rotation.x = lerp(f.head.rotation.x,nod,w);
     for (const sign of [1,-1]) {
@@ -4676,6 +4848,12 @@ const BAT3D = (() => {
           f.kneeL.rotateX(0.48*k3);
           f.kneeR.rotateX(0.18*k3);
           B3BODY.divePush(f,down,.68*Math.sin(Math.PI*down)*(1-up));
+          // Extend through the chest as the forearms take the landing.
+          // Keep the cap above the turf and the eyes out over the hands.
+          const brace=ease((k3-.45)/.55);
+          f.spine.rotateX(-.21*brace);
+          f.head.quaternion.slerp(new T.Quaternion().setFromEuler(
+            new T.Euler(-.77,m.single==='L'?.14:-.14,0,'YXZ')),brace);
         }
         if (m.catchT !== undefined || m.pickT !== undefined) {
           const w = k3, L = B3BODY.L;
@@ -4691,7 +4869,7 @@ const BAT3D = (() => {
             }
             const hand = f['h' + side].getWorldPosition(new T.Vector3()).lerp(aim, w);
             B3BODY.ik2(f['sh' + side], f['el' + side], hand,
-              new T.Vector3(sign, -0.6, 0).applyQuaternion(g.quaternion), L.upper, L.fore);
+              new T.Vector3(sign, -0.6, high||sliding ? 0 : -.52*k3).applyQuaternion(g.quaternion), L.upper, L.fore);
           }
         }
       };
@@ -4978,6 +5156,16 @@ const BAT3D = (() => {
     elbow.quaternion.slerp(elbowFrom,1-weight);
   }
 
+  function followShot(f,ball,t,spin) {
+    // A spinner can turn sooner. Let the eyes lead the shoulders and
+    // release the turn as a straight drive passes behind the bowler.
+    const age=t-(spin ? .11 : .16);
+    if (age<=0) return;
+    const ray=f.spine.worldToLocal(ball.clone()).sub(f.head.position);
+    const visible=keeperEase((ray.z/Math.max(.01,ray.length())+.82)/.54);
+    lookAcross(f,ball,visible*keeperEase(age/.22),.38*keeperEase((age-.08)/.32));
+  }
+
   function lookAcross(f, target, weight, shoulders=0) {
     if (weight<=0) return;
     const ray=f.spine.worldToLocal(target.clone()).sub(f.head.position);
@@ -5068,8 +5256,34 @@ const BAT3D = (() => {
     if (t>=0) {
       umpSignal(P,t);
       if (P.wk) wicketCheer(P,t,replay);
-      else if (/\b(FOUR|SIX)\b/.test(P.label)) boundaryBeat(P,t);
-      else partnerBeat(P,t);
+      else if (/\b(FOUR|SIX)\b/.test(P.label)) {
+        boundaryBeat(P,t);
+        const {ns,bat}=S.figs;
+        if (!S.reduced && !ns.moving && !P.moves.some(m=>m.f===ns)) {
+          const w=keeperEase((t-.06)/.23)*(1-keeperEase((t-.63)/.41));
+          const sign=runnerHand(ns);
+          lookAcross(ns,bat.g.position.clone().setY(1.5),w);
+          // A raised glove from the far end, leaving the bat hand alone.
+          signalHand(ns,sign>0?'L':'R',new T.Vector3(sign*.36,1.54,.35),w);
+          ns.head.rotateX(.14*w*Math.sin((t-.25)*12));
+        }
+      } else {
+        partnerBeat(P,t);
+        if (!S.reduced && P.label==='DOT BALL' && t<1.22) applaudStop(P,t);
+      }
+    }
+  }
+  function applaudStop(P,t) {
+    const f=S.figs.bowl, stop=P.moves.find(m=>m.pickT!==undefined && m.dive);
+    if (!stop || f.moving || P.moves.some(m=>m.f===f)) return;
+    const u=t-.12, w=keeperEase(u/.23)*(1-keeperEase((u-.72)/.36));
+    if (!w) return;
+    lookAcross(f,stop.f.g.position.clone().setY(.72),w,.28);
+    // Two claps for a diving stop. Work in chest space during the run-on.
+    const spread=.052+.15*Math.sin(Math.PI*(u-.29)/.29)**2;
+    for (const sign of [-1,1]) {
+      const at=f.spine.localToWorld(new T.Vector3(sign*spread,.36,.39));
+      signalHand(f,sign>0?'L':'R',f.g.worldToLocal(at),w);
     }
   }
   /* a reaction coming in over its first moments from whatever he was doing (the bowler's captured follow-through,
@@ -5100,11 +5314,13 @@ const BAT3D = (() => {
       if (catcher && f === catcher.f) {
         const start = catcher.dive ? catcher.dive.up + 0.35 : catcher.catchT + 0.34;
         const w = clamp((S.postT-start)/0.45,0,1);
-        if (w) easeIn(f,w*w*(3-2*w),()=>B3BODY.stand(f,{hands:'cheer',crouch:0.06+bounce,look:F.bat.g.position}));
+        const mate=f===F.bowl?F.keep:F.bowl;
+        if (w) easeIn(f,w*w*(3-2*w),()=>B3BODY.stand(f,{hands:'cheer',crouch:0.06+bounce,look:mate.g.position.clone().setY(1.55)}));
         continue;
       }
       const u=t-(f===F.keep?.14:0), w=keeperEase(u/.29), side=f===F.keep?'L':'R', sign=side==='L'?1:-1;
-      lookAcross(f,F.bat.g.position.clone().setY(1.4),w);
+      const mate=catcher?.f || (f===F.bowl?F.keep:F.bowl);
+      lookAcross(f,mate.g.position.clone().setY(1.5),w,.24);
       signalHand(f,side,new T.Vector3(sign*.43,1.69+.15*bounce,.20),w);
       signalHand(f,side==='L'?'R':'L',new T.Vector3(-sign*.47,1.58+.25*bounce,.23),w*keeperEase((u-.12)/.26));
     }
@@ -5116,6 +5332,7 @@ const BAT3D = (() => {
       const u = t - 0.2 - dd / 40;
       const side=dd<12?'R':'L', sign=side==='L'?1:-1, w=keeperEase(u/.28);
       const fade=w*(1-keeperEase((u-.82)/.46));
+      lookAcross(f,(catcher?.f || F.bowl).g.position.clone().setY(1.5),fade,.28);
       if (!B3BODY.gestureArm(f,'appealReach',u*1.20,side,fade,'R'))
         signalHand(f,side,new T.Vector3(sign*.42,1.60,.28),fade);
     }
@@ -5162,19 +5379,25 @@ const BAT3D = (() => {
     const from = S.at0?.find(([f]) => f === S.figs.keep)?.[1].x ?? kl.x;
     P.gloves ||= {p:L.p,t:L.t,start:from,travel:Math.max(0.06,Math.min(L.t,0.44)),
       dive:across>0.97 && !S.d.spin && L.t>0.26};
-    if (P.tossT !== undefined && S.postT <= L.t+1) delete P.tossT;
-    const held = [L.p[0], Math.max(L.p[1],0.78)+0.295, L.p[2]-0.122];
-    // a second later he lobs it to the nearest close fielder (not at a wicket or an appeal), who keeps it in hand
-    const tt = S.postT - L.t - 1.0;
-    const to = !P.wk && P.appealT === undefined && !P.gloves.dive ? tossTo(held) : null;
-    P.lob = !!to;
-    if (to && tt > 0) {
-      P.tossT = S.postT - tt;                               // the keeper's hands let it go (people: near)
-      const hp = to.hR.getWorldPosition(new T.Vector3()), u = Math.min(1, tt / 0.7);
-      if (u < 1) placeBall([lerp(held[0], hp.x, u), lerp(held[1], hp.y, u) + 4 * 1.2 * u * (1 - u), lerp(held[2], hp.z, u)]);
-      else placeBall([hp.x, hp.y, hp.z]);
-      return;
+    if (P.wk || P.appealT!==undefined || P.gloves.dive || P.snapThrow || P.breakT!==undefined) return;
+    const f=tossTo(L.p);
+    if (!f) return;
+    if (!P.lob) {
+      const target=f.g.localToWorld(new T.Vector3(0,1.08,.44));
+      const release=L.t+.68, side=Math.sign(target.x-L.p[0]);
+      P.lob={f,target,release,side,low:true};
+      // Sample the exact release even when a frame or replay skips over it.
+      keeperPose(S.figs.keep,P,target,release);
+      const from=pocket(S.figs.keep), duration=clamp(.35+.041*from.distanceTo(target),.46,1.12);
+      Object.assign(P.lob,{from,duration,take:release+duration});
     }
+    const {release,from:origin,duration,target}=P.lob;
+    if (S.postT<release) { delete P.tossT; return; }
+    P.tossT=release;
+    const u=clamp((S.postT-release)/duration,0,1);
+    const p=origin.clone().lerp(target,u);
+    p.y+=4.905*duration*duration*u*(1-u);
+    placeBall(p.toArray());
   }
   /* who the keeper tosses the ball to: the nearest slip, gully, point or short leg within 20 m (cached per ball) */
   function tossTo(from) {
@@ -5197,7 +5420,11 @@ const BAT3D = (() => {
       const w=clamp(1+Math.min(S.postT-take,release-S.postT)/.16,0,1);
       contact=Math.max(contact,w*w*(3-2*w));
     };
-    if(P.gloves)holdSize(P.gloves.t,P.snapThrow?.release ?? (P.lob ? P.gloves.t+1 : Infinity));
+    if(P.gloves)holdSize(P.gloves.t,P.snapThrow?.release ?? P.lob?.release);
+    if(P.lob) {
+      holdSize(P.lob.take);
+      if(S.postT>=P.lob.take) placeBall(pocket(P.lob.f).toArray());
+    }
     if (P.snapThrow && S.postT >= P.snapThrow.release) {
       const {from,release,tt} = P.snapThrow;
       const u = clamp((S.postT-release)/tt,0,1);
@@ -5340,6 +5567,18 @@ const BAT3D = (() => {
     let hash = 0;
     for (const ch of String(key)) hash = (hash*31 + ch.charCodeAt(0)) >>> 0;
     return guards[hash % guards.length];
+  }
+  function guardLift(tau,runup,style) {
+    // A small wrist tap followed by a quieter second tap for high guards.
+    // Keep the toe still between taps and finish the pickup at release.
+    const tilt=style[1], period=1.06+.22*tilt;
+    const phase=Math.max(0,tau+(runup??0))%period;
+    const tap=start=>{
+      const u=phase-start;
+      return keeperEase(u/.18)*(1-keeperEase((u-.18)/.12));
+    };
+    const lift=(.064+.026*tilt)*(tap(0)+(tilt>1 ? .62*tap(.39) : 0));
+    return lerp(lift,.4,keeperEase(1+tau/.9));
   }
   function pickupGuard(style,u) {
     const [name,tilt,side,height]=style;
@@ -5594,7 +5833,13 @@ const BAT3D = (() => {
         dirv.clone().normalize().lerp(lowered,w).normalize();
     }
     let dn = dirv.clone().normalize();
-    const look = S.outLook || (S.ballM.visible ? S.ballM.position : S.figs.bowl.g.position.clone().setY(1.9));
+    let look = S.outLook || (S.ballM.visible ? S.ballM.position : S.figs.bowl.g.position.clone().setY(1.9));
+    if (!S.outLook && (S.st==='post'||S.st==='hold') && S.post?.path?.length &&
+        !S.post.still && S.contact && S.postT<.32) {
+      // Stay over the contact spot through impact, then pick up the shot.
+      const t=S.postT, follow=keeperEase((t-.075)/.245);
+      look=new T.Vector3(...S.contact.p).lerp(look,follow);
+    }
     let last = null;
     const body = (p, d, room, clear) => (last = [p.clone(), d.clone(), room], B3BODY.batter)(S.figs.bat, {clear, top: p.clone().addScaledVector(d, -0.03), bot: p.clone().addScaledVector(d, 0.09), dir: d,
       front: S.d.hand > 0 ? 'L' : 'R', look, room, capture, free, ...feet});
@@ -6230,9 +6475,7 @@ const BAT3D = (() => {
       return;
     }
     if (!sh && (S.st === 'runup' || (S.st === 'flight' && S.simT<0))) {
-      const tau = batT(), u = (tau+S.runup) % 1.3, k = clamp((tau + 0.9) / 0.9, 0, 1);
-      const tap = u < 0.5 ? Math.max(0, Math.sin(Math.PI * u / 0.25)) : 0;
-      pose(lerp(0.1 * tap, 0.4, k * k * (3 - 2 * k)));
+      pose(guardLift(batT(),S.runup,addressStyle()));
       return;
     }
     if (!sh && S.st === 'flight') {
@@ -6641,6 +6884,20 @@ const BAT3D = (() => {
     return 1.6 + 7 * clamp(off - 0.25, 0, 1);
   }
   function followCam(dt) {
+    // The hold is already part of the ball clock. Cut back to the far
+    // crease for the umpire's signal and the non-striker's response.
+    if (S.st==='hold' && !S.show && S.shotsOn && !S.reduced && !S.waitNote && !S.q.nets &&
+        (S.post?.board==='SIX'||S.post?.board==='FOUR') && !S.figs.ns.moving) {
+      const a=S.figs.ns.g.position, b=S.figs.ump.g.position;
+      const side=Math.sign(a.x-b.x)||1, narrow=S.camera.aspect<.94;
+      // Widen the lens on phones instead of backing into the bowler.
+      const distance=4.9-.22*keeperEase(S.holdT);
+      S.camera.fov=narrow?clamp(36/S.camera.aspect,43,68):36;
+      S.camera.updateProjectionMatrix();
+      S.camera.position.set(a.x-side*distance*.38,1.38,a.z+distance*.93);
+      S.camera.lookAt(lerp(a.x,b.x,.37),1.17,lerp(a.z,b.z,.35));
+      return;
+    }
     const b = S.ballM.position, far = Math.hypot(b.x, b.z + 1);
     const k = 1 - Math.exp(-dt * (S.reduced ? .9 : 2.2)), kl = 1 - Math.exp(-dt * (S.reduced ? 2 : lookRate(b)));
     if (S.mode === 'bowl' && !S.tv) {
@@ -6694,6 +6951,7 @@ const BAT3D = (() => {
 
   function flash(text, color) {
     const f = S.wrap.querySelector('.b3-flash');
+    delete f.dataset.result;
     f.textContent = text; f.style.color = color || '#fff'; f.classList.toggle('on', !!text);
   }
   function feedback() {
@@ -6885,7 +7143,7 @@ const BAT3D = (() => {
     flash('');
     const label = S.wrap.querySelector('.b3-rp');
     label.hidden = false;
-    label.firstChild.textContent = 'Replay · ' + Math.round(B3FLOW.speedKmh(S.d)) + ' km/h ';
+    label.querySelector('span').textContent = Math.round(B3FLOW.speedKmh(S.d)) + ' km/h';
     S.rp.caption = label.querySelector('small');
     S.rpCam = {pos: new T.Vector3(), look: new T.Vector3()};
     S.wrap.classList.add('b3-rping');
@@ -6967,6 +7225,7 @@ const BAT3D = (() => {
     S.camera.fov = camFov(); S.camera.updateProjectionMatrix();
     const P = S.post;
     flash(P.label, P.color);
+    resultCaption(P,B3SHOW.after(S.tvm,S.res));
     S.flow.go('hold'); S.holdT = 0.4;
     if (!showStart() && skip) finish();
   }
@@ -7140,6 +7399,10 @@ const BAT3D = (() => {
     const e = S.res || {runs: 0};
     const started = performance.now();
     S.post = plan(e);
+    if (S.post.label==='DOT BALL') {
+      const stop=S.post.moves.find(m=>m.dive && m.pickT!==undefined);
+      if (stop) S.post.events.push({t:stop.pickT+.08,fn:()=>crowdUp(.42,1.35,'clap')});
+    }
     S.planMs = performance.now() - started;
     if (watchFn && e.n !== undefined) { try { watchFn(seenOf(e)); } catch (err) { /* presentation only */ } }
     if (S.post.path) S.post.path = offScreen(S.post.path);
@@ -7170,6 +7433,7 @@ const BAT3D = (() => {
   /* what the bat (or pad) did, for the sound: middle, edge, block, pad, or nothing (left, beaten, a wide) */
   function contactKind(e) {
     const sh = S.shot, w = e.wicket;
+    if (!w && (e.shot?.drs || e.bowled?.drs)) return null;
     if (w === 'lbw') return null;                         // the pad is heard when the ball gets there (plan)
     if (e.extra === 'lb') return 'pad';
     if (e.extra === 'w' || e.extra === 'b' || sh.intent === 'leave') return null;
@@ -7434,7 +7698,14 @@ const BAT3D = (() => {
     if (w === 'hit_wicket') {
       P.path = through(); P.still = true; P.events.push({t: 0.05, fn: knock(S.near, 0.6)}); say('HIT WICKET', '#ff5d5d', 0.1); return P;
     }
-    if (w === 'lbw') {
+    const referral=e.shot?.drs || e.bowled?.drs;
+    if (referral && !w && (referral.appeal==='caught_keeper' || !S.track?.pad)) {
+      P.path=through(); P.still=true;
+      say('NOT OUT','#3ee08f',endT());
+      P.end=endT()+.95;
+      return P;
+    }
+    if (w === 'lbw' || (!w && referral?.appeal==='lbw')) {
       // the ball goes on past the bat (it missed) on its own line until it strikes the pad where ball tracking
       // says (track), then drops off it; the appeal; then the tracking replay (hkStart), and the decision. Without
       // a tracked impact (an lbw the engine gave without the 3D view's say), the old way: at the front knee.
@@ -7451,8 +7722,12 @@ const BAT3D = (() => {
       P.path = on.concat([{t: tp, p: hitP, v: [0, 0, 0]}],
         BP.fly(hitP, [0.4 * h * (hitP[0] * h > 0 ? 1 : -1), 0.6, -2.2], {stop: s => s.t > 1.2}).slice(1).map(s => ({...s, t: s.t + tp})));
       P.events.push({t: tp, fn: () => SND.bat('pad', 1)});
-      cheer(tp + 0.1, 0.75, 1.6, 'appeal'); P.appealT = tp + 0.15;             // the appeal
-      if (tr.pad && tr.out) {
+      if (!w) {
+        say('NOT OUT','#3ee08f',tp+.32); P.end=tp+1.4; return P;
+      }
+      if (!referral) cheer(tp + 0.1, 0.75, 1.6, 'appeal');
+      P.appealT = tp + 0.15;
+      if (tr.pad && tr.out && !referral) {
         const r0 = tp + 1.1;
         P.events.push({t: r0, fn: () => hkStart(tr, r0)});
         cheer(r0 + 3.7, 1, 2.4);
@@ -7752,6 +8027,7 @@ const BAT3D = (() => {
   function unmount() {
     requestId++;
     if (!S) return;
+    clearReview();
     SND.ambient(false); TALK.stop();
     showEnd();
     S.lastHk = null;
@@ -7886,5 +8162,5 @@ const BAT3D = (() => {
     return {show, draw, turnTo(a) { yaw = a; draw(); }, dispose() { if (ro) ro.disconnect(); renderer.dispose(); cv.remove(); }};
   }
 
-  return {supported, prepare, ready, bowl, result, onReview(fn) { if (S) S.onReview = fn; }, unmount, leave, isFull, meanwhile, setField, onField(fn) { ONFIELD = fn; if (S) mapLabel(); }, busy, onKey, onAbort, waitFor, onNext, makeDelivery, judge, meet, preview, watch};
+  return {supported, prepare, ready, bowl, result, requestReview, onReview(fn) { if (S) S.onReview = fn; }, unmount, leave, isFull, meanwhile, setField, onField(fn) { ONFIELD = fn; if (S) mapLabel(); }, busy, onKey, onAbort, waitFor, onNext, makeDelivery, judge, meet, preview, watch};
 })();

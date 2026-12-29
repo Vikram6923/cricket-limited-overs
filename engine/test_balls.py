@@ -15,6 +15,7 @@ Offered only when the other side is the computer's (two people in a Test set the
 """
 from __future__ import annotations
 
+from . import drs
 from .ballmodel import winning_delivery
 from .look import look
 from .match import Innings, Match
@@ -110,6 +111,7 @@ class BallDesk:
         by_type = m.base_of(bowler, inn.bat)[PHASE]
         first = not seq
         q = self.bars_question(team, inn, bowler)
+        q["reviews"] = drs.remaining(inn, team)
         del q["unit"]
         q["striker"]["look"], q["non_striker"]["look"] = look(inn.striker.p), look(inn.non_striker.p)
         q["bowler"].update({
@@ -158,6 +160,7 @@ class BallDesk:
         self.balls.pop(team.name, None)
         shot = shot_of(ans.get("shot")) if team is inn.bat else None
         ball = ball_of(ans.get("ball")) if team is inn.bowl else None
+        drs.enable(shot or ball, ans)
         if shot:
             self.shots[team.name] = shot
         if ball:

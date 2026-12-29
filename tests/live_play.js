@@ -170,6 +170,24 @@ function responses() {
   assert.equal(known({intent:'leave',lbw:false,q:.2,wide:true}).extra,'w');
   assert.equal(known({intent:'block',contact:'edge',q:0}),null);
   assert.equal(ctx.b3Known({},{wide:false,intent:'leave',q:.2}),null);
+  // An interim question must keep the original ball pending. Only the
+  // final scorebook event should start playback or advance the captain.
+  const referral={id:5,kind:'drs',match_key:ball.match_key,delivery_n:ball.delivery_n};
+  let choose, choice;
+  ctx.BAT3D.requestReview=(question,send)=>{assert.equal(question,referral);choose=send;};
+  ctx.capSend=answer=>{choice=answer;};
+  CAP.b3={q:ball,st:'wait'};
+  assert.equal(ctx.b3Intercept({captain:{pending:referral}},referral),true);
+  assert.equal(CAP.b3.q,ball);
+  assert.equal(CAP.b3.st,'wait');
+  choose(true,'marginal');
+  assert.equal(choice.review,true);
+  assert.equal(choice.pad,'marginal');
+  reply(6);
+  assert.equal(CAP.b3.st,'show');
+  finish();
+  assert.equal(CAP.b3,null);
+  CAP.q=ball;CAP.qid=ball.id;
   CAP.b3 = {q:ball,st:'wait'};
   ctx.pitchLost();
   assert.equal(offered,0); // already sent

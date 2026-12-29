@@ -17,7 +17,7 @@ const src = baseline ? execFileSync('git',['show',`${baseline}:webui/bat3d.js`],
 const end = src.lastIndexOf('  return {supported,');
 if (end < 0) throw new Error('Update the audit for the new BAT3D module layout');
 const {B3BODY:B, B3BALL:A, BP, B3SHOT:shots, BAT3D:game} = vm.runInContext(
-  src.slice(0,end) + 'return {bind(three,state){T=three; S=state;}, played, batPose, placeNsBat, move, ballInHand, keeperPose, people, fitPad, fieldRead:typeof fieldRead===\'function\'?fieldRead:null, appeal, partnerBeat:typeof partnerBeat===\'function\'?partnerBeat:null, boundaryBeat:typeof boundaryBeat===\'function\'?boundaryBeat:null, matchReactions:typeof matchReactions===\'function\'?matchReactions:null, diveTiming, boundarySlide:typeof boundarySlide===\'function\'?boundarySlide:null, throwOrigin, bladeClear, placeBall, placeBat, gearParts};})();' +
+  src.slice(0,end) + 'return {bind(three,state){T=three; S=state;}, keeperGather, followShot:typeof followShot==="function"?followShot:null, played, batPose, placeNsBat, move, ballInHand, keeperPose, people, fitPad, fieldRead:typeof fieldRead===\'function\'?fieldRead:null, appeal, partnerBeat:typeof partnerBeat===\'function\'?partnerBeat:null, boundaryBeat:typeof boundaryBeat===\'function\'?boundaryBeat:null, matchReactions:typeof matchReactions===\'function\'?matchReactions:null, diveTiming, boundarySlide:typeof boundarySlide===\'function\'?boundarySlide:null, throwOrigin, bladeClear, placeBall, placeBat, gearParts};})();' +
   '({B3BODY, B3BALL, BP, B3SHOT, BAT3D})',context,{filename:'bat3d.js'});
 B.init(T);
 const clips = JSON.parse(read('b3moves.json'));
@@ -49,6 +49,45 @@ function meshDistance(bat,world) {
   return min;
 }
 const report = {clips:Object.keys(clips.moves), percentiles:['median','p95','max']};
+
+if (game.followShot) {
+  const bowler=B.rig();
+  const reaction=(t,spin=false)=>{
+    B.stand(bowler,{look:v(0,1,8)});
+    const head=bowler.head.quaternion.clone(), spine=bowler.spine.quaternion.clone();
+    game.followShot(bowler,v(9,.6,6),t,spin);
+    return [round(head.angleTo(bowler.head.quaternion)),round(spine.angleTo(bowler.spine.quaternion))];
+  };
+  report.followShot=[reaction(.15),reaction(.15,true),reaction(.23),reaction(.6)];
+  report.keeperReturns=[-3,3,9].map(x=>{
+    const keep=B.rig(), f=B.rig(), bowl=B.rig(), ns=B.rig();
+    keep.g.rotation.y=Math.PI;
+    f.g.position.set(x,0,7); f.g.rotation.y=Math.atan2(-x,-7);
+    const P={still:true,moves:[],path:[{p:[0,.56,6],t:.32}]};
+    const ballM=new T.Group(), skip=new Set([bowl,ns]);
+    const state={st:'post',post:P,d:{tc:.6,_keep:{x:0}},keeper:v(0,0,6),runup:3,
+      figs:{keep,bowl,ns,ump:B.rig()},field:[{name:'slip',fig:f,home:f.g.position.clone(),walk:v()}],
+      ballM,ballSh:{position:v(),material:{}}};
+    game.bind(T,state);
+    const sample=t=>{
+      state.postT=t;
+      game.placeBall(P.path[0].p);
+      game.keeperGather(P);
+      game.people(0,t+.6,skip);
+      game.ballInHand(P);
+      return ballM.position.clone();
+    };
+    const skipped=sample(1.12);
+    const {release,take,duration,target,from}=P.lob;
+    const seam=cm(sample(release-.00001),sample(release));
+    const mid=sample(release+duration/2);
+    const receipt=cm(target,sample(take));
+    const secured=sample(take+.25);
+    const held=cm(secured,pos(f.hL).lerp(pos(f.hR),.5));
+    return {duration,receipt:round(receipt),held:round(held),seam:round(seam),belowHead:round(pos(f.head).y-secured.y),
+      rise:round(mid.y-(from.y+target.y)/2),seek:round(cm(skipped,sample(1.12)))};
+  });
+}
 
 if (game.fieldRead) {
   const f=B.rig(), look=v(8,.45,7), delay=.17;
@@ -96,6 +135,16 @@ if (game.fieldRead) {
     return pos(bowl.hR);
   };
   report.gestures.decisionSeam=round(cm(appealAt(P.sayT-.00001),appealAt(P.sayT+.00001)));
+  const react=(label,t,reduce=false)=>{
+    state.postT=t;state.reduced=reduce;
+    for(const f of [bowl,ns,ump]) B.stand(f);
+    const glove=pos(ns.hL), grip=pos(ns.hR), foot=pos(bowl.ankleL);
+    const play={label,sayT:0,moves:[{f:ring,pickT:0,dive:{}}]};
+    game.matchReactions(play);
+    return {glove:round(cm(glove,pos(ns.hL))),grip:round(cm(grip,pos(ns.hR))),
+      clap:round(cm(pos(bowl.hL),pos(bowl.hR))),foot:round(cm(foot,pos(bowl.ankleL)))};
+  };
+  report.responses=[react('SIX',.43),react('FOUR',.43,true),react('DOT BALL',.41),react('DOT BALL',.555)];
 }
 
 const pad=gearParts.pad;
@@ -405,13 +454,13 @@ function fieldEvent(kind, scale=1, hz=120) {
     prof:BP.FIELDER,look:'ball',yaw0:1.6,target,single,barrier:kind==='barrier',
     ...(pick?{pickT:t,pickLow:true,throwT:t+delay,aim:v(3,0,-12)}:{catchT:t}),
     dive:dive?{t:t-(pick?.22:.25),up:t+(pick?delay-.4:.9)}:null};
-  let gap,peak=0,at=0,prev,air=0,minY=Infinity,step=0,prevHip,boots,bootPeak=0;
+  let gap,peak=0,at=0,prev,air=0,minY=Infinity,step=0,prevHip,boots,bootPeak=0,headAtTake;
   for(let i=-Math.round(t*hz);i<=Math.round((pick?delay:1.4)*hz);i++){
     const u=i/hz;S.postT=t+u;
     ball.copy(target);if(u<0){ball.y-=pick?0:u*3;ball.z-=u*6}
     game.move(m,1/hz);
     game.ballInHand({moves:[m]});
-    if(!i)gap=cm(ball,target);
+    if(!i){gap=cm(ball,target);headAtTake=pos(f.head).y/scale}
     if(i>=0&&(!pick||u<delay)){
       minY=Math.min(minY,ball.y);
       air=Math.max(air,Math.min(cm(ball,pos(f.hL)),cm(ball,pos(f.hR))));
@@ -425,7 +474,7 @@ function fieldEvent(kind, scale=1, hz=120) {
       prev=ball.clone();prevHip=pos(f.pelvis);
     }
   }
-  return {kind,scale,bootPeak:round(bootPeak),gap:round(gap),peak:round(peak),at:round(at),air:round(air),minY:round(minY),step:round(step)};
+  return {kind,scale,headAtTake:round(headAtTake),bootPeak:round(bootPeak),gap:round(gap),peak:round(peak),at:round(at),air:round(air),minY:round(minY),step:round(step)};
 }
 report.receives=['high','cup','barrier','scoop','diveStop','diveL','diveR','diveCup'].flatMap(k=>[.94,1,1.06].map(s=>fieldEvent(k,s)));
 
@@ -489,6 +538,21 @@ function batCase(i, hand, spin) {
   game.bind(T,S);
   const intent=['ground','loft','block'][i%3], t=d.tc-A.LEAD;
   const point = x => v(0,-x,0).applyQuaternion(S.bat.quaternion).add(S.bat.position);
+  if (i===0 && !spin && game.followShot) {
+    const striker={...q.striker,id:2};
+    const guard={...S,q:{...q,striker},st:'runup',figs:{bat:B.rig(),bowl:B.rig()},
+      bat:new T.Group(),runup:3};
+    guard.figs.bat.g.rotation.y=h*Math.PI/2;
+    game.bind(T,guard);
+    const height=realT=>{
+      guard.realT=realT;
+      game.batPose();
+      return round(guard.bat.position.y);
+    };
+    report.taps ||= {};
+    report.taps[hand]=[0,.18,.34,.57,.76,3].map(height);
+    game.bind(T,S);
+  }
   function pose(time) {
     S.simT=time;
     S.st=time>=S.tcEff?'post':'flight'; S.postT=time-S.tcEff;

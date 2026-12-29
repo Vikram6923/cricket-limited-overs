@@ -7,6 +7,14 @@ const games = JSON.parse(require('node:fs').readFileSync(0, 'utf8'));
 const seen = {};
 const count = k => { seen[k] = (seen[k] || 0) + 1; };
 
+// Overs are base six. A wide changes both rates without using a delivery.
+const chaseBar=S.model({state:{batting:'Home',overs_done:'12.3',runs:103,target:179,balls_left:45},
+  striker:{name:'A'},bowler:{name:'B'}});
+assert.match(S.bar(chaseBar),/CRR <b>8\.24<\/b>.*RRR <b>10\.13<\/b>/);
+assert.match(S.bar(S.after(chaseBar,{extra:'w',extra_runs:1,runs:0})),/CRR <b>8\.32<\/b>.*RRR <b>10\.00<\/b>/);
+assert.doesNotMatch(S.bar({...chaseBar,legal:0,left:0}),/CRR|RRR|Infinity|NaN/);
+assert.doesNotMatch(S.bar({...chaseBar,runs:179}),/RRR/);
+
 for (const g of games) {
   const ball = new Map(g.balls.map(e => [`${e.innings}|${e.n}`, e]));
   const got = {out: [], mark: [], stand: [], five: []};

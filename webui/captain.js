@@ -95,7 +95,7 @@ function capMode(live) {
    quick play never needs two presses. */
 const MAIN_LABEL = {ball: '&#9654;&nbsp; Next ball <kbd class="full-only">Space</kbd>', bowler: 'Choose the bowler',
   batter: 'Choose the batter', impact: 'Impact Player', declare: 'Declare?', follow_on: 'Follow-on?', new_ball: 'New ball?',
-  nightwatchman: 'Nightwatchman?', catch: 'Catch it'};
+  nightwatchman: 'Nightwatchman?', catch: 'Catch it', drs: 'Review decision'};
 const MAIN_OVER = '&#9654;&nbsp; Next over <kbd class="full-only">Space</kbd>';
 function capReplay(q, ask, prev) {
   const gap = gapLine(prev, q);
@@ -311,7 +311,17 @@ async function capSend(choice, extra = {}) {
 
 /* the screen of each kind of question (a function: the Test ones are in testcaptain.js, loaded after this file) */
 const askOf = kind => ({toss: qToss, xi: qXI, bowler: q => qPick(q, 'bowler'), batter: q => qPick(q, 'batter'), impact: qImpact,
-  result: qResult, ball: qBall, declare: qDeclare, follow_on: qFollowOn, new_ball: qNewBall, nightwatchman: qNight, catch: qCatch})[kind];
+  result: qResult, ball: qBall, declare: qDeclare, follow_on: qFollowOn, new_ball: qNewBall, nightwatchman: qNight, catch: qCatch, drs:qDrs})[kind];
+
+// A reload may lose the 3D scene while the engine is waiting for a decision.
+function qDrs(q) {
+  capShow('drs', `<h3>${q.given?'Out':'Not out'} · ${q.appeal==='lbw'?'LBW':'Caught behind'}</h3>
+    <p>${esc(q.batter)} · ${q.remaining} review${q.remaining===1?'':'s'} left</p>
+    <div class="cap-actions"><button id="review-yes" class="btn">Review</button>
+    <button id="review-no" class="btn sec">Accept decision</button></div>`,MAIN_LABEL.drs);
+  $('review-yes').onclick=()=>capSend({review:true});
+  $('review-no').onclick=()=>capSend({review:false});
+}
 /* a question's screen: a sheet over the live screen, or the whole screen before the first ball */
 function capShow(kind, html, label) {
   if ($('v-captain').classList.contains('live')) {
@@ -846,8 +856,12 @@ function b3Ball(q, until) {
   BAT3D.bowl($('hl-box'), q, a => {
     if (CAP.b3 !== pending || CAP.q !== q) return;
     pending.st = 'wait';
-    CAP.send(until, q.side === 'bowl' ? {ball: a} : {shot: a});
-    const ev = q.side === 'bat' ? b3Known(q, a) : null;
+    const {padReview,...action}=a;
+    const drs=!mpOn() && q.reviews>0 && !q.free_hit && !q.nets &&
+      (q.side==='bowl' || !!padReview || ['miss','pad_out','edge'].includes(a.contact));
+    CAP.send(until, {...(q.side==='bowl'?{ball:action}:{shot:action}),...(drs?{drs:true,pad:padReview}:{})});
+    // Only the server can confirm a reviewable ball. Never show a speculative wicket.
+    const ev = !drs && q.side === 'bat' ? b3Known(q, action) : null;
     if (ev) b3Show(pending, ev);
   }).catch(err => {
     if (CAP.b3 !== pending) return;
@@ -872,6 +886,14 @@ function b3Intercept(st, q) {
   if (q.match_key !== b.q.match_key) {
     CAP.b3 = null; BAT3D.unmount();
     return false;
+  }
+  if (q.kind==='drs' && b.st==='wait' && q.delivery_n===b.q.delivery_n) {
+    if (CAP.q?.id===q.id && CAP.qid==='sent' && Date.now()-CAP.sentAt<3000) return true;
+    CAP.q=q; CAP.qid=q.id;
+    BAT3D.requestReview(q,(review,pad)=>{
+      if (CAP.b3===b && CAP.q===q) capSend({review,pad});
+    });
+    return true;
   }
   if (b.st === 'show') {
     if (!b.next || q.id >= b.next.captain.pending.id) b.next = st;
