@@ -49,7 +49,7 @@ class Talk(unittest.TestCase):
         for t, (at, n, secs, *_) in c["clips"].items():
             self.assertIn(t, texts)
             self.assertLessEqual(at + n, len(blob))
-            self.assertEqual(blob[at], 0xFF, t)                            # the start of an MP3 frame
+            self.assertEqual(blob[at:at + 4], b"OggS", t)                  # the start of an Ogg file
             self.assertTrue(0.2 < secs < 9, t)
 
     def test_lots(self):
@@ -103,7 +103,7 @@ class Talk(unittest.TestCase):
             c = json.loads((Path(d) / "clips.json").read_text(encoding="utf-8"))["clips"]
             blob = (Path(d) / "clips.bin").read_bytes()
             self.assertEqual(sum(n for _, n, *_ in c.values()), len(blob))
-            self.assertTrue(all(blob[at] == 0xFF for at, *_ in c.values()))
+            self.assertTrue(all(blob[at:at + 4] == b"OggS" for at, *_ in c.values()))
 
 
 if __name__ == "__main__":

@@ -45,7 +45,9 @@ const TALK = (() => {
       if (w === 'lbw') { if (c.appealT != null) add(c.appealT, 'appeal', 2); }
       else if (early && w.startsWith('caught')) add(0.35, c.high ? 'air' : kind === 'edge' ? 'edge' : region(c.ang || 0), 1);
       else if (early && w === 'run_out' && kind) add(0.35, region(c.ang || 0), 1);
-      add(sayT + 0.05, big || 'out.big', 3);
+      const catchCall = w === 'caught_fielder' && c.divingCatch ? 'out.leap'
+        : w === 'caught_keeper' && !c.slip && r() < 0.3 ? 'out.gloves' : null;
+      add(sayT + 0.05, catchCall || big || 'out.big', 3);
       return out;
     }
     if (e.extra === 'b') { add(0.6, 'bye', 1); return out; }
@@ -70,6 +72,18 @@ const TALK = (() => {
     } else if (e.extra !== 'nb') {
       if (kind === 'edge') add(1.5, 'edge.safe', 1);
       else if (c.high) add(Math.max(1.6, sayT), 'air.safe', 1);
+      else if (c.pickup && (c.pickup.dive || c.pickup.barrier) && r() < 0.65) {
+        const p = c.pickup;
+        add(Math.max(p.pickT, sayT), p.dive ? (p.dive.slide ? 'dot.slide' : 'dot.dive') : 'dot.barrier', 1);
+      }
+      else if (c.delivery && !c.delivery.ft && shot.intent !== 'leave'
+          && (c.delivery.spin || c.delivery.slower || c.delivery.len !== 'good') && r() < 0.28) {
+        const d = c.delivery;
+        const key = d.spin ? 'dot.spin' : d.slower ? 'dot.slower'
+          : {yorker: 'dot.yorker', short: 'dot.short', full: 'dot.full'}[d.len];
+        if (key) add(d.spin ? sayT : 0.4, key, 1);
+        else if (!kind) add(0.35, 'beaten', 2);
+      }
       else if (kind === 'block') { if (r() < 0.4) add(0.45, 'dot.block', 1); }
       else if (shot.intent === 'leave') { if (r() < 0.6) add(0.6, 'dot.leave', 1); }
       else if (!kind) add(0.35, 'beaten', 2);
@@ -89,7 +103,7 @@ const TALK = (() => {
   }
 
   /* what is said as the bowler runs in, or null. was: what has been seen (follow). What is happening now comes first; an ordinary ball gets a word less than half the time. */
-  function before(q, m, was, r = Math.random) {
+  function before(q, m, was, r = Math.random, spin = q.bowler?.bowl_type === 'spin') {
     if (!m || q.nets) return null;
     const need = m.target != null ? m.target - m.runs : null, rate = need != null && m.left ? need / m.left : null;
     const next = [50, 100].find(k => m.on.runs < k), to = next && next - m.on.runs, inOver = m.legal % 6;
@@ -99,27 +113,44 @@ const TALK = (() => {
     if (q.free_hit) return 'free.hit';
     if (need != null && m.left === 6 && !m.superOver && rate < 6) return 'over.final';
     if (m.on.balls === 0 && m.wkts > 0 && !(was && was.pair.includes(m.on.name))) return 'new.bat';
-    if (m.bowler.balls === 0 && inOver === 0) return q.bowler && q.bowler.bowl_type === 'spin' ? 'new.spin' : 'new.pace';
+    if (m.bowler.balls === 0 && inOver === 0) return spin ? 'new.spin' : 'new.pace';
     if (m.bowler.wkts === 4 && r() < 0.5) return 'on.four';
     if (to && to <= 6 && m.on.runs > 0 && r() < 0.6) return next === 50 ? 'near.fifty' : 'near.hundred';
     if (need != null && m.left <= 60 && !m.test && !m.superOver && inOver === 0 && r() < 0.7) return rate > 2.2 ? 'chase.hard' : rate < 0.9 && m.wkts <= 6 ? 'chase.easy' : m.left <= 30 ? 'chase.close' : null;
     const e = was && was.e;
-    if (e && e.runs === 6 && r() < 0.5) return 'after.six';
-    if (e && e.runs === 4 && r() < 0.4) return 'after.four';
+    if (inOver && e && e.runs === 6 && r() < 0.5) return 'after.six';
+    if (inOver && e && e.runs === 4 && r() < 0.4) return 'after.four';
     if (was && was.dots >= 4 && !m.test && r() < 0.5) return 'dots';
     if (inOver === 5 && r() < 0.5) return 'run.last';
-    return r() < 0.35 ? (q.bowler && q.bowler.bowl_type === 'spin' ? 'run.spin' : 'run.pace') : null;
+    return r() < 0.18 ? (spin ? 'run.spin' : 'run.pace') : null;
   }
+
+  // Use the dismissed batter's final score, including a non-striker run out.
+  const SCORE_JOKES = {1: 'x.jone', 2: 'x.jtwo', 49: 'x.jfortynine', 99: 'x.jninetynine'};
+  const WICKET_JOKES = {run_out: 'x.jrun', stumped: 'x.jstump', bowled: 'x.jbowled',
+    caught_fielder: 'x.jcaught', hit_wicket: 'x.jhit', lbw: 'x.jlbw'};
+  const CHAT = {run_out: 'x.chatrun', stumped: 'x.chatstump', bowled: 'x.chatbowled', caught_fielder: 'x.chatcaught'};
 
   /* the expert, over the replay of a six, a four or a wicket (or over the card of a man out) */
   function expert(e, kind, his, r = Math.random) {
     const w = e.wicket;
     if (w) {
+      const scoreJoke = his && (his.runs === 0 ? (his.balls === 1 ? 'x.jgolden' : 'x.jduck') : SCORE_JOKES[his.runs]);
+      if (scoreJoke && r() < (his.runs === 2 ? 0.6 : 0.25)) return scoreJoke;
+      if (!scoreJoke && WICKET_JOKES[w] && r() < 0.15) return WICKET_JOKES[w];
+      if (his && his.runs === 0 && r() < 0.1) return 'x.chatduck';
+      if (!scoreJoke && CHAT[w] && r() < 0.1) return CHAT[w];
       if (his && his.runs >= 40 && r() < 0.8) return 'x.set';
       if (his && his.runs === 0 && r() < 0.6) return 'x.duck';
       return {bowled: 'x.bowled', lbw: 'x.lbw', run_out: 'x.runout', stumped: 'x.stumped', caught_keeper: 'x.nick', caught_fielder: 'x.caught'}[w] || null;
     }
-    if (kind === 'edge') return 'x.edge';
+    if (kind === 'edge') {
+      if (e.runs === 4 && r() < 0.2) return 'x.jedge';
+      return e.runs === 4 && r() < 0.1 ? 'x.chatedge' : 'x.edge';
+    }
+    if (e.runs === 6 && r() < 0.12) return 'x.jsix';
+    if (e.runs === 4 && r() < 0.1) return 'x.jfour';
+    if ((e.runs === 4 || e.runs === 6) && r() < 0.06) return e.runs === 4 ? 'x.chatfour' : 'x.chatsix';
     return e.runs === 6 ? 'x.six' : e.runs === 4 ? 'x.four' : null;
   }
 
@@ -169,13 +200,16 @@ const TALK = (() => {
   /* ------------------------------------------------------------------ saying it */
   let now = null, wait = null;                             // what is being said: {pri, till, stop}; the one line that waits for it
   const MOOD = {calm: [1, 1], lively: [1.1, 1.08], big: [1.18, 1.18], expert: [1, 0.86]};    // the device's voice: how fast, how high
-  /* the lines when the view opens; the recordings (some megabytes) with the first ball, when there has been a tap */
+  const canPlay = () => typeof document === 'undefined' || !!document.createElement('audio').canPlayType('audio/ogg; codecs=opus');
+  /* Load the script when the view opens and the recordings when a match is ready. */
   function load(all = false) {
     if (typeof fetch !== 'function') return;
     const j = f => fetch('/ui/talk/' + f).then(x => { if (!x.ok) throw new Error(f); return x; });
     if (asked < 1) { asked = 1; j('lines.json').then(x => x.json()).then(x => { LINES = x; }).catch(() => { /* no commentary */ }); }
     if (!all || asked > 1) return;
-    asked = 2; coming = true;                              // (until it is known whether there are recordings, not a word)
+    asked = 2;
+    if (!canPlay()) { warm(); return; }                    // (an iPhone before iOS 18.4: its own voice, and nothing to download)
+    coming = true;                                         // (until it is known whether there are recordings, not a word)
     j('clips.json').then(x => x.json()).then(c => (c.clips && Object.keys(c.clips).length ? j('clips.bin').then(x => x.arrayBuffer()).then(b => { bin = b; clips = c.clips; }) : warm()))
       .catch(warm).then(() => { coming = false; });
   }

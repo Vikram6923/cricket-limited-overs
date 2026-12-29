@@ -745,9 +745,25 @@ for(const pack of [null,...(fs.existsSync(packUrl)?[JSON.parse(read('b3bowl.json
       pose(t);
       recoveryTilt=Math.max(recoveryTilt,v(0,1,0).applyQuaternion(f.spine.getWorldQuaternion(new T.Quaternion())).angleTo(v(0,1,0)));
     }
+    let support;
+    if (!pack) {
+      const K=B.KIND[spin?(wrist?'wrist':'spin'):(fast?'pace':'medium')];
+      const drift=(ankle,start,end)=>{
+        pose(start);
+        const anchor=pos(ankle);
+        let max=0;
+        for(let i=1;i<=20;i++) {
+          pose(start+(end-start)*i/20);
+          max=Math.max(max,cm(anchor,pos(ankle)));
+        }
+        return round(max);
+      };
+      const front=f[arm>0?'ankleL':'ankleR'],back=f[arm>0?'ankleR':'ankleL'];
+      support={front:drift(front,K.tFF,.15),back:drift(back,K.tBF,K.tBF+.48*(K.tFF-K.tBF))};
+    }
     report.deliveryMotion.push({pack:!!pack,spin,wrist,arm,fast,moving,roll:round(roll),
       launch:round(mark.distanceTo(first)),seek:round(cm(ready,pose(-.91))),hand:round(cm(check,pose(-.06))),
-      approach:round(approach),recoveryTilt:round(recoveryTilt)});
+      approach:round(approach),recoveryTilt:round(recoveryTilt),support});
   }
 }
 console.log(JSON.stringify(report,null,2));

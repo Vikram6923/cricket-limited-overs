@@ -2,6 +2,8 @@
 every mode uses: the page itself, the catalogue, saved teams, starting a run, its status and its questions."""
 from __future__ import annotations
 
+from posixpath import normpath
+
 from .core import *  # noqa: F401,F403
 from . import usage
 from engine.conditions import venue_key
@@ -314,6 +316,8 @@ def index():
 
 @app.get("/ui/<path:name>")
 def ui(name):
+    if app.config["MULTI"] and normpath(name).lower() == "b3bowl.json":
+        abort(404)
     return send_from_directory(UI, name)
 
 

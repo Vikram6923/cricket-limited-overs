@@ -5,9 +5,9 @@ Researched and built 2026-12-24. The owner chose a free voice, an English accent
 
 ## What is built
 
-- `webui/talk/lines.json`: 362 lines of 96 kinds, each with a mood: calm, lively, big, or the
+- `webui/talk/lines.json`: 510 lines of 129 kinds, 391 of them recorded, each with a mood: calm, lively, big, or the
   expert's. No names, so every line is whole: nothing is joined up.
-- `webui/b3talk.js`: what to say and when. As the bowler runs in, a word before about half the balls (a new batter, a
+- `webui/b3talk.js`: what to say and when. As the bowler runs in, a word before some of the balls (a new batter, a
   hat-trick ball, the last over). After the hit, where it went or "in the air!", then the result when it is seen
   (`P.sayT`), never before: a six and a catch begin alike. About 30% of dots get nothing. The expert speaks over the
   replay or the card. No line comes back until its kind is used up, across matches.
@@ -15,7 +15,8 @@ Researched and built 2026-12-24. The owner chose a free voice, an English accent
 - The 3D view's settings have "Commentary" (on) and "Show the commentary as words" (off). Muting the sound silences the voice. Nets have no commentary.
 - The device's voice: a British man's if there is one, then any British, then any English. A line it is slow to start
   is dropped. Without any voice there is silence, or the words.
-- `scripts/build_commentary.py`: has the lines read by Google and packs them into `webui/talk/clips.bin` (about 3 MB) and
+- `scripts/build_commentary.py`: has the lines read by Google and packs them into `webui/talk/clips.bin` (1.5 MB of Opus; a browser that
+  cannot play it uses the device's voice) and
   `clips.json`. Once there are clips, only lines with a clip are said.
 - `tests/test_talk.py`. Tried in Chrome in real matches, desktop and phone size, with the device's voice and with stand-in
   recordings in Windows' voices. **Not tried: the request to Google** (it needs a key), written from Google's documents.

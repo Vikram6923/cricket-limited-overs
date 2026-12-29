@@ -288,13 +288,14 @@ on a phone too. Modes:
     ball; fielders walk in, run, dive, catch and throw, the keeper rises to take it, the non-striker backs up.
     A fielder who dives gets up off his front the way a real player does, from motion capture (CMU; see Credits).
     Where the game's owner has added a free bowling pack (below), the bowlers bowl with captured actions: a fast
-    bowler's, a medium-pacer's, an off-spinner's and a leg-spinner's, for each arm.
+    bowler's, a medium-pacer's, an off-spinner's and a leg-spinner's, for each arm. Everywhere else, the hosted site
+    included, each of those kinds has its own coded run-up, gather, stride and follow-through.
     Lengths, lines and speeds come from Hawk-Eye ball tracking by format, phase and kind of bowler (yorkers and
     slower balls and full tosses at the death, a quick's own pace kept from ball to ball), and the highlights send
     fours, sixes and singles where real ones go (see Credits). A wide is a ball you see go wide: the 3D view draws
     it at the bowler's rate, behind your legs or past the guideline, and the engine takes its call.
     The bat and the crowd are real recordings (club
-    matches and big crowds; docs/sound.md), the rest is made in the page (M mutes), a commentator calls the big moments without giving the result away (docs/commentary_design.md; computer-made voices, recorded with Google's Gemini; words on screen if you like), phones vibrate on contact, a good shot freezes for an instant, and after each
+    matches and big crowds; docs/sound.md), the rest is made in the page (M mutes), a commentator calls the big moments without giving the result away (docs/commentary_design.md; 391 recorded lines in computer-made voices, with different calls for the kind of ball, the stop and the catch, and a dry word on a wicket now and then; words on screen if you like), phones vibrate on contact, a good shot freezes for an instant, and after each
     ball you are told your timing in ms. *Measure my timing* under *?* sets the time offset for a laggy screen
     by having you swipe to a beat (or set it by hand); until then it allows for the screen's own delay, worked out
     from how fast the view is drawing, so a slow phone's first match is fair too. *Show the pitching spot* helps a beginner read the length,
@@ -1171,6 +1172,11 @@ Featured player faces incorporate [Infinite, 3D Head Scan](https://sketchfab.com
   The other strokes are adapted from those nine. Each clip's source video is listed in `webui/b3capture.js`.
   Because the motion is derived from CC BY-SA footage, **`webui/b3capture.js` is licensed CC BY-SA 4.0, not MIT.**
   The videos themselves stay in `data/raw/mocap/` (git-ignored). Thanks to Acabashi for releasing them.
+- **Appeals:** the lead-arm traces in `webui/b3appeal.json` are derived from Acabashi's
+  [North London v Acton caught-behind clip](https://commons.wikimedia.org/wiki/File:North_London_CC_v_Acton_CC_at_Crouch_End,_Haringey,_London,_England_Video_3.webm)
+  and [Hatfield Heath LBW clip](https://commons.wikimedia.org/wiki/File:Hatfield_Heath_CC_v_Potter_Street_%26_Church_Langley_CC_Video_3_LBW_appeal.webm).
+  Footage © Acabashi. The clips were hand-tracked and retargeted, and the derived data is licensed
+  [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). See [capture notes](docs/celebrations.md).
 - **Bat and crowd sounds**, cut, cleaned and mixed by `scripts/build_sounds.py` from recordings on Wikimedia Commons: the
   bat from ten films of club cricket by [Acabashi](https://commons.wikimedia.org/wiki/User:Acabashi)
   ([CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)); the crowd from
@@ -1179,12 +1185,14 @@ Featured player faces incorporate [Infinite, 3D Head Scan](https://sketchfab.com
   by Veronica Lee ([CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)), and applause by thore and an "ohhh" by starlite (public domain).
   Each file and what it is used for is in `docs/sound.md`. **The files in `webui/sounds/` are licensed CC BY-SA 4.0, not MIT.**
 - **Bowling actions: "Cricket Bowling Animations"** by Hamza Khan, a free pack on the Unity Asset Store (eight
-  actions: fast, medium, finger and wrist spin, both arms). The Asset Store's licence lets a game ship it but not
-  a public repository, so it is not in this one: add it to your own Unity account, download it in the Unity
-  Editor, copy its folder to `data/raw/mocap/unity_bowling/`, then run the two lines above (Blender, then
-  `build_moves.py`). That makes `webui/b3bowl.json`, which git ignores and a deploy from that copy ships; without
-  it the bowlers use the coded action. The pack's left-arm medium-pacer's arm never goes over the top, so the
-  right-arm one is mirrored for it.
+  actions: fast, medium, finger and wrist spin, both arms). For local review, acquire it on your Unity account,
+  copy its folder to `data/raw/mocap/unity_bowling/`, and run the two lines above (Blender, then
+  `build_moves.py`). The resulting `webui/b3bowl.json` is git-ignored. The standard Docker build excludes the
+  file and `--public` does not serve it. Hosted play uses the original procedural actions for both bowling arms.
+  Exclude `webui/b3bowl.json` from any separate app bundle that copies this directory. The
+  [Standard Unity Asset Store EULA](https://unity.com/legal/as-terms) permits qualifying embedded use, subject
+  to the applicable licence and seat requirements. Unity's [FAQ](https://assetstore.unity.com/browse/eula-faq)
+  distinguishes that from making the animation available separately.
 - **Ball tracking: [HawkeyeStats](https://github.com/alittlefitness/HawkeyeStats)** by alittlefitness: men's
   Tests, ODIs and the IPL, tidied from the ICC match centre's Hawk-Eye feed (release speed, where the ball pitched,
   where it passed the stumps, where the shot went). The repository has no licence and the tracking belongs to

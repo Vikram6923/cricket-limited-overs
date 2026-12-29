@@ -66,6 +66,8 @@ class AnimationTests(unittest.TestCase):
             self.assertLess(max(case["seek"], case["hand"]), .1, case)
             if case["pack"]:
                 self.assertLessEqual(case["recoveryTilt"], .92 if case["spin"] else 1.14, case)
+            else:
+                self.assertLess(max(case["support"].values()), .5, case)
         for arm in [1, -1]:
             pace = {case["fast"]: case["approach"] for case in motions
                     if not case["pack"] and not case["spin"] and case["arm"] == arm}

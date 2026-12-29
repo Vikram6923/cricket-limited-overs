@@ -520,23 +520,22 @@ const B3BODY = (() => {
      up and over (0 down, pi/2 behind, pi up, past pi forward); after the release it comes down across the body */
   const armDir = (th, across) => V(across, -Math.cos(th), -Math.sin(th)).normalize();
   const KIND = {
-    pace: {vA: 6.2, tB: -0.42, tBF: -0.2, tFF: -0.06, stride: 1.1, rise: 0.2, thR: Math.PI + 0.35},
-    medium: {vA: 5.1, tB: -0.42, tBF: -0.2, tFF: -0.06, stride: 0.94, rise: 0.14, thR: Math.PI + 0.35},
-    spin: {vA: 3.4, tB: -0.32, tBF: -0.16, tFF: -0.05, stride: 0.7, rise: 0.09, thR: Math.PI + 0.3},
-    wrist: {vA: 3.0, tB: -0.32, tBF: -0.16, tFF: -0.05, stride: 0.64, rise: 0.12, thR: Math.PI + 0.3},
+    pace: {vA: 6.2, tB: -.42, tBF: -.20, tFF: -.06, stride: 1.1, rise: .20, knee: .46, coil: 1.30, armSet: 2.04, guide: .86, runOut: 2.20, veer: 1.4, thR: Math.PI + .35},
+    medium: {vA: 5.1, tB: -.39, tBF: -.18, tFF: -.06, stride: .94, rise: .13, knee: .35, coil: 1.06, armSet: 1.82, guide: .72, runOut: 1.95, veer: 1.15, thR: Math.PI + .35},
+    spin: {vA: 3.4, tB: -.32, tBF: -.16, tFF: -.05, stride: .70, rise: .075, knee: .22, coil: .78, armSet: 1.64, guide: .64, runOut: 1.48, veer: .68, thR: Math.PI + .30},
+    wrist: {vA: 3.0, tB: -.35, tBF: -.17, tFF: -.05, stride: .64, rise: .12, knee: .30, coil: 1.24, armSet: 1.97, guide: .78, runOut: 1.75, veer: .88, thR: Math.PI + .30},
   };
   const bowlKind = D => KIND[D.spin ? (D.wrist ? 'wrist' : 'spin') : (D.fast === false ? 'medium' : 'pace')];
   /* where the bowler's body (pelvis, on the ground) is at time tau from the release: the run-up at vA, slowing
      through the bound and the delivery stride to half that at the release, then the follow-through peeling away
      off the pitch */
-  const FT = 2.2;                                    // s the follow-through takes to stop (about 3.4 m for pace)
   function bowlerAt(D, tau) {
-    const K = bowlKind(D), vA = K.vA, A = -K.tB, z0 = D.z0;
+    const K = bowlKind(D), vA = K.vA, A = -K.tB, z0 = D.z0, FT = K.runOut;
     let z;
     if (tau >= 0) { const t = Math.min(tau, FT); z = z0 + 0.5 * vA * (t - t * t / (2 * FT)); }
     else if (tau >= K.tB) { const a = -tau; z = z0 - vA * (0.5 * a + 0.25 * a * a / A); }
     else z = z0 - 0.75 * vA * A - vA * (K.tB - tau);
-    const x = D.x0 + (tau > 0 ? D.veer * 1.4 * smooth(tau / 1.3) : 0);
+    const x = D.x0 + (tau > 0 ? D.veer * K.veer * smooth(tau / 1.3) : 0);
     const v = tau >= FT ? 0 : tau >= 0 ? 0.5 * vA * (1 - tau / FT) : tau >= K.tB ? vA * (0.5 + 0.5 * (-tau) / A) : vA;
     // Integrate the launch ramp backwards from full speed. This preserves
     // the bound and release coordinates, even on the first replay frame.
@@ -701,6 +700,33 @@ const B3BODY = (() => {
     grip(f,.72-.59*open+.29*relax,.68-.49*open+.21*relax,side);
     f.g.updateMatrixWorld(true);
   }
+  function bowlApproach(f, tau, D, K, at, look, dt) {
+    const start = D.runup ? smooth((tau + D.runup) / .40) : 1;
+    let mark;
+    if (start < 1) {
+      stand(f, {look});
+      mark = f.mark = grab(f, f.mark);
+    }
+    if (D.runup) {
+      const bound = bowlerAt(D, K.tB);
+      const plant = gaitFeet(bound.v).beta - .035 + (D.arm > 0 ? 0 : .5);
+      const phase = plant + .8 * (tau - K.tB) + .185 * (at.z - bound.z);
+      f.ph = (phase % 1 + 1) % 1;
+    }
+    gait(f, D.runup ? 0 : dt, at.v / D.s, {lean: .05 * start, look});
+    if (mark) blend(f, mark, start);
+    const gather = smooth((tau - K.tB + .40) / .36);
+    if (gather <= 0) return;
+    // Collect the ball at the lower chest before separating the hands.
+    // The bowling hand stays the ball's attachment point throughout.
+    for (const [side, sign] of SIDES) {
+      const target = f.spine.localToWorld(V(sign * .13, D.spin ? .24 : .32, .29));
+      const hand = f['h' + side].getWorldPosition(V()).lerp(target, gather * .84);
+      const elbow = V(sign, -.65, -.38).transformDirection(f.spine.matrixWorld);
+      ik2(f['sh' + side], f['el' + side], hand, elbow, L.upper, L.fore);
+    }
+  }
+
   function bowlBase(f, tau, D, dt) {
     const name = D.move === undefined ? (D.move = bowlMove(D)) : D.move;
     if (name && MOVES[name]) return bowlCaptured(f, tau, D, name);
@@ -713,49 +739,45 @@ const B3BODY = (() => {
     const look = V(0, 0.8, 0);
     let approach;
     if (tau < K.tB + 0.11) {
-      const k = D.runup ? clamp((tau + D.runup) / 0.4, 0, 1) : 1;     // from standing at his mark
-      if (D.runup) {
-        const elapsed=Math.max(0,tau+D.runup), metres=at.z-bowlerAt(D,-D.runup).z;
-        f.ph=.8*elapsed+.185*metres;
-        if (k<1) { stand(f,{look}); f.mark=grab(f,f.mark); }
-        gait(f,0,at.v,{lean:.08*k,look});
-        if (k<1) blend(f,f.mark,smooth(k));
-      } else gait(f,dt,at.v,{lean:.05,look});
+      bowlApproach(f, tau, D, K, at, look, dt);
       if (tau < K.tB) return;
       approach = grab(f, f.approach);
       f.approach = approach;
     }
     // where the feet land (world z): the front foot just behind the hips at the release (the hand is let go about
     // half a metre in front of it, so the heel is behind the popping crease), the back foot a stride behind
-    const z0 = D.z0, ffW = z0 - 0.08 * s, bfW = ffW - K.stride * s;
+    const z0 = D.z0, ffW = z0 - .08 * s, x0 = D.x0;
+    const bfW = Math.max(ffW - K.stride * s, bowlerAt(D, K.tBF).z - .13 * s);
     const toL = (x, y, z) => V((x - at.x) / s, y, (z - at.z) / s);
     const P = {look};
     let th, front, yaw, twist, lean, roll = 0;
-    const thB = 1.9;
+    const thB = K.armSet, guide = V(sf * .40, K.guide, .10), raised = V(sf * .10, L.ankle + K.knee, .22);
     if (tau < K.tBF) {                                   // the bound: up, side-on, the front knee high, arm coiled
       const k = (tau - K.tB) / (K.tBF - K.tB), e = smooth(k);
       P.hip = V(0, 0.88 + K.rise * Math.sin(Math.PI * k), 0);
-      yaw = -arm * 1.25 * e; twist = -arm * 0.25 * e; lean = lerp(0.12, -0.2, e);
-      P['foot' + fk] = V(sf * 0.1, L.ankle + 0.1 + 0.32 * smooth(k), 0.22);
+      yaw = -arm * K.coil * e; twist = -arm * 0.25 * e; lean = lerp(0.12, -0.2, e);
+      P['foot' + fk] = raised.clone().setY(L.ankle + lerp(.10, K.knee, e));
       P['fyaw' + fk] = -arm * 0.9 * e;
-      const land = toL(at.x + sb * 0.05 * s, L.ankle, bfW);
+      const land = toL(x0 + sb * 0.05 * s, L.ankle, bfW);
       P['foot' + bk] = V(sb * 0.1, L.ankle + 0.12 * Math.sin(Math.PI * k), -0.12).lerp(land, smooth((k - 0.55) / 0.45));
       P['fyaw' + bk] = -arm * 1.3 * e;
       th = lerp(0.35, thB, e);
-      front = V(sf * 0.45, lerp(0.2, 0.85, e), lerp(0.25, 0.05, e));
+      front = V(sf * .20, .28, .29).lerp(guide, e);
     } else if (tau < 0.2) {                              // the delivery stride, the release, the first step after it
       const k = (tau - K.tBF) / -K.tBF;                 // 0 at the back foot landing, 1 at the release
       const kf = (tau - K.tBF) / (K.tFF - K.tBF);       // 0 to 1 as the front foot comes down
-      const raised = V(sf * 0.1, L.ankle + 0.42, 0.22), ffL = toL(at.x + sf * 0.06 * s, L.ankle, ffW);
+      const ffL = toL(x0 + sf * 0.06 * s, L.ankle, ffW);
       P['foot' + fk] = kf < 1 ? raised.clone().lerp(ffL, smooth(kf)).add(V(0, 0.06 * Math.sin(Math.PI * clamp(kf, 0, 1)), 0)) : ffL;
       P['fyaw' + fk] = -arm * lerp(0.9, 0.25, smooth(kf));
-      if (tau < 0.02) { P['foot' + bk] = toL(at.x + sb * 0.05 * s, L.ankle, bfW); P['fyaw' + bk] = -arm * 1.3; }
-      else {                                             // the back foot comes through
-        const j = (tau - 0.02) / 0.18, to = toL(at.x + sf * 0.02 * s, L.ankle, ffW + 0.95 * s);
-        P['foot' + bk] = toL(at.x + sb * 0.05 * s, L.ankle, bfW).lerp(to, smooth(j)).add(V(0, 0.2 * Math.sin(Math.PI * j), 0));
-        P['fyaw' + bk] = -arm * 1.3 * (1 - j);
-      }
-      yaw = -arm * 1.25 + arm * 1.5 * smooth(k * 1.05);
+      // Switch off the back foot as weight moves into the front-foot
+      // landing. Holding that ankle all the way to release overextends
+      // the leg and makes the planted foot slide forward.
+      const toeOff = lerp(K.tBF, K.tFF, .48);
+      const j = clamp((tau - toeOff) / (.20 - toeOff), 0, 1);
+      const next = toL(x0 + D.veer * K.veer * smooth(.20 / 1.3) + sf * .02 * s, L.ankle, ffW + .95 * s);
+      P['foot' + bk] = toL(x0 + sb * .05 * s, L.ankle, bfW).lerp(next, smooth(j)).add(V(0, .19 * Math.sin(Math.PI * smooth(j)), 0));
+      P['fyaw' + bk] = -arm * 1.3 * (1 - smooth(j));
+      yaw = lerp(-arm * K.coil, arm * .25, smooth(k * 1.05));
       twist = lerp(-arm * 0.25, arm * 0.35, smooth(k));
       lean = tau < 0 ? lerp(-0.2, 0.55, smooth(k)) : lerp(0.55, 0.9, smooth(tau / 0.25));
       roll = -arm * 0.22 * Math.sin(Math.PI * clamp(k, 0, 1.4) / 1.4);
@@ -771,7 +793,7 @@ const B3BODY = (() => {
       const tangent = -K.tBF * 2.2 * power / 0.3;
       th = tau < 0 ? thB + (K.thR - thB) * smooth(k) + tangent * k * k * (k - 1)
         : K.thR + 2.2 * (1 - (1 - tau / 0.3) ** power);
-      front = tau < 0 ? V(sf * 0.45, 0.85, 0.05).lerp(V(sf * 0.28, 0.0, -0.12), smooth(k * 1.1)) : V(sf * 0.28, 0.0, -0.12);
+      front = tau < 0 ? guide.lerp(V(sf * .28, 0, -.12), smooth(k * 1.1)) : V(sf * .28, 0, -.12);
     } else {                                             // running on, slowing, peeling away
       // Reconstruct the last delivery pose also on replay seeks and dropped
       // frames. Keep its planted feet fixed while weight passes to the jog.
@@ -782,8 +804,7 @@ const B3BODY = (() => {
         f.finish = finish;
         g.position.set(at.x, 0, at.z);
       }
-      f.ph = (arm > 0 ? 0.5 : 0) + 0.8 * (tau - 0.2) +
-        0.185 * K.vA * 0.5 * (tau - 0.2) * (1 - (tau + 0.2) / (2 * FT));
+      f.ph = (arm > 0 ? 0.5 : 0) + 0.8 * (tau - 0.2) + .185 * (at.z - bowlerAt(D, .2).z);
       g.rotation.y = Math.atan2(D.veer * 0.45, 1) * (1 - smooth((tau - 1.3) / 0.6));
       // the momentum carries him on bent forward over the front leg, straightening up as he slows
       const lean2 = lerp(0.75, 0, smooth((tau - 0.2) / 1.4));
@@ -953,7 +974,61 @@ const B3BODY = (() => {
     }
     inReach(P, {[fk]: top, [bk]: bot}, back, kn);
     solve(f, P);
-    if (o.clear && clearArms(f, P, o, feet)) solve(f, P);
+    if (!o.clear) return;
+    const changed=clearArms(f,P,o,feet);
+    // Only the final solve owns history. Trial poses for blade clearance
+    // must never feed back into the next frame. Dampen the trunk before
+    // solving the limbs so the pads and both grips keep their IK targets.
+    const state=o.clear, prev=state.balance;
+    // A second low-pass stage limits acceleration when the arm solver
+    // changes its preferred side. Seed it from the last displayed pose.
+    if (prev && state.cushion) {
+      const from=state.follow || prev, w=1-Math.exp(-state.step*23);
+      P.hip.lerp(from.hip,1-w);
+      for(const key of ['yaw','twist','lean','roll']) P[key]=lerp(from[key],P[key],w);
+      state.follow={hip:P.hip.clone(),yaw:P.yaw,twist:P.twist,lean:P.lean,roll:P.roll};
+    } else state.follow=null;
+    if (prev && state.dampTrunk) {
+      const dt=state.step, w=1-Math.exp(-dt*state.response);
+      P.hip.copy(prev.hip.clone().add(P.hip.clone().sub(prev.hip)
+        .multiplyScalar(w).clampLength(0,dt*2.4)));
+      for(const key of ['yaw','twist','lean','roll'])
+        P[key]=prev[key]+clamp((P[key]-prev[key])*w,-dt*4,dt*4);
+    }
+    if (changed || (prev && state.dampTrunk)) solve(f,P);
+    if (state.cushion) {
+      // The shoulders now trail the intended grip. Bring the handle
+      // inside both reach spheres as a unit, then refit the elbows.
+      // Stop constraining the lower glove once it starts to open.
+      const limit=(L.upper+L.fore-.002)*g.scale.y, shift=V();
+      const lead=f['sh'+fk].getWorldPosition(V()).sub(o.top);
+      const trail=f['sh'+bk].getWorldPosition(V()).sub(o.bot);
+      const delta=V();
+      for(let i=0;i<4;i++){
+        let moved=false;
+        for(const centre of [lead,trail]){
+          if(centre===trail && o.free) continue;
+          const d=delta.copy(centre).sub(shift).length();
+          if(d>limit){
+            shift.addScaledVector(delta,1-limit/d);
+            moved=true;
+          }
+        }
+        if(!moved) break;
+      }
+      if(shift.lengthSq()>1e-12){
+        state.grip.add(shift);
+        o.top.add(shift);
+        o.bot.add(shift);
+        solve(f,P);
+      }
+    }
+    if(prev && state.settling) {
+      // A ball passing behind the helmet can switch atan2 branches.
+      f.head.quaternion.copy(prev.head.rotateTowards(f.head.quaternion,6*state.step));
+      f.head.updateMatrixWorld(true);
+    }
+    state.balance={hip:P.hip,yaw:P.yaw,twist:P.twist,lean:P.lean,roll:P.roll,head:f.head.quaternion.clone()};
   }
   /* both hands reach the handle: of the step back that made room for them (back, m), as much is given up as an arm is
      short of. On one knee (kn; a sweep with the hands beside or behind

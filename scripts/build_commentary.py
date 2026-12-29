@@ -1,5 +1,5 @@
 """Records the commentary (webui/talk/lines.json) with Google's Gemini voices, once: webui/talk/clips.bin holds one small
-MP3 per line, one after another, and clips.json says where each is. The game plays them (webui/b3talk.js) and never calls Google.
+Opus file per line, one after another, and clips.json says where each is. The game plays them (webui/b3talk.js) and never calls Google.
 
     python scripts/build_commentary.py --voices                 British voices to choose from (needs the key)
     python scripts/build_commentary.py --sample                 one reading of each mood, to judge a voice by
@@ -180,14 +180,18 @@ def found(b: dict, voice: str) -> dict:
     return {**found({**b, "texts": b["texts"][:half]}, voice), **found({**b, "texts": b["texts"][half:]}, voice)} if half else {}
 
 
-def mp3(x: np.ndarray, sr: int, loud: float) -> bytes:
+OPUS = ["-c:a", "libopus", "-b:a", "16k", "-application", "voip", "-frame_duration", "60", "-map_metadata", "-1",
+        "-fflags", "+bitexact", "-flags:a", "+bitexact"]     # 16 kbit/s: under half the size of a 40 kbit/s MP3, the voice as clear
+
+
+def opus(x: np.ndarray, sr: int, loud: float) -> bytes:
     rms = np.sqrt((x[abs(x) > 0.02 * abs(x).max()] ** 2).mean())
     x = np.tanh(x / rms * loud * 1.1) / 1.1                               # all lines as loud as their mood, peaks rounded off
     with tempfile.TemporaryDirectory() as d:
         sf.write(Path(d) / "a.wav", x, sr)
-        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(Path(d) / "a.wav"), "-ac", "1", "-ar", "24000", "-b:a", "40k",
-                        "-map_metadata", "-1", "-id3v2_version", "0", "-write_xing", "0", str(Path(d) / "a.mp3")], check=True)
-        return (Path(d) / "a.mp3").read_bytes()
+        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(Path(d) / "a.wav"), "-ac", "1", "-ar", "24000", *OPUS,
+                        str(Path(d) / "a.ogg")], check=True)
+        return (Path(d) / "a.ogg").read_bytes()
 
 
 def pack(lines: dict, voices: dict, out: Path = TALK) -> int:
@@ -197,7 +201,7 @@ def pack(lines: dict, voices: dict, out: Path = TALK) -> int:
         for i, v in enumerate(voices[b["mood"]].split(",")):                 # (several callers: the first who has the line)
             got = {**{t: (*c, i) for t, c in found(b, v).items()}, **got}
         for text, (x, sr, who) in got.items():
-            data = mp3(x, sr, {"calm": 0.13, "lively": 0.16, "big": 0.2, "expert": 0.13}[b["mood"]])
+            data = opus(x, sr, {"calm": 0.13, "lively": 0.16, "big": 0.2, "expert": 0.13}[b["mood"]])
             clips[text] = [len(blob), len(data), round(len(x) / sr, 2), *([who] if who else [])]
             blob += data
     (out / "clips.bin").write_bytes(blob)
