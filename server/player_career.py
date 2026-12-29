@@ -55,7 +55,7 @@ def players_list(v: Visitor | None = None) -> list[dict]:
 
 
 def _cards_dir(pid: str, c: PC.PlayerCareer, v: Visitor | None = None) -> Path:
-    return _pc_dir(pid, v) / "cards" / f"{c.year}-{c.event.get('league', '')}{c.event['comp']}"
+    return _pc_dir(pid, v) / "cards" / f"{c.year}-{c.event.get('league', '')}{c.event.get('leg') or c.event['comp']}"
 
 
 def load_cards(d: Path) -> dict:
@@ -141,7 +141,9 @@ def api_pc():
     from engine import home_league as H
     nations = [{"id": "India", "league": "Mushtaq Ali Trophy", "sides": sorted(t["name"] for t in s["teams"])}] + \
         [{"id": n, "league": LEAGUES[k].label, "sides": H.sides(n), "ipl": n not in H.NO_IPL} for n, k in H.HOME.items()]
-    return jsonify(careers=got, nations=nations, skip=any(h["reached_state"] for h in got),
+    began = PC.starts()
+    seasons = [{"id": x, "label": f"{x}, today's players" if x == began[0] else x} for x in began]
+    return jsonify(careers=got, nations=nations, seasons=seasons, skip=any(h["reached_state"] for h in got),
                    difficulties=[{"id": k, "label": a, "text": b, "up": growth.DIFFICULTY[k][0] - growth.START} for k, a, b in DIFFICULTIES],
                    paces=[{"id": "fast", "label": "Quickly"}, {"id": "normal", "label": "Normally"}, {"id": "slow", "label": "Slowly"}])
 
@@ -165,7 +167,8 @@ def api_pc_new():
         rec = created_record({**d, "nation": nation}, seed, difficulty=hard,
                              **({"start": LATER_START + growth.DIFFICULTY[hard][0] - growth.START} if later else {}))
         c = PC.PlayerCareer(rec, str(d.get("state") or ""), seed=seed, pace=d.get("pace") or "normal", age=19 if later else PC.START_AGE,
-                            at_state=later, nation=nation, world=world.next_world() if world else None)
+                            at_state=later, nation=nation, world=world.next_world() if world else None,
+                            season=None if world or d.get("season") in (None, "", PC.starts()[0]) else str(d["season"]))
         c.rec["look"] = look_of(d)
     except (ValueError, TypeError, FileNotFoundError) as e:
         return jsonify(error=str(e) or "Could not start the career."), 400
@@ -241,8 +244,8 @@ def api_pc_card():
     """The full scorecard of a match of the competition being played (or of the last one)."""
     pid = request.args.get("id")
     _pc_get(pid)
-    want, no = str(request.args.get("comp") or ""), int(request.args.get("no") or 0)
-    for d in (_pc_dir(pid) / "cards").glob(f"*-*{_safe(want)}"):
+    want, no, year = str(request.args.get("comp") or ""), int(request.args.get("no") or 0), str(request.args.get("season") or "*")[:4]
+    for d in (_pc_dir(pid) / "cards").glob(f"{year if year.isdigit() else '*'}-*{_safe(want)}"):
         f = d / f"{no:04d}.json.gz"
         if f.exists():
             return jsonify(card=json.loads(gzip.decompress(f.read_bytes())))

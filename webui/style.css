@@ -1522,6 +1522,8 @@ body.b3-maxed.cap-ask .b3-go,body.b3-maxed.cap-ask:has(.bsheet.on) .cl-act{displ
 .pc-ind{border-top:1px solid var(--border);padding:9px 0 8px;font-size:.88rem}.pc-ind:first-of-type{border-top:0}
 .pc-ind>div:first-child{display:flex;align-items:center;gap:8px}.pc-ind b{min-width:2.6em}
 .pc-ind p{margin:4px 0 0}
+.pc-tour section+section{border-top:1px solid var(--border);margin-top:10px;padding-top:4px}.pc-tour details{margin:6px 0}.pc-tour summary{cursor:pointer;padding:6px 0;font-size:.9rem}
+.pc-rest{display:inline-flex;align-items:center;gap:8px;min-height:32px;font-size:.9rem;cursor:pointer}
 .pc-up{color:var(--brand2)}.pc-down{color:var(--red)}
 .pc-squad{columns:2;column-gap:22px;list-style:none;margin:6px 0 14px;padding:0;font-size:.92rem}
 .pc-squad li{padding:4px 0;break-inside:avoid}.pc-squad li.me{font-weight:700;color:var(--brand2)}

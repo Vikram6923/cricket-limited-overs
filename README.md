@@ -160,14 +160,14 @@ on a phone too. Modes:
   world), so a made player plays like the real one with the same numbers (`engine/growth.py`, `tests/test_growth.py`).
 - **A career as one player (Careers > Start a player's career):** make a 16-year-old and be only him, from the local
   league of his state to the state side, the IPL and India. A year is training, local cricket, the state trials (and
-  Under-19 or Under-23 cricket), the Mushtaq Ali Trophy, the IPL auction, India's winter, and the IPL, with the same players, squads,
+  Under-19 or Under-23 cricket), the Mushtaq Ali Trophy, the IPL auction, India's tours, and the IPL, with the same players, squads,
   auctions and results as a state career with the IPL alongside. You bat and bowl his balls, or simulate a match or the
   rest of a competition; you can stop after any match. He is picked by the same selection model as everybody, on what
   teams *believe* of him: an ordinary man of his age at first, then what his record says, with his last matches and
   his captain's trust adding a little. The selection card shows his place among the men of his kind, who is just
   ahead and what would help most. From his first state place a second card shows all year how near he is to India in T20,
-  ODI and Test cricket: his place in the queue, who is ahead and by how much, and whether he would be picked today. Each
-  winter the squads of 15 are named on a day of their own, with the reason he is in or out, and the trials say whom he
+  ODI and Test cricket: his place in the queue, who is ahead and by how much, and whether he would be picked today. Before each tour
+  the squads of 15 are named on a day of their own, with the reason he is in or out, and the trials say whom he
   had to be better than. A man who has just moved to another state is safe at his first trials there. Doing what the captain asks earns trust, whatever comes of it. How he grows, how good
   the made-up men of the local and Under-19 sides are, and how many careers reach each level are assumptions
   (`engine/growth.py`, `engine/pathway.py`, `engine/player_career.py`; `scripts/career_targets.py` measures the last).
@@ -182,12 +182,24 @@ on a phone too. Modes:
   and its Under-23 side (one-day, four-day). At the trials the state picks each format by itself, at the same bar, and his
   results in a format count for it: a man can be in the Ranji side and not in the T20 one. India looks at him
   in a format he plays for his state: a Ranji man can win a Test cap without a T20 side. The career page adds his figures up as T20, List A, first-class, and local and youth cricket.
-  A state man also plays the one-day trophy (16 states, his own among them), and India plays an ODI series each winter
-  and an ODI World Cup every fourth year, with a squad picked for one-day cricket. Most state players have no one-day
+  India's year is about as full as the real one: four tours, home and away, of Tests, ODIs and T20s against different
+  countries (about 10 Tests, 17 ODIs and 18 T20s, besides the World Cups; `engine/tours.py`, whose dates are
+  assumptions). His country comes first: he misses his state's matches on the days he is away with India, and plays them
+  when he is left out or free. He may rest from a series, and a man who is only cover may play at home instead. The
+  other countries' sides move on every year too: men age, retire and make room for new ones (`engine/nations.py`).
+  An Indian can also start in 2020-21 or 2021-22, among the players, squads and national sides of that season (Kohli and
+  Rohit were 32 and 33 in 2020). The men who really came to the IPL and to other countries' sides later come in their own
+  year, until the data ends in 2026; new state players of 2022 to 2024 are made up. What happens is played, not copied,
+  and how good a man is comes from his whole career, so a star of 2025 may be picked before his time.
+  An all-rounder is compared with the other all-rounders, with the batters on his batting alone and with the bowlers on
+  his bowling alone (as if he bowled as much as they do), and any of the three can win him a place at the trials, on the
+  IPL auction's list or as India's cover; the screens show all three.
+  A career begun before the tours finishes its season as it was and has the tours from the next.
+  A state man also plays the one-day trophy (16 states, his own among them), and India plays an ODI World Cup
+  every fourth year, with a squad picked for one-day cricket. Most state players have no one-day
   record in the data; theirs is estimated from T20 (`engine/stand_in.py`).
   Then comes the Ranji Trophy, four days a match (his group of eight states, semi-finals and a final, on India's
-  Test grounds; the real one has more groups), and India plays three Tests each winter, home and away in turn, with a
-  Test squad of its own. Ratings in the long game are estimated in the same way.
+  Test grounds; the real one has more groups). India's Test squad is its own. Ratings in the long game are estimated in the same way.
   A man with enough matches, trust and a certain place can be asked to captain his state, his IPL side or India: then
   the toss, the XI, the order and the bowlers are his too, and he is judged by results.
   From 30, at the end of a season, a man the leagues abroad want can leave Indian cricket for them (Indians who still
@@ -992,6 +1004,8 @@ engine/            match engine (library)
   belief.py        what teams believe a player is worth before a season (his record up to then), apart from his rating
   state_career.py  state career: a Mushtaq Ali Trophy state over many seasons (Elite, Plate, no auction)
   growth.py        made players: skills, ratings from skills, growth with age, what teams believe of them
+  tours.py         the international year of a career as one player: who tours whom, when, how many matches
+  nations.py       the national sides of such a career: they age, retire and find new men each year
   life.py          the life around it: decisions, injuries, goals, people, money
   abroad.py        the leagues abroad in a career as one player: who signs him, for which side
   fielding.py      catches for a man who plays as one player: which come to him, and what a drop costs

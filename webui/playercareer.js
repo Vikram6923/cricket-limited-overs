@@ -10,6 +10,7 @@ const crore = v => v >= 100 ? `₹${(v / 100).toFixed(2)} cr` : `₹${Math.round
 
 /* what he did in a match, in words: "34 (21) · 2/27 (4 ov)" */
 function pcLine(r) {
+  if (r.away) return `Away with ${r.away}`;
   if (!r.in) return 'Not in the XI';
   const b = r.bat.map(([n, balls, out]) => `${n}${out ? '' : '*'} (${balls})`), w = r.bowl.map(([k, n, balls]) => `${k}/${n} (${Math.floor(balls / 6)}${balls % 6 ? '.' + balls % 6 : ''} ov)`);
   return [...b, ...w, r.ct ? `${r.ct} catch${r.ct > 1 ? 'es' : ''}` : ''].filter(Boolean).join(' · ') || 'Did not bat or bowl';
@@ -51,6 +52,7 @@ async function pcNew(world) {
   fillSelect($('pn-nation'), PCR.opts.nations.map(n => ({v: n.id, t: n.id})), true);
   if (old) $('pn-nation').value = old;
   $('pn-nation').disabled = !!old;
+  fillSelect($('pn-year'), PCR.opts.seasons.map(x => ({v: x.id, t: x.label})), true);
   pcNation();
   fillSelect($('pn-pace'), PCR.opts.paces.map(p => ({v: p.id, t: p.label})), true);
   fillSelect($('pn-hard'), PCR.opts.difficulties.map(x => ({v: x.id, t: x.label})), true);
@@ -65,10 +67,17 @@ function pcHard() {
   $('pn-hhint').textContent = x.text;
   PCR.form.up = x.up; PCR.form.draw();
 }
+/* a past start: whom he will meet */
+function pcYear() {
+  $('pn-yhint').textContent = $('pn-year').selectedIndex <= 0 ? '' : 'The players, squads and national sides of that season, and the men who really came after them. What happens then is played, not copied: nobody has to do what he did.';
+}
 /* the sides of the country chosen */
 function pcNation() {
   const n = PCR.opts.nations.find(x => x.id === $('pn-nation').value) || PCR.opts.nations[0], india = n.id === 'India';
   fillSelect($('pn-state'), n.sides, true);
+  $('pn-year-box').hidden = !india || !!PCR.world;                 // the other leagues start from today's squads
+  if ($('pn-year-box').hidden) $('pn-year').selectedIndex = 0;
+  pcYear();
   $('pn-slabel').textContent = india ? 'His state' : 'His side';
   $('pn-nhint').textContent = india ? 'States, the IPL and India. The leagues abroad only after he leaves Indian cricket.'
     : `The ${n.league}, then ${n.id}${n.ipl ? ', the IPL as an overseas player' : ''} and the leagues abroad.`;
@@ -84,7 +93,8 @@ async function pcStart() {
   $('pn-msg').textContent = ''; $('pn-go').disabled = true;
   try {
     const d = await pcWait('Setting up his world', () => api('/api/pc/new', {...PCR.form.value(), nation: $('pn-nation').value, state: $('pn-state').value,
-      pace: $('pn-pace').value, difficulty: $('pn-hard').value, skip: $('pn-skip').checked && PCR.opts.skip, world: PCR.world}));
+      pace: $('pn-pace').value, difficulty: $('pn-hard').value, skip: $('pn-skip').checked && PCR.opts.skip, world: PCR.world,
+      season: $('pn-year').value}));
     PCR.form = null; pcShow(d);
   } catch (e) { $('pn-msg').textContent = e.message; }
   $('pn-go').disabled = false;
@@ -105,7 +115,12 @@ function pcShow(d, last) {
     `<i class="${k === s.todo.step ? 'on' : i < s.steps.indexOf(s.todo.step) ? 'done' : ''}" title="${esc(pcStep(k))}"></i>`).join('') + `<span>${esc(pcStep(s.todo.step))}</span>`;
   pcTodo(last); pcSide(); pcBook();
 }
-const pcStep = k => (PC_WHAT[k] || [])[0] || PCR.s.comps[k] || {trials: PCR.s.nation === 'India' ? 'State trials' : 'Squad trials', away_summer: 'Leagues abroad: summer', away_autumn: 'Leagues abroad: autumn', away_winter: 'Leagues abroad: winter', auction: 'IPL auction', end: 'End of the season', pick_odi: 'ODI squad named', pick_test: 'Test squad named', pick_t20: 'T20 squad named'}[k] || k;
+const pcStep = k => (PC_WHAT[k] || [])[0] || PCR.s.comps[k] || {trials: PCR.s.nation === 'India' ? 'State trials' : 'Squad trials', away_summer: 'Leagues abroad: summer', away_autumn: 'Leagues abroad: autumn', away_winter: 'Leagues abroad: winter', auction: 'IPL auction', end: 'End of the season', pick_odi: 'ODI squad named', pick_test: 'Test squad named', pick_t20: 'T20 squad named'}[k] || pcTourStep(k);
+/* a step of his country's year: tour2 is the day the squads are named, tour2_odi the one-day series */
+function pcTourStep(k) {
+  const m = /^tour(\d)(?:_(\w+))?$/.exec(k);
+  return m ? `${['Summer', 'Autumn', 'Early winter', 'New year'][m[1] - 1]} internationals${m[2] ? ': ' + {test: 'Tests', odi: 'ODIs', t20: 'T20s'}[m[2]] : ''}` : k;
+}
 
 function pcTodo(last) {
   const s = PCR.s, t = s.todo, el = $('pc-todo');
@@ -148,11 +163,11 @@ function pcTodo(last) {
   } else if (t.kind === 'info') {
     const r = t.report;
     el.innerHTML = `${lastHtml}${said}<h3>${esc(r.title)}</h3>${t.step === 'auction' ? '<div id="pc-lot"></div>' : ''}<p class="pc-say" id="pc-say">${esc(r.text)}</p>
-      ${r.places ? pcPlaces(r.places) : ''}${r.squad ? pcSquad(r) : ''}${t.step === 'end' ? pcReview(r) : ''}<div class="pc-act"><button class="btn go" id="pc-go">${r.must_stop ? 'End his career' : t.step === 'end' ? 'Next season' : 'Go on'}</button>
+      ${r.places ? pcPlaces(r.places) : ''}${r.legs ? pcTour(r) : ''}${r.squad ? pcSquad(r) : ''}${t.step === 'end' ? pcReview(r) : ''}<div class="pc-act"><button class="btn go" id="pc-go">${r.must_stop ? 'End his career' : t.step === 'end' ? 'Next season' : 'Go on'}</button>
       ${r.may_go ? '<button class="btn sec" id="pc-abroad">Play abroad</button>' : ''}${r.may_stop && !r.must_stop ? '<button class="btn sec quiet" id="pc-stop">Retire</button>' : ''}</div>`;
     if ($('pc-abroad')) $('pc-abroad').onclick = () => { if (confirm('Leave Indian cricket for the leagues abroad? You give up your state, the IPL and India, and cannot come back.')) pcAnswer({abroad: true}); };
     if ($('pc-stop')) $('pc-stop').onclick = () => { if (confirm(`End ${s.name}'s career now? He cannot come back.`)) pcAnswer({retire: true}); };
-    $('pc-go').onclick = () => pcAnswer({});
+    $('pc-go').onclick = () => pcAnswer(r.legs ? {rest: [...el.querySelectorAll('[data-rest]:checked')].map(x => x.dataset.rest)} : {});
     if (t.step === 'auction' && r.lot) pcLot(r);
   } else pcOver(el);
 }
@@ -160,8 +175,10 @@ function pcTodo(last) {
 function pcPlaces(rows) {
   const side = {u23: 'Under-23', u19: 'Under-19'};
   return `<div class="tblwrap"><table class="pc-t"><tr><th>Format</th><th>Picked for</th><th>In the queue</th></tr>${rows.map(p =>
-    `<tr class="${p.place ? 'me' : ''}"><th>${esc(p.fmt[0].toUpperCase() + p.fmt.slice(1))}</th><td>${esc(p.place === 'state' ? dn(p.side) : side[p.place] || 'No side')}</td><td>${nth(p.rank)} of ${p.of}<br><span class="muted">${esc(dn(p.side))}</span></td></tr>`).join('')}</table></div>${rows.map(pcQueue).join('')}`;
+    `<tr class="${p.place ? 'me' : ''}"><th>${esc(p.fmt[0].toUpperCase() + p.fmt.slice(1))}</th><td>${esc(p.place === 'state' ? dn(p.side) : side[p.place] || 'No side')}</td><td>${nth(p.rank)} of ${p.of} ${esc(p.group || '')}<br><span class="muted">${esc(dn(p.side))}${pcWays(p) ? `<br>${pcWays(p)}` : ''}</span></td></tr>`).join('')}</table></div>${rows.map(pcQueue).join('')}`;
 }
+/* an all-rounder also stands among the batters, on his batting, and among the bowlers, on his bowling */
+const pcWays = p => p.ways && p.ways.length ? `Also ${p.ways.map(w => `${nth(w.rank)} of ${w.of} ${esc(w.group)}`).join(', ')}` : '';
 const pcAhead = a => a.length ? `Just ahead: ${a.map(x => `${esc(x.name)} <span class="muted">(${x.gap > 0 ? `${x.gap} runs a match better` : 'level'})</span>`).join(', ')}` : '';
 /* why he is in a side or not: who is ahead, and what he missed by */
 function pcQueue(p) {
@@ -177,6 +194,13 @@ function pcSquad(r) {
   return `${r.ahead.length ? `<p class="small">${pcAhead(r.ahead)}</p>` : ''}${r.help ? `<p class="small muted">What would help most: ${esc(r.help.toLowerCase())}.</p>` : ''}
     <h4>Best XI</h4>${list(r.squad.filter(m => m.xi))}<h4>Cover</h4>${list(r.squad.filter(m => !m.xi))}`;
 }
+/* a tour: the series, which squads he is in, and those he would rather sit out */
+function pcTour(r) {
+  return `<div class="pc-tour">${r.legs.map(l => `<section><div class="pc-ind"><div><b>${l.n} ${l.fmt}${l.n > 1 ? 's' : ''}</b><span></span><span class="pc-tag ${l.in ? 'ok' : ''}">${l.in ? l.xi ? 'In the best XI' : 'In the squad' : 'Not picked'}</span></div>
+      ${l.in ? `<label class="pc-rest"><input type="checkbox" data-rest="${l.id}"> ${l.xi ? 'Rest: sit this series out' : 'Play at home instead'}</label>` : ''}</div>
+      ${l.looked ? `<p class="small">${esc(l.why)}</p><details><summary>The squad</summary>${pcSquad(l)}</details>` : `<p class="small muted">Not looked at until he plays this cricket for ${esc(dn(PCR.s.state))}.</p>`}</section>`).join('')}</div>
+    ${r.legs.some(l => l.in && l.xi) ? '<p class="small muted">Rest lowers the risk of an injury and costs a little trust. You play nothing in those days.</p>' : ''}`;
+}
 /* how near he is to his country's side, in each format, all year */
 function pcIndia() {
   const d = PCR.s.india, el = $('pc-india');
@@ -184,12 +208,12 @@ function pcIndia() {
   if (!d) return;
   el.innerHTML = `<h3>${esc(d.nation)}: how close he is</h3>${d.rows.map(r => {
     if (!r.looked) return `<div class="pc-ind"><div><b>${r.fmt}</b><span class="muted">Not looked at until he plays it for ${esc(dn(PCR.s.state))}</span></div></div>`;
-    const tag = r.named ? 'In the squad' : r.named === false ? 'Left out this winter' : r.in ? 'Would be picked' : 'Would miss out';
+    const tag = r.named ? 'In the squad' : r.named === false ? 'Left out last time' : r.in ? 'Would be picked' : 'Would miss out';
     const today = r.named === null ? '' : r.in ? 'Picked today, he would be in it.' : 'Picked today, he would miss out.';
     const move = !r.up ? '' : ` <span class="${r.up > 0 ? 'pc-up' : 'pc-down'}">${r.up > 0 ? 'up' : 'down'} ${Math.abs(r.up)} this season</span>`;
     return `<div class="pc-ind"><div><b>${r.fmt}</b><span>${nth(r.rank)} of ${r.of} ${esc(r.group)}${move}</span><span class="pc-tag ${(r.named === null ? r.in : r.named) ? 'ok' : ''}">${tag}</span></div>
       <p class="small">${esc(today)} ${esc(r.why.slice(r.why.indexOf('. ') + 2).replace(/\byou are\b/g, 'he is').replace(/\bYou are\b/g, 'He is'))}</p>
-      <p class="small muted">${r.ahead.length ? pcAhead(r.ahead) + '. ' : ''}Would help most: ${esc(r.help.toLowerCase())}.</p></div>`;
+      ${pcWays(r) ? `<p class="small muted">${pcWays(r)}.</p>` : ''}<p class="small muted">${r.ahead.length ? pcAhead(r.ahead) + '. ' : ''}Would help most: ${esc(r.help.toLowerCase())}.</p></div>`;
   }).join('')}`;
 }
 /* the career in one page */
@@ -208,8 +232,8 @@ function pcOver(el) {
 function pcLast(r) {
   return `<div class="pc-last ${pcHow(r)}"><div class="kicker">${esc(PCR.s.comps[r.c])} · v ${esc(dn(r.opp))}</div>
     <b class="pc-fig">${esc(pcLine(r))}</b><span>${esc(dnText(r.text, [r.team, r.opp]))}${r.pom ? ' · <b>Player of the match</b>' : ''}</span>
-    ${r.in ? `<span class="muted small">Captain's trust ${r.trust > 0 ? '+' : ''}${r.trust}</span>` : r.hurt ? `<span class="muted small">Out with ${esc(r.hurt)}.</span>` : '<span class="muted small">The captain preferred others. The selection card says who is ahead.</span>'}
-    <button class="lnk" onclick="pcCard('${esc(r.c)}',${+r.no})">Full scorecard</button></div>`;
+    ${r.in ? `<span class="muted small">Captain's trust ${r.trust > 0 ? '+' : ''}${r.trust}</span>` : r.away ? '' : r.hurt ? `<span class="muted small">Out with ${esc(r.hurt)}.</span>` : '<span class="muted small">The captain preferred others. The selection card says who is ahead.</span>'}
+    <button class="lnk" onclick="pcCard('${esc(r.leg || r.c)}',${+r.no},'${esc(r.s)}')">Full scorecard</button></div>`;
 }
 /* auction night: his lot, bid by bid */
 function pcLot(r) {
@@ -237,11 +261,11 @@ function pcReview(r) {
   return (goals ? `<ul class="pc-goals">${goals}</ul>` : '') + (rows.length ? `<div class="tblwrap"><table class="pc-t">${pcTotalsHead}${rows.map(([k, x]) => pcTotalsRow(PCR.s.comps[k], x)).join('')}</table></div>` : '')
     + `<p class="muted small">Level ${r.level}. ${esc(pcAged(r.aged))} The coaches think he can become: ${esc(r.ceiling)}.</p>`;
 }
-const pcTotalsHead = '<tr><th></th><th>M</th><th>Runs</th><th>Avg</th><th>SR</th><th>HS</th><th>50/100</th><th>Wkts</th><th>Econ</th><th>Best</th></tr>';
+const pcTotalsHead = '<tr><th></th><th>M</th><th>Runs</th><th title="Batting average: runs an innings out">Bat avg</th><th>SR</th><th>HS</th><th>50/100</th><th>Wkts</th><th title="Bowling average: runs a wicket">Bowl avg</th><th>Econ</th><th>Best</th></tr>';
 function pcTotalsRow(name, x) {
   const outs = x.inns - x.no;
   return `<tr><th>${esc(name)}</th><td>${x.m}</td><td>${x.runs}</td><td>${outs ? (x.runs / outs).toFixed(1) : '–'}</td><td>${x.balls ? (100 * x.runs / x.balls).toFixed(0) : '–'}</td>
-    <td>${x.inns ? x.hs + (x.hs_no ? '*' : '') : '–'}</td><td>${x.f50}/${x.f100}</td><td>${x.w}</td><td>${x.overs ? (6 * x.conc / x.overs).toFixed(1) : '–'}</td><td>${x.overs ? x.best.join('/') : '–'}</td></tr>`;
+    <td>${x.inns ? x.hs + (x.hs_no ? '*' : '') : '–'}</td><td>${x.f50}/${x.f100}</td><td>${x.w}</td><td>${x.w ? (x.conc / x.w).toFixed(1) : '–'}</td><td>${x.overs ? (6 * x.conc / x.overs).toFixed(1) : '–'}</td><td>${x.overs ? x.best.join('/') : '–'}</td></tr>`;
 }
 
 /* beside it: where he stands, what he can do, how it has been going */
@@ -250,7 +274,7 @@ function pcSide() {
   $('pc-sel').innerHTML = c ? `<h3>Selection: ${esc(dn(c.side))}${c.fmt && c.fmt !== 'T20' ? ', ' + esc(c.fmt) : ''}</h3>
     <div class="pc-rank"><b>${nth(c.rank)}</b><span>of ${c.of} ${esc(c.group)}<br><span class="muted">${c.picked} of them play</span></span>
       <span class="pc-tag ${c.in ? 'ok' : ''}">${c.squad ? c.in ? 'In the XI' : 'On the bench' : c.in ? 'Good enough for the XI' : 'Not in the side'}</span></div>
-    ${c.ahead.length ? `<div class="small">${pcAhead(c.ahead)}</div>` : ''}
+    ${pcWays(c) ? `<div class="small muted">${pcWays(c)}</div>` : ''}${c.ahead.length ? `<div class="small">${pcAhead(c.ahead)}</div>` : ''}
     <div class="small muted">What would help most: ${esc(c.help.skill.toLowerCase())}.</div>
     <div class="pc-bar"><span>Captain's trust</span><i class="mk-bar"><i style="width:${s.trust}%"></i></i><b>${s.trust}</b></div>
     <div class="pc-form"><span class="small">Last matches</span>${s.form.length ? s.form.map(r => `<i class="${pcHow(r)}" title="${esc(pcLine(r))} v ${esc(r.opp)}"></i>`).join('') : '<span class="muted small">none yet</span>'}</div>` : '';
@@ -277,10 +301,10 @@ function pcBook() {
   if (PCR.tab === 'season') {
     const rows = t.kind === 'comp' && t.team ? (t.mine || []).slice().reverse() : s.log.slice(0, 20);
     const tb = t.table, long = tb && tb.length && tb[0].drawn !== undefined;       // four- and five-day cricket
-    el.innerHTML = (rows.length ? `<div class="pc-ms">${rows.map(r => `<button data-c="${esc(r.c)}" data-n="${r.no}" class="${pcHow(r)}"><i></i><span><b>${esc(pcLine(r))}</b><small>v ${esc(dn(r.opp))} · ${r.won ? 'won' : 'not won'} · ${esc(s.comps[r.c])} ${esc(r.s)}</small></span></button>`).join('')}</div>`
+    el.innerHTML = (rows.length ? `<div class="pc-ms">${rows.map(r => `<button data-c="${esc(r.leg || r.c)}" data-n="${r.no}" data-s="${esc(r.s)}" class="${pcHow(r)}"><i></i><span><b>${esc(pcLine(r))}</b><small>v ${esc(dn(r.opp))} · ${r.won ? 'won' : 'not won'} · ${esc(s.comps[r.c])} ${esc(r.s)}</small></span></button>`).join('')}</div>`
       : '<p class="muted">No matches yet.</p>')
       + (tb && tb.length ? `<div class="tblwrap"><table class="pc-t"><tr><th>Table</th><th>P</th><th>W</th><th>L</th>${long ? '<th>D</th>' : ''}<th>Pts</th><th${long ? ' title="Runs a wicket made over runs a wicket conceded">Ratio' : '>NRR'}</th></tr>${tb.map(r => `<tr class="${r.team === t.team ? 'me' : ''}"><th>${esc(dn(r.team))}</th><td>${r.played}</td><td>${r.won}</td><td>${r.lost}</td>${long ? `<td>${r.drawn}</td>` : ''}<td>${r.points}</td><td>${Number(r.nrr).toFixed(2)}</td></tr>`).join('')}</table></div>` : '');
-    el.querySelectorAll('[data-n]').forEach(b => b.onclick = () => pcCard(b.dataset.c, +b.dataset.n));
+    el.querySelectorAll('[data-n]').forEach(b => b.onclick = () => pcCard(b.dataset.c, +b.dataset.n, b.dataset.s));
   } else if (PCR.tab === 'figures') {
     const by = Object.entries(s.seasons).reverse();
     el.innerHTML = s.books.length ? `<div class="tblwrap"><table class="pc-t">${pcTotalsHead}${s.books.map(b => pcTotalsRow(b.name, b)).join('')}</table></div>
@@ -288,9 +312,9 @@ function pcBook() {
       <h3>Season by season</h3><div class="tblwrap"><table class="pc-t">${pcTotalsHead}${by.map(([k, x]) => pcTotalsRow(k.split('|')[1] + ' ' + s.comps[k.split('|')[0]], x)).join('')}</table></div>` : '<p class="muted">No matches yet.</p>';
   } else el.innerHTML = `<ul class="pc-story">${s.news.map(n => `<li class="${n.big ? 'big' : ''}"><span class="muted small">${esc(n.season)}, aged ${n.age}</span>${esc(n.text)}</li>`).join('')}</ul>`;
 }
-async function pcCard(comp, no) {
+async function pcCard(comp, no, season) {
   let d;
-  try { d = await api(`/api/pc/card?id=${encodeURIComponent(PCR.id)}&comp=${encodeURIComponent(comp)}&no=${no}`); } catch (e) { toast(e.message); return; }
+  try { d = await api(`/api/pc/card?id=${encodeURIComponent(PCR.id)}&comp=${encodeURIComponent(comp)}&no=${no}&season=${encodeURIComponent(season)}`); } catch (e) { toast(e.message); return; }
   MC = {c: d.card, d, f: {}, inn: 0};
   const draw = () => {
     openSheet(`<h3>${esc(d.card.result.text)}</h3><div class="res-card">${mcScorecard()}</div><button class="btn sec" id="pc-close">Close</button>`);
@@ -324,13 +348,13 @@ async function pcDone(st) {
   try { d = await api('/api/pc?id=' + encodeURIComponent(st.player_career)); } catch (e) { toast(e.message, true); goHome(); return; }
   const t = d.state.todo, h = d.state.history[0];
   // the last match of his side: in the competition still open, or, when it has just ended, the newest of his log
-  const mine = t.kind === 'comp' && t.mine && t.mine.length ? t.mine : d.state.log.slice(0, 1).filter(r => h && r.c === h.comp && r.s === h.season);
+  const mine = t.kind === 'comp' && t.mine && t.mine.some(r => !r.away) ? t.mine.filter(r => !r.away) : d.state.log.slice(0, 1).filter(r => h && r.c === h.comp && r.s === h.season);
   pcShow(d, mine[mine.length - 1]);
   pcWithout();
 }
 function initPlayerCareer() {
   $('pc-new').onclick = () => pcNew(); $('pn-go').onclick = pcStart;
-  $('pn-nation').onchange = pcNation; $('pn-hard').onchange = pcHard;
+  $('pn-nation').onchange = pcNation; $('pn-hard').onchange = pcHard; $('pn-year').onchange = pcYear;
   $('pn-back').onclick = $('pc-back').onclick = () => navTo('careers');
   $('pn-look').onclick = () => makerLook(PCR.form, 'v-pcnew', $('pn-state').value, $('pn-nation').value);
   pcDrawList();

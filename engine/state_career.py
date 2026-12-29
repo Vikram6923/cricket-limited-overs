@@ -162,6 +162,27 @@ class StateCareer(Career):
             self.ipl = LinkedIpl.start(self.players, self.year + 1, self.seed, self.knowledge)
         self._draw_form()
 
+    def add_internationals(self) -> list[str]:
+        """For a start in a year that is over: the men who played for India in it or the year before, and are in no squad of
+        the data (a Test man is in no T20 side), join their states. No squad drops one of them for his T20s."""
+        from . import history
+        out = []
+        for fmt in ("test", "odi", FMT):
+            for pid, by in history._intl_years(fmt).items():
+                if not any(by.get(y, {}).get("India") for y in (self.year - 1, self.year)) or not any(y >= self.year for y in by):
+                    continue
+                if pid not in self.players:
+                    was = [t["name"] for k, s in sorted(_presets().items(), key=lambda x: abs(int(x[0][:4]) - self.year)) for t in s["teams"] if pid in t["players"]]
+                    st = next((s for s in was if s in self.franchises), None)
+                    if not st or not ratings(FMT)["players"].get(pid):
+                        continue
+                    self._add_real(pid, False)
+                    self.squads[st][pid] = 0
+                    out.append(pid)
+                self.players[pid]["nation"], self.players[pid]["keep"] = "India", True
+        self._draw_form()
+        return out
+
     # ---------------------------------------------------------------- a season
     def _ref(self) -> dict:
         """The real season whose conditions and grounds are used: this one, else the newest before it."""
@@ -387,7 +408,7 @@ class StateCareer(Career):
             extra = len(self.squads[st]) - SQUAD_MAX
             if extra <= 0:
                 continue
-            cands = [pid for pid in self.squads[st] if self.age(pid) > PROSPECT and pid not in held and pid != ME and pid not in away]
+            cands = [pid for pid in self.squads[st] if self.age(pid) > PROSPECT and pid not in held and pid != ME and pid not in away and not self.players[pid].get("keep")]
             val = {pid: sum(value_parts(self.seen_player(pid), FMT, base)) for pid in cands}
             for pid in sorted(cands, key=lambda q: val[q])[:extra]:
                 self._leave(pid, "dropped")

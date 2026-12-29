@@ -1,8 +1,9 @@
 """How far do created players get by 26? A quick model of the career as one player (engine/player_career.py), for setting
 its assumed numbers: thousands of careers in about a minute. The growth, the belief and the rule for a squad place are
 the career's own; the matches are not played (his record is drawn from his level, engine/belief.py outside_obs), and
-the men he competes with stay those of today's squads. What the matches would have added is drawn from what whole careers
-showed (the numbers below). --full plays whole careers instead, about four minutes each: they are the truth, the quick
+the men he competes with stay those of today's squads (an all-rounder is compared only with all-rounders, not also with
+batters and bowlers as in the career, PlayerCareer.ways). What the matches would have added is drawn from what whole
+careers showed (the numbers below). --full plays whole careers instead, about four minutes each: they are the truth, the quick
 model is checked against them (FULL).
 
     python scripts/career_targets.py [careers] [--jobs 5] [--pace normal] [--difficulty real] [--full]"""

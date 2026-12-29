@@ -341,6 +341,10 @@ match. I recommend waiting until the rest is good.
 closing ring, not a game inside the 3D view; throwing, run-outs and stumpings stay the engine's. Men of eight other
 countries can have a career too. What is assumed and left out is in the README, "A career as one player".
 
+**The international year (29 December 2026).** India's one series a format each winter became four tours a year, home and
+away, with about as many matches as India really plays; his country comes before his state, and he may rest. The other
+countries' sides age, retire and find new men. `engine/tours.py`, `engine/nations.py`.
+
 ---
 
 ## 12. Testing

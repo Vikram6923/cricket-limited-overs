@@ -1524,9 +1524,17 @@ def turning_point(card: dict) -> dict | None:
                     f"match {abs(sw) * 100:.0f}% towards {gainer}"}
 
 
+def _there(team: dict) -> dict:
+    """The side without the men of its squad who cannot play, as long as eleven are left."""
+    squad = team.get("squad") or []
+    left = [p for p in squad if not getattr(p, "unavailable", False)]
+    return {**team, "squad": left} if 11 <= len(left) < len(squad) else team
+
+
 def simulate_match(team_a: dict, team_b: dict, fmt: str = "t20", comp: str | None = None, year: int = 2025,
                    venue: str | None = None, seed: int | None = None, **kw) -> dict:
     """Play one match. This is the single place that sends a Test to its own controller (engine/test_match.py)."""
+    team_a, team_b = _there(team_a), _there(team_b)
     if fmt == "test":
         from .test_match import simulate_test
         return simulate_test(team_a, team_b, comp, year, venue, seed, **kw)
