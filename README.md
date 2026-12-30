@@ -177,6 +177,8 @@ on a phone too. Modes:
   The local league has eight sides with real names (`engine/local_sides.py`): districts of his state in India, club
   sides in Australia, England and New Zealand's cities, districts in Pakistan, Sri Lanka and Bangladesh, towns and
   suburbs in South Africa, parishes and regions in the West Indies.
+  He bats where his batting puts him: at first where a man of his kind usually does, and higher, up to No. 3, once the
+  selectors clearly think him a better batter than somebody there (`climb` in `engine/captain.py`; a finisher stays down the order).
   Below the state side he plays all three formats too: his local league in T20, a one-day cup and a two-day league (first
   innings of 80 overs at most; a draw goes to the side that led), then the state's Under-19 side (T20, one-day, four-day)
   and its Under-23 side (one-day, four-day). At the trials the state picks each format by itself, at the same bar, and his

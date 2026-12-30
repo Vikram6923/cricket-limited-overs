@@ -423,10 +423,40 @@ def web() -> str:
     return f"web: {asked['play']} balls asked in the match he played"
 
 
+def place() -> str:
+    """He bats where his batting puts him, from No. 3 down; a poor one, a finisher and everybody else where they usually do. His
+    place in the order is no part of how he is picked."""
+    from engine import captain, test_captain
+    from engine.data import baseline, player
+    from engine.selection import value_parts
+    out = []
+    for fmt, order in (("t20", captain.batting_order), ("odi", captain.batting_order), ("test", test_captain.batting_order)):
+        base = baseline(fmt, {"t20": "t20i_full", "odi": "odi", "test": "test"}[fmt], 2024)
+        others = [player(fmt, pid) for pid in ("740742ef", "b17e2f24", "4a8a2e3b", "919a3be2", "ba607b88", "dbe50b21", "fe93fd9d", "2e171977", "462411b3", "495d42a5")]
+        for skill, want in ((95, 3), (30, None)):
+            rec = growth.create("Arjun Test", "bat_ar", seed=5)
+            rec["skills"] = {k: float(skill) for k in rec["skills"]}
+            me = growth.engine_player(rec, fmt)
+            side = [*others, me]
+            usual = order(side)
+            was = value_parts(me, fmt, base) if fmt != "test" else None
+            me.climbs = (fmt, base)
+            got = order(side)
+            assert [p for p in got if p is not me] == [p for p in usual if p is not me], fmt
+            assert got.index(me) + 1 == (want or usual.index(me) + 1) and usual.index(me) + 1 > 3, (fmt, skill, got.index(me) + 1)
+            assert was is None or was == value_parts(me, fmt, base)
+        out.append(f"{fmt} {usual.index(me) + 1} to 3")
+    for kind in ("bat_ar", "finisher"):
+        c = to_matches(make(kind))
+        c._args()
+        assert c._live and all(bool(p.climbs) == (kind == "bat_ar") for p in c._live), kind
+    return "place in the order of a very good batter: " + ", ".join(out)
+
+
 def main() -> None:
     with ProcessPoolExecutor(5) as ex:
         jobs = [ex.submit(resume), ex.submit(web), ex.submit(one_day), ex.submit(long_game), ex.submit(every_format), ex.submit(selection), ex.submit(three_ways),
-                ex.submit(difficulty)]
+                ex.submit(difficulty), ex.submit(place)]
         got = [ex.submit(seasons, t) for t in ((74, 1), (74, 2), (30, 3))]
         cost = [ex.submit(prices, k) for k in (0, 2)]
         for j in jobs:

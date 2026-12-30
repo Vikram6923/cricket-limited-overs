@@ -15,7 +15,7 @@ import zlib
 from collections import defaultdict
 from functools import lru_cache
 
-from .captain import slot_position
+from .captain import climb, slot_position
 from .data import DATA, Player
 
 # Not fitted (Cricsheet has no days, so none of these can be):
@@ -122,7 +122,8 @@ def batting_order(players: list[Player]) -> list[Player]:
     """By usual Test batting position. More than two openers: the two best open, the others drop to No. 4."""
     openers = sorted((p for p in players if p.opener_share >= 0.5), key=batting_value, reverse=True)
     demoted = {p.id for p in openers[2:]}
-    return sorted(players, key=lambda p: 4.0 if p.id in demoted else slot_position(p))
+    from .test_value import value_parts
+    return climb(sorted(players, key=lambda p: 4.0 if p.id in demoted else slot_position(p)), lambda p, base: value_parts(p, base)[0])
 
 
 def select_xi(squad: list[Player], max_overseas: int | None = None) -> list[Player]:

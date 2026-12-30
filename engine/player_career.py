@@ -1519,6 +1519,8 @@ class PlayerCareer:
         fmt = FORMAT.get(self.event["comp"]) if self.event else None
         for p in self._live:
             p.unavailable = bool(self.life["injury"] or self._away)
+            if self.event and self.me["type"] != "finisher":       # a finisher is there for the end of the innings
+                p.climbs = (fmt or FMT, self._event_base())
             p.seen_as = self.in_format(ME, fmt, True) if fmt else self.for_match()
             if fmt and self.event["comp"] in AT_HOME:
                 p.seen_as.caps = self.experience(ME, fmt)
