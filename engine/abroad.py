@@ -5,7 +5,7 @@ season and for good (a man of another country simply goes, when his own league i
 leagues a year (WINDOWS) may sign him as one of a side's overseas men, in the place of the weakest of them of his kind,
 if he is thought better than that man and than ENTRY of those the league has.
 
-The sides are those of each league's last season in the data, and do not age (as India's opponents do not). The T20
+The sides are those of each league's last season in the data, and do not age. The T20
 Blast is left out (18 counties, hardly any overseas men in the data), and the PSL, where no Indian plays. ASSUMED: the
 capitals here; the pay is a rough middle of what the leagues are known to pay."""
 from __future__ import annotations
@@ -84,7 +84,7 @@ def go(c) -> None:
 
 def sign(c, window: str) -> bool:
     """A part of the year with leagues in it: does one of them sign him? Asked once (PlayerCareer._select)."""
-    got = offers(c, window) if window in windows(c) else []
+    got = offers(c, window) if window in windows(c) and not c.busy(window) else []
     if not got:
         return False
     deal = c.picked[window] = got[0]

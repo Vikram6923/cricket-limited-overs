@@ -251,9 +251,15 @@ fn a_players_career_goes_on() {
         (9, &json!(false))
     );
     let form = json!({"name": "Arjun Test", "type": "opener", "hand": "left", "arm": "right", "state": "Kerala",
-                      "points": {"power": 10, "rotation": 10}, "seed": 12});
+                      "points": {"power": 10, "rotation": 10}, "seed": 12, "difficulty": "easy"});
+    for (field, bad) in [("difficulty", "nonsense"), ("season", "2019-20")] {
+        let mut form = form.clone();
+        form[field] = bad.into();
+        assert_eq!(b.call("/api/pc/new", Some(form)).0, 400, "{field}");
+    }
     let (status, c) = b.call("/api/pc/new", Some(form));
     assert_eq!(status, 200, "{c}");
+    assert_eq!(c["state"]["difficulty"], "easy");
     let id = c["id"].as_str().unwrap().to_string();
     assert!(id.starts_with("player-20251222-050320-"), "{id}");
     assert_eq!(b.call("/api/careers", None).1, json!([])); // it is not one of the league careers

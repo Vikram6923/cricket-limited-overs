@@ -34,12 +34,12 @@ const START_WINDOW: i64 = 2;
 
 /// data/engine/career_test.json (`tables`).
 #[derive(Debug, Deserialize)]
-struct Tables {
+pub(crate) struct Tables {
     ages: [i64; 2],
     curve: HashMap<String, HashMap<String, HashMap<String, f64>>>,
-    drift: HashMap<String, HashMap<String, crate::aging::Drift>>,
-    retire: HashMap<String, f64>,
-    debut_age: i64,
+    pub(crate) drift: HashMap<String, HashMap<String, crate::aging::Drift>>,
+    pub(crate) retire: HashMap<String, f64>,
+    pub(crate) debut_age: i64,
     #[serde(default = "established")]
     established: i64,
     #[serde(default = "regular")]
@@ -63,14 +63,14 @@ pub(crate) struct TestCareerCache {
     debuts: OnceLock<HashMap<String, Vec<(String, i64)>>>,
 }
 
-fn tables(data: &Data) -> &Tables {
+pub(crate) fn tables(data: &Data) -> &Tables {
     data.careers
         .tests
         .tables
         .get_or_init(|| Data::must(data.parse("engine/career_test.json")))
 }
 
-fn births(data: &Data) -> &HashMap<String, i64> {
+pub(crate) fn births(data: &Data) -> &HashMap<String, i64> {
     data.careers.tests.births.get_or_init(|| {
         let mut born = data.births().clone();
         for (pid, r) in &data.ratings(FMT).players {
@@ -82,7 +82,7 @@ fn births(data: &Data) -> &HashMap<String, i64> {
     })
 }
 
-fn log_f(data: &Data, side: usize, metric: usize, age: i64) -> f64 {
+pub(crate) fn log_f(data: &Data, side: usize, metric: usize, age: i64) -> f64 {
     let t = tables(data);
     let age = t.ages[1].min(t.ages[0].max(age));
     log(t.curve[SIDES[side]][METRICS[metric]][&age.to_string()])

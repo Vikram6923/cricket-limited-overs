@@ -32,7 +32,8 @@ T20_SIDES = ("Australia", "England", "South Africa", "Pakistan", "New Zealand", 
 
 @lru_cache(maxsize=1)
 def t20_squads() -> dict:
-    """nation -> the ids of its real T20 squad of 2024 (the ready-made teams): India's opponents. They do not age."""
+    """nation -> the ids of its real T20 squad of 2024 (the ready-made teams): India's opponents. They do not age: only for a year
+    begun before the national sides moved on (engine/nations.py)."""
     out = {}
     for t in json.loads((DATA / "teams_default.json").read_text(encoding="utf-8")):
         if t["name"].endswith(" T20 2024"):
@@ -70,7 +71,7 @@ TEST_SIDES = ("Australia", "England", "South Africa", "Pakistan", "New Zealand",
 
 @lru_cache(maxsize=1)
 def test_squads() -> dict:
-    """nation -> its Test squad of today (the "Test 2025" sides of data/teams_default.json). They do not age either."""
+    """nation -> its Test squad of today (the "Test 2025" sides of data/teams_default.json). They do not age either (squads())."""
     rows = {t["name"]: t for t in json.loads((DATA / "teams_default.json").read_text(encoding="utf-8"))}
     return {n: [p["id"] for p in rows[f"{n} Test 2025"]["players"]] for n in SIDES["test"]}
 

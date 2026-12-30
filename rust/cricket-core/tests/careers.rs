@@ -3,7 +3,7 @@
 
 use cricket_core::data::{Data, Source};
 use cricket_core::growth::{New, ceiling_words, create, now, overall, overall_of};
-use cricket_core::player_career::{Cards, PlayerCareer, START_AGE, StartPlayer};
+use cricket_core::player_career::{Cards, PlayerCareer, START_AGE, StartPlayer, starts};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
@@ -70,8 +70,12 @@ fn on(c: &mut PlayerCareer) {
 }
 
 fn career() -> PlayerCareer {
-    let start = StartPlayer {
-        me: create(made("opener")).unwrap(),
+    PlayerCareer::new(data(), first(made("opener"))).unwrap()
+}
+
+fn first(me: New) -> StartPlayer {
+    StartPlayer {
+        me: create(me).unwrap(),
         state: "Kerala".into(),
         season: None,
         seed: 5,
@@ -80,8 +84,7 @@ fn career() -> PlayerCareer {
         at_state: false,
         world: None,
         nation: "India".into(),
-    };
-    PlayerCareer::new(data(), start).unwrap()
+    }
 }
 
 #[test]
@@ -122,12 +125,109 @@ fn a_file_of_version_1_goes_on_where_it_was() {
     let c = PlayerCareer::from_json(&file).unwrap();
     let v = c.to_json();
     assert_eq!(c.key(), "auction");
-    assert_eq!(v["version"], 2);
+    assert_eq!(v["version"], 4);
     let next_year = v["world"]["year"].as_i64().unwrap() + 1;
-    assert_eq!(
-        v["flags"]["formats_from"], next_year,
-        "the new cricket starts next season"
-    );
+    for from in ["formats_from", "tours_from"] {
+        assert_eq!(v["flags"][from], next_year, "the new cricket starts next season");
+    }
     file["step"] = 40.into();
     assert!(PlayerCareer::from_json(&file).is_err());
+}
+
+#[test]
+fn files_of_versions_2_and_3_too() {
+    // the state's T20s: the eleventh of 27 parts, and, with the days on which squads are named, of 30
+    for (version, step, key) in [(2, 10, "state"), (3, 10, "state"), (2, 20, "series"), (3, 23, "series")] {
+        let mut file = career().to_json();
+        (file["version"], file["step"]) = (version.into(), step.into());
+        let v = PlayerCareer::from_json(&file).unwrap();
+        assert_eq!(v.key(), key, "version {version}");
+        let flags = &v.to_json()["flags"];
+        assert!(flags["tours_from"].is_i64() && flags.get("formats_from").is_none());
+    }
+}
+
+#[test]
+fn a_career_can_start_in_a_past_season() {
+    let all = starts(data());
+    assert_eq!(all.last().map(String::as_str), Some("2020-21"));
+    assert!(all.windows(2).all(|w| w[0] > w[1]), "the newest first");
+    let start = |season: &str, nation: &str| {
+        let state = if nation == "India" { "Kerala" } else { "Surrey" };
+        let mut a = first(made("opener"));
+        (a.season, a.nation, a.state) = (Some(season.into()), nation.into(), state.into());
+        PlayerCareer::new(data(), a)
+    };
+    for (season, nation) in [("2019-20", "India"), ("2021-22", "England"), ("soon", "India")] {
+        let e = start(season, nation).err().expect("refused");
+        assert!(e.starts_with("A career can start in: "), "{e}");
+    }
+    for season in &all[1..] {
+        let c = start(season, "India").unwrap();
+        assert_eq!(c.year().to_string(), season[..4]);
+        // the men who played for India then are there
+        let of = |p: &str| c.world.players.values().any(|r| r.name == p);
+        assert!(of("Rohit Sharma") || of("RG Sharma"), "{season}");
+    }
+}
+
+#[test]
+fn how_hard_a_career_is() {
+    let level = |difficulty: &str| {
+        let me = New {
+            difficulty: difficulty.into(),
+            ..made("opener")
+        };
+        create(me).map(|m| (overall(&m), m.ceiling))
+    };
+    let [real, easy, star] = ["real", "easy", "star"].map(|k| level(k).unwrap());
+    assert!(real.0 < easy.0 && easy.0 < star.0, "{real:?} {easy:?} {star:?}");
+    assert!(level("nonsense").is_err());
+    let me = New {
+        difficulty: "star".into(),
+        ..made("opener")
+    };
+    let mut c = PlayerCareer::new(data(), first(me)).unwrap();
+    assert_eq!(c.view(data()).unwrap()["difficulty"], "star");
+    assert_eq!(career().view(data()).unwrap()["difficulty"], "real");
+}
+
+#[test]
+fn a_star_goes_on_tour() {
+    let me = New {
+        start: Some(90.0),
+        ceiling: Some(95.0),
+        ..made("bat_ar")
+    };
+    let mut a = first(me);
+    (a.age, a.at_state) = (24, true);
+    let mut c = PlayerCareer::new(data(), a).unwrap();
+    let (mut tours, mut legs) = (Vec::new(), 0);
+    for _ in 0..60 {
+        let t = c.todo(data()).unwrap();
+        if t["step"] == "end" {
+            break;
+        }
+        if let Some(rows) = t["report"]["legs"].as_array() {
+            tours.push(t["step"].clone());
+            for r in rows.iter().filter(|r| r["looked"] == true) {
+                let squad = r["squad"].as_array().unwrap();
+                assert_eq!(squad.len(), 15);
+                assert_eq!(squad.iter().filter(|m| m["xi"] == true).count(), 11);
+                assert_eq!(squad.iter().any(|m| m["me"] == true), r["in"] == true);
+            }
+        }
+        if c.event.as_ref().is_some_and(|e| e.leg.is_some()) {
+            legs += 1;
+            let teams = c.event.as_ref().map(|e| e.label.clone()).unwrap();
+            assert!(!teams.contains("Pakistan"), "they do not tour each other: {teams}");
+        }
+        on(&mut c);
+    }
+    assert!(tours.len() >= 2 && legs >= 3, "{tours:?}, {legs} series");
+    let v = c.view(data()).unwrap();
+    let caps = |k: &str| v["totals"][k]["m"].as_i64().unwrap_or(0);
+    assert!(caps("tests") + caps("odis") + caps("series") >= 8);
+    let away = |h: &&Value| h["comp"] == "state" && h["of"].as_i64() < Some(12);
+    assert!(v["history"].as_array().unwrap().iter().any(|h| away(&h)));
 }

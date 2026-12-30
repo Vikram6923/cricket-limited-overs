@@ -136,8 +136,8 @@ on a phone too. Modes:
   its conditions are those of 2026.
 - **Mushtaq Ali Trophy** (Seasons & careers): India's domestic T20 with its 38 state sides. A real season's groups
   and format, 4 points a win, then that season's knockouts (Super League, quarter-finals or preliminary
-  quarter-finals) and, from 2020-21, the Plate with promotion and relegation. Real squads for 2015-16 and 2017-18
-  to 2021-22; 2025-26 uses each player's latest state in the data. Captain any state or just watch. To run one
+  quarter-finals) and, from 2020-21, the Plate with promotion and relegation. Real squads for 2015-16, 2017-18
+  to 2021-22 and 2026-27; 2025-26 uses each player's latest state in the data. Captain any state or just watch. To run one
   state for years, start a Career and pick the Mushtaq Ali Trophy (below).
 - **First-class season** (Seasons & careers): four-day cricket at home. England's County Championship (2014-2019,
   2022-2026: two divisions, sides going up and down), Australia's Sheffield Shield (2017-18 to 2025-26: a
@@ -160,28 +160,47 @@ on a phone too. Modes:
   world), so a made player plays like the real one with the same numbers (`engine/growth.py`, `tests/test_growth.py`).
 - **A career as one player (Careers > Start a player's career):** make a 16-year-old and be only him, from the local
   league of his state to the state side, the IPL and India. A year is training, local cricket, the state trials (and
-  Under-19 or Under-23 cricket), the Mushtaq Ali Trophy, the IPL auction, India's winter, and the IPL, with the same players, squads,
+  Under-19 or Under-23 cricket), the Mushtaq Ali Trophy, the IPL auction, India's tours, and the IPL, with the same players, squads,
   auctions and results as a state career with the IPL alongside. You bat and bowl his balls, or simulate a match or the
   rest of a competition; you can stop after any match. He is picked by the same selection model as everybody, on what
   teams *believe* of him: an ordinary man of his age at first, then what his record says, with his last matches and
   his captain's trust adding a little. The selection card shows his place among the men of his kind, who is just
-  ahead and what would help most. Doing what the captain asks earns trust, whatever comes of it. How he grows, how good
+  ahead and what would help most. From his first state place a second card shows all year how near he is to India in T20,
+  ODI and Test cricket: his place in the queue, who is ahead and by how much, and whether he would be picked today. Before each tour
+  the squads of 15 are named on a day of their own, with the reason he is in or out, and the trials say whom he
+  had to be better than. A man who has just moved to another state is safe at his first trials there. Doing what the captain asks earns trust, whatever comes of it. How he grows, how good
   the made-up men of the local and Under-19 sides are, and how many careers reach each level are assumptions
   (`engine/growth.py`, `engine/pathway.py`, `engine/player_career.py`; `scripts/career_targets.py` measures the last).
+  You choose how hard it is when you make him: Realistic, Easier (he starts better and has more in him) or Future
+  star. Only he changes: the matches, the sides and the selectors are the same. Played by the computer, about a third of
+  realistic players and two thirds of the easier ones reach the IPL by 26.
   The local league has eight sides with real names (`engine/local_sides.py`): districts of his state in India, club
   sides in Australia, England and New Zealand's cities, districts in Pakistan, Sri Lanka and Bangladesh, towns and
   suburbs in South Africa, parishes and regions in the West Indies.
   Below the state side he plays all three formats too: his local league in T20, a one-day cup and a two-day league (first
   innings of 80 overs at most; a draw goes to the side that led), then the state's Under-19 side (T20, one-day, four-day)
   and its Under-23 side (one-day, four-day). At the trials the state picks each format by itself, at the same bar, and his
-  results in a format count for it: a man can be in the Ranji side and not in the T20 one. India still looks at those
-  in the T20 squads. The career page adds his figures up as T20, List A, first-class, and local and youth cricket.
-  A state man also plays the one-day trophy (16 states, his own among them), and India plays an ODI series each winter
-  and an ODI World Cup every fourth year, with a squad picked for one-day cricket. Most state players have no one-day
+  results in a format count for it: a man can be in the Ranji side and not in the T20 one. India looks at him
+  in a format he plays for his state: a Ranji man can win a Test cap without a T20 side. The career page adds his figures up as T20, List A, first-class, and local and youth cricket.
+  India's year is about as full as the real one: four tours, home and away, of Tests, ODIs and T20s against different
+  countries (about 10 Tests, 17 ODIs and 18 T20s, besides the World Cups; `engine/tours.py`, whose dates are
+  assumptions). His country comes first: he misses his state's matches on the days he is away with India, and plays them
+  when he is left out or free. He may rest from a series, and a man who is only cover may play at home instead. The
+  other countries' sides move on every year too: men age, retire and make room for new ones (`engine/nations.py`).
+  An Indian can also start in any season from 2020-21, among the players, squads and national sides of that season (Kohli and
+  Rohit were 32 and 33 in 2020). The men who really came to the IPL and to other countries' sides later come in their own
+  year, until the data ends in 2026; new state players of 2022 to 2024 are made up. What happens is played, not copied,
+  and how good a man is comes from his whole career, so a star of 2025 may be picked before his time. The data has no
+  state squads for 2022-23 to 2024-25: a start in one of those has squads put together from the real ones before and after.
+  An all-rounder is compared with the other all-rounders, with the batters on his batting alone and with the bowlers on
+  his bowling alone (as if he bowled as much as they do), and any of the three can win him a place at the trials, on the
+  IPL auction's list or as India's cover; the screens show all three.
+  A career begun before the tours finishes its season as it was and has the tours from the next.
+  A state man also plays the one-day trophy (16 states, his own among them), and India plays an ODI World Cup
+  every fourth year, with a squad picked for one-day cricket. Most state players have no one-day
   record in the data; theirs is estimated from T20 (`engine/stand_in.py`).
   Then comes the Ranji Trophy, four days a match (his group of eight states, semi-finals and a final, on India's
-  Test grounds; the real one has more groups), and India plays three Tests each winter, home and away in turn, with a
-  Test squad of its own. Ratings in the long game are estimated in the same way.
+  Test grounds; the real one has more groups). India's Test squad is its own. Ratings in the long game are estimated in the same way.
   A man with enough matches, trust and a certain place can be asked to captain his state, his IPL side or India: then
   the toss, the XI, the order and the bowlers are his too, and he is judged by results.
   From 30, at the end of a season, a man the leagues abroad want can leave Indian cricket for them (Indians who still
@@ -282,13 +301,14 @@ on a phone too. Modes:
     ball; fielders walk in, run, dive, catch and throw, the keeper rises to take it, the non-striker backs up.
     A fielder who dives gets up off his front the way a real player does, from motion capture (CMU; see Credits).
     Where the game's owner has added a free bowling pack (below), the bowlers bowl with captured actions: a fast
-    bowler's, a medium-pacer's, an off-spinner's and a leg-spinner's, for each arm.
+    bowler's, a medium-pacer's, an off-spinner's and a leg-spinner's, for each arm. Everywhere else, the hosted site
+    included, each of those kinds has its own coded run-up, gather, stride and follow-through.
     Lengths, lines and speeds come from Hawk-Eye ball tracking by format, phase and kind of bowler (yorkers and
     slower balls and full tosses at the death, a quick's own pace kept from ball to ball), and the highlights send
     fours, sixes and singles where real ones go (see Credits). A wide is a ball you see go wide: the 3D view draws
     it at the bowler's rate, behind your legs or past the guideline, and the engine takes its call.
     The bat and the crowd are real recordings (club
-    matches and big crowds; docs/sound.md), the rest is made in the page (M mutes), a commentator calls the big moments without giving the result away (docs/commentary_design.md; computer-made voices, recorded with Google's Gemini; words on screen if you like), phones vibrate on contact, a good shot freezes for an instant, and after each
+    matches and big crowds; docs/sound.md), the rest is made in the page (M mutes), a commentator calls the big moments without giving the result away (docs/commentary_design.md; 391 recorded lines in computer-made voices, with different calls for the kind of ball, the stop and the catch, and a dry word on a wicket now and then; words on screen if you like), phones vibrate on contact, a good shot freezes for an instant, and after each
     ball you are told your timing in ms. *Measure my timing* under *?* sets the time offset for a laggy screen
     by having you swipe to a beat (or set it by hand); until then it allows for the screen's own delay, worked out
     from how fast the view is drawing, so a slow phone's first match is fair too. *Show the pitching spot* helps a beginner read the length,
@@ -330,7 +350,10 @@ on a phone too. Modes:
     the fielders are its players, each with his name and number on his back. Every player looks the same in every
     match (his appearance record, `engine/look.py`: skin and hair, height, build, face, beard, sunglasses, gear
     and bowling action, made from his id and, broadly, his nation; one set in `data/looks.json` wins, ready for a
-    player creator), so a tall fast bowler stays tall. Caps and helmets are fitted to
+    player creator), so a tall fast bowler stays tall. There are six head shapes, five of them from real head
+    scans (see Credits), and close up a face moves: the jaw opens with effort or an appeal, the brows lift, a
+    wicket or a boundary brings a smile or a frown once it is announced. Sleeves, shirt and trousers pull and
+    fold with the arms and knees. Caps and helmets are fitted to
     each player's head (taller bodies carry the head higher, and a bigger skull gets a bigger cap) with the hair
     tucked under them; about half the players have stubble or a beard, and a third of those without a helmet wear
     sunglasses by day. Between balls nobody is a statue: fielders wait hands on hips or behind the back and
@@ -382,12 +405,17 @@ on a phone too. Modes:
     bowler's figures and this over is up at all times. When a batter is out a card shows his score (a duck walks past
     if he made none), and each over ends with a summary. The 2D field shows the cards too. Now and then a small
     panel shows the chase, the partnership, the bowlers or, in a series, league or career, the season so far
-    ("412 runs this season"). A round map shows where the fielders are.
+    ("412 runs this season"). On a wide screen the bar also shows the run rate and the rate required. A round map shows where the fielders are.
+  - **Umpire reviews (DRS)** in the 3D view, against the computer: when an lbw or caught-behind decision goes against
+    you, review it or accept it before the ball is scored. Ball tracking or a simulated edge trace then shows the
+    answer. You have two reviews an innings (three in a Test) and keep one that overturns the decision or comes back
+    as umpire's call; the score bar shows how many are left.
   - **Celebrations** in the 3D view: the picture cuts to the players for a fifty (bat raised, a glove touch), a hundred (helmet
     off, bat and helmet raised to the stands, his partner's pat on the shoulder), a 50 or 100 partnership (gloves, then
     both bats up), five wickets (the ball held up to both sides, the others clapping), a hat-trick and the win. During
     play the bowler, keeper and close fielders appeal, the batters acknowledge each other after a run, and a fielder
-    beaten to the rope shows it. A tap moves on; a switch turns the shots off. See
+    beaten to the rope shows it; after a four or six the non-striker raises a glove, and the boundary boards show FOUR,
+    SIX or WICKET as the crowd rises from the side the ball went. A tap moves on; a switch turns the shots off. See
     [docs/celebrations.md](docs/celebrations.md). A rain break brings a shower over the ground before play goes on.
   - **The ground**: a painted wall with its rail and gates under the stands, boundary boards that stay readable
     under lights, and sun shadows for every player by day, on phones' Fast graphics too. At night the crowd shows under the lights. See [docs/bowling_plan.md](docs/bowling_plan.md).
@@ -447,10 +475,10 @@ on a phone too. Modes:
   seasons and every squad with ages and current ratings. Careers are kept in `results/careers/` and can be
   reopened at any time.
 - **State career** (Career, league "Mushtaq Ali Trophy"): one of the 38 states season after season, from a real
-  season with a Plate (2020-21, 2021-22 or 2025-26), keeping that season's format. The Plate winner goes up, the
+  season with a Plate (2020-21, 2021-22, 2025-26 or 2026-27), keeping that season's format. The Plate winner goes up, the
   lowest Elite side goes down, and next season's Elite groups are dealt by finishing position. There is no auction:
-  a state's squad carries over. Players age, find form and retire as in franchise career; the real 2021-22 and
-  2025-26 seasons bring their debutants and the players who really changed state; seasons in between get about
+  a state's squad carries over. Players age, find form and retire as in franchise career; the real 2021-22,
+  2025-26 and 2026-27 seasons bring their debutants and the players who really changed state; seasons in between get about
   3 made-up newcomers per state (copies of real SMAT debutants, named from the state's own players) and a dozen
   uncapped players changing state. Squads stay between 16 and 22 (the least valuable players over 23 leave). The
   career page shows the season's groups, honours with who went up and down, your state's finish, squads and
@@ -798,7 +826,7 @@ save(res, "results/my_cup")
 
 ## How it works
 
-1. **Data**: [Cricsheet](https://cricsheet.org) ball-by-ball files for ODIs, T20Is, Tests, eleven T20 leagues, the
+1. **Data** (matches to 21 December 2026): [Cricsheet](https://cricsheet.org) ball-by-ball files for ODIs, T20Is, Tests, eleven T20 leagues, the
    Syed Mushtaq Ali Trophy (India's domestic T20) and three first-class competitions (County Championship,
    Sheffield Shield, Plunket Shield: they rate Test players' and county players' long-format skills together), plus Wikipedia/Wikidata for batting hand, bowling type, and career
    totals of Afghanistan players (Cricsheet withholds Afghanistan matches) and of ODI players from before Cricsheet
@@ -894,6 +922,7 @@ python scripts/build_first_class_presets.py # County Championship, Sheffield and
 python scripts/build_surfaces.py       # the 3D view's real sky and the relief on the pitch, grass, pads and bat -> webui/b3tex/ (Poly Haven's CC0 assets; needs Node)
 blender -b --factory-startup --python scripts/build_gear.py  # the 3D view's helmet, cap, umpire's hat, bat, pads, stumps and bails -> webui/b3gear.bin (modelled from numbers; Blender 5.x, the portable zip will do)
 python scripts/build_body.py           # the 3D view's people -> webui/b3model.bin + webui/b3tex/ (MakeHuman's CC0 assets, downloaded by hand into data/raw/makehuman/)
+python scripts/fit_heads.py            # five players' head shapes from real head scans -> webui/b3heads.bin (HSRD-100 scans, downloaded by hand into data/raw/heads/; needs NumPy and SciPy)
 python scripts/fetch_mocap.py          # free motion capture for fielding and running (65 CMU clips, ~25 MB) -> data/raw/mocap/cmu/
 blender -b --factory-startup --python scripts/fbx_to_bvh.py  # the bowling pack's FBX -> data/raw/mocap/unity_bowling/bvh/ (only with the pack: see Credits)
 python scripts/build_moves.py          # the motion-capture moves the 3D view plays (after the lines above) -> webui/b3moves.json, and webui/b3bowl.json with the pack
@@ -954,6 +983,7 @@ python tests/test_usage.py             # the hosted site's usage counts: who is 
 python tests/test_live_play.py         # the live 3D screen without a GPU: ball numbering, timing taps, quality steps, quick start
 python tests/test_arms.py              # 3D poses: no arm inside the chest or the shoulders, in strokes, stances and fielding
 python tests/test_season_book.py       # the players' numbers so far in a series, season or career
+python tests/test_drs.py               # reviews: when one is offered, how many are kept, and never another ball of the match changed
 python tests/test_test_balls.py        # a Test played ball by ball by the person
 python tests/test_animation.py         # 3D poses: the bat meets the ball, the bowler's release, fielders' runs and pickups, running between the wickets
 python tests/test_run_outs.py          # 3D run-outs and singles: a real pick-up and throw every time, nobody standing about with the ball (needs Node)
@@ -978,8 +1008,8 @@ question a person is asked and every answer, ball by ball, one side or both (pha
 tournaments, the World Test Championship and captaining them (phase 7); and first-class seasons, drafts, auctions and
 careers in leagues, state cricket and Tests (phase 8). It matches the engine of the `main` commit named in
 `rust/SYNCED_WITH`: also Tests ball by ball, a declaration after any ball, super overs fitted to real ones,
-every shot's result worked out while the bowler runs in, and playing as one player: in a match, with a player of
-your own, and for a career. To build it you need Rust
+every shot's result worked out while the bowler runs in, umpire reviews, and playing as one player: in a match, with a
+player of your own, and for a career, with a full international year and a start in a past season. To build it you need Rust
 (https://rustup.rs) and, on Windows, the Visual Studio Build Tools' C++ workload:
 
 ```
@@ -1052,6 +1082,7 @@ engine/            match engine (library)
   captain.py       XI selection, batting order, bowling plan, toss
   situation.py     settling in, intent, par, matchups, win probability
   ballphys.py      the 3D view's ball physics in Python, a twin of webui/ballphys.js, for tests
+  drs.py           umpire reviews on balls the person plays in 3D
   conditions.py    venue factor, pitch of the day
   periods.py       ratings for a year range
   selection.py     XI selection learned from real XIs
@@ -1066,6 +1097,8 @@ engine/            match engine (library)
   belief.py        what teams believe a player is worth before a season (his record up to then), apart from his rating
   state_career.py  state career: a Mushtaq Ali Trophy state over many seasons (Elite, Plate, no auction)
   growth.py        made players: skills, ratings from skills, growth with age, what teams believe of them
+  tours.py         the international year of a career as one player: who tours whom, when, how many matches
+  nations.py       the national sides of such a career: they age, retire and find new men each year
   life.py          the life around it: decisions, injuries, goals, people, money
   abroad.py        the leagues abroad in a career as one player: who signs him, for which side
   fielding.py      catches for a man who plays as one player: which come to him, and what a drop costs
@@ -1194,6 +1227,8 @@ rust/              the Rust port of the engine (see "Rust port" above): cricket-
 
 ## Data, credits and licences
 
+Five player profiles use adapted facial contours from Digital Reality Lab (2025), [HSRD-100: 100 High-Quality 3D Human Scans Dataset](https://huggingface.co/datasets/digitalrealitylab/HSRD-100), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The game blends smoothed, re-aligned surface and normal offsets with its existing animated faces: `scripts/fit_heads.py` makes `webui/b3heads.bin` from captures HSR0023-Body-017, HSR0040-Body-004, HSR0042-Body-045, HSR0081-Body-014 and HSR0161-Body-007. The players' faces are blends, not likenesses of the people scanned, and no endorsement is implied.
+
 Featured player faces incorporate [Infinite, 3D Head Scan](https://sketchfab.com/3d-models/head-lee-perry-smith-4d07eb2030db4406bc7eee971d1d3a97) by Lee Perry-Smith / Infinite-Realities, licensed under [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). The [Three.js sample files](https://github.com/mrdoob/three.js/tree/dev/examples/models/gltf/LeePerrySmith) supplied the geometry, colour and normal maps. The game remaps the scan to its own animation mesh, masks the closed eyes and blends pigmentation with player-specific skin. Body and facial proportions also use the [Blender Studio Human Base Meshes](https://www.blender.org/download/demo-files/) library, CC0.
 
 - Ball-by-ball data: [Cricsheet](https://cricsheet.org). Cricsheet's data is made available under the Open Data
@@ -1252,6 +1287,11 @@ Featured player faces incorporate [Infinite, 3D Head Scan](https://sketchfab.com
   The other strokes are adapted from those nine. Each clip's source video is listed in `webui/b3capture.js`.
   Because the motion is derived from CC BY-SA footage, **`webui/b3capture.js` is licensed CC BY-SA 4.0, not MIT.**
   The videos themselves stay in `data/raw/mocap/` (git-ignored). Thanks to Acabashi for releasing them.
+- **Appeals:** the lead-arm traces in `webui/b3appeal.json` are derived from Acabashi's
+  [North London v Acton caught-behind clip](https://commons.wikimedia.org/wiki/File:North_London_CC_v_Acton_CC_at_Crouch_End,_Haringey,_London,_England_Video_3.webm)
+  and [Hatfield Heath LBW clip](https://commons.wikimedia.org/wiki/File:Hatfield_Heath_CC_v_Potter_Street_%26_Church_Langley_CC_Video_3_LBW_appeal.webm).
+  Footage © Acabashi. The clips were hand-tracked and retargeted, and the derived data is licensed
+  [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). See [capture notes](docs/celebrations.md).
 - **Bat and crowd sounds**, cut, cleaned and mixed by `scripts/build_sounds.py` from recordings on Wikimedia Commons: the
   bat from ten films of club cricket by [Acabashi](https://commons.wikimedia.org/wiki/User:Acabashi)
   ([CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)); the crowd from
@@ -1260,12 +1300,14 @@ Featured player faces incorporate [Infinite, 3D Head Scan](https://sketchfab.com
   by Veronica Lee ([CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)), and applause by thore and an "ohhh" by starlite (public domain).
   Each file and what it is used for is in `docs/sound.md`. **The files in `webui/sounds/` are licensed CC BY-SA 4.0, not MIT.**
 - **Bowling actions: "Cricket Bowling Animations"** by Hamza Khan, a free pack on the Unity Asset Store (eight
-  actions: fast, medium, finger and wrist spin, both arms). The Asset Store's licence lets a game ship it but not
-  a public repository, so it is not in this one: add it to your own Unity account, download it in the Unity
-  Editor, copy its folder to `data/raw/mocap/unity_bowling/`, then run the two lines above (Blender, then
-  `build_moves.py`). That makes `webui/b3bowl.json`, which git ignores and a deploy from that copy ships; without
-  it the bowlers use the coded action. The pack's left-arm medium-pacer's arm never goes over the top, so the
-  right-arm one is mirrored for it.
+  actions: fast, medium, finger and wrist spin, both arms). For local review, acquire it on your Unity account,
+  copy its folder to `data/raw/mocap/unity_bowling/`, and run the two lines above (Blender, then
+  `build_moves.py`). The resulting `webui/b3bowl.json` is git-ignored. The standard Docker build excludes the
+  file and `--public` does not serve it. Hosted play uses the original procedural actions for both bowling arms.
+  Exclude `webui/b3bowl.json` from any separate app bundle that copies this directory. The
+  [Standard Unity Asset Store EULA](https://unity.com/legal/as-terms) permits qualifying embedded use, subject
+  to the applicable licence and seat requirements. Unity's [FAQ](https://assetstore.unity.com/browse/eula-faq)
+  distinguishes that from making the animation available separately.
 - **Ball tracking: [HawkeyeStats](https://github.com/alittlefitness/HawkeyeStats)** by alittlefitness: men's
   Tests, ODIs and the IPL, tidied from the ICC match centre's Hawk-Eye feed (release speed, where the ball pitched,
   where it passed the stumps, where the shot went). The repository has no licence and the tracking belongs to

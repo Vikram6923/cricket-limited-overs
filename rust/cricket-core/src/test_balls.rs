@@ -11,8 +11,12 @@
 //! With no shot and no ball bowled (bars 5) each ball is rolled exactly as the computer's. Offered only when the other
 //! side is the computer's. The roll itself is in test_match.rs (`dialled`, `ready_balls`).
 
+use crate::ballmodel::{HandBall, Outcome};
 use crate::captain::Pid;
+use crate::control::Question;
+use crate::data::Fmt;
 use crate::decisions::{control_of, id_of};
+use crate::drs;
 use crate::look::look;
 use crate::r#match::truthy;
 use crate::py;
@@ -89,6 +93,7 @@ impl<'d> TestMatch<'d> {
             }
         }
         let looks = |p: Pid| self.cap.looks[&p].clone();
+        q["reviews"] = drs::remaining(inn, Fmt::Test, team).into();
         q.as_object_mut().expect("an object").shift_remove("unit");
         q["striker"]["look"] = looks(st);
         q["non_striker"]["look"] = looks(ns);
@@ -147,6 +152,39 @@ impl<'d> TestMatch<'d> {
         false
     }
 
+    /// `drs.resolve`: the ball after a review, if there was an appeal the person might take further.
+    pub(crate) async fn review(
+        &mut self,
+        inn: &mut TestInnings<'d>,
+        shot: &mut Option<Shot>,
+        bowled: &mut Option<(Value, HandBall)>,
+        o: Outcome,
+    ) -> Outcome {
+        let roll = drs::Roll {
+            book: inn,
+            fmt: Fmt::Test,
+            key: &self.key,
+            logged: inn.ball_log.len(),
+            sides: self.cap.sides,
+            free_hit: false,
+            super_over: false,
+        };
+        let Some(appeal) = roll.appeal(shot.as_mut(), bowled.as_mut(), &o) else {
+            return o;
+        };
+        let team = self.teams[appeal.team].name.clone();
+        let batter = &self.pool[inn.cards[inn.striker].p].name;
+        let q = appeal.question(&roll, &team, batter, self.live(inn));
+        let ans = self
+            .desk
+            .ask(vec![Question { team, q }])
+            .await
+            .pop()
+            .unwrap_or(Value::Null);
+        self.shown(Some(&mut *inn), &ans);
+        appeal.ruling(&ans, inn, shot.as_mut(), bowled.as_mut(), o)
+    }
+
     /// `ask_ball`
     pub(crate) async fn ask_ball(
         &mut self,
@@ -160,6 +198,8 @@ impl<'d> TestMatch<'d> {
         self.set_bars(team, &ans);
         self.cap.shots[team] = Shot::from_answer(ans.get("shot")).filter(|_| team == inn.bat);
         self.cap.balls[team] = ball_of(ans.get("ball")).filter(|_| team == inn.bowl);
+        drs::enable(self.cap.shots[team].as_mut().map(|s| &mut s.0), &ans);
+        drs::enable(self.cap.balls[team].as_mut().map(|b| &mut b.0), &ans);
         match self.cap.man[team] {
             Some(_) => self.set_man_pace(team, inn, id_of(&ans, "until")),
             None => self.set_ball_pace(team, inn, id_of(&ans, "until")),

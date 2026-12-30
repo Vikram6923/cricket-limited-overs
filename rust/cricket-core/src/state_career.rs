@@ -1,14 +1,17 @@
 //! Port of engine/state_career.py: one Mushtaq Ali Trophy state (or all of them, watched) season after season, Elite
 //! and Plate, with the IPL alongside if wanted (ipl_link.rs).
 
-use crate::aging::{first_year, seasons};
+use crate::aging::{first_year, profile, seasons};
 use crate::career::{
     Club, FMT, Players, Rec, Start, check_knowledge, knowledge_name, new_name, players_of, season_leaders, sort_desc,
     taken_names, titles,
 };
-use crate::data::{Data, Player};
+use crate::data::{Data, Fmt, Player};
+use crate::history::IntlYears;
 use crate::home_league::Home;
 use crate::ipl_link::{self, Year};
+use crate::py;
+use crate::pyrand::PyRandom;
 use crate::selection::value_parts;
 use crate::tournament::{int, list, match_count, s, strings, truthy};
 use indexmap::{IndexMap, IndexSet};
@@ -21,6 +24,8 @@ pub const COMP: &str = "sma";
 pub const ME: &str = "me";
 pub(crate) const SQUAD_MIN: usize = 16;
 const SQUAD_MAX: usize = 22;
+/// a real season's squad with fewer men gets made-up ones
+const SHORT: i64 = 13;
 /// made-up newcomers per state a season
 const NEWCOMERS: i64 = 3;
 /// made-up seasons: players who change state
@@ -39,7 +44,7 @@ pub(crate) fn label_of(year: i64) -> String {
 }
 
 /// The year a season starts in ("2021-22").
-fn year_of(season: &str) -> i64 {
+pub(crate) fn year_of(season: &str) -> i64 {
     season.get(..4).and_then(|y| y.parse().ok()).unwrap_or(0)
 }
 
@@ -52,6 +57,11 @@ fn preset<'d>(data: &'d Data, season: &str) -> Option<&'d Value> {
     presets(data).iter().find(|x| x["season"] == season)
 }
 
+/// Has the data this season of the Trophy (`_presets`)?
+pub fn has_season(data: &Data, season: &str) -> bool {
+    preset(data, season).is_some()
+}
+
 /// `start_seasons`: seasons a state career can start from: those with a Plate.
 pub fn start_seasons(data: &Data) -> Vec<String> {
     presets(data)
@@ -59,6 +69,76 @@ pub fn start_seasons(data: &Data) -> Vec<String> {
         .filter(|x| truthy(x["format"].get("plate")))
         .map(|x| s(&x["season"]))
         .collect()
+}
+
+/// `between`: a season the data has no squads for, put together from the real ones before and after it: the men of both
+/// played on, and changed state halfway. Of the men of one only, the matches in the data say who was there; the rest go,
+/// the oldest first, and come, the oldest first, in equal parts a year.
+pub(crate) fn between(data: &Data, season: &str) -> Option<Value> {
+    let year = year_of(season);
+    let real: Vec<i64> = start_seasons(data).iter().map(|x| year_of(x)).collect();
+    if real.contains(&year) || season != label_of(year) {
+        return None;
+    }
+    let a = real.iter().copied().filter(|y| *y < year).max()?;
+    let b = real.iter().copied().filter(|y| *y > year).min()?;
+    let of = |y: i64| preset(data, &label_of(y));
+    let teams = |x: &Value| -> IndexMap<String, String> {
+        let men = |t: &Value| {
+            strings(t.get("players"))
+                .into_iter()
+                .map(|p| (p, s(&t["name"])))
+                .collect::<Vec<_>>()
+        };
+        list(&x["teams"]).iter().flat_map(men).collect()
+    };
+    let (before, after) = (of(a)?, of(b)?);
+    let (was, will) = (teams(before), teams(after));
+    let part = (year - a) as f64 / (b - a) as f64;
+    let mut squads: IndexMap<String, Vec<String>> = list(&before["teams"])
+        .iter()
+        .map(|t| (s(&t["name"]), Vec::new()))
+        .collect();
+    for (p, st) in &was {
+        if let Some(next) = will.get(p) {
+            let st = if part < 0.5 { st } else { next };
+            squads.entry(st.clone()).or_default().push(p.clone());
+        }
+    }
+    let rows = data.year_rows(FMT);
+    let years = |p: &str| -> Vec<i64> {
+        let sides = [rows.bat.get(p), rows.bowl.get(p)];
+        sides
+            .into_iter()
+            .flatten()
+            .flat_map(|r| r.iter().map(|(y, _)| *y))
+            .collect()
+    };
+    // the men of a state in one of the two seasons only, by age
+    let only = |of: &IndexMap<String, String>, not: &IndexMap<String, String>, st: &String| {
+        let men = of.iter().filter(|(p, t)| *t == st && !not.contains_key(*p));
+        let mut men: Vec<(i64, String)> = men.map(|(p, _)| (profile(data, p, year).0, p.clone())).collect();
+        men.sort();
+        men.into_iter().map(|x| x.1).collect::<Vec<_>>()
+    };
+    for (st, ids) in &mut squads {
+        let (mut old, new) = (only(&was, &will, st), only(&will, &was, st));
+        old.reverse();
+        let stay = py::round_int(old.len() as f64 * (1.0 - part)) as usize;
+        let come = py::round_int(new.len() as f64 * part) as usize;
+        let on = |p: &&String| years(p).into_iter().max().unwrap_or(0) > year;
+        let here = |p: &&String| years(p).into_iter().min().unwrap_or(9999) <= year;
+        ids.extend(old[..stay].iter().chain(old[stay..].iter().filter(on)).cloned());
+        ids.extend(new[..come].iter().chain(new[come..].iter().filter(here)).cloned());
+        ids.sort();
+    }
+    let mut out = before.clone();
+    (out["season"], out["year"], out["squads"]) = (season.into(), year.into(), "between".into());
+    out["teams"] = squads
+        .iter()
+        .map(|(st, ids)| json!({"name": st, "players": ids}))
+        .collect();
+    Some(out)
 }
 
 /// `_debutants`: (player, first T20 year) for every player whose first Trophy season in the data is DEBUT_FROM or later.
@@ -160,6 +240,8 @@ pub struct StateCareer {
     pub ipl: Option<Club>,
     /// another country's league instead of the states (home_league.rs)
     pub home: Option<Home>,
+    /// the other national sides of a player's career that is over, for the next one in this world (nations.rs)
+    pub(crate) nations: Option<Value>,
 }
 
 /// An IPL season about to be played (`play_ipl`), with what its auction brought.
@@ -175,7 +257,12 @@ impl StateCareer {
     /// ipl: play the IPL alongside. (`a.league` and `a.mega_every` are not used.)
     pub fn new(data: &Data, a: &Start, ipl: bool) -> Result<StateCareer, String> {
         let realistic = check_knowledge(a.knowledge.as_deref())?;
+        let made = preset(data, &a.season)
+            .is_none()
+            .then(|| between(data, &a.season))
+            .flatten();
         let pre = preset(data, &a.season)
+            .or(made.as_ref())
             .filter(|x| truthy(x["format"].get("plate")))
             .ok_or_else(|| {
                 format!(
@@ -243,6 +330,7 @@ impl StateCareer {
         club.draw_form(data, &mut players);
         let plate = strings(pl.get("teams"));
         Ok(StateCareer {
+            nations: None,
             club,
             players,
             format,
@@ -252,6 +340,70 @@ impl StateCareer {
             ipl,
             home: None,
         })
+    }
+
+    /// `add_internationals`: for a start in a year that is over: the men who played for India in it or the year before,
+    /// and are in no squad of the data (a Test man is in no T20 side), join their states. Returns who they are.
+    pub(crate) fn add_internationals(&mut self, data: &Data) -> Vec<String> {
+        let mut near: Vec<&Value> = presets(data).iter().collect();
+        near.sort_by_key(|x| (year_of(&s(&x["season"])) - self.club.year).abs());
+        let near: Vec<(String, HashSet<String>)> = near
+            .iter()
+            .flat_map(|x| list(&x["teams"]))
+            .map(|t| (s(&t["name"]), strings(t.get("players")).into_iter().collect()))
+            .filter(|(st, _): &(String, HashSet<String>)| self.club.squads.contains_key(st))
+            .collect();
+        let states = |pid: &str| {
+            near.iter()
+                .filter(|t| t.1.contains(pid))
+                .map(|t| t.0.clone())
+                .collect::<Vec<_>>()
+        };
+        // namesakes are one man in two squads of the data: he stays where he was the year before or after
+        for pid in self.players.keys() {
+            let club = &mut self.club;
+            let here: Vec<String> = club
+                .franchises
+                .iter()
+                .filter(|st| club.squads[*st].contains_key(pid))
+                .cloned()
+                .collect();
+            if here.len() < 2 {
+                continue;
+            }
+            let near = states(pid).into_iter().skip(here.len()).find(|st| here.contains(st));
+            let stays = near.unwrap_or_else(|| here[0].clone());
+            for st in here.iter().filter(|st| **st != stays) {
+                club.squads[st].shift_remove(pid);
+            }
+        }
+        let (mut out, year) = (Vec::new(), self.club.year);
+        for fmt in [Fmt::Test, Fmt::Odi, FMT] {
+            let IntlYears { by, .. } = data.intl(fmt);
+            for (pid, by) in by {
+                let india = |y: i64| by.get(&y).and_then(|t| t.get("India")).is_some_and(|n| *n != 0.0);
+                if !(india(year - 1) || india(year)) || !by.keys().any(|y| *y >= year) {
+                    continue;
+                }
+                if !self.players.contains_key(pid) {
+                    let Some(st) = states(pid).into_iter().next() else {
+                        continue;
+                    };
+                    if !data.ratings(FMT).players.contains_key(pid) {
+                        continue;
+                    }
+                    self.club.add_real(data, &mut self.players, pid, false);
+                    self.club.squads[&st].insert(pid.clone(), 0);
+                    out.push(pid.clone());
+                }
+                let r = &mut self.players[pid];
+                (r.nation, r.keep) = ("India".into(), true);
+            }
+        }
+        let mut rng = self.club.rng(&format!("newcomers|{year}"));
+        self.new_men(data, &mut rng, |_, n| SHORT - n);
+        self.club.draw_form(data, &mut self.players);
+        out
     }
 
     // ---------------------------------------------------------------- a season
@@ -538,7 +690,13 @@ impl StateCareer {
             "The real {label} season: {n} players join or rejoin their state squads{change}"
         )];
         let mine = joined.iter().filter(|(_, st)| Some(st) == self.club.user.as_ref());
-        let mine: Vec<String> = mine.map(|(p, _)| self.players[p].name.clone()).collect();
+        let mut mine: Vec<String> = mine.map(|(p, _)| self.players[p].name.clone()).collect();
+        let mut rng = self.club.rng(&format!("newcomers|{}", self.club.year));
+        let (extra, made) = self.new_men(data, &mut rng, |_, n| SHORT - n);
+        if extra > 0 {
+            out.push(format!("{extra} young players fill the squads that are short."));
+        }
+        mine.extend(made);
         out.extend(self.new_in(&mine));
         out.extend(self.move_news(moved));
         out
@@ -546,47 +704,11 @@ impl StateCareer {
 
     /// `_made_up_season`: made-up players for every state (more where a squad is short); some players change state.
     fn made_up_season(&mut self, data: &Data) -> Vec<String> {
-        let club = &mut self.club;
-        let mut rng = club.rng(&format!("newcomers|{}", club.year));
-        let mut names: IndexMap<String, Vec<String>> = IndexMap::new();
-        for r in self.players.values() {
-            for st in r.teams.values().collect::<IndexSet<_>>() {
-                names.entry(st.clone()).or_default().push(r.name.clone());
-            }
-        }
-        for st in &club.franchises {
-            let here = club.squads[st].keys().map(|p| self.players[p].name.clone());
-            names.entry(st.clone()).or_default().extend(here);
-        }
-        let mut taken = taken_names(data, FMT, self.players.values().map(|r| &r.name));
-        let deb = debutants(data);
-        let (mut mine, mut k) = (Vec::new(), 0);
-        for st in club.franchises.clone() {
+        let mut rng = self.club.rng(&format!("newcomers|{}", self.club.year));
+        let (k, mine) = self.new_men(data, &mut rng, |rng, n| {
             let extra = *rng.choice(&[-1, 0, 0, 1]).expect("one of four");
-            let n = (NEWCOMERS + extra).max(SQUAD_MIN as i64 - club.squads[&st].len() as i64);
-            let full = |v: &'_ Vec<String>| v.iter().filter(|x| x.contains(' ')).cloned().collect::<Vec<_>>();
-            let mut pool = full(&names[&st]);
-            if pool.is_empty() {
-                pool = names.values().flat_map(full).collect();
-            }
-            let pool: Vec<&str> = pool.iter().map(String::as_str).collect();
-            for _ in 0..n {
-                let (src, y) = rng.choice(deb).expect("a debutant");
-                let pid = format!("sx{}{k:04}", club.year);
-                k += 1;
-                let mut r = Rec::new(data, &pid, src, *y, false);
-                r.name = new_name(&mut rng, &pool, &taken);
-                r.nation = "India".into();
-                r.born = club.year - (y - r.born);
-                (r.cap_year, r.joined, r.made_up) = (None, club.year, true);
-                taken.insert(r.name.clone());
-                if Some(&st) == club.user.as_ref() {
-                    mine.push(r.name.clone());
-                }
-                self.players.insert(pid.clone(), r);
-                club.squads[&st].insert(pid, 0);
-            }
-        }
+            (NEWCOMERS + extra).max(SQUAD_MIN as i64 - n)
+        });
         let mut out = vec![format!("{k} young players make their state debuts.")];
         out.extend(self.new_in(&mine));
         let club = &self.club;
@@ -617,6 +739,56 @@ impl StateCareer {
         out
     }
 
+    /// `_new_men`: `need` (from the men a squad has) made-up players for every state; how many, and the names of the
+    /// user's.
+    fn new_men(
+        &mut self,
+        data: &Data,
+        rng: &mut PyRandom,
+        need: impl Fn(&mut PyRandom, i64) -> i64,
+    ) -> (usize, Vec<String>) {
+        let club = &mut self.club;
+        let mut names: IndexMap<String, Vec<String>> = IndexMap::new();
+        for r in self.players.values() {
+            for st in r.teams.values().collect::<IndexSet<_>>() {
+                names.entry(st.clone()).or_default().push(r.name.clone());
+            }
+        }
+        for st in &club.franchises {
+            let here = club.squads[st].keys().map(|p| self.players[p].name.clone());
+            names.entry(st.clone()).or_default().extend(here);
+        }
+        let mut taken = taken_names(data, FMT, self.players.values().map(|r| &r.name));
+        let deb = debutants(data);
+        let (mut mine, mut k) = (Vec::new(), 0);
+        for st in club.franchises.clone() {
+            let n = need(rng, club.squads[&st].len() as i64);
+            let full = |v: &'_ Vec<String>| v.iter().filter(|x| x.contains(' ')).cloned().collect::<Vec<_>>();
+            let mut pool = full(&names[&st]);
+            if pool.is_empty() {
+                pool = names.values().flat_map(full).collect();
+            }
+            let pool: Vec<&str> = pool.iter().map(String::as_str).collect();
+            for _ in 0..n {
+                let (src, y) = rng.choice(deb).expect("a debutant");
+                let pid = format!("sx{}{k:04}", club.year);
+                k += 1;
+                let mut r = Rec::new(data, &pid, src, *y, false);
+                r.name = new_name(rng, &pool, &taken);
+                r.nation = "India".into();
+                r.born = club.year - (y - r.born);
+                (r.cap_year, r.joined, r.made_up) = (None, club.year, true);
+                taken.insert(r.name.clone());
+                if Some(&st) == club.user.as_ref() {
+                    mine.push(r.name.clone());
+                }
+                self.players.insert(pid.clone(), r);
+                club.squads[&st].insert(pid, 0);
+            }
+        }
+        (k, mine)
+    }
+
     /// `_trim`: squads over SQUAD_MAX drop their least valuable players older than PROSPECT.
     fn trim(&mut self, data: &Data) -> Option<String> {
         let base = self.club.base(data, self.cond_year(data));
@@ -630,7 +802,10 @@ impl StateCareer {
             if extra == 0 {
                 continue;
             }
-            let old = |p: &&String| club.age(&self.players[*p]) > PROSPECT && !held.contains(*p);
+            let old = |p: &&String| {
+                let r = &self.players[*p];
+                club.age(r) > PROSPECT && !held.contains(*p) && !r.keep
+            };
             let value = |p: &String| {
                 let (bat, bowl) = value_parts(data, &club.seen_player(data, &self.players[p]), FMT, &base);
                 (bat + bowl, p.clone())
@@ -928,6 +1103,7 @@ impl StateCareer {
             None => None,
         };
         Ok(StateCareer {
+            nations: None,
             club: Club::from_json(v)?,
             players: players_of(&v["players"]),
             format: v["format"].clone(),

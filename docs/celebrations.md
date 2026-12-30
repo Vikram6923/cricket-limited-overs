@@ -68,7 +68,7 @@ are recorded in `scripts/fetch_mocap.py`, `scripts/build_moves.py` and the gener
 | `20_12` and `21_12`, paired low-five | Both performers' arm motions for milestones, with a shared contact clock and wrist alignment for batting gloves. The live acknowledgment borrows the reaches with the batters still at their respective ends. |
 | `19_10`, acted exchange | Two trimmed gestures for appeals, supporting wicket reactions and frustration after a conceded boundary. Only the selected arms are retargeted, so the live stance, running and ball handling stay in control. |
 | `18_10`, other performer in the acted exchange | A forward-facing appeal for caught behind, with the bowler leading the slip cordon. |
-| `20_11`, high-five approach | The rising arm arc for both bowling hands in a five-for, and a raised-arm hat-trick variant. The match ball is attached to the bowler's grip during the salute. |
+| `20_11`, high-five approach | Fallback arm lift for a five-for and the raised-arm hat-trick variant. |
 | `80_43`, happy | The final burst of applause for teammates arriving at the five-for celebration. |
 
 Cricket footage and reporting informed the staging, including the [bat salute at fifty](https://www.cricket.com.au/news/3294871/maxwell-reveals-story-behind-fifty-celebration)
@@ -87,21 +87,33 @@ batter's helmet mount was 49 cm in the sampled frames.
 Cricket Australia's [James Anderson five-for](https://www.youtube.com/watch?v=XRviyt1lioA) and
 [Nathan Lyon appeal](https://www.cricket.com.au/videos/3231844/vijay-survives-big-lbw-appeal)
 are visual references. [Glenn McGrath explains the match-ball salute](https://www.abac.org.au/wp-content/uploads/2020/01/3-20-Determination-30-January-2020.pdf#page=4).
-Acabashi's [Hatfield Heath LBW appeal on Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Hatfield_Heath_CC_v_Potter_Street_%26_Church_Langley_CC_Video_3_LBW_appeal.webm)
-is a real match clip licensed [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). The source download
-returned HTTP 429 during evaluation, so the game uses no pose data extracted from that clip.
-The published game data comes from the CMU recordings above. PlayerMotion's
-[cricket collection](https://playermotion.games/collections/cricket-animations) describes its previews as authored animations.
+
+`webui/b3appeal.json` contains video-derived poses licensed [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
+Footage © Acabashi. The source videos are [North London v Acton, caught behind](https://commons.wikimedia.org/wiki/File:North_London_CC_v_Acton_CC_at_Crouch_End,_Haringey,_London,_England_Video_3.webm)
+and [Hatfield Heath v Potter Street and Church Langley, LBW appeal](https://commons.wikimedia.org/wiki/File:Hatfield_Heath_CC_v_Potter_Street_%26_Church_Langley_CC_Video_3_LBW_appeal.webm).
+The same creator's public Flickr players made the clips viewable. The shoulder, elbow and wrist were marked every
+0.1 seconds in the visible frames. The bundle preserves the pixel measurements and trim start, and maps those points
+to shoulder-relative poses with estimated depth. It uses the caught-behind lift from 22.7–23.6 seconds and the LBW
+lift from 4.7–5.1 seconds. The other arm, gaze, feet and keeper glove contact retain the game's pose controls.
+
+The five-for reuses the club bowler's captured caught-behind arm lift with an in-game match-ball grip. A freely
+reusable video of the ball raise on an actual fifth wicket was not located.
 
 The caught-behind shout starts after the catch and the stumping shout starts when the bails come off. The brief pause
 before the verdict is presentation timing. Ball paths, glove takes and dismissal outcomes use the same match events.
 When the keeper is holding or gathering the ball, he looks to the umpire while his gloves continue their existing pose.
-LBW uses the earlier upward appeal.
+Caught-behind and standard LBW replays cut to the bowler after showing the catch or pad contact. The dedicated
+ball-tracking sequence takes precedence when available for LBW. Stumping retains the earlier retargeted capture.
 
 Checked in play: the five-for with both bowling arms, the match-ball grip, the raised-arm hat-trick, the order of catch
 or stumping, appeal and decision, and the caught-behind replay.
 The ball centre reached 21 cm and 20 cm above the bowler's head joint in the right- and left-arm fixtures,
 with no measurable drift in hand space. Both dismissal fixtures made it through replay and returned to ready.
+
+Both video-derived appeals were run through gameplay and standard replay, and the adapted five-for with both bowling arms.
+In the sampled WebGL frames, the caught-behind wrist peaked 39 cm above the shoulder and the LBW wrist peaked
+18 cm above it. Live and replay peaks differed by less than 1 cm. The five-for ball stayed fixed relative to the
+hand for both arms.
 
 ## Panels
 

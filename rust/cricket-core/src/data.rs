@@ -1164,6 +1164,8 @@ pub struct Player {
     pub own_look: Option<Value>,
     /// the man his selectors believe him to be (player_career.rs)
     pub seen_as: Option<Box<Player>>,
+    /// of a squad, but injured or away: not in its XI (match.rs)
+    pub unavailable: bool,
     /// what his made look is drawn from, with his nation: "7341@India"
     pub face: Option<String>,
     /// no record in this format: rated from this one (stand_in.rs)
@@ -1214,6 +1216,7 @@ impl Player {
             shown: IndexMap::new(),
             own_look: None,
             seen_as: None,
+            unavailable: false,
             face: None,
             estimated_from: None,
         }
@@ -1295,6 +1298,7 @@ impl Player {
             ("shown", Value::Object(shown)),
             ("own_look", self.own_look.clone().into()),
             ("seen_as", self.seen_as.as_ref().map(|p| p.to_value()).into()),
+            ("unavailable", self.unavailable.into()),
             ("face", self.face.clone().into()),
             ("estimated_from", self.estimated_from.clone().into()),
         ];

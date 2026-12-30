@@ -253,10 +253,13 @@ def career_case(r: random.Random, kind: str, seasons: int, late: bool = False) -
 # ------------------------------------------------------------------------------------------------ one player's career
 
 def player_case(r: random.Random, steps: int, level: float | None = None, age: int = 16, nation: str = "India",
-                asks: bool = False, then: bool = False, old: bool = False) -> tuple[dict, list]:
+                asks: bool = False, then: bool = False, old: int = 0,
+                season: str | None = None, hard: str = "real") -> tuple[dict, list]:
     """A career as one player for this many steps with something to do. level: made as good as this, in the state side;
     asks: somebody plays his balls now and then; then: to the end, and a second career in the world it leaves;
-    old: loaded again once from a file of version 1, when the year had fewer parts."""
+    old: loaded again once from a file of this version, when the year had fewer parts; season: begun in a year that is over; hard: how hard
+    the career is (growth.DIFFICULTY)."""
+    steps_then = {1: PC.STEPS_1, 2: PC.STEPS_2, 3: PC.STEPS_3}.get(old, ())
     from rust_captain import Person
 
     class Him(PC.Man, Person):
@@ -266,12 +269,12 @@ def player_case(r: random.Random, steps: int, level: float | None = None, age: i
         kind = r.choice(list(growth.TYPES))
         extra = {"start": level, "ceiling": min(97.0, level + r.randrange(2, 12))} if level else {}
         me = growth.create("Arjun Test", kind, hand=r.choice(["right", "left"]), seed=r.randrange(1 << 30), nation=nation,
-                           face=r.randrange(1000), strength=r.choice([None, *growth.STRENGTHS]), **extra)
+                           face=r.randrange(1000), strength=r.choice([None, *growth.STRENGTHS]), difficulty=hard, **extra)
         sides = home_league.sides(nation) if nation != "India" else sorted(PC.StateCareer(max(PC.start_seasons()), ipl=True).franchises)
-        n = {"me": plain(me), "state": r.choice(sides), "season": None, "seed": r.randrange(1 << 30), "age": age,
+        n = {"me": plain(me), "state": r.choice(sides), "season": None if world else season, "seed": r.randrange(1 << 30), "age": age,
              "pace": r.choice(list(PC.PACE)), "at_state": level is not None, "nation": nation}
         return n, PC.PlayerCareer(me, n["state"], seed=n["seed"], pace=n["pace"], age=age, at_state=n["at_state"],
-                                  nation=nation, world=world)
+                                  nation=nation, world=world, season=n["season"])
     first, c = new()
     a, out, cards = {"kind": "player", "new": first, "ops": []}, [], {}
 
@@ -296,12 +299,14 @@ def player_case(r: random.Random, steps: int, level: float | None = None, age: i
                 PC.life.staff(c, op["staff"])
             except ValueError as e:
                 err = str(e)
-        elif x < 0.16 or old and n > 2 and c.key() in PC.STEPS_1:
+        elif x < 0.16 or old and n > 2 and c.key() in steps_then:
             op, file = {"reload": True, "world": True}, plain(c.to_json())
-            if old and c.key() in PC.STEPS_1:
-                op["version_1"], old = PC.STEPS_1.index(c.key()), False
-                file.update(version=1, step=op["version_1"])
-                file["flags"].pop("place", None)
+            if old and c.key() in steps_then:
+                op["version"], op["step"] = old, steps_then.index(c.key())
+                file.update(version=old, step=op["step"])
+                if old == 1:
+                    file["flags"].pop("place", None)
+                old = 0
             c = PC.PlayerCareer.from_json(file)
             cards = {int(k): v for k, v in plain(cards).items()}
         elif t["kind"] == "comp":
@@ -324,7 +329,7 @@ def player_case(r: random.Random, steps: int, level: float | None = None, age: i
         else:
             d = {"effort": r.choice(["easy", "normal", "hard"]), "focus": r.choice(["all", "all", *growth.FOCUS]),
                  "choice": r.choice([0, 0, 1, 1, 2, None]), "goal": r.choice([None, 0, 1, 2]), "retire": r.random() < (0.5 if then else 0.05),
-                 "abroad": r.random() < 0.6}
+                 "abroad": r.random() < 0.6, "rest": r.choice([None, None, [], ["test"], ["t20", "odi"], ["odi"]])}
             op = {"answer": d, "world": t["step"] in ("auction", "end", "trials")}
             try:
                 result = c.answer(d)
@@ -362,7 +367,9 @@ CASES = {
     "career_test": lambda r: career_case(r, "test", 3),
     "career_test_late": lambda r: career_case(r, "test", 3, True),
     "player_16": lambda r: player_case(r, 60),
-    "player_version_1": lambda r: player_case(r, 40, old=True),
+    "player_version_1": lambda r: player_case(r, 40, old=1),
+    "player_version_2": lambda r: player_case(r, 50, 88, 25, old=2),
+    "player_version_3": lambda r: player_case(r, 50, 88, 25, old=3),
     "player_asked": lambda r: player_case(r, 30, asks=True),
     "player_state": lambda r: player_case(r, 45, 55, 20),
     "player_ipl": lambda r: player_case(r, 60, 74, 22),
@@ -372,6 +379,9 @@ CASES = {
     "player_then": lambda r: player_case(r, 60, 50, 38, then=True),
     "player_abroad": lambda r: player_case(r, 60, None, 16, r.choice(list(home_league.HOME))),
     "player_abroad_star": lambda r: player_case(r, 60, 85, 25, r.choice(list(home_league.HOME))),
+    "player_past": lambda r: player_case(r, 60, 70, 20, season=r.choice(PC.PAST)),
+    "player_past_16": lambda r: player_case(r, 45, season=r.choice(PC.PAST), hard=r.choice(["easy", "star"])),
+    "player_tours": lambda r: player_case(r, 80, 90, 24),
     "auction_three": lambda r: auction_case(r, r.choice(["t20", "odi", "test"]), 3, "wish"),
 }
 

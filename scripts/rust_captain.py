@@ -99,7 +99,7 @@ class Person(Controller):
 
     def hand(self, q):
         """Every ball bowled by hand, every ball played."""
-        return {"choice": self.ball(q, 1.0) if q["kind"] == "ball" else None}
+        return {"choice": self.ball(q, 1.0) if q["kind"] == "ball" else self.choice(q) if q["kind"] == "drs" else None}
 
     def choice(self, q):
         r, k = self.rng, q["kind"]
@@ -141,6 +141,8 @@ class Person(Controller):
             return r.random() < (0.02 if k == "declare" else 0.5)
         if k == "new_ball":
             return r.choice([True, True, False, "take", 1])
+        if k == "drs":
+            return {"review": r.choice([True, True, True, False, 1]), "pad": r.choice(["missing", "hitting", "no_pad", "marginal", None]), "seen": self.seen(q)}
         if k == "nightwatchman":
             return r.random() < 0.5
         return {"seen": self.seen(q)}
@@ -188,6 +190,8 @@ class Person(Controller):
                 a["change"] = True
         if r.random() < 0.3:
             a["seen"] = self.seen(q)
+        if r.random() < 0.7:                       # umpire reviews, as the 3D view asks for them (engine/drs.py)
+            a["drs"], a["pad"] = r.choice([True, True, True, 1]), r.choice(["marginal", "missing", "missing", "hitting", None, None])
         if r.random() >= by_hand:
             return a
         if q["side"] == "bat":
@@ -286,6 +290,9 @@ def cases() -> dict:
         "t20_one_side": ("match", t20, [(aus["name"], None, "wild")]),
         "t20_hand": ("match", t20, both(t20, ["ball"], "hand")),
         "t20_key": ("match", t20, both(t20, LO_KINDS, "key")),
+        "t20_reviews": ("match", t20, [(ind["name"], ["ball"], "hand")]),
+        "t20_reviews_away": ("match", t20, [(aus["name"], ["ball"], "hand")]),
+        "xi_reviews": ("match", xi, [("Ind", LO_KINDS, "hand")]),
         "ipl_wild": ("match", imp, both(imp, LO_KINDS, "wild")),
         "ipl_captain": ("match", imp, both(imp, None, "wild")),
         "ipl_impact_only": ("match", imp, both(imp, ["impact"], "wild")),

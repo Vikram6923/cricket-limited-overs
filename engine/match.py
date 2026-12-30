@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 
 from . import judge
 from . import rain
-from . import captain, conditions, fielding
+from . import captain, conditions, drs, fielding
 from .ballmodel import FEET, Q_STEPS, BallModel, step_q
 from .data import FORMATS, Player, baseline, basics, phase_at, player
 from .stand_in import estimate_info
@@ -360,6 +360,7 @@ class Innings(Scorebook):
             bowled = self.m.balls.pop(self.bowl.name, None) if self.m.balls else None  # a ball the person bowled
             o = self.roll(self.m.rng, base, bowler, ph, sit, shot, bowled)
             if self.m.control and not self.super_over:
+                o = drs.resolve(self.m, self.m, self, shot, bowled, o)
                 o = fielding.field(self.m, self.m, self, bowler, ph, base, o)
             wp0 = self.m.wp_batting(self)
             striker = self.striker.p
@@ -901,7 +902,7 @@ class Match:
             ready = ({"ready": inn.ready_balls(bowler, ph, base)} if batting and base
                      and self.control[team.name].ready_balls and inn.bowl.name not in self.control else {})
             items.append((team, "ball", {
-                **ready,
+                **ready, "reviews": drs.remaining(inn, team) if not inn.super_over and len(self.control)==1 else 0,
                 "since": self.since(team, inn), "delivery_n": len(inn.ball_log),
                 "side": "bat" if batting else "bowl", "phase": ph, "over": inn.legal // 6 + 1,
                 "ball": inn.legal % 6 + 1,
@@ -937,9 +938,11 @@ class Match:
                     except (TypeError, ValueError):
                         pass
             shot = shot_of(ans.get("shot")) if team is inn.bat else None
+            drs.enable(shot, ans)
             if shot:
                 self.shots[team.name] = shot
             ball = ball_of(ans.get("ball")) if team is inn.bowl else None
+            drs.enable(ball, ans)
             if ball:
                 self.balls[team.name] = ball
             u = ans.get("until")
@@ -1524,9 +1527,17 @@ def turning_point(card: dict) -> dict | None:
                     f"match {abs(sw) * 100:.0f}% towards {gainer}"}
 
 
+def _there(team: dict) -> dict:
+    """The side without the men of its squad who cannot play, as long as eleven are left."""
+    squad = team.get("squad") or []
+    left = [p for p in squad if not getattr(p, "unavailable", False)]
+    return {**team, "squad": left} if 11 <= len(left) < len(squad) else team
+
+
 def simulate_match(team_a: dict, team_b: dict, fmt: str = "t20", comp: str | None = None, year: int = 2025,
                    venue: str | None = None, seed: int | None = None, **kw) -> dict:
     """Play one match. This is the single place that sends a Test to its own controller (engine/test_match.py)."""
+    team_a, team_b = _there(team_a), _there(team_b)
     if fmt == "test":
         from .test_match import simulate_test
         return simulate_test(team_a, team_b, comp, year, venue, seed, **kw)

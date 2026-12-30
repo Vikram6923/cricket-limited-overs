@@ -188,7 +188,7 @@ pub fn man(rng: &mut PyRandom, pool: &[&str], taken: &mut HashSet<String>, w: Wh
         kind: w.kind.into(),
         hand,
         arm,
-        start: py::max2(12.0, w.level),
+        start: Some(py::max2(12.0, w.level)),
         ceiling: Some(w.ceiling.unwrap_or(w.level + 1.0)),
         nation: w.nation.into(),
         face,

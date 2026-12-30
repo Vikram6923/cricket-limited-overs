@@ -211,14 +211,18 @@ impl<'d> TestMatch<'d> {
             q.q["since"] = self.since(team, i).into();
         }
         let ans = self.desk.ask(vec![q]).await.pop().unwrap_or(Value::Null);
-        // what the person was shown of the balls before
+        self.shown(inn, &ans);
+        ans
+    }
+
+    /// What the person was shown of the balls before, sent with an answer (`take_seen`).
+    pub(crate) fn shown(&mut self, inn: Option<&mut TestInnings<'d>>, ans: &Value) {
         let items = seen_items(ans.get("seen"));
         if !items.is_empty() {
             for i in self.innings.iter_mut().chain(inn) {
                 i.take_seen(&self.pool, &items);
             }
         }
-        ans
     }
 
     fn question(&self, team: usize, kind: &str, number: Option<i64>, state: Value, payload: Value) -> Question {
@@ -269,7 +273,7 @@ impl<'d> TestMatch<'d> {
         ])
     }
 
-    fn live(&self, inn: &TestInnings) -> Value {
+    pub(crate) fn live(&self, inn: &TestInnings) -> Value {
         let c = &self.clock;
         let on = c.day <= c.days;
         let left = c.left();

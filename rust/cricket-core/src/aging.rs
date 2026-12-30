@@ -64,6 +64,7 @@ pub(crate) struct CareerCache {
     /// by format: nation -> its squad of today (pathway.rs)
     pub(crate) nations: [OnceLock<Arc<Squads>>; 3],
     pub(crate) tests: crate::test_career::TestCareerCache,
+    pub(crate) sides: crate::nations::NationsCache,
 }
 
 impl CareerCache {

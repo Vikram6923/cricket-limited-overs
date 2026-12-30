@@ -17,6 +17,7 @@ Writes  data/raw_stats/styles.json   {cricsheet_id: {...}}
 from __future__ import annotations
 
 import argparse
+import csv
 import hashlib
 import json
 import re
@@ -141,12 +142,20 @@ def main(argv: list[str] | None = None) -> int:
     want = candidates(args.min_matches)
     print(f"{len(want)} players to describe")
     by_ci: dict[str, list[dict]] = {}
-    cis = sorted(set(want.values()))
-    for i in range(0, len(cis), 400):
-        rows = sparql_batch(cis[i:i + 400])
-        print(f"  wikidata: {min(i + 400, len(cis))}/{len(cis)} ids", flush=True)
-        for row in rows:
-            by_ci.setdefault(row["cid"], []).append(row)
+
+    def look(cis: list[str]) -> None:
+        for i in range(0, len(cis), 400):
+            for row in sparql_batch(cis[i:i + 400]):
+                by_ci.setdefault(row["cid"], []).append(row)
+            print(f"  wikidata: {min(i + 400, len(cis))}/{len(cis)} ids", flush=True)
+    look(sorted(set(want.values())))
+    # some men have two Cricinfo numbers, and Cricsheet's register changes which it gives first: the other one is
+    # tried for a man whose first finds nothing
+    with open(ROOT / "data" / "raw" / "people.csv", encoding="utf-8") as f:
+        second = {q["identifier"]: q["key_cricinfo_2"] for q in csv.DictReader(f) if q.get("key_cricinfo_2")}
+    second = {cs: second[cs] for cs, ci in want.items() if ci not in by_ci and cs in second}
+    look(sorted(set(second.values())))
+    want.update({cs: ci for cs, ci in second.items() if ci in by_ci})
 
     title_of: dict[str, str] = {}
     dob_of: dict[str, str] = {}

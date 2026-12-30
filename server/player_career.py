@@ -10,7 +10,15 @@ from flask import make_response
 from .runs import *  # noqa: F401,F403
 from .careers import SEASON_ON
 from engine import player_career as PC
+from engine.state_career import _presets
 from engine.leagues import LEAGUES
+
+
+LATER_START = 42             # his level when he skips the early years
+# how hard a career is (growth.DIFFICULTY), in words; the figures are those of scripts/career_targets.py
+DIFFICULTIES = (("real", "Realistic", "Most reach a state side, usually at about 20. About one Indian in three plays in the IPL, and luck decides a good deal of how far he can go."), 
+                ("easy", "Easier", "He starts better and has more in him: a state side at about 19, then an even chance of the IPL and of India."), 
+                ("star", "Future star", "A rare talent: a state side at about 18, and most play for India. The matches are as hard as ever."))
 
 
 class CareerMan(PC.Man, WaitingController):
@@ -48,7 +56,7 @@ def players_list(v: Visitor | None = None) -> list[dict]:
 
 
 def _cards_dir(pid: str, c: PC.PlayerCareer, v: Visitor | None = None) -> Path:
-    return _pc_dir(pid, v) / "cards" / f"{c.year}-{c.event.get('league', '')}{c.event['comp']}"
+    return _pc_dir(pid, v) / "cards" / f"{c.year}-{c.event.get('league', '')}{c.event.get('leg') or c.event['comp']}"
 
 
 def load_cards(d: Path) -> dict:
@@ -134,9 +142,12 @@ def api_pc():
     from engine import home_league as H
     nations = [{"id": "India", "league": "Mushtaq Ali Trophy", "sides": sorted(t["name"] for t in s["teams"])}] + \
         [{"id": n, "league": LEAGUES[k].label, "sides": H.sides(n), "ipl": n not in H.NO_IPL} for n, k in H.HOME.items()]
-    return jsonify(careers=got, nations=nations, skip=any(h["reached_state"] for h in got),
-                   paces=[{"id": "fast", "label": "Quick: he improves faster"}, {"id": "normal", "label": "Normal: about one Indian in three reaches the IPL"},
-                          {"id": "slow", "label": "Hard: he improves slowly"}])
+    began = PC.starts()
+    seasons = [{"id": x, "label": f"{x}, today's players" if x == began[0] else x,
+                "between": x not in _presets()} for x in began]
+    return jsonify(careers=got, nations=nations, seasons=seasons, skip=any(h["reached_state"] for h in got),
+                   difficulties=[{"id": k, "label": a, "text": b, "up": growth.DIFFICULTY[k][0] - growth.START} for k, a, b in DIFFICULTIES],
+                   paces=[{"id": "fast", "label": "Quickly"}, {"id": "normal", "label": "Normally"}, {"id": "slow", "label": "Slowly"}])
 
 
 @app.post("/api/pc/new")
@@ -152,9 +163,14 @@ def api_pc_new():
         later = bool(d.get("skip")) and any(h["reached_state"] for h in players_list())
         world = load_player(str(d["world"])) if d.get("world") else None
         nation = world.nation if world else str(d.get("nation") or "India")
-        rec = created_record({**d, "nation": nation}, seed, **({"start": 42} if later else {}))
+        hard = str(d.get("difficulty") or "real")
+        if hard not in growth.DIFFICULTY:
+            raise ValueError("Choose how hard the career is.")
+        rec = created_record({**d, "nation": nation}, seed, difficulty=hard,
+                             **({"start": LATER_START + growth.DIFFICULTY[hard][0] - growth.START} if later else {}))
         c = PC.PlayerCareer(rec, str(d.get("state") or ""), seed=seed, pace=d.get("pace") or "normal", age=19 if later else PC.START_AGE,
-                            at_state=later, nation=nation, world=world.next_world() if world else None)
+                            at_state=later, nation=nation, world=world.next_world() if world else None,
+                            season=None if world or d.get("season") in (None, "", PC.starts()[0]) else str(d["season"]))
         c.rec["look"] = look_of(d)
     except (ValueError, TypeError, FileNotFoundError) as e:
         return jsonify(error=str(e) or "Could not start the career."), 400
@@ -230,8 +246,8 @@ def api_pc_card():
     """The full scorecard of a match of the competition being played (or of the last one)."""
     pid = request.args.get("id")
     _pc_get(pid)
-    want, no = str(request.args.get("comp") or ""), int(request.args.get("no") or 0)
-    for d in (_pc_dir(pid) / "cards").glob(f"*-*{_safe(want)}"):
+    want, no, year = str(request.args.get("comp") or ""), int(request.args.get("no") or 0), str(request.args.get("season") or "*")[:4]
+    for d in (_pc_dir(pid) / "cards").glob(f"{year if year.isdigit() else '*'}-*{_safe(want)}"):
         f = d / f"{no:04d}.json.gz"
         if f.exists():
             return jsonify(card=json.loads(gzip.decompress(f.read_bytes())))

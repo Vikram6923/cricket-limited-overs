@@ -221,6 +221,18 @@ pub const START: f64 = 27.0;
 pub const SCHOOL: i64 = 8;
 /// what he could become: mean and spread
 const CEILING: (f64, f64) = (50.0, 18.0);
+
+/// How hard a career is: his level at 16, and what he could become (mean and spread).
+pub const DIFFICULTY: [(&str, f64, (f64, f64)); 3] = [
+    ("real", START, CEILING),
+    ("easy", 33.0, (62.0, 12.0)),
+    ("star", 37.0, (74.0, 8.0)),
+];
+
+/// The level at 16 of a career as hard as this.
+pub fn start_level(difficulty: &str) -> Option<f64> {
+    DIFFICULTY.iter().find(|x| x.0 == difficulty).map(|x| x.1)
+}
 /// from this age the fitted age curves of real careers take over
 pub(crate) const PEAK: i64 = 28;
 
@@ -265,6 +277,8 @@ pub struct Man {
     pub shape: [i64; 10],
     pub nation: String,
     pub face: String,
+    /// how hard his career is, if not the realistic one
+    pub difficulty: Option<String>,
     pub caps: Option<i64>,
     /// a man of a side of the made-up cricket: his id and year of birth
     pub id: String,
@@ -274,7 +288,7 @@ pub struct Man {
     rest: Map<String, Value>,
 }
 
-const KNOWN: [&str; 15] = [
+const KNOWN: [&str; 16] = [
     "name",
     "type",
     "hand",
@@ -286,6 +300,7 @@ const KNOWN: [&str; 15] = [
     "shape",
     "nation",
     "face",
+    "difficulty",
     "caps",
     "id",
     "born",
@@ -321,6 +336,9 @@ impl Man {
         v.insert("shape".into(), shape.into());
         v.insert("nation".into(), self.nation.as_str().into());
         v.insert("face".into(), self.face.as_str().into());
+        if let Some(d) = &self.difficulty {
+            v.insert("difficulty".into(), d.as_str().into());
+        }
         if let Some(c) = self.caps {
             v.insert("caps".into(), c.into());
         }
@@ -357,6 +375,7 @@ impl Man {
             shape,
             nation: s(&v["nation"]),
             face: s(&v["face"]),
+            difficulty: v["difficulty"].as_str().map(String::from),
             caps: v["caps"].as_i64(),
             id: s(&v["id"]),
             born: int(&v["born"]),
@@ -523,10 +542,13 @@ pub struct New {
     pub points: IndexMap<String, i64>,
     pub bowl_kind: Option<String>,
     pub seed: i64,
-    pub start: f64,
+    /// None: what his career's difficulty gives
+    pub start: Option<f64>,
     pub ceiling: Option<f64>,
     pub nation: String,
     pub face: i64,
+    /// one of `DIFFICULTY`
+    pub difficulty: String,
 }
 
 impl Default for New {
@@ -540,10 +562,11 @@ impl Default for New {
             points: IndexMap::new(),
             bowl_kind: None,
             seed: 0,
-            start: START,
+            start: None,
             ceiling: None,
             nation: "India".into(),
             face: 0,
+            difficulty: "real".into(),
         }
     }
 }
@@ -573,6 +596,9 @@ pub fn create(a: New) -> Result<Man, String> {
             "There are {POINTS} points to spend, at most {MOST} on one skill."
         ));
     }
+    let hard = DIFFICULTY.iter().find(|x| x.0 == a.difficulty);
+    let (_, level, could) = *hard.ok_or("Choose how hard the career is.")?;
+    let start = a.start.unwrap_or(level);
     let mut shape = [0; 10];
     let mut shape_keys = Vec::new();
     for (k, v) in t.shape {
@@ -583,9 +609,9 @@ pub fn create(a: New) -> Result<Man, String> {
     let mut skills = [50.0; 10];
     for side in 0..2 {
         let base = match (t.main[side], side) {
-            (Some(_), _) => a.start,
-            (None, 0) => a.start - 12.0,
-            _ => a.start - 15.0,
+            (Some(_), _) => start,
+            (None, 0) => start - 12.0,
+            _ => start - 15.0,
         };
         for k in KEYS[side].clone() {
             skills[k] = base + shape[k] as f64;
@@ -599,7 +625,7 @@ pub fn create(a: New) -> Result<Man, String> {
     }
     let ceiling = a
         .ceiling
-        .unwrap_or_else(|| PyRandom::from_str_seed(&format!("{}|ceiling", a.seed)).gauss(CEILING.0, CEILING.1));
+        .unwrap_or_else(|| PyRandom::from_str_seed(&format!("{}|ceiling", a.seed)).gauss(could.0, could.1));
     let asked = a.bowl_kind.as_deref();
     let kind = match t.id {
         "bat_ar" | "bowl_ar" => Some(
@@ -628,6 +654,7 @@ pub fn create(a: New) -> Result<Man, String> {
         shape,
         face: format!("{}@{}", a.face, a.nation),
         nation: a.nation,
+        difficulty: (a.difficulty != "real").then_some(a.difficulty),
         caps: None,
         id: String::new(),
         born: 0,

@@ -103,10 +103,7 @@ pub fn choose_keeper(pool: &[Player], players: &[Pid]) -> Pid {
 pub fn toss_decision(data: &Data, fmt: Fmt, rng: &mut PyRandom, venue: Option<&str>) -> &'static str {
     let t = data.toss(fmt);
     let mut p = t.map_or(0.6, |t| t.p_bowl);
-    let v = match (t, venue.filter(|v| !v.is_empty())) {
-        (Some(t), Some(_)) => t.venues.get(&crate::conditions::venue_key(venue)).copied(),
-        _ => None,
-    };
+    let v = t.and_then(|t| crate::conditions::at_venue(&t.venues, venue)).copied();
     if let (Some(v), Some(t)) = (v, t) {
         let z = pymath::log(p / (1.0 - p)) + 8.0 * (v - t.chase_win);
         p = 1.0 / (1.0 + pymath::exp(-z));

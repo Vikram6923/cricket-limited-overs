@@ -264,7 +264,7 @@ impl PlayerCareer {
     }
 
     /// `after_match`: money, and the risk every match brings.
-    pub(crate) fn after_match(&mut self, comp: &str, no: i64) {
+    pub(crate) fn after_match(&mut self, comp: &str, leg: Option<&str>, no: i64) {
         let fee = if self.foreign() && comp == "state" {
             HOME_FEE
         } else {
@@ -283,7 +283,7 @@ impl PlayerCareer {
         let mut risk = RISK * l.risk * by_kind * if l.pays("physio") { 0.67 } else { 1.0 };
         risk *= share(comp);
         risk *= 1.3 - fitness / 200.0 + (age - 31).max(0) as f64 * 0.08;
-        let mut rng = self.rng(&format!("injury|{}|{comp}|{no}", self.year()));
+        let mut rng = self.rng(&format!("injury|{}|{}|{no}", self.year(), leg.unwrap_or(comp)));
         if self.life.injury.is_none() && rng.random() < risk {
             self.hurt(None, rng);
         }
@@ -689,7 +689,8 @@ fn quiet(k: &str) -> bool {
 }
 /// before a competition
 fn before(k: &str) -> bool {
-    !training(k) && !quiet(k) && k != "u19wc"
+    let read = k.starts_with("pick_") || (k.starts_with("tour") && !k.contains('_')); // only there to read
+    !training(k) && !quiet(k) && k != "u19wc" && !read
 }
 fn always(_: &PlayerCareer, _: &Data) -> bool {
     true
@@ -1643,5 +1644,10 @@ static EVENTS: [Event; 35] = [
     },
     captaincy!("lead_state", "state", "selectors", "camp" | "summer"),
     captaincy!("lead_ipl", "ipl", "owners", "spring"),
-    captaincy!("lead_india", "india", "board", "auction" | "oneday"),
+    captaincy!(
+        "lead_india",
+        "india",
+        "board",
+        "auction" | "oneday" | "tour1" | "tour2" | "tour3" | "tour4"
+    ),
 ];

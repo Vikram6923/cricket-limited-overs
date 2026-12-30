@@ -267,7 +267,11 @@ const B3SHOW = (() => {
     // the striker keeps his place in the bar when they cross: sorted by name, not by end
     const men = [[m.on, true, m.out === 'on'], [m.off, false, m.out === 'off']].filter(x => x[0]).sort((a, b) => (a[0].name < b[0].name ? -1 : 1));
     const ch = chase(m), b = m.bowler;
-    return `<div class="tv-r1"><span class="tv-team" style="background:${t.c};color:${t.f}">${html(t.short)}</span><span class="tv-sc"><b>${m.runs}/${m.wkts}</b><small>${oversOf(m.legal)}</small></span>${men.map(x => man(...x)).join('')}</div>
+    const rates = [];
+    if (m.legal) rates.push(['CRR',6*m.runs/m.legal]);
+    if (m.left>0 && m.target>m.runs) rates.push(['RRR',6*(m.target-m.runs)/m.left]);
+    const pace=rates.map(([label,value])=>`<span class="tv-rate">${label} <b>${value.toFixed(2)}</b></span>`).join('');
+    return `<div class="tv-r1"><span class="tv-team" style="background:${t.c};color:${t.f}">${html(t.short)}</span><span class="tv-sc"><b>${m.runs}/${m.wkts}</b><small>${oversOf(m.legal)}</small>${pace}</span>${men.map(x => man(...x)).join('')}</div>
       <div class="tv-r2"><span class="tv-need">${html([ch ? ch[0].toUpperCase() + ch.slice(1) : `Partnership ${m.stand.runs}`, dayOf(m)].filter(Boolean).join(' · '))}</span><span class="tv-bowl"><em>${html(surname(b.name))}</em> <b>${b.wkts}-${b.runs}</b> <small>${oversOf(b.balls)}</small></span><span class="tv-over">${chips(m.over.slice(-8))}</span></div>`;
   }
   /* the bar in words, for a screen reader */

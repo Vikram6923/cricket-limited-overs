@@ -10,6 +10,7 @@ The career (engine/player_career.py) calls: start, new_step, after_match, new_ye
 from __future__ import annotations
 
 from . import growth
+from .tours import ORDER, TOURS
 
 GAP = 3                          # seasons before the same decision can come again: never within two
 CHANCE = 0.72                    # that a step of the year brings a decision, if one fits
@@ -92,7 +93,7 @@ def heal(c, matches: int) -> None:
 
 
 def hurt(c, what: str | None = None, matches: int | None = None, rng=None) -> None:
-    rng = rng or c._rng("hurt", c.year, c.step)
+    rng = rng or c._rng("hurt", c.year, c.part)
     name, lo, hi = rng.choices(INJURIES, (5, 3, 4, 4, 4, 1))[0]
     n = matches or rng.randint(lo, hi)
     c.life["injury"] = {"what": what or name, "left": n, "of": n}
@@ -108,7 +109,7 @@ def after_match(c, row: dict) -> None:
     risk = RISK * L["risk"] * {"fast": 1.7, "swing": 1.4, "bowl_ar": 1.3}.get(kind, 1.0) * (0.67 if "physio" in L["staff"] else 1.0)
     risk *= c.share(row["c"])
     risk *= 1.3 - c.me["skills"]["fitness"] / 200 + max(0, c.age - 31) * 0.08
-    rng = c._rng("injury", c.year, row["c"], row["no"])
+    rng = c._rng("injury", c.year, row.get("leg", row["c"]), row["no"])
     if L["injury"] is None and rng.random() < risk:
         hurt(c, rng=rng)
 
@@ -338,7 +339,8 @@ def _friend_near(c):
 
 
 ALWAYS = lambda c: True                                                                    # noqa: E731
-TRAINING, QUIET, BEFORE = ("summer", "camp", "spring"), ("trials", "auction", "end"), ("district", "state", "district_od", "district_long", "u19_od", "u19_long", "u23_od", "u23_long", "ipl", "u19", "oneday", "ranji", "odis", "odiwc", "tests", "series", "worldcup", "away_summer", "away_autumn", "away_winter")
+TRAINING, QUIET, BEFORE = ("summer", "camp", "spring"), ("trials", "auction", "end"), ("district", "state", "district_od", "district_long", "u19_od", "u19_long", "u23_od", "u23_long", "ipl", "u19", "oneday", "ranji", "odis", "odiwc", "tests", "series", "worldcup", "away_summer", "away_autumn", "away_winter",
+                                                                                                        *(f"{t}_{f}" for t in TOURS for f in ORDER[t]))
 
 # id, title, when (steps), if, text, options: (label, hint, effect, what came of it)
 EVENTS = [
@@ -478,5 +480,5 @@ EVENTS = [
           options=lambda c, s=side: [("Take it", "Your matches as captain are all yours to run, or the computer's; wins and defeats move the trust in you", {"lead": s},
                                       f"You are the captain of {c.side_name(s)}."),
                                      ("Not now", "You keep to your own game", {"form": 3.0, "work": .06}, "They understand. They may ask again in a few years.")])
-     for side, when in (("state", ("camp", "summer")), ("ipl", ("spring",)), ("india", ("auction", "oneday")))]
+     for side, when in (("state", ("camp", "summer")), ("ipl", ("spring",)), ("india", ("auction", "oneday", *TOURS)))]
 BY_ID = {e["id"]: e for e in EVENTS}

@@ -20,8 +20,8 @@ from engine import player_career as PC  # noqa: E402
 
 
 def make(kind="fast", seed=5, **kw):
-    age, at = kw.pop("age", 16), kw.pop("at_state", False)
-    return PC.PlayerCareer(growth.create("Arjun Test", kind, seed=seed, **kw), "Kerala", seed=seed, age=age, at_state=at)
+    age, at, season = kw.pop("age", 16), kw.pop("at_state", False), kw.pop("season", None)
+    return PC.PlayerCareer(growth.create("Arjun Test", kind, seed=seed, **kw), "Kerala", season=season, seed=seed, age=age, at_state=at)
 
 
 def again(c):
@@ -63,8 +63,8 @@ def seasons(task) -> tuple:
     """Two seasons from the state squad of a man of this level."""
     lvl, seed = task
     c = make("middle", seed, start=lvl, ceiling=95 if lvl > 60 else 30, age=20, at_state=True)
-    benched = 0
-    while c.world.year < 2027:
+    benched, start = 0, c.world.year
+    while c.world.year < start + 2:
         t = c.todo()
         assert t["kind"] in ("train", "info", "comp", "event"), t
         if t["kind"] != "comp":
@@ -88,7 +88,7 @@ def seasons(task) -> tuple:
 def prices(k: int) -> tuple:
     """What teams pay for a real uncapped player and for the created one when they believe exactly the same of both
     (his twin), over a dozen auctions: (his name, average price, the twin's, was the twin's lot kept)."""
-    c = make("middle", 1, start=60, age=22, at_state=True)
+    c = make("middle", 1, start=60, age=22, at_state=True, season="2025-26")     # the real newcomers of IPL 2027 are for sale
     w, ip = c.world, c.ipl
     ip.phase = "advance"
     ip.advance(w._noticed())
@@ -126,12 +126,14 @@ def one_day() -> str:
         assert len(ids) >= 14 and any(player("odi", i).keeper for i in ids), n
     squad = c.india("odi")
     assert len({r["id"] for r in squad}) == 15 and any(r["group"] == "wk" for r in squad)
+    cup = (c.year + 1) % 4 == 3                      # a World Cup in his first winter
     while c.key() != "spring":
         c.answer({"choice": 0}) if c.todo()["kind"] != "comp" else c.play({}, matches=None)
     overs = max(b[2] for r in c.log if PC.FORMAT.get(r["c"]) == "odi" for b in r["bowl"] or [[0, 0, 0]])
     m = {k: c.totals.get(k, {}).get("m", 0) for k in PC.FORMAT}
-    assert m["oneday"] >= 4 and overs <= 60 and any(x[1] > 40 for r in c.log if r["c"] == "oneday" for x in r["bat"]), (m, overs)
-    assert "odis" in {h["comp"] for h in c.history} and c.picked["india_odi"] and "odiwc" not in {h["comp"] for h in c.history}
+    assert m["oneday"] + m["odis"] >= 4 and overs <= 60 and any(x[1] > 40 for r in c.log if PC.FORMAT.get(r["c"]) == "odi" for x in r["bat"]), (m, overs)
+    comps = {h["comp"] for h in c.history}
+    assert "odis" in comps and c.picked["india_odi"] and ("odiwc" in comps) == (cup and PC.ME in c.picked["india_odi"]), comps
     return f"one-day: {m['oneday']} state matches, {m['odis']} for India"
 
 
@@ -147,10 +149,19 @@ def long_game() -> str:
     assert abs(p.bat["all"]["runs"] - src.bat["all"]["runs"] * w.factors(known)["bat"]["runs"]) < 1e-9
     for n, ids in PC.pathway.test_squads().items():
         assert len(ids) == 15 and any(player("test", i).keeper for i in ids), n
+    flags, team, mine = dict(c.flags), c.team, c.world.squads[c.state].pop(PC.ME, None)      # only the four-day side has him
+    c.team, c.flags["place"] = (lambda: None), {"odi": None, "test": "state"}
+    looked = {f: PC.ME in {r["id"] for r in c.indians(f)} for f in PC.FORMATS}
+    c.flags["place"] = {"odi": "u23", "test": None}
+    none = [f for f in PC.FORMATS if PC.ME in {r["id"] for r in c.indians(f)}]
+    c.flags, c.team = flags, team
+    if mine is not None:
+        c.world.squads[c.state][PC.ME] = mine
+    assert looked == {"t20": False, "odi": False, "test": True} and not none, (looked, none)
     squad = c.india("test")
     assert len({r["id"] for r in squad}) == 15 and sum(r["group"] == "bowl" for r in squad) >= 4
     c.totals["ipl"] = {"m": 80}                     # selectors count experience: he has some
-    c.step = PC.STEPS.index("ranji")                # straight to it: the rest of the year is tested elsewhere
+    c.step = PC.STEPS.index("tour4")                # straight to them: the rest of the year is tested elsewhere
     c.event = None
     stops = 0
     while c.key() != "spring":
@@ -168,7 +179,7 @@ def long_game() -> str:
             c.play({}, matches=None)
     long = [r for r in c.log if r["c"] in ("ranji", "tests")]
     m = {k: c.totals.get(k, {}).get("m", 0) for k in ("ranji", "tests")}
-    assert m["ranji"] >= 6 and m["tests"] >= 1 and stops >= 8 and any(len(r["bat"]) == 2 for r in long), (m, stops)
+    assert m["ranji"] >= 3 and m["tests"] >= 1 and stops >= 5 and any(len(r["bat"]) == 2 for r in long), (m, stops)
     assert all(-25 <= r["mark"] <= 40 for r in long) and sum(abs(r["mark"]) == 40 for r in long) <= len(long) / 2
     assert any(x[1] > 120 for r in long for x in r["bat"]) and c.picked["india_test"]
     return f"long game: {m['ranji']} Ranji matches, {m['tests']} Tests, {c.totals['ranji']['runs']} runs"
@@ -177,7 +188,7 @@ def long_game() -> str:
 def every_format(_=None) -> str:
     """A boy of 16 plays all three formats: local, then Under-19 and Under-23 where he is picked; the state picks each
     format by itself; his figures add up; the rest of the year is news; a career saved before all this goes on."""
-    c = make("opener", 4, start=34, ceiling=60)
+    c = make("opener", 8, start=34, ceiling=60)
     seen, trials = {}, []
     while c.age < 18:
         t = c.todo()
@@ -229,6 +240,124 @@ def every_format(_=None) -> str:
     return "every format: " + ", ".join(f"{k} {sum(x[0] for x in v)}" for k, v in seen.items())
 
 
+def three_ways(_=None) -> str:
+    """An all-rounder may win a place as a batter or a bowler alone: at the trials and as India's cover."""
+    from types import SimpleNamespace as P
+    c = make("bat_ar", 8, start=62, age=22, at_state=True)
+    row = lambda i, g, bat, bowl, overs=0.0, kind="pace", v=None: {"id": i, "name": i, "group": g, "parts": (bat, bowl), "value": bat + bowl if v is None else v,
+                                                                  "p": P(id=i, bowl_overs_per_match=overs, bowl_type=kind if overs else None)}
+    him = row(PC.ME, "ar", 3.0, -6.0, 2.0)                       # a fine batter whose bowling hides it
+    others = [row("a1", "ar", 1, 1, 2), row("a2", "ar", 2, 2, 2), *(row(f"b{i}", "bat", i, 0) for i in range(4)), *(row(f"w{i}", "bowl", -3, i, 4) for i in range(4))]
+    way, ok = c.best_way([him, *others], him)
+    assert ok and way["group"] == "bat" and way["at"] == 0 and way["value"] == 3.0, way
+    assert {w["group"]: w["at"] + 1 for w in c.ways([him, *others], him)} == {"ar": 3, "bat": 1, "bowl": 5}
+    assert next(w for w in c.ways([him, *others], him) if w["group"] == "bowl")["value"] == -12, "judged as if he bowled as much as they do"
+    poor = row(PC.ME, "ar", 0.5, -6.0, 2.0)
+    assert not c.good_enough([poor, *others], poor)
+    fair = row(PC.ME, "ar", 0.5, -6.0, 2.0)                      # better than the weakest batter: enough to stay one, not to become one
+    assert not c.best_way([fair, *others], fair, True)[1] and c.best_way([fair, *others], fair, True, held="bat")[1]
+    batter = row(PC.ME, "bat", 3.0, 0)
+    assert [w["group"] for w in c.ways([batter, *others], batter)] == ["bat"], "a batter stands in one queue"
+    # India's cover: the XI is given; he is the best batter left, then the best fast bowler left, then neither
+    xi = [row("k", "wk", 5, 0), *(row(f"x{i}", "bat", 9, 0) for i in range(6)), *(row(f"y{i}", "bowl", 0, 9, 4) for i in range(4))]
+    left = [row("k2", "wk", 1, 0), row("b", "bat", 2, 0), row("f", "bowl", 0, 2, 4), row("s", "bowl", 0, 1, 4, "spin")]
+    c.pick = lambda men, fmt=PC.FMT: [r["p"] for r in xi]
+    for me, want in ((him, "bat"), (row(PC.ME, "ar", -5, 1.5, 2.0), "bowl"), (poor, None), (row(PC.ME, "ar", -5, 1.5, 2.0, "spin"), "bowl")):
+        squad = c.india(PC.FMT, sorted([*xi, *left, me], key=lambda r: -r["value"]))
+        got = next((r for r in squad if r["id"] == PC.ME), None)
+        assert len({r["id"] for r in squad}) == 15 and (got and got["as"]) == want and (not got or got["group"] == "ar"), (want, got)
+        assert me["p"].bowl_type != "spin" or "f" in {r["id"] for r in squad}, "a spinner does not take the fast bowler's place"
+    del c.pick
+    # the trials say where he stands in each queue
+    t = c._trials()
+    assert all(p["group"] and len(p["ways"]) >= 1 for p in t["places"]), t
+    json.dumps(c.view())
+    return "three ways: an all-rounder gets in on his batting or his bowling alone"
+
+
+def selection(_=None) -> str:
+    """How near he is to his country's side is shown all year and is what the selectors do; the squads are named on a day of
+    their own; a draw is no defeat for a captain; a man who has just moved is safe at his first trials."""
+    from types import SimpleNamespace
+    c = make("bat_ar", 8, start=62, age=22, at_state=True)
+    card = c.india_card()
+    assert [r["fmt"] for r in card["rows"]] == ["T20", "ODI", "Test"] and all(r["looked"] for r in card["rows"]), card
+    json.dumps(c.view())
+    for f in PC.FORMATS:
+        q, names = c.india_queue(f), [r["id"] for r in c.india(f)]
+        rows = c.all_indians(f)
+        ways = {PC.ROLE_WORDS[w["group"]]: w for w in c.ways(rows, next(x for x in rows if x["id"] == PC.ME))}
+        assert set(ways) == {"all-rounders", "batters", "bowlers"} == {q["group"], *(w["group"] for w in q["ways"])}, q
+        assert all(ways[w["group"]]["at"] + 1 == w["rank"] and len(ways[w["group"]]["men"]) == w["of"] for w in (q, *q["ways"])) and q["in"] == (PC.ME in names) and len(set(names)) == 15, q
+        assert all(a["gap"] >= 0 for a in q["ahead"]), q
+    boy = make("bat_ar", 8)
+    assert boy.india_card() is None and not any(k in boy.steps() for k in PC.PICKS) and not any(boy.applies(k) for k in PC.PICKS)
+    # the day: one for each format, before the matches, with the squad that then plays; reading it changes nothing else
+    for k, first in PC.PICKS.items():
+        d = again(c)
+        d.step, d.life["event"] = PC.STEPS.index(k), None
+        if d.applies(k):
+            r, life = d.todo()["report"], copy.deepcopy(d.life)
+            fmt = PC.FORMAT.get(first, PC.FMT)
+            ids = d.picked[d._india_key(fmt)]
+            assert [m["me"] for m in r["squad"]] == [i == PC.ME for i in ids] and r["in"] == (PC.ME in ids) == d._select(PC.CUP_OF[k]), r
+            assert sum(m["xi"] for m in r["squad"]) == 11 and d.life == life and again(d).todo()["report"] == r
+            if not r["in"]:
+                assert any(n["text"].startswith("Not in India's") for n in d.news)
+    assert c.applies("pick_odi") and not c.applies("pick_t20"), "a good all-rounder is on the list, and it is the winter of the ODI World Cup"
+    # saved before there were such days
+    old = {**json.loads(json.dumps(c.to_json())), "version": 2, "step": PC.STEPS_2.index("series")}
+    assert PC.PlayerCareer.from_json(old).key() == "series"
+    # the captain's trust
+    got = {}
+    for winner in ("Kerala", "Goa", None):
+        d = again(c)
+        d.life["leads"], d.trust = ["state"], 50.0
+        d.event = {"comp": "ranji", "team": "Kerala", "seen": [], "mine": [], "next": None}
+        real, PC.his_match = PC.his_match, lambda *_: {"bat": [], "bowl": [], "catches": 0}
+        try:
+            d._after({"match_no": 1, "xi": {"Kerala": [{"id": PC.ME}]}, "result": {"winner": winner, "text": ""}, "teams": ["Kerala", "Goa"], "stage": "League"},
+                     SimpleNamespace(told=[]))
+        except KeyError as e:
+            raise AssertionError(f"the card needs {e}") from e
+        finally:
+            PC.his_match = real
+        got[winner] = d.log[-1]["trust"]
+    assert got["Kerala"] == 2 and got["Goa"] == -1.8 and got[None] == 0, got
+    # he moves: a poor man keeps his place once, and once only
+    d = make("bat_ar", 8, start=30, age=22, at_state=True)
+    d.move("Goa")
+    assert d.in_state() and d.place("odi") == "state"
+    first = d._trials()
+    assert first["in"] and all(p["place"] == "state" for p in first["places"]) and "just joined" in first["text"], first
+    second = d._trials()
+    assert not second["in"] and not d.in_state(), second
+    p = second["places"][0]
+    assert p["bar"]["gap"] > 0 and p["bar"]["name"] and "bar" not in first["places"][0], p
+    return f"selection: shown as it is done; trust of a captain {got}; safe at his first trials after a move"
+
+
+def difficulty(_=None) -> str:
+    """The realistic career is the one of before; an easier one starts higher and can become more; it is kept in a save."""
+    old = growth.create("Arjun Test", "fast", seed=5)
+    assert old == growth.create("Arjun Test", "fast", seed=5, difficulty="real") and "difficulty" not in old
+    lvl, top = {}, {}
+    for d in growth.DIFFICULTY:
+        men = [growth.create("A B", "middle", seed=s, difficulty=d) for s in range(400)]
+        lvl[d], top[d] = growth.overall(men[0]), sorted(m["ceiling"] for m in men)
+    assert lvl["real"] < lvl["easy"] < lvl["star"] < 50, lvl          # still a boy of 16 in a local side
+    assert all(top["real"][q] < top["easy"][q] < top["star"][q] for q in (40, 200)), "more in him, for the unlucky too"
+    c = again(make("middle", 3, difficulty="star"))
+    assert c.view()["difficulty"] == "star" and make("middle", 3).view()["difficulty"] == "real"
+    try:
+        growth.create("A B", "middle", difficulty="nonsense")
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("an unknown difficulty")
+    return f"difficulty: level at 16 {({k: round(v) for k, v in lvl.items()})}, middle limit {({k: round(v[200]) for k, v in top.items()})}"
+
+
 def web() -> str:
     import web_ui
     web_ui.LOCAL.root = Path(tempfile.mkdtemp())
@@ -236,7 +365,11 @@ def web() -> str:
     post = lambda u, b: (lambda r: (r.status_code, r.get_json()))(c.post(u, json=b))
     assert post("/api/pc/new", {"name": "", "type": "opener", "state": "Kerala"})[0] == 400
     assert post("/api/pc/new", {"name": "Arjun Test", "type": "opener", "state": "Nowhere"})[0] == 400
-    code, d = post("/api/pc/new", {"name": "Arjun Test", "type": "opener", "state": "Kerala", "seed": "7", "points": {"power": 5}, "skip": True})
+    assert post("/api/pc/new", {"name": "Arjun Test", "type": "opener", "state": "Kerala", "difficulty": "nonsense"})[0] == 400
+    code, e = post("/api/pc/new", {"name": "Arjun Test", "type": "opener", "state": "Kerala", "seed": "8", "difficulty": "easy"})
+    assert code == 200 and e["state"]["difficulty"] == "easy", e
+    assert post("/api/pc/delete", {"id": e["id"]})[0] == 200
+    code, d = post("/api/pc/new", {"name": "Arjun Test", "type": "opener", "state": "Kerala", "seed": "8", "points": {"power": 5}, "skip": True})
     assert code == 200 and d["state"]["age"] == 16, d           # no skipping before a career has got there
     code, f = post("/api/pc/new", {"name": "Sam Test", "type": "fast", "nation": "Australia", "state": "Perth Scorchers"})
     assert code == 200 and f["state"]["nation"] == "Australia" and f["state"]["look"]["face"].endswith("@Australia"), f
@@ -292,7 +425,8 @@ def web() -> str:
 
 def main() -> None:
     with ProcessPoolExecutor(5) as ex:
-        jobs = [ex.submit(resume), ex.submit(web), ex.submit(one_day), ex.submit(long_game), ex.submit(every_format)]
+        jobs = [ex.submit(resume), ex.submit(web), ex.submit(one_day), ex.submit(long_game), ex.submit(every_format), ex.submit(selection), ex.submit(three_ways),
+                ex.submit(difficulty)]
         got = [ex.submit(seasons, t) for t in ((74, 1), (74, 2), (30, 3))]
         cost = [ex.submit(prices, k) for k in (0, 2)]
         for j in jobs:

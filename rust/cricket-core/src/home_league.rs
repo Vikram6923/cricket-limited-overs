@@ -290,6 +290,7 @@ impl StateCareer {
         club.draw_form(data, &mut players);
         let groups = [("League".to_string(), club.franchises.clone())].into_iter().collect();
         Ok(StateCareer {
+            nations: None,
             club,
             players,
             format: json!({}),

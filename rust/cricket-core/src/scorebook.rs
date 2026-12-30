@@ -206,6 +206,8 @@ pub struct Scorebook {
     /// a catch a person held himself, and one he dropped (fielding.rs), until the ball is booked
     pub caught_by: Option<Pid>,
     pub dropped: Option<(String, Pid)>,
+    /// the reviews each side has left, once it has lost one (drs.rs)
+    pub reviews: [Option<i64>; 2],
 }
 
 /// `over_balls`: the balls of the over last bowled, whole, from an innings's `ball_log`: a pause shows them, whoever
@@ -261,6 +263,7 @@ impl Scorebook {
             stamp: None,
             caught_by: None,
             dropped: None,
+            reviews: [None; 2],
         }
     }
 

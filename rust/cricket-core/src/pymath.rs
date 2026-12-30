@@ -47,7 +47,8 @@ mod imp {
         x.ln_1p()
     }
     pub fn pow(x: f64, y: f64) -> f64 {
-        x.powf(y)
+        // really the C library's, as in Python: the compiler would turn a power of 2 into x * x, now and then a bit away
+        x.powf(std::hint::black_box(y))
     }
     pub fn sin(x: f64) -> f64 {
         x.sin()

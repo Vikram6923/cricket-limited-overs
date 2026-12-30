@@ -9,7 +9,7 @@ import math
 import random
 from functools import lru_cache
 
-from .conditions import venue_key
+from .conditions import at_venue
 from .data import DATA, FORMATS, PHASES, Player, phases_for
 
 ROLE_ORDER = {"top": 2.0, "middle": 4.5, "lower": 6.5, "tail": 9.5}
@@ -129,7 +129,7 @@ def toss_decision(fmt: str, rng: random.Random, venue: str | None = None) -> str
     on the logit scale toward the venue's (shrunk) chasing advantage."""
     t = _toss(fmt)
     p = t.get("p_bowl", 0.6)
-    v = t.get("venues", {}).get(venue_key(venue)) if venue else None
+    v = at_venue(t.get("venues", {}), venue)
     if v is not None:
         z = math.log(p / (1 - p)) + 8.0 * (v - t.get("chase_win", 0.52))
         p = 1 / (1 + math.exp(-z))

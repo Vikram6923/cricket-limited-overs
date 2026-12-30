@@ -22,6 +22,7 @@ pub mod control;
 pub mod data;
 mod decisions;
 pub mod draft;
+mod drs;
 mod exact;
 mod fielding;
 pub mod first_class;
@@ -37,6 +38,7 @@ pub mod local_sides;
 pub mod look;
 pub mod made;
 pub mod r#match;
+pub mod nations;
 pub mod one_player;
 pub mod pathway;
 pub mod periods;
@@ -70,6 +72,7 @@ pub mod test_tables;
 pub mod test_tournament;
 pub mod test_wdl;
 pub mod tournament;
+pub mod tours;
 
 /// The commit of `main` whose Python engine this crate matches (`rust/SYNCED_WITH`; section 6 of the plan).
 pub const SYNCED_WITH: &str = include_str!("../../SYNCED_WITH");

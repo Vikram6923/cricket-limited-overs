@@ -452,6 +452,7 @@ const B3SCENE = (() => {
        to step around, then acknowledges the other stand as teammates applaud. */
     function five() {
       const S = env.S(), f = S.figs.bowl, s = -S.d.arm, m = mates(4), key = sideKey(s);
+      const salute = B3BODY.hasMove('clubCaughtAppeal') ? 'clubCaughtAppeal' : 'ballSalute';
       place(f, at(0, -1.7), FACE + 0.25);
       const spots = [[-0.80, -0.50], [1.03, -0.64], [-0.55, -1.42], [0.64, -1.58]];
       const from = [[-2.25, -3.4], [2.42, -3.2], [-1.55, -4.4], [1.7, -4.6]];
@@ -468,7 +469,7 @@ const B3SCENE = (() => {
           // the lift when lowering the ball so it never follows the high-five across the body.
           const sample = 0.8 * (Math.min(1, Math.max(0, (t - 0.61) / 0.8)) * (1 - lower) + second * (0.88 - 0.67 * ramp(t, 4.0, 4.58)));
           const look = eyes(f).add(V(0, 0.08 + 0.35 * raised, 3).applyQuaternion(f.g.quaternion));
-          const arms = B3BODY.hasMove('ballSalute') ? {} : {[key]: V(...REST(s)).lerp(V(...UP(s)), raised).toArray()};
+          const arms = B3BODY.hasMove(salute) ? {} : {[key]: V(...REST(s)).lerp(V(...UP(s)), raised).toArray()};
           turn(f, FACE + s * (0.25 - 0.84 * ramp(t, 2.0, 2.74)), 1 - Math.exp(-dt * 5));
           if (t < stop) {
             const v = 1.32 * (1 - 0.83 * ramp(t, stop - 0.48, stop));
@@ -476,7 +477,7 @@ const B3SCENE = (() => {
             stride(f, v, {...arms, look}, dt);
           } else stand(f, {...arms, lean: 0.035 - 0.09 * raised, twist: -0.09 * s * raised, look}, dt);
           const w = ramp(t, 0.56, 0.82) * (1 - 0.55 * ramp(t, 4.37, 4.59));
-          B3BODY.gestureArm(f, 'ballSalute', sample, key, w, 'R', null, 0, V(s * 0.016, 0, 0.036));
+          B3BODY.gestureArm(f, salute, sample, key, w, 'R', null, 0, V(s * 0.016, 0, 0.036));
           m.forEach((x, i) => {
             const to = f.g.position.clone().addScaledVector(R, spots[i][0]).addScaledVector(F, spots[i][1]);
             if (t < 0.11 + 0.13 * i) { stand(x, {look: eyes(f)}, dt); return; }

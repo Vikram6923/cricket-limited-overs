@@ -36,14 +36,17 @@ fn line(card: &Value) -> String {
     format!("{} | {}", card["result"]["text"].as_str().unwrap(), scores.join(", "))
 }
 
+/// The result lines of a case of tests/golden/limited_overs.json, which Python wrote.
+fn golden(case: &str) -> Vec<String> {
+    let file = std::fs::read(format!("{DATA}/../tests/golden/limited_overs.json")).unwrap();
+    let all: Value = serde_json::from_slice(&file).unwrap();
+    serde_json::from_value(all[case]["results"].clone()).unwrap()
+}
+
 #[test]
 fn t20i_xi_seeds_1_and_2_match_golden() {
     let data = Data::new(Dir(PathBuf::from(DATA)));
-    let want = [
-        "Match tied; Australia T20 2024 won the super over (Australia T20 2024 22/1, India T20 2024 11/0) | 197/7, 197/9",
-        "India T20 2024 won by 7 wickets (24 balls left) | 186/7, 187/3",
-    ];
-    for (seed, want) in [1, 2].into_iter().zip(want) {
+    for (seed, want) in [1, 2].into_iter().zip(golden("t20i_xi")) {
         let spec: MatchSpec = serde_json::from_value(json!({
             "team_a": xi("India T20 2024"), "team_b": xi("Australia T20 2024"),
             "fmt": "t20", "comp": "t20i_full", "year": 2024, "seed": seed,
@@ -73,25 +76,25 @@ fn squads_rain_and_weaker_captains_match_golden() {
         (
             json!({"team_a": sq("India T20 2024"), "team_b": sq("Australia T20 2024"), "fmt": "t20",
                    "comp": "t20i_full", "year": 2024, "venue": "Wankhede Stadium, Mumbai", "seed": 100}),
-            "Australia T20 2024 won by 16 runs",
+            ("t20i_squads_venue", 0),
         ),
         (
             json!({"team_a": sq("India T20 2024"), "team_b": sq("England T20 2024"), "fmt": "t20",
                    "comp": "t20i_full", "year": 2024, "venue": "Kensington Oval, Bridgetown, Barbados",
                    "rain_on": true, "seed": 201}),
-            "No result",
+            ("t20i_rain", 1),
         ),
         (
             json!({"team_a": sq("India T20 2024"), "team_b": sq("Australia T20 2024"), "fmt": "t20",
                    "comp": "t20i_full", "year": 2024, "seed": 600,
                    "skill": {"India T20 2024": "easy", "Australia T20 2024": "average"}}),
-            "India T20 2024 won by 9 wickets (45 balls left)",
+            ("weaker_captains", 0),
         ),
     ];
-    for (spec, want) in cases {
+    for (spec, (case, i)) in cases {
         let spec: MatchSpec = serde_json::from_value(spec).unwrap();
         let card = Match::new(&data, &spec).unwrap().play();
-        assert_eq!(card["result"]["text"], want, "seed {}", spec.seed);
+        assert_eq!(line(&card), golden(case)[i], "seed {}", spec.seed);
     }
 }
 
@@ -114,18 +117,11 @@ fn golden_series_and_its_table() {
                       "comp": "odi_full", "year": 2023, "seed": 800});
     let res = cricket_core::tournament::play_series(&data, &args).unwrap();
     let lines: Vec<String> = res["matches"].as_array().unwrap().iter().map(line).collect();
-    assert_eq!(
-        lines,
-        [
-            "India ODI 2023 won by 81 runs | 408/5, 327/10",
-            "India ODI 2023 won by 3 wickets (8 balls left) | 264/8, 265/7",
-            "India ODI 2023 won by 94 runs | 361/7, 267/10",
-        ]
-    );
-    assert_eq!(res["result"], "India ODI 2023 won the series 3-0");
+    assert_eq!(lines, golden("series"));
+    assert_eq!(res["result"], "India ODI 2023 won the series 2-1");
     let names = ["India ODI 2023".to_string(), "Australia ODI 2023".to_string()];
     let table = cricket_core::tournament::points_table(res["matches"].as_array().unwrap(), &names, 2);
     assert_eq!(table[0]["team"], "India ODI 2023");
-    assert_eq!(table[0]["points"], 6);
-    assert_eq!(table[1]["lost"], 3);
+    assert_eq!(table[0]["points"], 4);
+    assert_eq!(table[1]["lost"], 2);
 }

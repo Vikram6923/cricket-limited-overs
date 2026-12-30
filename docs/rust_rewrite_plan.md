@@ -1211,3 +1211,64 @@ was changed. It asks for the state of the two players one after the other, which
 career begun with the build of the merge before went on with this one, through a whole season with the local, Under-19 and two-day
 competitions, and the trials' table on a page as wide as a phone. Not seen there: a county's or state's one-day and first-class
 season, which the comparisons cover. The Android app was not built again: the one there is still from the merge before.
+
+### `main` merged a sixth time: umpire reviews, the international year, past seasons (2026-12-31)
+
+Thirteen commits of `main` (2e5be4a to 9882882), no conflicts:
+
+1. Umpire reviews by the person who bats, bowls or captains: he asks for one or not, with the reviews his side has left.
+2. A full international year in a player's career: four tours a season, home and away, each with Tests, one-day matches and T20s, for
+   India and nine other nations. A man on tour misses his state's matches on those days, and so do the others picked.
+3. A career can start in any season from 2020-21, with the men and squads of then.
+4. How hard a career is: `real`, `easy` or `star`.
+5. The career page shows how near he is to India, format by format; India looks at men who play only one-day or longer cricket.
+6. Three corrections: a draw is not a defeat for a captain, a man who has just moved keeps his place at the first trials, and a match
+   counted again after a stop keeps what his captain told him.
+7. Match data to 21 December 2026.
+
+| `engine/`, `server/` | What is new | `rust/` |
+|---|---|---|
+| `drs.py`, `conditions.py`, `captain.py`, `match.py`, `test_match.py`, `test_balls.py` | reviews | `drs.rs`, `conditions.rs`, `captain.rs`, `decisions.rs`, `match.rs`, `test_match.rs`, `test_balls.rs`, `test_control.rs`, `scorebook.rs` |
+| `tours.py` | the year's tours, and the days they take | `tours.rs` |
+| `nations.py` | the men of ten nations, and their squads for each format | `nations.rs` |
+| `state_career.py`, `data.py`, `pathway.py`, `abroad.py` | worlds of past seasons, internationals and new men added to them, men away | the same names in `cricket-core/src/`, with `career.rs`, `home_league.rs`, `aging.rs`, `test_career.rs` |
+| `growth.py` | how hard | `growth.rs` |
+| `player_career.py`, `life.py` | the year of 46 parts, tours, India's squads and queue, places by kind of player, files of versions 1 to 3 | `player_career.rs`, `life.rs` |
+| `server/player_career.py` | the seasons and levels to choose from, a card by its season | `cricket-app/src/playercareers.rs` |
+
+- **Not needed by Rust:** `build_commentary.py`, `build_domestic_presets.py`, `career_targets.py`, `fetch_styles.py`, `fit_heads.py`, and
+  `b3bowl.json`, which only the hosted server sends. The rest of the 3D work is in `webui/`, which the site copies as it is.
+- The engine's version is 0.1.7: a match kept half played by 0.1.6 is dropped, as the players' ratings changed. Careers are kept.
+- `tests/golden/tests.json` (26 Tests, made on this branch) was written again from Python: the new match data changes the players. `main` did
+  the same with `limited_overs.json`.
+- One fault of the Python engine is copied as it is, to be mended in both at once: in a T20 or one-day match, what the person was shown of a ball
+  he had reviewed is not kept, so the wagon wheel lacks that ball (`drs.resolve` looks in `m.innings`, which is empty until the match ends).
+- `scripts/rust_manage.py` has five new cases (files of versions 2 and 3, two past seasons, a career full of tours),
+  `scripts/rust_captain.py` new ones for reviews, and `scripts/rust_app.py` asks for the new fields.
+
+**Checklist of section 6:**
+
+1. Every changed runtime function is ported (table above), or named as not needed.
+2. No engine table changed. A player has one new field, `unavailable`, in `data.rs`.
+3. Golden matches in Python: ok (63 and 26 Tests).
+4. Golden matches in Rust: ok (63 and 26 Tests).
+5. Traces, ball by ball: 66 of 66 single matches identical.
+6. `rust/SYNCED_WITH` = 9882882ce954141a881eb02a83557a9fd17a91a7.
+
+**Other checks**, *measured*: `rust_manage.py` 24 of 24 drafts, auctions and careers with a team, and 44 careers as one player: every case with
+two seeds, those abroad with eight; `rust_app.py` 33 of 33 cases (8,182 calls); `rust_captain.py` 118 of 118 runs of 70 cases (17,356
+questions, 37 of them reviews); `rust_tests.py` 66 of 66 Tests; `rust_players.py` 155,740 of 155,740 players; the Rust tests (new: files of
+versions 2 and 3, a start in every past season, how hard a career is, a star on tour).
+
+They found two things, neither in the engine as it is shipped:
+
+- The comparison build (`sysmath`) did not call the C library for a square: the compiler makes `x * x` of it, and Python's `x ** 2` is one bit
+  away from that about once in 2,000. Three players of 155,740 differed in the last bit. It really calls the library now.
+- `cricket-core/tests/play.rs` had results of matches written into it, which new data makes wrong. It reads the golden file now.
+
+Python suite: 68 of 68.
+
+**The site:** 56 MB (180 files), its data 35.2 MB (7.5 MB gzipped), the engine 6.3 MB (2.0 MB gzipped). In the built-in browser: a career begun
+from the page in 2021-22 as a "future star", played on to 2024-25, with the card that says how near he is to India; and a captained T20 with
+two reviews asked for and answered, through the page's own calls. Not seen there: a tour, which the comparisons cover, and a review in the 3D
+view, as that pane draws no frames while it is hidden.

@@ -23,6 +23,50 @@ def venue_key(name: str | None) -> str:
     return " ".join(v.split())
 
 
+# Cricsheet renamed many grounds in late 2026. The fitted tables (venues, spin, toss) still have the names they were
+# fitted with, the seasons built since have the new ones: new key -> the old keys, most used first. Refitting the
+# tables on the new files makes this unnecessary.
+OLD_NAMES = {
+    "the county ground": ("county ground", "the cooper associates county ground", "the kent county cricket ground"),
+    "new road": ("county ground",),
+    "the oval": ("kennington oval",),
+    "wanderers stadium": ("the wanderers stadium", "new wanderers stadium"),
+    "waca": ("western australia cricket association ground", "w a c a ground"),
+    "marvel stadium": ("docklands stadium",),
+    "etihad stadium": ("docklands stadium",),
+    "telstra dome": ("docklands stadium",),
+    "metricon stadium": ("carrara oval",),
+    "heritage bank stadium": ("carrara oval",),
+    "people first stadium": ("carrara oval",),
+    "anz stadium": ("stadium australia",),
+    "engie stadium": ("sydney showground stadium",),
+    "cazalys stadium": ("cazaly s stadium",),
+    "marrara cricket ground": ("marrara stadium",),
+    "national bank cricket arena": ("national stadium",),
+    "chittagong stadium": ("ma aziz stadium",),
+    "malahide cricket ground": ("the village", "malahide"),
+    "clontarf cricket club ground": ("castle avenue",),
+    "niranjan shah stadium": ("saurashtra cricket association stadium",),
+    "hnry stadium": ("sky stadium",),
+    "p saravanamuttu stadium": ("p sara oval",),
+    "queenstown events centre": ("john davies oval",),
+    "vanuatu cricket ground": ("independence park",),
+    "sheikh zayed stadium nursery 1": ("tolerance oval",),
+    "sheikh zayed stadium nursery 2": ("tolerance oval",),
+    "university of dar es salaam ground 1": ("university of dar es salaam ground",),
+    "andhra cricket association visakhapatnam district cricket association stadium":
+        ("dr y s rajasekhara reddy aca vdca cricket stadium",),
+    "jb marks oval": ("senwes park", "sedgars park"),
+    "north west cricket stadium": ("sedgars park",),
+}
+
+
+def at_venue(table: dict, venue: str | None):
+    """A ground's entry in a fitted table, under its name or an older one; None if it has none."""
+    k = venue_key(venue)
+    return next((table[n] for n in (k, *OLD_NAMES.get(k, ())) if n in table), None)
+
+
 @lru_cache(maxsize=None)
 def venue_table(fmt: str) -> dict:
     p = DATA / "engine" / f"venues_{fmt}.json"
@@ -30,7 +74,7 @@ def venue_table(fmt: str) -> dict:
 
 
 def venue_factor(fmt: str, venue: str | None) -> dict:
-    v = venue_table(fmt)["venues"].get(venue_key(venue))
+    v = at_venue(venue_table(fmt)["venues"], venue)
     return {"runs": v["runs"], "wkt": v["wkt"], "known": True, "name": v["name"]} if v else \
         {"runs": 1.0, "wkt": 1.0, "known": False, "name": venue}
 
@@ -78,7 +122,7 @@ def spin_edge(fmt: str, venue: str | None, seed) -> dict:
     if not t:
         return {"runs": 0.0, "wkt": 0.0}
     rng = random.Random(zlib.crc32(f"spin|{seed}".encode()))
-    v = t["venues"].get(venue_key(venue)) if venue else None
+    v = at_venue(t["venues"], venue)
     g = t["overall"]
     return {k: (v[k] - g[k] if v else 0.0) + rng.gauss(0, t["day"]["sd_" + k]) for k in ("runs", "wkt")}
 

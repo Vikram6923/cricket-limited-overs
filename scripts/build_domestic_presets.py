@@ -2,15 +2,15 @@
 
     python scripts/build_domestic_presets.py      -> data/domestic_seasons.json
 
-Real seasons are the ones Cricsheet covers well enough to rebuild (2015-16, 2017-18 to 2021-22; 2022-23 onwards
-has only a third of the matches or fewer). For each: the groups as played (read from the matches' event group),
+Real seasons are the ones Cricsheet covers well enough to rebuild (2015-16, 2017-18 to 2021-22, 2026-27; it has only
+a third of the matches or fewer from 2022-23 to 2024-25). For each: the groups as played (read from the matches' event group),
 that season's format (FORMATS below, checked against the knockout matches in the data), the group-stage and
 knockout venues, and each state's squad = every rated player who played for it that season, most appearances
 first. A state with fewer than 11 is topped up with its rated players from the nearest seasons and flagged.
 
-"2025-26" is the latest season with the real groups and format (Wikipedia; Cricsheet has no matches from it):
+"2025-26" has the real groups and format (Wikipedia; Cricsheet has no matches from it):
 squads are each rated player's latest state in the data, if he played SMAT in 2022-23 or later or any T20 match
-(league or international) since ACTIVE_SINCE, most recent first. (Cricsheet has only a third of SMAT from 2022-23
+(league or international) since ACTIVE_SINCE, most recent first, from the matches up to that season. (Cricsheet has only a third of SMAT from 2022-23
 on, so a domestic-only player can look inactive; both tests together miss fewer.) A state below 11 is filled with
 its most recent other players. Transfers since a player's last SMAT match and players with no data are missing,
 so it is flagged "latest".
@@ -32,7 +32,7 @@ OUT = ROOT / "data" / "domestic_seasons.json"
 CODE = "sma"
 MIN_XI = 11
 ACTIVE_SINCE = "2023-07-01"          # "latest" squads: played a T20 anywhere since then
-NAMES = {"Himachal": "Himachal Pradesh", "Hyderabad (India)": "Hyderabad"}   # one name per state
+NAMES = {"Himachal": "Himachal Pradesh", "Hyderabad (India)": "Hyderabad", "Keralam": "Kerala"}   # one name per state
 
 # Each real season's format. Groups come from the data; these say what followed (checked against its knockouts).
 FORMATS = {
@@ -45,12 +45,14 @@ FORMATS = {
     # 5 Elite groups + Plate: winners straight to the quarter-finals; 5 runners-up + the Plate winner play 3
     # preliminary quarter-finals
     "2021-22": {"knockout": "pre_qf", "advance": 2, "plate": {"knockout": "none", "advance": 1}},
+    # 4 Elite groups of 8 -> top 2 to a Super League of two groups of 4 -> final; a Plate of 6 with its own final
+    "2026-27": {"knockout": "super_league", "advance": 2, "plate": {"knockout": "final", "advance": 0}},
 }
 # Real winner and runner-up (Wikipedia; Cricsheet lacks the 2017-18 final).
 REAL = {"2015-16": ("Uttar Pradesh", "Baroda"), "2017-18": ("Delhi", "Rajasthan"),
         "2018-19": ("Karnataka", "Maharashtra"), "2019-20": ("Karnataka", "Tamil Nadu"),
         "2020-21": ("Tamil Nadu", "Baroda"), "2021-22": ("Tamil Nadu", "Karnataka"),
-        "2025-26": ("Jharkhand", "Haryana")}
+        "2025-26": ("Jharkhand", "Haryana")}         # a season not here: from the final in the data
 # 2025-26 (Wikipedia): 4 Elite groups of 8 -> top 2 to a Super League of two groups of 4 -> final; Plate of 6,
 # top 2 play the Plate final.
 LATEST = {
@@ -122,6 +124,8 @@ def real_season(season: str, games: list[dict], apps: dict, seasons: list[str]) 
             for t in i["teams"]:
                 labelled[e["group"]].add(t)
     plate_label = next((g for g in labelled if "plate" in g.lower()), None)
+    if any(g.startswith("Elite") for g in labelled):         # "A" and "B" are then the Super League's
+        labelled = {g: v for g, v in labelled.items() if g.startswith("Elite") or g == plate_label}
     elite = {g: sorted(v) for g, v in sorted(labelled.items()) if g != plate_label}
     teams = []
     for t in sorted({t for v in labelled.values() for t in v}):
@@ -131,12 +135,20 @@ def real_season(season: str, games: list[dict], apps: dict, seasons: list[str]) 
     plate = None
     if plate_label:
         plate = {**fmt["plate"], "teams": sorted(labelled[plate_label]), "group_name": plate_label}
-    w, r = REAL[season]
+    w, r = REAL.get(season) or real_final(games)
     return {"season": season, "year": int(max(i["dates"][0] for i in games)[:4]), "squads": "real",
             "format": {"groups": elite, "advance": fmt["advance"], "knockout": fmt["knockout"], "win_points": 4,
                        "plate": plate},
             "teams": teams, "venues": venues, "knockout_venues": ko_venues, "impact_player": False,
             "real": {"winner": w, "runner_up": r}, "matches_in_data": len(games)}
+
+
+def real_final(games: list[dict]) -> tuple[str, str]:
+    """Winner and runner-up of the final in the data."""
+    i = next(i for i in games if i.get("event", {}).get("stage") == "Final")
+    o = i["outcome"]
+    w = NAMES.get(o.get("winner") or o["eliminator"], o.get("winner") or o.get("eliminator"))
+    return w, next(t for t in i["teams"] if t != w)
 
 
 def last_t20() -> dict:
@@ -188,9 +200,10 @@ def main() -> int:
     games = load_matches()
     apps = appearances(games, rated)
     seasons = sorted({i["_season"] for i in games})
-    out = [latest_season(games, rated, seasons)]
-    for s in sorted(FORMATS, reverse=True):
+    out = [latest_season([i for i in games if i["_season"] <= LATEST["season"]], rated, seasons)]
+    for s in FORMATS:
         out.append(real_season(s, [i for i in games if i["_season"] == s], apps, seasons))
+    out.sort(key=lambda s: s["season"], reverse=True)
     data = {CODE: {"label": "Syed Mushtaq Ali Trophy", "short": "SMAT", "seasons": out}}
     OUT.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
     for s in out:

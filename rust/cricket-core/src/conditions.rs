@@ -4,6 +4,7 @@ use crate::data::{BaselineRates, Data, Fmt};
 use crate::py;
 use crate::pymath;
 use crate::pyrand::PyRandom;
+use indexmap::IndexMap;
 
 /// `venue_key`: 'M.Chinnaswamy Stadium, Bengaluru' -> 'm chinnaswamy stadium'.
 pub fn venue_key(name: Option<&str>) -> String {
@@ -21,6 +22,67 @@ pub fn venue_key(name: Option<&str>) -> String {
     cleaned.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+/// Cricsheet renamed many grounds in late 2026. The fitted tables (venues, spin, toss) still have the names they were fitted
+/// with, the seasons built since have the new ones: new key -> the old keys, most used first (`OLD_NAMES`).
+const OLD_NAMES: [(&str, &[&str]); 30] = [
+    (
+        "the county ground",
+        &[
+            "county ground",
+            "the cooper associates county ground",
+            "the kent county cricket ground",
+        ],
+    ),
+    ("new road", &["county ground"]),
+    ("the oval", &["kennington oval"]),
+    ("wanderers stadium", &["the wanderers stadium", "new wanderers stadium"]),
+    (
+        "waca",
+        &["western australia cricket association ground", "w a c a ground"],
+    ),
+    ("marvel stadium", &["docklands stadium"]),
+    ("etihad stadium", &["docklands stadium"]),
+    ("telstra dome", &["docklands stadium"]),
+    ("metricon stadium", &["carrara oval"]),
+    ("heritage bank stadium", &["carrara oval"]),
+    ("people first stadium", &["carrara oval"]),
+    ("anz stadium", &["stadium australia"]),
+    ("engie stadium", &["sydney showground stadium"]),
+    ("cazalys stadium", &["cazaly s stadium"]),
+    ("marrara cricket ground", &["marrara stadium"]),
+    ("national bank cricket arena", &["national stadium"]),
+    ("chittagong stadium", &["ma aziz stadium"]),
+    ("malahide cricket ground", &["the village", "malahide"]),
+    ("clontarf cricket club ground", &["castle avenue"]),
+    ("niranjan shah stadium", &["saurashtra cricket association stadium"]),
+    ("hnry stadium", &["sky stadium"]),
+    ("p saravanamuttu stadium", &["p sara oval"]),
+    ("queenstown events centre", &["john davies oval"]),
+    ("vanuatu cricket ground", &["independence park"]),
+    ("sheikh zayed stadium nursery 1", &["tolerance oval"]),
+    ("sheikh zayed stadium nursery 2", &["tolerance oval"]),
+    (
+        "university of dar es salaam ground 1",
+        &["university of dar es salaam ground"],
+    ),
+    (
+        "andhra cricket association visakhapatnam district cricket association stadium",
+        &["dr y s rajasekhara reddy aca vdca cricket stadium"],
+    ),
+    ("jb marks oval", &["senwes park", "sedgars park"]),
+    ("north west cricket stadium", &["sedgars park"]),
+];
+
+/// `at_venue`: a ground's entry in a fitted table, under its name or an older one.
+pub fn at_venue<'t, T>(table: &'t IndexMap<String, T>, venue: Option<&str>) -> Option<&'t T> {
+    let key = venue_key(venue);
+    let old = OLD_NAMES
+        .iter()
+        .find(|(new, _)| *new == key)
+        .map_or(&[][..], |(_, old)| old);
+    table.get(&key).or_else(|| old.iter().find_map(|name| table.get(*name)))
+}
+
 /// `venue_factor`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct VenueFactor {
@@ -31,7 +93,7 @@ pub struct VenueFactor {
 }
 
 pub fn venue_factor(data: &Data, fmt: Fmt, venue: Option<&str>) -> VenueFactor {
-    let v = data.venues(fmt).and_then(|t| t.venues.get(&venue_key(venue)));
+    let v = data.venues(fmt).and_then(|t| at_venue(&t.venues, venue));
     match v {
         Some(v) => VenueFactor {
             runs: v.runs,
@@ -91,9 +153,7 @@ pub fn spin_edge(data: &Data, fmt: Fmt, venue: Option<&str>, seed: i64) -> (f64,
         return (0.0, 0.0, None);
     };
     let mut rng = PyRandom::from_int(py::crc32(&format!("spin|{seed}")) as i64);
-    let v = venue
-        .filter(|v| !v.is_empty())
-        .and_then(|_| t.venues.get(&venue_key(venue)));
+    let v = at_venue(&t.venues, venue);
     let g = &t.overall;
     let runs = v.map_or(0.0, |v| v.runs - g.runs) + rng.gauss(0.0, t.day.sd_runs);
     let wkt = v.map_or(0.0, |v| v.wkt - g.wkt) + rng.gauss(0.0, t.day.sd_wkt);

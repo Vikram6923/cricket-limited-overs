@@ -7,12 +7,34 @@ use crate::mine::{created_record, look_of, new};
 use crate::runs::{ANSWERS, Game, Job, LIFE, RUNNING, engine};
 use crate::{Answer, App, Fail, Host, Query, int, refuse, text, truthy};
 use cricket_core::data::Data;
-use cricket_core::growth::New;
+use cricket_core::growth::{self, New};
 use cricket_core::home_league;
 use cricket_core::leagues::LEAGUES;
-use cricket_core::player_career::{Cards, PlayerCareer, Playing, START_AGE, StartPlayer};
-use cricket_core::state_career::{ME, start_seasons};
+use cricket_core::player_career::{Cards, PlayerCareer, Playing, START_AGE, StartPlayer, starts};
+use cricket_core::state_career::{ME, has_season, start_seasons};
 use serde_json::{Value, json};
+
+/// his level when he skips the early years
+const LATER_START: f64 = 42.0;
+/// How hard a career is (`growth::DIFFICULTY`), in words.
+const DIFFICULTIES: [(&str, &str, &str); 3] = [
+    (
+        "real",
+        "Realistic",
+        "Most reach a state side, usually at about 20. About one Indian in three plays in the IPL, and luck decides a good \
+         deal of how far he can go.",
+    ),
+    (
+        "easy",
+        "Easier",
+        "He starts better and has more in him: a state side at about 19, then an even chance of the IPL and of India.",
+    ),
+    (
+        "star",
+        "Future star",
+        "A rare talent: a state side at about 18, and most play for India. The matches are as hard as ever.",
+    ),
+];
 
 /// A stretch of a career being played.
 pub(crate) struct Stretch {
@@ -37,7 +59,12 @@ fn save<H: Host>(host: &mut H, data: &Data, id: &str, c: &PlayerCareer) {
 fn cards_dir(id: &str, c: &PlayerCareer) -> String {
     let e = c.event.as_ref().expect("a competition");
     let league = e.league.as_deref().unwrap_or("");
-    format!("{}cards/{}-{league}{}/", folder(id), c.year(), e.comp)
+    format!(
+        "{}cards/{}-{league}{}/",
+        folder(id),
+        c.year(),
+        e.leg.as_deref().unwrap_or(&e.comp)
+    )
 }
 
 fn keep<H: Host>(host: &mut H, dir: &str, card: &Value) {
@@ -161,11 +188,24 @@ impl<H: Host> App<H> {
                                 "ipl": n != home_league::NO_IPL}),
             );
         }
+        let began = starts(self.data);
+        let season = |(i, x): (usize, &String)| {
+            let label = if i == 0 {
+                format!("{x}, today's players")
+            } else {
+                x.clone()
+            };
+            json!({"id": x, "label": label, "between": !has_season(self.data, x)})
+        };
+        let seasons: Vec<Value> = began.iter().enumerate().map(season).collect();
+        let up = |k: &str| growth::start_level(k).unwrap_or(growth::START) - growth::START;
+        let hard = DIFFICULTIES.map(|(k, label, words)| json!({"id": k, "label": label, "text": words, "up": up(k)}));
         Ok(
             json!({"skip": got.iter().any(|h| h["reached_state"] == true), "careers": got, "nations": nations,
-                 "paces": [{"id": "fast", "label": "Quick: he improves faster"},
-                           {"id": "normal", "label": "Normal: about one Indian in three reaches the IPL"},
-                           {"id": "slow", "label": "Hard: he improves slowly"}]}),
+                 "seasons": seasons, "difficulties": hard,
+                 "paces": [{"id": "fast", "label": "Quickly"},
+                           {"id": "normal", "label": "Normally"},
+                           {"id": "slow", "label": "Slowly"}]}),
         )
     }
 
@@ -185,20 +225,27 @@ impl<H: Host> App<H> {
             .as_ref()
             .map_or(text(d, "nation").unwrap_or("India"), |w| &w.nation);
         let known = home_league::league_of(nation).map_or("India", |_| nation);
+        let hard = text(d, "difficulty").unwrap_or("real");
+        let Some(level) = growth::start_level(hard) else {
+            return refuse("Choose how hard the career is.");
+        };
         let mut more = New {
             seed,
+            difficulty: hard.into(),
             nation: known.into(),
             ..new()
         };
         if later {
-            more.start = 42.0;
+            more.start = Some(LATER_START + level - growth::START);
         }
         let me = created_record(d, more)?;
         let look = look_of(d)?;
         let start = StartPlayer {
             me,
             state: text(d, "state").unwrap_or("").into(),
-            season: None,
+            season: text(d, "season")
+                .filter(|x| world.is_none() && *x != starts(self.data)[0])
+                .map(String::from),
             seed,
             pace: text(d, "pace").unwrap_or("normal").into(),
             age: if later { 19 } else { START_AGE },
@@ -272,7 +319,7 @@ impl<H: Host> App<H> {
         Ok(json!({"careers": self.players_list()?}))
     }
 
-    /// GET /api/pc/card?id=&comp=&no=: a scorecard of the competition being played, or of the last one.
+    /// GET /api/pc/card?id=&comp=&no=&season=: a scorecard of the competition being played, or of the last one.
     pub(crate) fn pc_card(&self, q: &Query) -> Answer<Value> {
         let id = q.get("id").unwrap_or("");
         if self.host.keys(&format!("{}player.json", folder(id))).is_empty() {
@@ -280,10 +327,13 @@ impl<H: Host> App<H> {
         }
         let comp = safe(q.get("comp").unwrap_or(""));
         let no = q.get("no").and_then(|n| n.parse().ok()).unwrap_or(0);
+        let asked: String = q.get("season").unwrap_or("").chars().take(4).collect();
+        let digits = !asked.is_empty() && asked.chars().all(|c| c.is_ascii_digit());
+        let asked = if digits { format!("{asked}-") } else { String::new() };
         let (dir, file) = (format!("{}cards/", folder(id)), format!("/{no:04}.json"));
         for k in self.host.keys(&dir) {
             let year = k[dir.len()..].strip_suffix(&file).and_then(|d| d.strip_suffix(&comp));
-            if year.is_some_and(|y| y.contains('-')) {
+            if year.is_some_and(|y| y.contains('-') && y.starts_with(&asked)) {
                 return Ok(json!({"card": self.kept_json(&k)?}));
             }
         }

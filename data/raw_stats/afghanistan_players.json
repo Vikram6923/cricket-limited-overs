@@ -94,23 +94,23 @@
   "cricsheet_id": "62af8546",
   "cricsheet_name": "Mohammad Nabi",
   "league_t20": {
-   "matches": 266,
+   "matches": 276,
    "first": "2013-01-18",
-   "last": "2026-09-08",
-   "runs": 3324,
-   "balls_faced": 2528,
-   "bat_avg": 20.15,
-   "bat_sr": 131.49,
-   "balls_bowled": 4889,
-   "wkts": 229,
-   "bowl_avg": 24.24,
-   "econ": 6.81,
+   "last": "2026-12-11",
+   "runs": 3452,
+   "balls_faced": 2622,
+   "bat_avg": 20.07,
+   "bat_sr": 131.66,
+   "balls_bowled": 4931,
+   "wkts": 230,
+   "bowl_avg": 24.49,
+   "econ": 6.85,
    "leagues": {
     "ipl": 24,
     "bbl": 42,
     "psl": 31,
     "cpl": 35,
-    "ilt": 20,
+    "ilt": 30,
     "bpl": 71,
     "lpl": 12,
     "ntb": 31
@@ -324,24 +324,24 @@
   "cricsheet_id": "5f547c8b",
   "cricsheet_name": "Rashid Khan",
   "league_t20": {
-   "matches": 368,
+   "matches": 379,
    "first": "2016-11-13",
-   "last": "2026-05-31",
-   "runs": 1807,
-   "balls_faced": 1218,
-   "bat_avg": 13.39,
-   "bat_sr": 148.36,
-   "balls_bowled": 8440,
-   "wkts": 455,
-   "bowl_avg": 21.04,
-   "econ": 6.8,
+   "last": "2026-12-17",
+   "runs": 1874,
+   "balls_faced": 1280,
+   "bat_avg": 13.2,
+   "bat_sr": 146.41,
+   "balls_bowled": 8697,
+   "wkts": 471,
+   "bowl_avg": 20.97,
+   "econ": 6.81,
    "leagues": {
     "ipl": 153,
     "bbl": 69,
     "psl": 28,
     "cpl": 27,
     "sat": 29,
-    "ilt": 7,
+    "ilt": 18,
     "bpl": 14,
     "mlc": 13,
     "ntb": 28
@@ -548,7 +548,19 @@
     "best": "–",
     "ct/st": "44/–"
    },
-   "list_a": null,
+   "list_a": {
+    "matches": "125",
+    "runs": "2,997",
+    "bat_avg": "30.27",
+    "100s/50s": "1/23",
+    "hs": "104*",
+    "balls": "334",
+    "wkts": "4",
+    "bowl_avg": "69.50",
+    "5w": "0",
+    "best": "1/10",
+    "ct/st": "56/–"
+   },
    "t20": null
   },
   "id_conflict": false,
@@ -763,7 +775,19 @@
     "best": "4/20",
     "ct/st": "30/–"
    },
-   "list_a": null,
+   "list_a": {
+    "matches": "136",
+    "runs": "2,389",
+    "bat_avg": "23.89",
+    "100s/50s": "1/10",
+    "hs": "100",
+    "balls": "4,490",
+    "wkts": "129",
+    "bowl_avg": "32.05",
+    "5w": "1",
+    "best": "6/43",
+    "ct/st": "43/–"
+   },
    "t20": null
   },
   "id_conflict": false,
@@ -771,20 +795,20 @@
   "cricsheet_id": "9f77963a",
   "cricsheet_name": "Gulbadin Naib",
   "league_t20": {
-   "matches": 30,
+   "matches": 42,
    "first": "2023-02-08",
-   "last": "2026-08-02",
-   "runs": 631,
-   "balls_faced": 440,
-   "bat_avg": 28.68,
-   "bat_sr": 143.41,
-   "balls_bowled": 307,
+   "last": "2026-12-20",
+   "runs": 775,
+   "balls_faced": 574,
+   "bat_avg": 26.72,
+   "bat_sr": 135.02,
+   "balls_bowled": 314,
    "wkts": 16,
-   "bowl_avg": 28.62,
-   "econ": 8.95,
+   "bowl_avg": 30.19,
+   "econ": 9.23,
    "leagues": {
     "ipl": 2,
-    "ilt": 16,
+    "ilt": 28,
     "bpl": 4,
     "lpl": 8
    }
@@ -887,13 +911,13 @@
   "cricsheet_id": "0bacade8",
   "cricsheet_name": "Rahmanullah Gurbaz",
   "league_t20": {
-   "matches": 141,
+   "matches": 150,
    "first": "2019-12-12",
-   "last": "2026-09-08",
-   "runs": 3217,
-   "balls_faced": 2166,
-   "bat_avg": 23.48,
-   "bat_sr": 148.52,
+   "last": "2026-12-20",
+   "runs": 3380,
+   "balls_faced": 2313,
+   "bat_avg": 23.15,
+   "bat_sr": 146.13,
    "balls_bowled": 0,
    "wkts": 0,
    "bowl_avg": null,
@@ -903,7 +927,7 @@
     "psl": 15,
     "cpl": 18,
     "sat": 6,
-    "ilt": 30,
+    "ilt": 39,
     "bpl": 11,
     "lpl": 43
    }
@@ -998,7 +1022,19 @@
     "best": "5/13",
     "ct/st": "19/–"
    },
-   "list_a": null,
+   "list_a": {
+    "matches": "146",
+    "runs": "3,375",
+    "bat_avg": "30.40",
+    "100s/50s": "3/18",
+    "hs": "192*",
+    "balls": "4,078",
+    "wkts": "90",
+    "bowl_avg": "38.06",
+    "5w": "0",
+    "best": "4/24",
+    "ct/st": "41/–"
+   },
    "t20": null
   },
   "id_conflict": true,
@@ -1225,7 +1261,19 @@
     "best": "4/44",
     "ct/st": "7/–"
    },
-   "list_a": null,
+   "list_a": {
+    "matches": "95",
+    "runs": "526",
+    "bat_avg": "15.93",
+    "100s/50s": "0/0",
+    "hs": "47*",
+    "balls": "4,345",
+    "wkts": "131",
+    "bowl_avg": "29.89",
+    "5w": "0",
+    "best": "4/22",
+    "ct/st": "19/–"
+   },
    "t20": null
   },
   "id_conflict": false,
@@ -1331,21 +1379,21 @@
   "cricsheet_id": "62175638",
   "cricsheet_name": "Karim Janat",
   "league_t20": {
-   "matches": 35,
+   "matches": 45,
    "first": "2021-12-19",
-   "last": "2026-01-12",
-   "runs": 420,
-   "balls_faced": 280,
-   "bat_avg": 20.0,
-   "bat_sr": 150.0,
-   "balls_bowled": 390,
-   "wkts": 21,
-   "bowl_avg": 28.24,
-   "econ": 9.12,
+   "last": "2026-12-18",
+   "runs": 527,
+   "balls_faced": 345,
+   "bat_avg": 19.52,
+   "bat_sr": 152.75,
+   "balls_bowled": 539,
+   "wkts": 27,
+   "bowl_avg": 30.85,
+   "econ": 9.27,
    "leagues": {
     "ipl": 1,
     "sat": 4,
-    "ilt": 7,
+    "ilt": 17,
     "bpl": 18,
     "lpl": 5
    }
@@ -1448,24 +1496,24 @@
   "cricsheet_id": "7d92277a",
   "cricsheet_name": "Mujeeb Ur Rahman",
   "league_t20": {
-   "matches": 208,
+   "matches": 218,
    "first": "2017-12-02",
-   "last": "2026-09-06",
-   "runs": 279,
-   "balls_faced": 276,
-   "bat_avg": 7.54,
-   "bat_sr": 101.09,
-   "balls_bowled": 4792,
-   "wkts": 215,
-   "bowl_avg": 25.89,
-   "econ": 6.97,
+   "last": "2026-12-13",
+   "runs": 288,
+   "balls_faced": 287,
+   "bat_avg": 7.58,
+   "bat_sr": 100.35,
+   "balls_bowled": 5026,
+   "wkts": 222,
+   "bowl_avg": 26.18,
+   "econ": 6.94,
    "leagues": {
     "ipl": 20,
     "bbl": 52,
     "psl": 11,
     "cpl": 26,
     "sat": 19,
-    "ilt": 10,
+    "ilt": 20,
     "bpl": 22,
     "lpl": 20,
     "ntb": 28
@@ -1569,22 +1617,22 @@
   "cricsheet_id": "8f6dd463",
   "cricsheet_name": "Azmatullah Omarzai",
   "league_t20": {
-   "matches": 75,
+   "matches": 86,
    "first": "2022-02-09",
-   "last": "2026-05-23",
-   "runs": 915,
-   "balls_faced": 623,
-   "bat_avg": 22.32,
-   "bat_sr": 146.87,
-   "balls_bowled": 1360,
-   "wkts": 75,
-   "bowl_avg": 27.39,
-   "econ": 9.06,
+   "last": "2026-12-20",
+   "runs": 1149,
+   "balls_faced": 796,
+   "bat_avg": 23.45,
+   "bat_sr": 144.35,
+   "balls_bowled": 1585,
+   "wkts": 88,
+   "bowl_avg": 27.15,
+   "econ": 9.04,
    "leagues": {
     "ipl": 20,
     "psl": 6,
     "sat": 5,
-    "ilt": 10,
+    "ilt": 21,
     "bpl": 25,
     "lpl": 9
    }
@@ -1687,19 +1735,19 @@
   "cricsheet_id": "d4550956",
   "cricsheet_name": "Ibrahim Zadran",
   "league_t20": {
-   "matches": 25,
+   "matches": 38,
    "first": "2023-01-10",
-   "last": "2026-07-30",
-   "runs": 481,
-   "balls_faced": 424,
-   "bat_avg": 20.04,
-   "bat_sr": 113.44,
+   "last": "2026-12-20",
+   "runs": 818,
+   "balls_faced": 660,
+   "bat_avg": 22.72,
+   "bat_sr": 123.94,
    "balls_bowled": 0,
    "wkts": 0,
    "bowl_avg": null,
    "econ": null,
    "leagues": {
-    "ilt": 4,
+    "ilt": 17,
     "bpl": 12,
     "lpl": 9
    }
@@ -1794,7 +1842,19 @@
     "best": "5/9",
     "ct/st": "7/–"
    },
-   "list_a": null,
+   "list_a": {
+    "matches": "51",
+    "runs": "35",
+    "bat_avg": "3.88",
+    "100s/50s": "0/0",
+    "hs": "7",
+    "balls": "2,223",
+    "wkts": "62",
+    "bowl_avg": "35.06",
+    "5w": "0",
+    "best": "4/34",
+    "ct/st": "3/–"
+   },
    "t20": {
     "matches": "159",
     "runs": "52",
@@ -1814,23 +1874,23 @@
   "cricsheet_id": "e9c7f0d0",
   "cricsheet_name": "Fazalhaq Farooqi",
   "league_t20": {
-   "matches": 84,
+   "matches": 94,
    "first": "2022-02-08",
-   "last": "2026-07-25",
+   "last": "2026-12-17",
    "runs": 27,
-   "balls_faced": 40,
+   "balls_faced": 41,
    "bat_avg": 5.4,
-   "bat_sr": 67.5,
-   "balls_bowled": 1867,
-   "wkts": 114,
-   "bowl_avg": 22.11,
-   "econ": 8.1,
+   "bat_sr": 65.85,
+   "balls_bowled": 2071,
+   "wkts": 120,
+   "bowl_avg": 23.34,
+   "econ": 8.11,
    "leagues": {
     "ipl": 12,
     "bbl": 4,
     "psl": 6,
     "cpl": 4,
-    "ilt": 40,
+    "ilt": 50,
     "bpl": 7,
     "lpl": 3,
     "ntb": 8
@@ -2024,7 +2084,19 @@
     "best": "3/23",
     "ct/st": "16/–"
    },
-   "list_a": null,
+   "list_a": {
+    "matches": "73",
+    "runs": "1,696",
+    "bat_avg": "26.09",
+    "100s/50s": "2/7",
+    "hs": "129",
+    "balls": "485",
+    "wkts": "10",
+    "bowl_avg": "40.40",
+    "5w": "0",
+    "best": "3/35",
+    "ct/st": "25/–"
+   },
    "t20": null
   },
   "id_conflict": false,
@@ -2122,7 +2194,19 @@
     "best": "4/20",
     "ct/st": "10/–"
    },
-   "list_a": null,
+   "list_a": {
+    "matches": "31",
+    "runs": "108",
+    "bat_avg": "8.30",
+    "100s/50s": "0/0",
+    "hs": "30",
+    "balls": "1,505",
+    "wkts": "42",
+    "bowl_avg": "36.28",
+    "5w": "1",
+    "best": "5/40",
+    "ct/st": "7/–"
+   },
    "t20": null
   },
   "id_conflict": false,
@@ -2339,7 +2423,19 @@
     "best": "2/6",
     "ct/st": "5/–"
    },
-   "list_a": null,
+   "list_a": {
+    "matches": "75",
+    "runs": "947",
+    "bat_avg": "19.32",
+    "100s/50s": "0/4",
+    "hs": "79",
+    "balls": "3,171",
+    "wkts": "81",
+    "bowl_avg": "26.60",
+    "5w": "0",
+    "best": "4/35",
+    "ct/st": "15/–"
+   },
    "t20": null
   },
   "id_conflict": false,
@@ -2437,7 +2533,19 @@
     "best": "",
     "ct/st": "14/2"
    },
-   "list_a": null,
+   "list_a": {
+    "matches": "55",
+    "runs": "1071",
+    "bat_avg": "23.80",
+    "100s/50s": "0/7",
+    "hs": "77",
+    "balls": "",
+    "wkts": "",
+    "bowl_avg": "",
+    "5w": "",
+    "best": "",
+    "ct/st": "30/4"
+   },
    "t20": {
     "matches": "79",
     "runs": "801",
@@ -2562,7 +2670,19 @@
     "best": "–",
     "ct/st": "5/–"
    },
-   "list_a": null,
+   "list_a": {
+    "matches": "32",
+    "runs": "739",
+    "bat_avg": "23.83",
+    "100s/50s": "1/3",
+    "hs": "103*",
+    "balls": "–",
+    "wkts": "–",
+    "bowl_avg": "–",
+    "5w": "–",
+    "best": "–",
+    "ct/st": "10/–"
+   },
    "t20": null
   },
   "id_conflict": false,
@@ -2679,7 +2799,19 @@
     "best": "2/9",
     "ct/st": "4/–"
    },
-   "list_a": null,
+   "list_a": {
+    "matches": "55",
+    "runs": "102",
+    "bat_avg": "6.00",
+    "100s/50s": "0/0",
+    "hs": "17",
+    "balls": "2,476",
+    "wkts": "57",
+    "bowl_avg": "34.92",
+    "5w": "0",
+    "best": "4/24",
+    "ct/st": "5/–"
+   },
    "t20": null
   },
   "id_conflict": false,
@@ -2792,7 +2924,19 @@
     "best": "4/22",
     "ct/st": "3/–"
    },
-   "list_a": null,
+   "list_a": {
+    "matches": "55",
+    "runs": "145",
+    "bat_avg": "7.25",
+    "100s/50s": "0/0",
+    "hs": "22",
+    "balls": "2,594",
+    "wkts": "87",
+    "bowl_avg": "23.04",
+    "5w": "2",
+    "best": "5/23",
+    "ct/st": "9/–"
+   },
    "t20": null
   },
   "id_conflict": false,
@@ -3003,7 +3147,19 @@
     "best": "3/17",
     "ct/st": "6/–"
    },
-   "list_a": null,
+   "list_a": {
+    "matches": "63",
+    "runs": "1,597",
+    "bat_avg": "28.01",
+    "100s/50s": "2/10",
+    "hs": "114*",
+    "balls": "1,247",
+    "wkts": "39",
+    "bowl_avg": "31.97",
+    "5w": "1",
+    "best": "5/50",
+    "ct/st": "15/0"
+   },
    "t20": null
   },
   "id_conflict": false,
@@ -3101,7 +3257,19 @@
     "best": "–",
     "ct/st": "14/–"
    },
-   "list_a": null,
+   "list_a": {
+    "matches": "43",
+    "runs": "1152",
+    "bat_avg": "28.09",
+    "100s/50s": "3/4",
+    "hs": "136",
+    "balls": "62",
+    "wkts": "1",
+    "bowl_avg": "55.00",
+    "5w": "0",
+    "best": "1/21",
+    "ct/st": "11/–"
+   },
    "t20": null
   },
   "id_conflict": false,
@@ -3295,7 +3463,19 @@
     "ct/st": "23/5"
    },
    "t20i": null,
-   "list_a": null,
+   "list_a": {
+    "matches": "82",
+    "runs": "1,585",
+    "bat_avg": "29.35",
+    "100s/50s": "1/9",
+    "hs": "100",
+    "balls": "",
+    "wkts": "",
+    "bowl_avg": "",
+    "5w": "",
+    "best": "",
+    "ct/st": "78/9"
+   },
    "t20": null
   },
   "id_conflict": false,
@@ -3401,13 +3581,13 @@
   "cricsheet_id": "3c28853f",
   "cricsheet_name": "Sediqullah Atal",
   "league_t20": {
-   "matches": 13,
+   "matches": 15,
    "first": "2025-01-25",
-   "last": "2026-07-25",
-   "runs": 253,
-   "balls_faced": 203,
-   "bat_avg": 19.46,
-   "bat_sr": 124.63,
+   "last": "2026-12-08",
+   "runs": 259,
+   "balls_faced": 222,
+   "bat_avg": 17.27,
+   "bat_sr": 116.67,
    "balls_bowled": 0,
    "wkts": 0,
    "bowl_avg": null,
@@ -3415,7 +3595,7 @@
    "leagues": {
     "ipl": 1,
     "sat": 3,
-    "ilt": 7,
+    "ilt": 9,
     "lpl": 2
    }
   },
@@ -3509,7 +3689,19 @@
     "best": "",
     "ct/st": "9/–"
    },
-   "list_a": null,
+   "list_a": {
+    "matches": "73",
+    "runs": "3,029",
+    "bat_avg": "54.08",
+    "100s/50s": "10/19",
+    "hs": "155",
+    "balls": "",
+    "wkts": "",
+    "bowl_avg": "",
+    "5w": "",
+    "best": "",
+    "ct/st": "28/0"
+   },
    "t20": null
   },
   "id_conflict": false,
@@ -3622,7 +3814,19 @@
     "best": "2/23",
     "ct/st": "3/–"
    },
-   "list_a": null,
+   "list_a": {
+    "matches": "50",
+    "runs": "223",
+    "bat_avg": "12.38",
+    "100s/50s": "0/0",
+    "hs": "33",
+    "balls": "2,383",
+    "wkts": "69",
+    "bowl_avg": "29.10",
+    "5w": "0",
+    "best": "4/25",
+    "ct/st": "13/–"
+   },
    "t20": null
   },
   "id_conflict": false,
@@ -3736,7 +3940,19 @@
     "best": "4/10",
     "ct/st": "5/–"
    },
-   "list_a": null,
+   "list_a": {
+    "matches": "21",
+    "runs": "48",
+    "bat_avg": "8.00",
+    "100s/50s": "0/0",
+    "hs": "26",
+    "balls": "1,061",
+    "wkts": "26",
+    "bowl_avg": "37.92",
+    "5w": "0",
+    "best": "4/54",
+    "ct/st": "3/–"
+   },
    "t20": null
   },
   "id_conflict": false,
@@ -3744,24 +3960,24 @@
   "cricsheet_id": "efc04be7",
   "cricsheet_name": "Noor Ahmad",
   "league_t20": {
-   "matches": 152,
+   "matches": 164,
    "first": "2020-12-19",
-   "last": "2026-05-21",
-   "runs": 184,
-   "balls_faced": 195,
-   "bat_avg": 6.57,
-   "bat_sr": 94.36,
-   "balls_bowled": 3357,
-   "wkts": 183,
-   "bowl_avg": 22.81,
-   "econ": 7.46,
+   "last": "2026-12-18",
+   "runs": 205,
+   "balls_faced": 218,
+   "bat_avg": 6.41,
+   "bat_sr": 94.04,
+   "balls_bowled": 3637,
+   "wkts": 199,
+   "bowl_avg": 22.82,
+   "econ": 7.49,
    "leagues": {
     "ipl": 51,
     "bbl": 6,
     "psl": 8,
     "cpl": 12,
     "sat": 22,
-    "ilt": 15,
+    "ilt": 27,
     "lpl": 23,
     "mlc": 15
    }
@@ -3863,7 +4079,22 @@
   "dob": "1995-01-10",
   "cricsheet_id": "7e678d00",
   "cricsheet_name": "Sharafuddin Ashraf",
-  "league_t20": null,
+  "league_t20": {
+   "matches": 2,
+   "first": "2026-11-27",
+   "last": "2026-11-29",
+   "runs": 0,
+   "balls_faced": 0,
+   "bat_avg": null,
+   "bat_sr": null,
+   "balls_bowled": 18,
+   "wkts": 2,
+   "bowl_avg": 18.5,
+   "econ": 12.33,
+   "leagues": {
+    "ilt": 2
+   }
+  },
   "cricsheet_t20i": null,
   "cricsheet_odi": null
  },
@@ -4060,21 +4291,21 @@
   "cricsheet_id": "9ca68676",
   "cricsheet_name": "AM Ghazanfar",
   "league_t20": {
-   "matches": 47,
+   "matches": 54,
    "first": "2025-01-11",
-   "last": "2026-09-16",
+   "last": "2026-12-17",
    "runs": 68,
-   "balls_faced": 63,
-   "bat_avg": 7.56,
-   "bat_sr": 107.94,
-   "balls_bowled": 1012,
-   "wkts": 53,
-   "bowl_avg": 25.13,
-   "econ": 7.9,
+   "balls_faced": 64,
+   "bat_avg": 6.8,
+   "bat_sr": 106.25,
+   "balls_bowled": 1174,
+   "wkts": 58,
+   "bowl_avg": 26.93,
+   "econ": 7.98,
    "leagues": {
     "ipl": 11,
     "cpl": 6,
-    "ilt": 16,
+    "ilt": 23,
     "ntb": 14
    }
   },
@@ -4136,7 +4367,19 @@
     "ct/st": "4/–"
    },
    "t20i": null,
-   "list_a": null,
+   "list_a": {
+    "matches": "90",
+    "runs": "2,394",
+    "bat_avg": "32.79",
+    "100s/50s": "3/16",
+    "hs": "107*",
+    "balls": "664",
+    "wkts": "9",
+    "bowl_avg": "50.88",
+    "5w": "0",
+    "best": "2/15",
+    "ct/st": "42/–"
+   },
    "t20": null
   },
   "id_conflict": false,
@@ -4332,7 +4575,19 @@
     "best": "–",
     "ct/st": "3/–"
    },
-   "list_a": null,
+   "list_a": {
+    "matches": "17",
+    "runs": "553",
+    "bat_avg": "32.52",
+    "100s/50s": "1/3",
+    "hs": "121",
+    "balls": "204",
+    "wkts": "4",
+    "bowl_avg": "36.75",
+    "5w": "0",
+    "best": "2/21",
+    "ct/st": "9/–"
+   },
    "t20": null
   },
   "id_conflict": false,
@@ -4438,22 +4693,22 @@
   "cricsheet_id": "8d5d991e",
   "cricsheet_name": "Qais Ahmad",
   "league_t20": {
-   "matches": 113,
+   "matches": 119,
    "first": "2018-08-08",
-   "last": "2025-12-26",
-   "runs": 424,
-   "balls_faced": 338,
-   "bat_avg": 11.16,
-   "bat_sr": 125.44,
-   "balls_bowled": 2413,
+   "last": "2026-12-20",
+   "runs": 426,
+   "balls_faced": 342,
+   "bat_avg": 11.21,
+   "bat_sr": 124.56,
+   "balls_bowled": 2467,
    "wkts": 124,
-   "bowl_avg": 24.91,
-   "econ": 7.68,
+   "bowl_avg": 25.6,
+   "econ": 7.72,
    "leagues": {
     "bbl": 28,
     "psl": 6,
     "cpl": 20,
-    "ilt": 13,
+    "ilt": 19,
     "bpl": 11,
     "lpl": 9,
     "ntb": 26
@@ -4556,7 +4811,22 @@
   ],
   "cricsheet_id": "75b8e198",
   "cricsheet_name": "Nangeyalia Kharote",
-  "league_t20": null,
+  "league_t20": {
+   "matches": 8,
+   "first": "2026-11-21",
+   "last": "2026-12-13",
+   "runs": 49,
+   "balls_faced": 45,
+   "bat_avg": 9.8,
+   "bat_sr": 108.89,
+   "balls_bowled": 162,
+   "wkts": 8,
+   "bowl_avg": 20.5,
+   "econ": 6.07,
+   "leagues": {
+    "ilt": 8
+   }
+  },
   "cricsheet_t20i": null,
   "cricsheet_odi": null
  },
@@ -4647,7 +4917,19 @@
     "best": "",
     "ct/st": "0/–"
    },
-   "list_a": null,
+   "list_a": {
+    "matches": "13",
+    "runs": "254",
+    "bat_avg": "19.53",
+    "100s/50s": "0/1",
+    "hs": "94",
+    "balls": "",
+    "wkts": "",
+    "bowl_avg": "",
+    "5w": "",
+    "best": "",
+    "ct/st": "6/–"
+   },
    "t20": null
   },
   "id_conflict": false,
@@ -4810,7 +5092,19 @@
     "best": "3/42",
     "ct/st": "3/–"
    },
-   "list_a": null,
+   "list_a": {
+    "matches": "7",
+    "runs": "93",
+    "bat_avg": "18.60",
+    "100s/50s": "0/0",
+    "hs": "43",
+    "balls": "304",
+    "wkts": "8",
+    "bowl_avg": "33.62",
+    "5w": "0",
+    "best": "3/40",
+    "ct/st": "2/–"
+   },
    "t20": {
     "matches": "19",
     "runs": "18",
@@ -4920,7 +5214,19 @@
     "best": "–",
     "ct/st": "2/–"
    },
-   "list_a": null,
+   "list_a": {
+    "matches": "16",
+    "runs": "283",
+    "bat_avg": "25.72",
+    "100s/50s": "0/1",
+    "hs": "50*",
+    "balls": "150",
+    "wkts": "1",
+    "bowl_avg": "107.00",
+    "5w": "0",
+    "best": "1/37",
+    "ct/st": "6/–"
+   },
    "t20": null
   },
   "id_conflict": false,
@@ -4985,7 +5291,19 @@
     "best": "",
     "ct/st": "2/–"
    },
-   "list_a": null,
+   "list_a": {
+    "matches": "25",
+    "runs": "654",
+    "bat_avg": "43.60",
+    "100s/50s": "0/5",
+    "hs": "99*",
+    "balls": "",
+    "wkts": "",
+    "bowl_avg": "",
+    "5w": "",
+    "best": "",
+    "ct/st": "15/5"
+   },
    "t20": {
     "matches": "30",
     "runs": "343",
@@ -5161,7 +5479,19 @@
     "ct/st": "3/–"
    },
    "t20i": null,
-   "list_a": null,
+   "list_a": {
+    "matches": "47",
+    "runs": "1,744",
+    "bat_avg": "38.75",
+    "100s/50s": "4/12",
+    "hs": "106",
+    "balls": "117",
+    "wkts": "1",
+    "bowl_avg": "100.00",
+    "5w": "0",
+    "best": "1/41",
+    "ct/st": "14/–"
+   },
    "t20": null
   },
   "id_conflict": false,
@@ -5239,7 +5569,19 @@
     "ct/st": "–/–"
    },
    "t20i": null,
-   "list_a": null,
+   "list_a": {
+    "matches": "10",
+    "runs": "57",
+    "bat_avg": "11.40",
+    "100s/50s": "–/–",
+    "hs": "20",
+    "balls": "396",
+    "wkts": "12",
+    "bowl_avg": "22.00",
+    "5w": "–",
+    "best": "3/30",
+    "ct/st": "–/–"
+   },
    "t20": null
   },
   "id_conflict": false,
@@ -5450,7 +5792,19 @@
     "best": "3/23",
     "ct/st": "3/–"
    },
-   "list_a": null,
+   "list_a": {
+    "matches": "12",
+    "runs": "33",
+    "bat_avg": "8.25",
+    "100s/50s": "0/0",
+    "hs": "13*",
+    "balls": "507",
+    "wkts": "14",
+    "bowl_avg": "26.21",
+    "5w": "0",
+    "best": "4/38",
+    "ct/st": "0/–"
+   },
    "t20": null
   },
   "id_conflict": false,
@@ -5786,7 +6140,22 @@
   "dob": "2002-09-09",
   "cricsheet_id": "938bff19",
   "cricsheet_name": "Mohammad Saleem",
-  "league_t20": null,
+  "league_t20": {
+   "matches": 2,
+   "first": "2026-11-23",
+   "last": "2026-11-28",
+   "runs": 0,
+   "balls_faced": 0,
+   "bat_avg": null,
+   "bat_sr": null,
+   "balls_bowled": 13,
+   "wkts": 0,
+   "bowl_avg": null,
+   "econ": 14.77,
+   "leagues": {
+    "ilt": 2
+   }
+  },
   "cricsheet_t20i": null,
   "cricsheet_odi": null
  },
@@ -5845,7 +6214,19 @@
     "ct/st": "0/–"
    },
    "t20i": null,
-   "list_a": null,
+   "list_a": {
+    "matches": "20",
+    "runs": "57",
+    "bat_avg": "7.12",
+    "100s/50s": "0/0",
+    "hs": "11",
+    "balls": "846",
+    "wkts": "31",
+    "bowl_avg": "24.77",
+    "5w": "0",
+    "best": "4/45",
+    "ct/st": "4/–"
+   },
    "t20": null
   },
   "id_conflict": false,
@@ -5911,7 +6292,19 @@
     "ct/st": "0/–"
    },
    "t20i": null,
-   "list_a": null,
+   "list_a": {
+    "matches": "60",
+    "runs": "2,173",
+    "bat_avg": "42.60",
+    "100s/50s": "7/11",
+    "hs": "137",
+    "balls": "492",
+    "wkts": "12",
+    "bowl_avg": "38.50",
+    "5w": "0",
+    "best": "2/24",
+    "ct/st": "28/–"
+   },
    "t20": null
   },
   "id_conflict": false,
@@ -6044,7 +6437,19 @@
     "best": "–",
     "ct/st": "0/–"
    },
-   "list_a": null,
+   "list_a": {
+    "matches": "26",
+    "runs": "690",
+    "bat_avg": "38.33",
+    "100s/50s": "1/5",
+    "hs": "117",
+    "balls": "191",
+    "wkts": "5",
+    "bowl_avg": "49.00",
+    "5w": "0",
+    "best": "2/3",
+    "ct/st": "12/–"
+   },
    "t20": {
     "matches": "55",
     "runs": "914",
@@ -6154,7 +6559,19 @@
     "best": "1/21",
     "ct/st": "0/–"
    },
-   "list_a": null,
+   "list_a": {
+    "matches": "10",
+    "runs": "34",
+    "bat_avg": "34.00",
+    "100s/50s": "0/0",
+    "hs": "11*",
+    "balls": "430",
+    "wkts": "4",
+    "bowl_avg": "93.00",
+    "5w": "0",
+    "best": "2/24",
+    "ct/st": "2/–"
+   },
    "t20": null
   },
   "id_conflict": false,
@@ -6318,7 +6735,19 @@
     "ct/st": "0/–"
    },
    "t20i": null,
-   "list_a": null,
+   "list_a": {
+    "matches": "18",
+    "runs": "300",
+    "bat_avg": "30.00",
+    "100s/50s": "0/2",
+    "hs": "64",
+    "balls": "832",
+    "wkts": "15",
+    "bowl_avg": "56.00",
+    "5w": "0",
+    "best": "3/49",
+    "ct/st": "2/0"
+   },
    "t20": {
     "matches": "27",
     "runs": "106",
@@ -6405,30 +6834,42 @@
    "odi": {
     "matches": "3",
     "runs": "2",
-    "bat_avg": "–",
-    "100s/50s": "0/0",
-    "hs": "2*",
+    "bat_avg": "",
+    "100s/50s": "",
+    "hs": "",
     "balls": "114",
     "wkts": "5",
-    "bowl_avg": "29.60",
-    "5w": "1",
-    "best": "5/33",
-    "ct/st": "2/–"
+    "bowl_avg": "",
+    "5w": "",
+    "best": "",
+    "ct/st": ""
    },
    "t20i": {
     "matches": "1",
     "runs": "–",
-    "bat_avg": "–",
-    "100s/50s": "–/–",
-    "hs": "–",
+    "bat_avg": "",
+    "100s/50s": "",
+    "hs": "",
     "balls": "24",
     "wkts": "1",
-    "bowl_avg": "31.00",
-    "5w": "0",
-    "best": "1/31",
-    "ct/st": "0/–"
+    "bowl_avg": "",
+    "5w": "",
+    "best": "",
+    "ct/st": ""
    },
-   "list_a": null,
+   "list_a": {
+    "matches": "30",
+    "runs": "14",
+    "bat_avg": "",
+    "100s/50s": "",
+    "hs": "",
+    "balls": "1,428",
+    "wkts": "54",
+    "bowl_avg": "",
+    "5w": "",
+    "best": "",
+    "ct/st": ""
+   },
    "t20": null
   },
   "id_conflict": false,
@@ -6496,7 +6937,19 @@
   "infobox": {
    "odi": null,
    "t20i": null,
-   "list_a": null,
+   "list_a": {
+    "matches": "1",
+    "runs": "19",
+    "bat_avg": "19.00",
+    "100s/50s": "0/0",
+    "hs": "19",
+    "balls": "48",
+    "wkts": "1",
+    "bowl_avg": "45.00",
+    "5w": "0",
+    "best": "1/45",
+    "ct/st": "0/–"
+   },
    "t20": {
     "matches": "4",
     "runs": "17",
@@ -6573,7 +7026,19 @@
     "best": "3/39",
     "ct/st": "1/–"
    },
-   "list_a": null,
+   "list_a": {
+    "matches": "51",
+    "runs": "125",
+    "bat_avg": "6.94",
+    "100s/50s": "0/0",
+    "hs": "16*",
+    "balls": "2,386",
+    "wkts": "84",
+    "bowl_avg": "23.75",
+    "5w": "2",
+    "best": "7/23",
+    "ct/st": "8/–"
+   },
    "t20": null
   },
   "id_conflict": false,
@@ -6636,7 +7101,19 @@
     "ct/st": "–/–"
    },
    "t20i": null,
-   "list_a": null,
+   "list_a": {
+    "matches": "6",
+    "runs": "54",
+    "bat_avg": "18.00",
+    "100s/50s": "–/–",
+    "hs": "23*",
+    "balls": "258",
+    "wkts": "6",
+    "bowl_avg": "32.33",
+    "5w": "–",
+    "best": "2/48",
+    "ct/st": "–/–"
+   },
    "t20": null
   },
   "id_conflict": false,
@@ -6699,7 +7176,19 @@
     "ct/st": "1 /&ndash;"
    },
    "t20i": null,
-   "list_a": null,
+   "list_a": {
+    "matches": "4",
+    "runs": "104",
+    "bat_avg": "26.00",
+    "100s/50s": "&ndash;/&ndash;",
+    "hs": "69",
+    "balls": "6",
+    "wkts": "0",
+    "bowl_avg": "&ndash;",
+    "5w": "&ndash;",
+    "best": "&ndash;",
+    "ct/st": "1/&ndash;"
+   },
    "t20": null
   },
   "id_conflict": false,
@@ -6765,7 +7254,19 @@
     "ct/st": "1/–"
    },
    "t20i": null,
-   "list_a": null,
+   "list_a": {
+    "matches": "16",
+    "runs": "125",
+    "bat_avg": "12.50",
+    "100s/50s": "0/1",
+    "hs": "58",
+    "balls": "190",
+    "wkts": "6",
+    "bowl_avg": "27.26",
+    "5w": "0",
+    "best": "4/43",
+    "ct/st": "5/–"
+   },
    "t20": {
     "matches": "13",
     "runs": "–",
@@ -6979,7 +7480,19 @@
     "best": "–",
     "ct/st": "0/–"
    },
-   "list_a": null,
+   "list_a": {
+    "matches": "27",
+    "runs": "30",
+    "bat_avg": "5.00",
+    "100s/50s": "0/0",
+    "hs": "15",
+    "balls": "1,242",
+    "wkts": "28",
+    "bowl_avg": "43.50",
+    "5w": "0",
+    "best": "4/41",
+    "ct/st": "2/–"
+   },
    "t20": null
   },
   "id_conflict": false,
@@ -7227,7 +7740,19 @@
     "ct/st": "0/–"
    },
    "t20i": null,
-   "list_a": null,
+   "list_a": {
+    "matches": "58",
+    "runs": "316",
+    "bat_avg": "10.89",
+    "100s/50s": "0/0",
+    "hs": "36",
+    "balls": "2,854",
+    "wkts": "85",
+    "bowl_avg": "23.42",
+    "5w": "2",
+    "best": "5/26",
+    "ct/st": "18/–"
+   },
    "t20": null
   },
   "id_conflict": false,
@@ -7296,7 +7821,19 @@
    "odi": null,
    "t20i": null,
    "list_a": null,
-   "t20": null
+   "t20": {
+    "matches": "5",
+    "runs": "&ndash;",
+    "bat_avg": "&ndash;",
+    "100s/50s": "&ndash;/&ndash;",
+    "hs": "&ndash;",
+    "balls": "96",
+    "wkts": "3",
+    "bowl_avg": "29.66",
+    "5w": "&ndash;",
+    "best": "1/6",
+    "ct/st": "1/&ndash;"
+   }
   },
   "id_conflict": false,
   "dob": "1992-03-16",
@@ -7497,7 +8034,22 @@
   "dob": "2001-09-30",
   "cricsheet_id": "d6c44098",
   "cricsheet_name": "Imran Mir",
-  "league_t20": null,
+  "league_t20": {
+   "matches": 4,
+   "first": "2026-12-07",
+   "last": "2026-12-16",
+   "runs": 110,
+   "balls_faced": 76,
+   "bat_avg": 36.67,
+   "bat_sr": 144.74,
+   "balls_bowled": 0,
+   "wkts": 0,
+   "bowl_avg": null,
+   "econ": null,
+   "leagues": {
+    "ilt": 4
+   }
+  },
   "cricsheet_t20i": null,
   "cricsheet_odi": null
  }

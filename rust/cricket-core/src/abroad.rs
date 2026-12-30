@@ -131,7 +131,7 @@ impl PlayerCareer {
 
     /// `sign`: a part of the year with leagues in it: does one of them sign him?
     pub(crate) fn sign(&mut self, data: &Data, window: &str) -> bool {
-        if !self.windows().contains(&window) {
+        if !self.windows().contains(&window) || self.busy(window) {
             return false;
         }
         let Some(deal) = self.offers(data, window).into_iter().next() else {

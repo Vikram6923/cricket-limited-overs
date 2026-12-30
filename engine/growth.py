@@ -14,8 +14,8 @@ Bowling: Accuracy is the runs index, wides and no-balls; Threat the wicket index
 indexes of those overs. Fitness is about injuries, not about play.
 
 ASSUMED, not measured (there is no data on it): everything about growth below - the starting level, the ceiling, how
-fast he closes on it at each age. They are set so that thousands of computer-played careers end as the plan asks
-(tests/test_player_career.py): about 70% of created players make a state squad, a third the IPL, a tenth India."""
+fast he closes on it at each age. In whole computer-played careers (scripts/career_targets.py) about nine in ten of the
+players of a realistic career make a state squad by 26, a third the IPL, and four in ten India in some format."""
 from __future__ import annotations
 
 import math
@@ -75,6 +75,9 @@ POINTS, MOST = 20, 10        # points to spend when he is made, and the most on 
 START = 27.0                 # his level at 16: the middle of a district side (assumed)
 SCHOOL = 8                   # matches behind a made player at the start: selectors count experience (assumed)
 CEILING = (50.0, 18.0)      # what he could become: mean and spread (assumed)
+# how hard a career is: his level at 16, and what he could become (mean and spread, as CEILING). The matches, the sides and
+# the selectors are the same in all of them. Set with whole careers (scripts/career_targets.py --full).
+DIFFICULTY = {"real": (START, *CEILING), "easy": (33.0, 62.0, 12.0), "star": (37.0, 74.0, 8.0)}
 # the share of the gap to his ceiling a full season closes, by age (assumed)
 PACE = {16: .15, 17: .17, 18: .18, 19: .18, 20: .17, 21: .15, 22: .13, 23: .11, 24: .09, 25: .07, 26: .05, 27: .04,
         28: .03, 29: .02}
@@ -179,10 +182,10 @@ def player_level(p: Player) -> float:
 # ------------------------------------------------------------------------------------------------ the player
 
 def create(name: str, kind: str, hand: str = "right", arm: str = "right", strength: str | None = None,
-           points: dict | None = None, bowl_kind: str | None = None, seed: int = 0, start: float = START,
-           ceiling: float | None = None, nation: str = "India", face: int = 0) -> dict:
+           points: dict | None = None, bowl_kind: str | None = None, seed: int = 0, start: float | None = None,
+           ceiling: float | None = None, nation: str = "India", face: int = 0, difficulty: str = "real") -> dict:
     """A new player's record. points: skill -> points put on it (POINTS in all, at most MOST each). His ceiling is
-    drawn from the seed and never shown as a number."""
+    drawn from the seed and never shown as a number. difficulty: a key of DIFFICULTY; a start or a ceiling given wins."""
     if kind not in TYPES:
         raise ValueError("Choose what kind of player he is.")
     if hand not in ("right", "left") or arm not in ("right", "left"):
@@ -192,6 +195,10 @@ def create(name: str, kind: str, hand: str = "right", arm: str = "right", streng
     points = {k: int(v) for k, v in (points or {}).items() if v}
     if any(k not in SKILLS or v < 0 or v > MOST for k, v in points.items()) or sum(points.values()) > POINTS:
         raise ValueError(f"There are {POINTS} points to spend, at most {MOST} on one skill.")
+    if difficulty not in DIFFICULTY:
+        raise ValueError("Choose how hard the career is.")
+    level, *could = DIFFICULTY[difficulty]
+    start = level if start is None else start
     t, rng = TYPES[kind], random.Random(f"{seed}|ceiling")
     skills = {}
     for side, keys in (("bat", BAT), ("bowl", BOWL)):
@@ -203,7 +210,7 @@ def create(name: str, kind: str, hand: str = "right", arm: str = "right", streng
         skills[k] += v
     if strength:
         skills[STRENGTHS[strength][1]] += STRENGTH_POINTS
-    ceil = ceiling if ceiling is not None else rng.gauss(*CEILING)
+    ceil = ceiling if ceiling is not None else rng.gauss(*could)
     bk = t.get("kind")
     if kind in ("bat_ar", "bowl_ar"):
         bk = bowl_kind if bowl_kind in SPIN + PACE_KINDS else "fast_medium"
@@ -212,7 +219,8 @@ def create(name: str, kind: str, hand: str = "right", arm: str = "right", streng
     arm = "left" if (bk or "").startswith("left_arm") else "right" if bk in ("off_spin", "leg_spin") else t.get("arm", arm)
     return {"name": name.strip(), "type": kind, "hand": hand, "arm": arm, "bowl_kind": bk, "strength": strength,
             "skills": {k: round(clamp(v), 2) for k, v in skills.items()}, "ceiling": round(clamp(ceil, 35, 97), 1),
-            "shape": dict(t["shape"]), "nation": nation, "face": f"{int(face)}@{nation}"}
+            "shape": dict(t["shape"]), "nation": nation, "face": f"{int(face)}@{nation}",
+            **({"difficulty": difficulty} if difficulty != "real" else {})}
 
 
 def engine_player(rec: dict, fmt: str = "t20", age: int | None = None, form: dict | None = None, pid: str = "me",

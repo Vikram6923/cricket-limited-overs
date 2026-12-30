@@ -664,8 +664,8 @@ impl Innings {
             }
             let striker = self.cards[self.striker].p;
             // a shot the person played, a ball the person bowled
-            let shot = m.cap.shots[self.bat].take();
-            let bowled = m.cap.balls[self.bowl].take();
+            let mut shot = m.cap.shots[self.bat].take();
+            let mut bowled = m.cap.balls[self.bowl].take();
             let stroke = shot.as_ref().map(Shot::stroke);
             let sit = self.situation(m, bowler);
             let sit = self.dialled(m, bowler, ph, &sit, stroke.as_ref(), bowled.is_some());
@@ -690,6 +690,7 @@ impl Innings {
                 o = winning_delivery(o, t - self.runs);
             }
             if m.cap.any() && !self.super_over {
+                o = self.review(m, &mut shot, &mut bowled, o).await;
                 o = self.field(m, bowler, ph, &base, o).await;
             }
             let wp0 = m.wp_batting(self);
@@ -1173,11 +1174,19 @@ pub fn make_team(
         pool.push(p);
         ps.push(pool.len() - 1);
     }
-    let squad_spec = spec.squad.as_ref().filter(|s| !s.is_empty());
+    // a career's side without the men of its squad who cannot play, as long as eleven are left (`_there`)
+    let there = |x: &&SquadSpec| match x {
+        SquadSpec::Nth { nth, .. } => !ctx.career.and_then(|c| c.men.get(*nth)).is_some_and(|p| p.unavailable),
+        _ => true,
+    };
+    let squad_spec = spec.squad.as_ref().filter(|s| !s.is_empty()).map(|all| {
+        let left: Vec<&SquadSpec> = all.iter().filter(there).collect();
+        if left.len() < 11 { all.iter().collect() } else { left }
+    });
     let mut squad: Vec<Pid> = Vec::new();
-    if let Some(ids) = squad_spec {
+    if let Some(ids) = &squad_spec {
         let overseas: Vec<&String> = spec.overseas.iter().flatten().collect();
-        for x in ids {
+        for &x in ids {
             let mut p = match x {
                 SquadSpec::Id(id) => data.player(fmt, id, None, None, spec.years, mode),
                 SquadSpec::Made(m) => m.player(data, fmt),

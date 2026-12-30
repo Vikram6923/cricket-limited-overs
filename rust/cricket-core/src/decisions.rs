@@ -5,6 +5,7 @@ use crate::ballmodel::{Hand, HandBall, Outcome};
 use crate::captain::{self, Pid, Quota};
 use crate::control::{Desk, Question};
 use crate::data::{BaselineRates, phase_at};
+use crate::drs;
 use crate::fielding::{self, Field};
 use crate::impact::N_SUBS;
 use crate::judge;
@@ -225,6 +226,9 @@ impl Innings {
             if ready {
                 q.insert("ready".into(), self.ready_balls(m, bowler, ph, base));
             }
+            let alone = !self.super_over && !m.cap.sides[1 - team];
+            let reviews = if alone { drs::remaining(self, m.fmt, team) } else { 0 };
+            q.insert("reviews".into(), reviews.into());
             let more = json!({
                 "since": since, "delivery_n": self.ball_log.len(),
                 "side": if batting { "bat" } else { "bowl" }, "phase": ph, "over": py::floordiv(self.legal, 6) + 1,
@@ -272,10 +276,12 @@ impl Innings {
                 }
             }
             if team == self.bat {
-                if let Some(s) = Shot::from_answer(ans.get("shot")) {
+                if let Some(mut s) = Shot::from_answer(ans.get("shot")) {
+                    drs::enable(Some(&mut s.0), &ans);
                     m.cap.shots[team] = Some(s);
                 }
-            } else if let Some(b) = ball_of(ans.get("ball")) {
+            } else if let Some(mut b) = ball_of(ans.get("ball")) {
+                drs::enable(Some(&mut b.0), &ans);
                 m.cap.balls[team] = Some(b);
             }
             m.cap.pace[team] = id_of(&ans, "until")
@@ -287,6 +293,38 @@ impl Innings {
                     wkts: self.wkts,
                 });
         }
+    }
+
+    /// `drs.resolve`: the ball after a review, if there was an appeal the person might take further.
+    pub(crate) async fn review(
+        &mut self,
+        m: &mut Match<'_>,
+        shot: &mut Option<Shot>,
+        bowled: &mut Option<(Value, HandBall)>,
+        o: Outcome,
+    ) -> Outcome {
+        let roll = drs::Roll {
+            book: self,
+            fmt: m.fmt,
+            key: &m.key,
+            logged: self.ball_log.len(),
+            sides: m.cap.sides,
+            free_hit: self.free_hit,
+            super_over: self.super_over,
+        };
+        let Some(appeal) = roll.appeal(shot.as_mut(), bowled.as_mut(), &o) else {
+            return o;
+        };
+        let team = m.teams[appeal.team].name.clone();
+        let q = appeal.question(&roll, &team, &m.pool[self.cards[self.striker].p].name, m.live(self));
+        // (what he was shown of the balls before is not kept here: Python has no finished innings to put it in yet)
+        let ans = m
+            .desk
+            .ask(vec![Question { team, q }])
+            .await
+            .pop()
+            .unwrap_or(Value::Null);
+        appeal.ruling(&ans, self, shot.as_mut(), bowled.as_mut(), o)
     }
 
     /// `fielding.field`: the ball's outcome after the hands of the one man of the fielding side, if a chance came to

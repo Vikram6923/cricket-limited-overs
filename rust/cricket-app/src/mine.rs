@@ -159,7 +159,7 @@ impl<H: Host> App<H> {
             return refuse("His level is a number.");
         };
         let more = New {
-            start: level,
+            start: Some(level),
             ceiling: Some(95.0),
             ..new()
         };

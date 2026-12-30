@@ -17,6 +17,45 @@ const games = JSON.parse(require('node:fs').readFileSync(0, 'utf8'));
 let seed = 7;
 const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 
+// The century gag belongs to the dismissed batter's score, never the ball's runs.
+const dismissal = (runs, balls, roll = 0) =>
+  K.expert({wicket: 'run_out', runs: 2}, null, {runs, balls}, () => roll);
+for (const [runs, key] of [[0, 'x.jduck'], [1, 'x.jone'], [2, 'x.jtwo'], [49, 'x.jfortynine'], [99, 'x.jninetynine']]) {
+  assert.equal(dismissal(runs, 5), key);
+  assert.notEqual(dismissal(runs, 5, 0.99), key);
+}
+assert.equal(dismissal(0, 1), 'x.jgolden');
+assert.equal(dismissal(3, 2), 'x.jrun');
+assert.equal(K.expert({runs: 2}, null, null, () => 0), null);
+assert.equal(K.expert({runs: 4}, 'edge', null, () => 0), 'x.jedge');
+assert.equal(K.expert({runs: 6}, 'middle', null, () => 0), 'x.jsix');
+
+const call = opts => K.ball({e: {}, kind: 'block', sayT: 1.5, ...opts}, () => 0).at(-1);
+for (const len of ['yorker', 'short', 'full'])
+  assert.equal(call({delivery: {len}}).key, 'dot.' + len);
+assert.equal(call({delivery: {spin: true}}).key, 'dot.spin');
+assert.equal(call({delivery: {slower: true}}).key, 'dot.slower');
+assert.equal(call({delivery: {ft: true, len: 'full'}}).key, 'dot.block');
+for (const [move, key] of [[{dive: {}}, 'dot.dive'], [{dive: {slide: true}}, 'dot.slide'], [{barrier: true}, 'dot.barrier']]) {
+  const stop = call({pickup: {pickT: 2, ...move}});
+  assert.equal(stop.key, key);
+  assert.ok(stop.t >= 2);
+}
+assert.equal(call({e: {wicket: 'caught_fielder'}, divingCatch: true}).key, 'out.leap');
+assert.equal(call({e: {wicket: 'caught_keeper'}}).key, 'out.gloves');
+assert.equal(call({e: {wicket: 'caught_keeper'}, slip: true}).key, 'out.slip');
+const situation = {legal: 6, bowler: {balls: 0}, on: {runs: 10, balls: 5}};
+assert.equal(K.before({}, situation, null, () => 0, true), 'new.spin');
+assert.equal(K.before({free_hit: true}, situation), 'free.hit');
+assert.equal(K.before({}, {...situation, legal: 7, bowler: {balls: 1}}, null, () => 0, true), 'run.spin');
+const exchange = (runs, kind) => {
+  const rolls = [0.9, 0];
+  return K.expert({runs}, kind, null, () => rolls.shift());
+};
+assert.equal(exchange(4, 'middle'), 'x.chatfour');
+assert.equal(exchange(6, 'middle'), 'x.chatsix');
+assert.equal(exchange(4, 'edge'), 'x.chatedge');
+
 const count = {}, tally = (k, n = 1) => { count[k] = (count[k] || 0) + n; };
 const NEUTRAL = /^(go|st)\.|^(edge|air|appeal|noball)$/;
 const pick = a => a[Math.floor(rnd() * a.length)];

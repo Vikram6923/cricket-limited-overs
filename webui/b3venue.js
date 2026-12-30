@@ -212,7 +212,8 @@ const B3VENUE = (() => {
             bounds.expandByPoint(vertex);
             seats.push(vertex.x,vertex.y,vertex.z);
             uv.push((id%16+.02+x*.96)/16,1-(Math.floor(id/16)+.985-y*.97)/16);
-            phases.push(phase,y);
+            // All four corners must switch atlas rows on the same frame.
+            phases.push(phase,y,angle+arc*u);
           }
           ids.push(base,base+1,base+2,base,base+2,base+3);
         }
@@ -223,7 +224,7 @@ const B3VENUE = (() => {
     const fans=new T.BufferGeometry();
     fans.setAttribute('position',new T.Float32BufferAttribute(seats,3));
     fans.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
-    fans.setAttribute('reaction',new T.Float32BufferAttribute(phases,2));
+    fans.setAttribute('reaction',new T.Float32BufferAttribute(phases,3));
     // Arrange the two tiers by azimuth. Repeating the index buffer lets
     // a view across north wrap around in the same draw, without copying
     // vertices or uploading a new index buffer when the camera turns.
@@ -232,22 +233,26 @@ const B3VENUE = (() => {
     for(const section of sections){
       section.start=indices.length;
       indices.push(...section.ids);
-      section.bounds.expandByScalar(.27);
+      section.bounds.expandByScalar(.48);
       section.ids=null;
     }
     const total=indices.length;
     fans.setIndex(indices.concat(indices));
     fans.setDrawRange(0,total);
     const wave={value:new T.Vector3(0,-1,0)};
+    const origin={value:new T.Vector2()};
     const audience=new T.MeshBasicMaterial({map:atlas,alphaTest:.42,side:T.DoubleSide});
     audience.onBeforeCompile=shader=>{
       shader.uniforms.wave=wave;
-      shader.vertexShader='attribute vec2 reaction; uniform vec3 wave; varying vec2 vSeat;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
+      shader.uniforms.cheerOrigin=origin;
+      shader.vertexShader='attribute vec3 reaction; uniform vec3 wave; uniform vec2 cheerOrigin; varying vec2 vSeat;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
         #include <begin_vertex>
-        float t=wave.x-reaction.x*.37;
-        float activeFan=step(0.,t)*step(reaction.x,wave.y);
+        float travel=cheerOrigin.y*(1.-cos(reaction.z-cheerOrigin.x));
+        float t=wave.x-travel-reaction.x*.27;
+        float activeFan=step(0.,t)*step(reaction.x,wave.y*(1.-.28*travel));
         vMapUv.y-=.5*activeFan;
-        transformed.y+=reaction.y*(activeFan*.19*abs(sin(t*8.+reaction.x*7.))
+        float rise=smoothstep(0.,.16,t);
+        transformed.y+=reaction.y*(activeFan*rise*(.16+.22*abs(sin(t*(6.+reaction.x*3.)+reaction.x*7.)))
                        +wave.z*.032*sin(wave.x*2.7+reaction.x*35.));
         // how far off he sits, and how much of the sky he sees: the back rows are under the deck or the roof above
         float up=position.y<14. ? (position.y-2.2)/10.3 : (position.y-15.)/10.;
@@ -315,7 +320,10 @@ const B3VENUE = (() => {
       panes.material.map = glassMaps[+n];
       fascia.material.color.setScalar(n ? 1.5 : 1);
     };
-    light.react=(seconds,strength,idle)=>wave.value.set(seconds,strength,idle);
+    light.react=(seconds,strength,idle,angle=0,spread=0)=>{
+      wave.value.set(seconds,strength,idle);
+      origin.value.set(angle,spread);
+    };
     return light;
   }
   return {build};

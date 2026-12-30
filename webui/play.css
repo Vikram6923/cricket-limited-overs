@@ -95,14 +95,53 @@
 .tv-over i {font-style:normal; min-width:17px; height:17px; padding:0 3px; border-radius:9px; display:grid; place-items:center; font-size:.68rem; font-weight:700; background:#2a3b54; color:#fff}
 .tv-over i.dot {background:#1c2a40; color:#9fb0c5}
 .tv-over i.four {background:#2f7fe0}.tv-over i.six {background:#8a4fe0}.tv-over i.w {background:#d93640}.tv-over i.x {background:#4a4a2a; color:#ffe08a}
-.b3-tv.bump .tv-sc b,.b3-tv.bump .tv-bat.on b {animation:tvBump .4s ease-out}
+.tv-rate {display:none}
+.tv-reviews {white-space:nowrap;font-size:.68rem;color:#72ecdc;font-weight:700;letter-spacing:.03em;margin-left:3px}
+@container b3 (max-width:430px) {
+  .b3-reviewing .b3-drs {bottom:auto;top:calc(var(--tv) + 12px)}
+  .b3-reviewing:has(.b3-hk:not([hidden])) .b3-drs {top:auto;bottom:3%}
+}
+@container b3 (min-width:680px) {
+  .b3-tv .tv-rate {display:inline-flex;gap:5px;align-items:baseline;border-left:1px solid #40516a;padding-left:10px;margin-left:5px;font-size:.66rem;letter-spacing:.06em;color:#b0c1d4}
+  .tv-rate b {font-size:.8rem;color:#fff;letter-spacing:0}
+}
+.b3-tv.bump .tv-sc>b,.b3-tv.bump .tv-bat.on b {animation:tvBump .4s ease-out}
 @keyframes tvBump {35% {color:#ffd84a}}
 .b3-wrap .b3-top {top:calc(var(--tv) + 8px)}
 .b3-wrap:not(.b3-trking) .b3-hint:not(:empty) {top:calc(var(--tv) + 8px)}
 .b3-wrap .b3-trk {top:calc(var(--tv) + 60px)}
-.b3-wrap .b3-rp {top:calc(var(--tv) + 10px)}
+.b3-wrap .b3-rp:not([hidden]) {top:calc(var(--tv) + 10px);display:flex;align-items:center;gap:10px;padding:0 10px 0 0;background:#071729f5;border-radius:3px;overflow:hidden;white-space:nowrap;letter-spacing:0;font-variant-numeric:tabular-nums}
+.b3-rp b {background:#cb2947;color:white;padding:7px 10px;letter-spacing:.09em}
+.b3-rp span {font-weight:700}
+.b3-wrap .b3-rp small {margin:0;color:#d9e5f0}
 .b3-wrap .b3-hk {top:calc(var(--tv) + 52px)}
+.b3-reviewing :is(.b3-map,.b3-hint,.b3-top,.b3-feet,.b3-ctl,.b3-bowl,.b3-rel,.b3-cap) {visibility:hidden}
+.b3-drs {position:absolute;z-index:6;left:50%;bottom:5%;transform:translateX(-50%);width:min(385px,94%);box-sizing:border-box;max-height:calc(95% - var(--tv));overflow:auto;background:#07182bf5;border-top:3px solid #42e0cd;color:white;padding:14px;text-align:center;box-shadow:0 8px 28px #0005;border-radius:4px;line-height:1.3}
+.b3-drs small {font-weight:750;font-size:.74rem;color:#70ebdb;letter-spacing:.09em;text-transform:uppercase}
+.b3-drs strong {display:block;font-size:clamp(1.25rem,4cqh,1.8rem);margin:3px 0}
+.b3-drs p {margin:4px 0;color:#f0f5fc;font-size:.92rem}
+.b3-drs footer {font-size:.78rem;margin-top:8px;color:#c2d1e3}
+.b3-drs div {display:flex;gap:8px;margin-top:12px}
+.b3-drs button {flex:1;min-height:44px;border:1px solid #64788e;border-radius:5px;background:#1e334c;color:white;font-weight:700;font-size:.9rem;cursor:pointer}
+.b3-drs button:first-child {background:#42e0cd;color:#061625;border-color:transparent}
+.b3-drs button:focus-visible {outline:2px solid white;outline-offset:2px}
+.b3-drs canvas {display:block;width:100%;height:50px;position:static;background:#041020}
+@container b3 (max-height:480px) {
+  .b3-drs {padding:8px;bottom:3%;width:min(330px,94%)}
+  .b3-reviewing .b3-hk {top:calc(var(--tv) + 5px)}
+  .b3-reviewing:has(.b3-hk:not([hidden])) .b3-drs {left:auto;right:6px;transform:none;width:min(300px,48%)}
+}
 .b3-wrap .b3-flash {top:calc(var(--tv) + 11%)}
+.b3-wrap .b3-flash[data-result] {--accent:#39e2ce;display:flex;align-items:stretch;max-width:min(86%,490px);background:#071729f5;box-shadow:0 4px 16px #0004;padding:0;border-radius:3px;overflow:hidden;text-shadow:none;font-size:clamp(.87rem,2.7cqh,1.15rem);line-height:1.2}
+.b3-wrap .b3-flash[data-result=SIX] {--accent:#ffcf44}
+.b3-wrap .b3-flash[data-result=WICKET] {--accent:#ff5968}
+.b3-rping .b3-flash,.b3-flash[data-result]+.b3-fb {visibility:hidden}
+.b3-flash[data-result] b {padding:9px 16px;background:var(--accent);color:#061527;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.b3-flash[data-result] span {padding:9px 14px;color:#fff;letter-spacing:0;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
+@container b3 (max-width:550px) {
+  .b3-flash[data-result] b,.b3-flash[data-result] span {padding:8px}
+  .b3-flash[data-result] b {flex-shrink:.35}
+}
 .b3-wrap .b3-fb {top:calc(var(--tv) + 11% + 3rem)}
 .b3-wrap:not(.b3-trking):not(.b3-netsing) .b3-who {display:none}
 .b3-note {display:block; font-size:.82rem; color:#ffe08a}

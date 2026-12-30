@@ -741,13 +741,15 @@ def live(x: Pair, cid: str, r: random.Random, steps: int) -> dict:
             x.call("/api/pc/play", {"id": cid, "how": r.choice(["play", "sim", "sim", "rest", "rest", None])})
             x.call("/api/pc/play", {"id": cid, "how": "sim"}) if x.py.me.job.controller else None
             x.go_on(r.choice(["wild", "key", "hand"]), r.randrange(1000), restart=r.choice([0, 3, 9]))
-            comp = t.get("comp") or t["step"]
+            comp = t["step"] if t["step"].startswith("tour") else t.get("comp") or t["step"]
             for no in (1, r.randrange(2, 30), 999):
-                x.call(f"/api/pc/card?id={cid}&comp={comp}&no={no}")
+                season = r.choice(["", f"&season={s['season']}", "&season=2019-20"])
+                x.call(f"/api/pc/card?id={cid}&comp={comp}&no={no}{season}")
         else:
             x.call("/api/pc/play", {"id": cid, "how": "sim"})
             x.call("/api/pc/answer", {"id": cid, "effort": r.choice(["easy", "normal", "hard"]), "focus": r.choice(["all", "power", "threat"]),
-                                      "choice": r.choice([0, 1, 1, 2]), "goal": r.choice([None, 0, 1]), "retire": r.random() < 0.05})
+                                      "choice": r.choice([0, 1, 1, 2]), "goal": r.choice([None, 0, 1]), "retire": r.random() < 0.05,
+                                      "rest": r.choice([None, None, ["odi"], ["test", "t20"]])})
         s = x.call(f"/api/pc?id={cid}")["state"]
     return s
 
@@ -757,7 +759,7 @@ def player_career(x: Pair, seed: int):
     r = random.Random(seed)
     x.call("/api/pc")
     f = form(r, "bat_ar", "hitter", state="Kerala", nation="India", pace="fast", seed=str(seed))
-    for bad in ({"state": "Atlantis"}, {"pace": "warp"}, {"type": ""}, {"seed": "x"}, {"world": "nothing"}, {"name": ""}):
+    for bad in ({"state": "Atlantis"}, {"pace": "warp"}, {"season": "2019-20"}, {"season": "2022-23", "nation": "England"}, {"difficulty": "none"}, {"type": ""}, {"seed": "x"}, {"world": "nothing"}, {"name": ""}):
         x.call("/api/pc/new", {**f, **bad})
     for u in ("answer", "staff", "play", "look"):
         x.call(f"/api/pc/{u}", {"id": "nothing"})
@@ -773,7 +775,8 @@ def player_career(x: Pair, seed: int):
 def player_state(x: Pair, seed: int):
     """One that starts with the state side."""
     r = random.Random(seed)
-    cid = x.call("/api/pc/new", {**form(r, "bat_ar", "hitter", state="Kerala", nation="India", pace="fast", seed=str(seed)), "skip": True})["id"]
+    cid = x.call("/api/pc/new", {**form(r, "bat_ar", "hitter", state="Kerala", nation="India", pace="fast", seed=str(seed)), "skip": True,
+                                 "season": r.choice(x.call("/api/pc")["seasons"])["id"], "difficulty": r.choice(["real", "easy", "star"])})["id"]
     live(x, cid, r, 30)
     x.call("/api/pc")
 

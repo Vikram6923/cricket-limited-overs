@@ -33,7 +33,7 @@ function makerForm(el, d, {career = false} = {}) {
     <div class="fg"><label>His skills</label><div class="mk-left" aria-live="polite"></div><div class="mk-sk"></div></div>`;
   const q = s => el.querySelector(s), $n = q(`#${uid}-name`), $l = q(`#${uid}-level`);
   q(`#${uid}-hand`).value = d.hand || 'right'; q(`#${uid}-arm`).value = d.arm || 'right'; q(`#${uid}-str`).value = d.strength || '';
-  const level = () => $l ? +$l.value : 27;
+  const level = () => $l ? +$l.value : 27 + (f.up || 0);          // up: an easier career starts him higher
   function draw() {
     const t = type(), s = o.strengths.find(x => x.id === q(`#${uid}-str`).value);
     el.querySelectorAll('[data-t]').forEach(b => { b.classList.toggle('on', b.dataset.t === f.type); b.setAttribute('aria-checked', b.dataset.t === f.type); });
@@ -69,6 +69,7 @@ function makerForm(el, d, {career = false} = {}) {
   el.oninput = e => { if (e.target === $l) draw(); };
   el.onchange = e => { if (e.target.tagName === 'SELECT') draw(); };
   draw();
+  f.draw = draw;
   f.value = () => ({name: $n.value, type: f.type, hand: q(`#${uid}-hand`).value, arm: q(`#${uid}-arm`).value, bowl_kind: q(`#${uid}-kind`).value || null,
     strength: q(`#${uid}-str`).value || null, points: {...pts}, ...(career ? {} : {level: level()}), look: f.look, face: f.face});
   return f;

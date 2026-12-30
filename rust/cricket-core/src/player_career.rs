@@ -15,14 +15,15 @@ use crate::growth::{self, Man, Stretch, overall, overall_of};
 use crate::home_league::{self, NO_IPL, league_of};
 use crate::life::Life;
 use crate::local_sides;
+use crate::nations::{NATIONS, Nations};
 use crate::one_player::his_match;
 use crate::pathway::{self, Clubs, U19_NATIONS};
 use crate::pyrand::PyRandom;
-use crate::state_career::{ME, StateCareer, start_seasons};
+use crate::state_career::{ME, StateCareer, start_seasons, year_of};
 use crate::test_series::home_grounds;
 use crate::test_tournament::test_table;
 use crate::tournament::{int, list, points_table, s, start_series, start_tournament, strings, truthy};
-use crate::{py, selection, test_selection};
+use crate::{py, selection, test_selection, tours};
 use indexmap::{IndexMap, IndexSet};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -31,9 +32,92 @@ use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-const VERSION: i64 = 2;
-/// The parts of a year.
-pub const STEPS: [&str; 27] = [
+const VERSION: i64 = 4;
+/// The parts of a year. A tour: the day its squads are named, then the series he may be in, each before the cricket at
+/// home, or the leagues abroad, that it may keep him from.
+pub const STEPS: [&str; 46] = [
+    "summer",
+    "tour1",
+    "tour1_test",
+    "tour1_odi",
+    "tour1_t20",
+    "away_summer",
+    "district",
+    "district_od",
+    "trials",
+    "tour2",
+    "tour2_t20",
+    "tour2_odi",
+    "tour2_test",
+    "away_autumn",
+    "u19",
+    "u19_od",
+    "u23_od",
+    "camp",
+    "tour3",
+    "tour3_odi",
+    "tour3_t20",
+    "tour3_test",
+    "state",
+    "auction",
+    "tour4",
+    "tour4_test",
+    "tour4_odi",
+    "tour4_t20",
+    "oneday",
+    "ranji",
+    "u19_long",
+    "u23_long",
+    "u19wc",
+    "pick_odi",
+    "odis",
+    "odiwc",
+    "pick_test",
+    "tests",
+    "pick_t20",
+    "series",
+    "worldcup",
+    "away_winter",
+    "spring",
+    "district_long",
+    "ipl",
+    "end",
+];
+/// The year in careers saved as version 3: with one series a format,
+const STEPS_3: [&str; 30] = [
+    "summer",
+    "away_summer",
+    "district",
+    "district_od",
+    "trials",
+    "away_autumn",
+    "u19",
+    "u19_od",
+    "u23_od",
+    "camp",
+    "state",
+    "auction",
+    "oneday",
+    "ranji",
+    "u19_long",
+    "u23_long",
+    "u19wc",
+    "pick_odi",
+    "odis",
+    "odiwc",
+    "pick_test",
+    "tests",
+    "pick_t20",
+    "series",
+    "worldcup",
+    "away_winter",
+    "spring",
+    "district_long",
+    "ipl",
+    "end",
+];
+/// and as version 2: without the days on which the squads for them are named.
+const STEPS_2: [&str; 27] = [
     "summer",
     "away_summer",
     "district",
@@ -164,6 +248,59 @@ pub fn format_of(comp: &str) -> Fmt {
     }
 }
 
+/// The formats, in the order in which the selectors go through them.
+const FORMATS: [Fmt; 3] = [Fmt::T20, Fmt::Odi, Fmt::Test];
+/// an Indian may start in any season from this one: before it the states have no Plate
+const FIRST: i64 = 2020;
+
+/// The days on which a squad for his country is named, and what it is for (`PICKS`); with tours only those of the World
+/// Cups are kept (`CUP_OF`).
+fn pick_for(k: &str, touring: bool) -> Option<&'static str> {
+    Some(match (k, touring) {
+        ("pick_odi", false) => "odis",
+        ("pick_odi", true) => "odiwc",
+        ("pick_test", _) => "tests",
+        ("pick_t20", false) => "series",
+        ("pick_t20", true) => "worldcup",
+        _ => return None,
+    })
+}
+
+/// A series of a tour (`LEGS`): the tour, and the format.
+fn leg_of(k: &str) -> Option<(&str, Fmt)> {
+    let (t, fmt) = k.split_once('_')?;
+    let fmt = FORMATS.into_iter().find(|f| f.name() == fmt)?;
+    tours::TOURS.contains(&t).then_some((t, fmt))
+}
+
+/// The competition of a step (`comp`): a series of a tour is "tests", "odis" or "series".
+fn comp_of(k: &str) -> &str {
+    match leg_of(k) {
+        Some((_, Fmt::Odi)) => "odis",
+        Some((_, Fmt::Test)) => "tests",
+        Some((_, Fmt::T20)) => "series",
+        None => k,
+    }
+}
+
+/// `starts`: the seasons a career can start in, the newest first.
+pub fn starts(data: &Data) -> Vec<String> {
+    let last = start_seasons(data).into_iter().max().unwrap_or_default();
+    let past = (FIRST..year_of(&last))
+        .rev()
+        .map(|y| format!("{y}-{:02}", (y + 1) % 100));
+    let past: Vec<String> = past.collect();
+    std::iter::once(last).chain(past).collect()
+}
+
+fn india_words(fmt: Fmt) -> &'static str {
+    match fmt {
+        Fmt::T20 => "T20",
+        Fmt::Odi => "ODI",
+        Fmt::Test => "Test",
+    }
+}
+
 fn format_words(fmt: Fmt) -> &'static str {
     match fmt {
         Fmt::T20 => "T20",
@@ -216,7 +353,7 @@ fn two_groups(n: i64) -> i64 {
     round((n + 1) / 2) + round(n / 2)
 }
 
-/// Matches in a series (`SERIES`).
+/// Matches in a series, before there were tours (`SERIES`).
 fn series_of(k: &str) -> Option<i64> {
     match k {
         "odis" | "tests" => Some(3),
@@ -266,6 +403,21 @@ const SHARE: f64 = 0.2;
 const FIRST_OVERS: i64 = 80;
 /// or a state debut
 const IPL_AGE: i64 = 19;
+/// how many of each kind the national selectors have on their list (`LISTED`)
+fn listed(group: &str) -> usize {
+    match group {
+        "wk" => 6,
+        "bat" => 14,
+        "ar" => 10,
+        _ => 16,
+    }
+}
+/// what a series of a tour counts for in how high he may go: there are many a year
+const TOUR_CEILING: f64 = 1.0 / 3.0;
+/// what sitting out a series leaves of the risk of an injury
+const REST_RISK: f64 = 0.9;
+/// of a career's rating, for a match for his country
+const INDIA_POINTS: f64 = 0.12;
 /// the oldest man India picks; the fast bowlers a squad has at least
 const INDIA_AGE: i64 = 37;
 const PACE_BOWLERS: usize = 3;
@@ -331,7 +483,7 @@ fn lead_rule(side: &str) -> (i64, i64, f64) {
     match side {
         "state" => (21, 18, 68.0),
         "ipl" => (24, 35, 72.0),
-        _ => (25, 40, 75.0),
+        _ => (25, 60, 75.0),
     }
 }
 
@@ -345,7 +497,7 @@ fn role_words(group: &str) -> &'static str {
 }
 
 /// `group_of`: what he is picked as.
-fn group_of(p: &Player, fmt: Fmt) -> &'static str {
+pub(crate) fn group_of(p: &Player, fmt: Fmt) -> &'static str {
     let overs = p.bowl_overs_per_match
         / match fmt {
             Fmt::T20 => 1.0,
@@ -391,13 +543,194 @@ pub(crate) enum Who {
 }
 
 /// A man as the selectors see him.
+#[derive(Clone)]
 pub(crate) struct Row {
     pub id: String,
     pub name: String,
     pub group: &'static str,
     /// runs a match
     pub value: f64,
+    /// what his batting and his bowling are worth of it
+    parts: (f64, f64),
+    /// in his country's squad: is he in its best XI, and what an all-rounder is the cover for
+    xi: bool,
+    cover: Option<&'static str>,
     p: Player,
+}
+
+/// A man in a queue.
+struct Stood {
+    id: String,
+    name: String,
+    value: f64,
+}
+
+/// A queue a man stands in (`ways`): the men, the best first, with him among them at `at`.
+struct Way {
+    group: &'static str,
+    men: Vec<Stood>,
+    at: usize,
+    value: f64,
+    /// he has a place already, and stays while he is about as good
+    stays: bool,
+    /// by how much he is better than the man he has to be better than (`_margin`), and that man
+    margin: f64,
+    bar: Option<usize>,
+}
+
+impl Way {
+    fn new(group: &'static str, him: &Row, value: f64, others: Vec<Stood>) -> Way {
+        let me = Stood {
+            id: him.id.clone(),
+            name: him.name.clone(),
+            value,
+        };
+        let mut men: Vec<Stood> = std::iter::once(me).chain(others).collect();
+        sort_by_key_f(&mut men, |r| -r.value);
+        let at = men.iter().position(|r| r.id == him.id).expect("he is among them");
+        Way {
+            group,
+            men,
+            at,
+            value,
+            stays: false,
+            margin: 0.0,
+            bar: None,
+        }
+    }
+
+    fn weigh(&mut self, already: bool, entry: f64) {
+        self.stays = already;
+        // the others, the weakest first
+        let others: Vec<usize> = (0..self.men.len()).rev().filter(|i| *i != self.at).collect();
+        if others.is_empty() {
+            (self.margin, self.bar) = (self.value + 7.0, None);
+            return;
+        }
+        let bar = if already {
+            others[0]
+        } else {
+            others[(others.len() as f64 * entry) as usize]
+        };
+        self.margin = self.value - self.men[bar].value + if already { 0.3 } else { 0.0 };
+        self.bar = Some(bar);
+    }
+
+    fn good(&self) -> bool {
+        if self.stays {
+            self.margin >= -1e-9
+        } else {
+            self.margin > 0.0
+        }
+    }
+
+    /// `_queue`: who is just ahead of him, and, when he is not picked, the man he had to be better than and by how much he
+    /// missed.
+    fn queue(&self, ok: bool) -> Value {
+        let ahead: Vec<Value> = self.men[self.at.saturating_sub(2)..self.at]
+            .iter()
+            .rev()
+            .map(|r| json!({"name": r.name, "gap": py::round(r.value - self.value, 1)}))
+            .collect();
+        let mut out = json!({"ahead": ahead});
+        if let Some(bar) = self.bar.filter(|_| !ok).map(|i| &self.men[i]) {
+            out["bar"] = json!({"name": bar.name, "gap": py::round(py::max2(0.0, bar.value - self.value), 1)});
+        }
+        out
+    }
+}
+
+/// `ways`: the queues a man stands in: that of his kind, and for an all-rounder also the batters', on his batting alone,
+/// and the bowlers', on his bowling alone, as if he bowled as much as they do.
+fn ways<'a>(rows: impl IntoIterator<Item = &'a Row>, mine: &Row) -> Vec<Way> {
+    let rows: Vec<&Row> = rows.into_iter().filter(|r| r.id != mine.id).collect();
+    let of = |g: &str| rows.iter().copied().filter(|r| r.group == g).collect::<Vec<&Row>>();
+    let stood = |r: &Row, value: f64| Stood {
+        id: r.id.clone(),
+        name: r.name.clone(),
+        value,
+    };
+    let its = of(mine.group).into_iter().map(|r| stood(r, r.value)).collect();
+    let mut out = vec![Way::new(mine.group, mine, mine.value, its)];
+    if mine.group != "ar" {
+        return out;
+    }
+    let batters = of("bat");
+    if !batters.is_empty() {
+        let its = batters.into_iter().map(|r| stood(r, py::round(r.parts.0, 2))).collect();
+        out.push(Way::new("bat", mine, py::round(mine.parts.0, 2), its));
+    }
+    let bowlers = of("bowl");
+    if !bowlers.is_empty() {
+        let overs = median(bowlers.iter().map(|r| r.p.bowl_overs_per_match).collect());
+        let me = mine.parts.1 * (overs / py::max2(mine.p.bowl_overs_per_match, 0.1));
+        let its = bowlers.into_iter().map(|r| stood(r, py::round(r.parts.1, 2))).collect();
+        out.push(Way::new("bowl", mine, py::round(me, 2), its));
+    }
+    out
+}
+
+/// `statistics.median`
+fn median(mut v: Vec<f64>) -> f64 {
+    v.sort_by(f64::total_cmp);
+    let n = v.len();
+    if n % 2 == 1 {
+        v[n / 2]
+    } else {
+        (v[n / 2 - 1] + v[n / 2]) / 2.0
+    }
+}
+
+/// `best_way`: the queue in which he is nearest to a place, or furthest past it, and whether he is worth one: better than
+/// the squad's weakest men of the kind (to stay: about as good; that is for the queue of his kind, and the one he was
+/// picked from, held).
+fn best_way(rows: &[Row], mine: &Row, already: bool, entry: Option<f64>, held: Option<&str>) -> (Way, bool) {
+    let mut all = ways(rows, mine);
+    for w in &mut all {
+        let his = w.group == mine.group || Some(w.group) == held;
+        w.weigh(already && his, entry.unwrap_or(STATE_ENTRY));
+    }
+    let way = py::max_by_key(all, |w| (w.good(), w.margin)).expect("his own kind");
+    let ok = way.good();
+    (way, ok)
+}
+
+/// The queue he is highest in.
+fn first_of(all: &[Way]) -> &Way {
+    all.iter().min_by_key(|w| w.at).expect("his own kind")
+}
+
+/// `_places`: his place in the queue that counts, and in the others.
+fn places(all: &[Way], main: &Way) -> Value {
+    let others: Vec<Value> = all
+        .iter()
+        .filter(|w| w.group != main.group)
+        .map(|w| json!({"group": role_words(w.group), "rank": w.at + 1, "of": w.men.len()}))
+        .collect();
+    json!({"kind": main.group, "group": role_words(main.group), "rank": main.at + 1, "of": main.men.len(), "ways": others})
+}
+
+/// `{**a, **b}`
+fn joined_up(mut a: Value, b: Value) -> Value {
+    if let Value::Object(b) = b {
+        for (k, v) in b {
+            a[k] = v;
+        }
+    }
+    a
+}
+
+fn him_in(rows: &[Row]) -> &Row {
+    rows.iter().find(|r| r.id == ME).expect("he is among them")
+}
+
+/// `_and`
+fn and(words: &[String]) -> String {
+    match words {
+        [] => String::new(),
+        [one] => one.clone(),
+        [some @ .., last] => format!("{} and {last}", some.join(", ")),
+    }
 }
 
 /// What he did in a match he played in.
@@ -427,6 +760,12 @@ struct Played {
     text: String,
     #[serde(rename = "in")]
     was_in: bool,
+    /// the series of a tour (`LEGS`)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    leg: Option<String>,
+    /// he was with this country
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    away: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     hurt: Option<String>,
     #[serde(flatten)]
@@ -481,6 +820,9 @@ pub struct Open {
     mine: Vec<Played>,
     pub next: Value,
     table: Value,
+    /// the series of a tour (`LEGS`)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub leg: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     teams: Option<Vec<String>>,
     pub total: i64,
@@ -538,6 +880,10 @@ pub struct PlayerCareer {
     u19_sides: RefCell<(i64, HashMap<String, Men>)>,
     /// (year, step, state) -> the states as places to go
     sides: RefCell<Option<(SidesOf, Vec<Side>)>>,
+    /// the other national sides, once they are asked for
+    nations: RefCell<Option<Nations>>,
+    /// is his country playing on the day of the match at home?
+    away: bool,
 }
 
 /// How a career as one player starts.
@@ -556,6 +902,14 @@ pub struct StartPlayer {
 
 impl PlayerCareer {
     pub fn new(data: &Data, a: StartPlayer) -> Result<PlayerCareer, String> {
+        let (seasons, home) = (starts(data), a.nation == "India" && a.world.is_none());
+        let season = a.season.filter(|x| !x.is_empty());
+        if season.as_ref().is_some_and(|x| !home || !seasons.contains(x)) {
+            let all = seasons.join(", ");
+            return Err(format!(
+                "A career can start in: {all}, and before this year only in India."
+            ));
+        }
         pace_of(&a.pace).ok_or("Unknown pace.")?;
         if a.nation != "India" && league_of(&a.nation).is_none() {
             return Err("Unknown country.".into());
@@ -564,10 +918,9 @@ impl PlayerCareer {
         let mut world = match a.world {
             Some(w) => w,
             None if a.nation == "India" => {
-                let season = a.season.or_else(|| start_seasons(data).into_iter().max());
                 let start = crate::career::Start {
                     league: String::new(),
-                    season: season.unwrap_or_default(),
+                    season: season.clone().unwrap_or_else(|| seasons[0].clone()),
                     user: None,
                     mega_every: 1,
                     seed: a.seed,
@@ -581,6 +934,11 @@ impl PlayerCareer {
         if !world.club.franchises.contains(&a.state) {
             return Err("Choose a side.".into());
         }
+        if home && season.is_some_and(|x| x != seasons[0]) {
+            world.add_internationals(data);
+        }
+        // a world goes on: its national sides too
+        let nations = world.nations.take().map(|n| Nations::from_json(&n));
         let year = world.club.year;
         let foreign = a.nation != "India";
         let mut rec = crate::career::Rec::new(data, ME, ME, year, foreign);
@@ -619,6 +977,8 @@ impl PlayerCareer {
             world,
             u19_sides: RefCell::default(),
             sides: RefCell::default(),
+            nations: RefCell::new(nations),
+            away: false,
         };
         c.new_club(data, "district", "club");
         let place = if c.club == c.state {
@@ -921,12 +1281,17 @@ impl PlayerCareer {
     // ---------------------------------------------------------------- what they think of him
     /// `value`: runs a match, as selectors count.
     fn value(&self, data: &Data, p: &Player, fmt: Fmt, base: &[BaselineRates]) -> f64 {
-        let (bat, bowl) = if fmt == Fmt::Test {
+        let (bat, bowl) = self.parts(data, p, fmt, base);
+        bat + bowl
+    }
+
+    /// `parts`: what his batting and his bowling are worth of it.
+    fn parts(&self, data: &Data, p: &Player, fmt: Fmt, base: &[BaselineRates]) -> (f64, f64) {
+        if fmt == Fmt::Test {
             test_selection::value(p, &base[0], None)
         } else {
             selection::value_parts(data, p, fmt, base)
-        };
-        bat + bowl
+        }
     }
 
     /// `in_format`: a man of the world in a one-day match or a Test, as good as he is or (seen) as his selectors think.
@@ -984,12 +1349,24 @@ impl PlayerCareer {
     /// `owed`: is he sure of his place?
     fn owed(&self) -> bool {
         let home = || self.event.as_ref().is_some_and(|e| local(&e.comp));
-        self.life.injury.is_none() && (self.owe > 0 || self.leads_now() || home())
+        self.life.injury.is_none() && !self.away && (self.owe > 0 || self.due() || self.leads_now() || home())
+    }
+
+    /// `_due`: every man of a touring squad gets a match of a one-day or T20 series: the last one, if he has had none.
+    fn due(&self) -> bool {
+        self.event.as_ref().is_some_and(|e| {
+            let last = e.mine.len() as i64 == e.total - 1;
+            e.leg.is_some() && e.comp != "tests" && last && !e.mine.iter().any(|r| r.was_in)
+        })
     }
 
     // ---------------------------------------------------------------- captaincy
     /// `leads_now`: is he the captain in the competition being played?
     pub fn leads_now(&self) -> bool {
+        !self.away && self.leads_side_of_event()
+    }
+
+    fn leads_side_of_event(&self) -> bool {
         self.event.as_ref().is_some_and(|e| self.leads(side_of(&e.comp)))
     }
 
@@ -1004,21 +1381,30 @@ impl PlayerCareer {
         if self.leads(Some(side)) || self.age() < age || self.trust < trust || self.played(&comps) < matches {
             return false;
         }
+        let best = |ids: &[String], fmt: Fmt| {
+            let men = || ids.iter().cloned().map(Who::Id).collect();
+            ids.iter().any(|i| i == ME) && self.rows(data, men(), fmt).iter().take(LEAD_BEST).any(|r| r.id == ME)
+        };
+        if side == "india" {
+            // in any format whose squad he was last picked for
+            return FORMATS
+                .iter()
+                .any(|f| best(&strings(self.picked.get(&squad_key(*f))), *f));
+        }
         let ids: Vec<String> = match side {
             "state" if self.in_state() => self.world.club.squads[&self.state].keys().cloned().collect(),
             "ipl" => {
                 let of = |t: String| self.ipl().squads[&t].keys().cloned().collect();
                 self.team().map_or_else(Vec::new, of)
             }
-            "india" => strings(self.picked.get("india")),
             _ => Vec::new(),
         };
-        ids.iter().any(|i| i == ME) && self.rows_of(data, &ids).iter().take(LEAD_BEST).any(|r| r.id == ME)
+        best(&ids, Fmt::T20)
     }
 
     /// `leads_side`: is he the captain of the side he plays for in this part of the year?
     pub(crate) fn leads_side(&self) -> bool {
-        self.leads(side_of(self.key()))
+        self.leads(side_of(comp_of(self.key())))
     }
 
     pub(crate) fn side_name(&self, side: &str) -> String {
@@ -1029,28 +1415,29 @@ impl PlayerCareer {
         }
     }
 
+    /// `lose_lead`
+    fn lose_lead(&mut self, side: &str, why: &str) {
+        self.life.leads.retain(|x| x != side);
+        self.say(format!("No longer captain of {}: {why}.", self.side_name(side)), true);
+    }
+
     /// `_leads_check`: before a season: does he keep the captaincies he has?
     pub(crate) fn leads_check(&mut self) {
         for side in self.life.leads.clone() {
             let gone = side == "state" && !self.in_state() || side == "ipl" && self.life.lead_team != self.team();
-            if !gone && self.trust >= LEAD_LOST {
-                continue;
-            }
-            self.life.leads.retain(|x| *x != side);
-            if !gone {
-                let text = format!(
-                    "No longer captain of {}: the results were not good enough.",
-                    self.side_name(&side)
-                );
-                self.say(text, true);
+            if gone {
+                self.life.leads.retain(|x| *x != side);
+            } else if self.trust < LEAD_LOST {
+                self.lose_lead(&side, "the results were not good enough");
             }
         }
     }
 
-    /// `for_match`: what the captain has for his next match: him as judged, or, while he is injured, nobody worth a place.
+    /// `for_match`: what the captain has for his next match: him as judged, or, while he is injured or away with his
+    /// country, nobody worth a place.
     fn for_match(&self, data: &Data) -> Player {
         let mut p = self.judged(data);
-        if self.life.injury.is_some() {
+        if self.life.injury.is_some() || self.away {
             for m in &mut p.bat {
                 (m.runs, m.wkt) = (m.runs * 0.2, m.wkt * 6.0);
             }
@@ -1071,11 +1458,15 @@ impl PlayerCareer {
                 Who::Id(i) => self.world.club.seen_player(data, &self.world.players[&i]),
                 Who::Man(p) => *p,
             };
+            let parts = self.parts(data, &p, fmt, &base);
             Row {
                 id: p.id.clone(),
                 name: p.name.clone(),
                 group: group_of(&p, fmt),
-                value: py::round(self.value(data, &p, fmt, &base), 2),
+                value: py::round(parts.0 + parts.1, 2),
+                parts,
+                xi: false,
+                cover: None,
                 p,
             }
         };
@@ -1115,21 +1506,19 @@ impl PlayerCareer {
                 }
             }
         }
-        let mine = rows.iter().find(|r| r.id == ME).expect("he is among them");
         let men: Vec<Player> = rows.iter().map(|r| r.p.clone()).collect();
         let by = if hopes { Fmt::T20 } else { fmt };
         let xi = selection::pick(data, &men, by, &self.base(data, by)).unwrap_or_default();
         let ids: HashSet<&String> = xi.iter().map(|i| &rows[*i].id).collect();
-        let kind: Vec<&Row> = rows.iter().filter(|r| r.group == mine.group).collect();
-        let rank = kind.iter().position(|r| r.id == ME).unwrap_or(0) + 1;
-        let ahead: Vec<Value> = kind[rank.saturating_sub(3)..rank - 1]
-            .iter()
-            .rev()
-            .map(|r| json!({"name": r.name, "gap": py::round(r.value - mine.value, 1)}))
-            .collect();
-        json!({"side": side, "fmt": format_words(fmt), "group": role_words(mine.group), "rank": rank, "of": kind.len(),
-               "picked": kind.iter().filter(|r| ids.contains(&r.id)).count(), "in": ids.contains(&mine.id),
-               "squad": self.in_side(&side, fmt), "ahead": ahead, "help": self.helps(data, fmt), "seen": self.seen_balls(data)})
+        let all = ways(&rows, him_in(&rows));
+        let main = first_of(&all);
+        let mut out = joined_up(json!({"side": side, "fmt": format_words(fmt)}), places(&all, main));
+        out["picked"] = main.men.iter().filter(|r| ids.contains(&r.id)).count().into();
+        out["in"] = ids.iter().any(|i| *i == ME).into();
+        out["squad"] = self.in_side(&side, fmt).into();
+        let mut out = joined_up(out, main.queue(true));
+        (out["help"], out["seen"]) = (self.helps(data, fmt), self.seen_balls(data));
+        out
     }
 
     fn seen_balls(&self, data: &Data) -> Value {
@@ -1221,20 +1610,49 @@ impl PlayerCareer {
         STEPS[self.step]
     }
 
+    /// `part`: the number of this part of the year for the seeded draws: a part that is only there to read does not change
+    /// them.
+    pub(crate) fn part(&self) -> i64 {
+        let k = self.key();
+        match STEPS_2.iter().position(|x| *x == k) {
+            Some(i) => i as i64,
+            None if leg_of(k).is_some() => 100 + self.step as i64,
+            None => -1,
+        }
+    }
+
     /// `applies`: is there anything to do or see at this step?
     fn applies(&mut self, data: &Data, k: &'static str) -> bool {
-        let wc = (self.year() + 1) % 2 == 0;
+        let (wc, touring) = ((self.year() + 1) % 2 == 0, self.touring());
+        if tours::TOURS.contains(&k) {
+            return touring && !self.abroad() && self.shown(data, k);
+        }
+        if leg_of(k).is_some() {
+            return touring && !self.abroad() && self.leg(k).is_some();
+        }
+        if touring && (series_of(k).is_some() || k == "pick_test") {
+            return false;
+        }
         if is_window(k) {
             return self.windows().contains(&k) && self.select(data, k);
         }
-        let home = local(k) || youth(k) || k == "trials" || k == "u19wc";
+        let pick = pick_for(k, touring);
+        let home = local(k) || youth(k) || k == "trials" || k == "u19wc" || pick.is_some();
         if self.abroad() && (home || FOR_INDIA.contains(&k)) {
             return false;
+        }
+        if let Some(first) = pick {
+            // shown to a man who is on the selectors' list; to others it is a line of news
+            let fmt = format_of(first);
+            if touring && tours::cup(self.year()) != Some(fmt) || !self.looked_at(fmt) {
+                return false;
+            }
+            return self.select(data, first) || self.india_now(data, fmt)["listed"] == true;
         }
         match k {
             "auction" | "ipl" => self.nation != NO_IPL,
             _ if local(k) => {
-                let plays = self.team().is_none() && !truthy(self.flags.get("no_district"));
+                let plays = self.team().is_none() && !truthy(self.flags.get("no_district")) && !self.capped();
                 let from = self.flags.get("formats_from").map_or(0, int);
                 // the longer formats: until his state wants him in them
                 plays && (k == "district" || self.place(format_of(k)) != Some("state") && self.year() >= from)
@@ -1244,7 +1662,7 @@ impl PlayerCareer {
             }
             "u19wc" => wc && self.age() <= U19_AGE && self.select(data, k),
             "worldcup" => wc && self.select(data, k),
-            "oneday" | "ranji" => self.place(format_of(k)) == Some("state"),
+            "oneday" | "ranji" => self.place(format_of(k)) == Some("state") && !self.all_away(k),
             "series" | "odis" | "tests" => self.select(data, k),
             "odiwc" => (self.year() + 1) % 4 == 3 && self.select(data, k),
             _ if TRAIN.contains(&k) => self.age() < 38,
@@ -1273,7 +1691,8 @@ impl PlayerCareer {
         }
         let k = self.key();
         let at = Some((self.year(), k.to_string()));
-        if self.life.at != at {
+        let pick = pick_for(k, false);
+        if pick.is_none() && self.life.at != at {
             // a new part of the year: he heals, and something may come up
             self.life.at = at;
             self.new_step(data, k);
@@ -1285,7 +1704,7 @@ impl PlayerCareer {
             }
             return Ok(out);
         }
-        if COMPS.iter().any(|c| c.0 == k) || is_window(k) {
+        if COMPS.iter().any(|c| c.0 == k) || is_window(k) || leg_of(k).is_some() {
             if self.event.is_none() {
                 self.open(data, k);
             }
@@ -1324,7 +1743,11 @@ impl PlayerCareer {
             self.report = match k {
                 "trials" => self.trials(data),
                 "auction" => self.auction(data)?,
-                _ => self.end(data),
+                _ if tours::TOURS.contains(&k) => self.tour_named(data, k),
+                _ => match pick {
+                    Some(first) => self.naming(data, format_of(first)),
+                    None => self.end(data),
+                },
             };
         }
         Ok(json!({"step": k, "kind": "info", "report": self.report}))
@@ -1362,6 +1785,9 @@ impl PlayerCareer {
                 }
                 if end && yes("abroad") {
                     self.go(data)?;
+                }
+                if tours::TOURS.contains(&self.key()) {
+                    self.rest(self.key(), &strings(a.get("rest")));
                 }
             }
             _ => return Err("There are matches to play first.".into()),
@@ -1402,11 +1828,16 @@ impl PlayerCareer {
     /// `_trials`: October: the state picks its squads, one for each format, and its Under-19 and Under-23 sides.
     fn trials(&mut self, data: &Data) -> Value {
         let was = self.in_state();
+        let new = self
+            .flags
+            .shift_remove("signed")
+            .is_some_and(|x| x == self.state.as_str());
         let mut ids: IndexSet<String> = self.locals(&self.state).into_iter().collect();
         ids.insert(ME.into());
         let rows = self.rows_of(data, &ids.into_iter().collect::<Vec<_>>());
-        let mine = rows.iter().find(|r| r.id == ME).expect("he is among them");
-        let ok = good_enough(&rows, mine, was, self.foreign().then_some(HOME_ENTRY));
+        let mine = him_in(&rows);
+        let (way, ok) = self.picks(&rows, was, Fmt::T20);
+        let ok = was && new || ok;
         if ok && !was {
             let q = &mut self.world.club.squads[&self.state];
             q.insert(ME.into(), 0);
@@ -1428,19 +1859,16 @@ impl PlayerCareer {
             let text = format!("Picked for {} Under-19.", self.state);
             self.mark("u19", text);
         }
-        let kind: Vec<&Row> = rows.iter().filter(|r| r.group == mine.group).collect();
-        let rank = kind.iter().position(|r| r.id == ME).unwrap_or(0) + 1;
-        let (of, group) = (kind.len(), role_words(mine.group));
-        let mut places = vec![
-            json!({"fmt": format_words(Fmt::T20), "place": self.place(Fmt::T20), "side": self.state,
-                                     "rank": rank, "of": of}),
-        ];
+        let spot = places(&ways(&rows, mine), &way);
+        let (rank, of, group) = (way.at + 1, way.men.len(), role_words(way.group));
+        let first = json!({"fmt": format_words(Fmt::T20), "place": self.place(Fmt::T20), "side": self.state});
+        let mut all = vec![joined_up(joined_up(first, spot), way.queue(ok))];
         for fmt in [Fmt::Odi, Fmt::Test] {
-            places.push(self.trial(data, fmt));
+            all.push(self.trial(data, fmt, new));
         }
         let state = &self.state;
         let mut got: IndexMap<String, Vec<String>> = IndexMap::new();
-        for p in &places {
+        for p in &all {
             let side = match p["place"].as_str() {
                 None => continue,
                 Some("state") => format!("the {} squad", s(&p["side"])),
@@ -1452,29 +1880,51 @@ impl PlayerCareer {
             .iter()
             .map(|(side, fmts)| format!("{side} for {} cricket", fmts.join(" and ")))
             .collect();
-        let text = if said.is_empty() {
+        let mut text = if !said.is_empty() {
+            format!("You are in {}.", said.join(", and in "))
+        } else if of == 1 {
+            format!("No place this year. They looked at no other {group}, but do not think you good enough yet.")
+        } else {
             format!(
                 "No place this year. You are {} of the {of} {group} they looked at.",
                 nth(rank)
             )
-        } else {
-            format!("You are in {}.", said.join(", and in "))
         };
-        json!({"title": format!("{state} trials"), "places": places, "in": ok, "was": was, "u19": self.u19, "rank": rank,
+        if new && was {
+            text += " You have just joined, so your place is safe this year.";
+        }
+        json!({"title": format!("{state} trials"), "places": all, "in": ok, "was": was, "u19": self.u19, "rank": rank,
                "of": of, "group": group, "text": text})
+    }
+
+    /// His state's answer for a format, and the queue it is about, which is kept (`flags["queue"]`).
+    fn picks(&mut self, rows: &[Row], was: bool, fmt: Fmt) -> (Way, bool) {
+        let entry = self.foreign().then_some(HOME_ENTRY);
+        let queue = self.flags.entry("queue").or_insert_with(|| json!({}));
+        let (way, ok) = best_way(rows, him_in(rows), was, entry, queue[fmt.name()].as_str());
+        queue[fmt.name()] = json!(ok.then_some(way.group));
+        (way, ok)
     }
 
     /// `level_in`: the level of an ordinary man of his type who would be worth as much as he is thought to be in this
     /// format, and what his results in it, against his results in all cricket, add or take.
-    fn level_in(&self, data: &Data, fmt: Fmt) -> f64 {
+    /// side: with the bat, 0, or the ball, 1, alone.
+    fn level_in(&self, data: &Data, fmt: Fmt, side: Option<usize>) -> f64 {
         let base = self.base(data, fmt);
-        let want = self.value(data, &self.in_format(data, ME, fmt, true), fmt, &base);
+        let worth = |p: &Player| {
+            let (bat, bowl) = self.parts(data, p, fmt, &base);
+            match side {
+                None => bat + bowl,
+                Some(0) => bat,
+                Some(_) => bowl,
+            }
+        };
+        let want = worth(&self.in_format(data, ME, fmt, true));
         let man = self.ordinary();
         let (mut lo, mut hi) = (1.0, 99.0);
         for _ in 0..12 {
             let mid = (lo + hi) / 2.0;
-            let p = growth::engine_player(data, &man(mid), fmt, None, None, ME, None);
-            if self.value(data, &p, fmt, &base) < want {
+            if worth(&growth::engine_player(data, &man(mid), fmt, None, None, ME, None)) < want {
                 lo = mid;
             } else {
                 hi = mid;
@@ -1500,7 +1950,7 @@ impl PlayerCareer {
             name: "A B".into(),
             kind: me.kind.id.into(),
             seed: 1,
-            start: 50.0,
+            start: Some(50.0),
             ceiling: Some(51.0),
             bowl_kind: me.bowl_kind.clone(),
             ..growth::New::default()
@@ -1521,24 +1971,31 @@ impl PlayerCareer {
         ids.retain(|p| p != ME);
         ids.push(ME.into());
         let mut rows = self.rows_of(data, &ids);
-        let man = self.ordinary()(self.level_in(data, fmt));
-        let p = growth::engine_player(data, &man, Fmt::T20, None, None, ME, None);
-        let worth = self.value(data, &p, Fmt::T20, &self.base(data, Fmt::T20));
+        let base = self.base(data, Fmt::T20);
+        let as_good = |side: Option<usize>| {
+            let man = self.ordinary()(self.level_in(data, fmt, side));
+            let p = growth::engine_player(data, &man, Fmt::T20, None, None, ME, None);
+            self.parts(data, &p, Fmt::T20, &base)
+        };
+        let all = as_good(None);
         let mine = rows.iter_mut().find(|r| r.id == ME).expect("he is among them");
-        mine.value = py::round(worth, 2);
+        mine.value = py::round(all.0 + all.1, 2);
+        if mine.group == "ar" {
+            mine.parts = (as_good(Some(0)).0, as_good(Some(1)).1);
+        }
         sort_by_key_f(&mut rows, |r| -r.value);
         rows
     }
 
     /// `_trial`: the trials of the one-day or the four-day side: the state's, then those of his age. A man can be wanted in
     /// one format and not in another.
-    fn trial(&mut self, data: &Data, fmt: Fmt) -> Value {
+    fn trial(&mut self, data: &Data, fmt: Fmt, new: bool) -> Value {
         let was = self.place(fmt) == Some("state");
         let rows = self.trial_rows(data, fmt);
-        let mine = rows.iter().find(|r| r.id == ME).expect("he is among them");
         let (home, words) = (self.home(fmt).to_string(), format_words(fmt));
         let mut place = None;
-        if good_enough(&rows, mine, was, self.foreign().then_some(HOME_ENTRY)) {
+        let (way, ok) = self.picks(&rows, was, fmt);
+        if new && was || ok {
             place = Some("state");
             if !was {
                 self.owe = CHANCE;
@@ -1557,11 +2014,11 @@ impl PlayerCareer {
                 self.say(format!("Left out of {home}'s {words} squad."), true);
             }
         }
-        let places = self.flags.entry("place").or_insert_with(|| json!({}));
-        places[fmt.name()] = json!(place);
-        let kind: Vec<&Row> = rows.iter().filter(|r| r.group == mine.group).collect();
-        let rank = kind.iter().position(|r| r.id == ME).unwrap_or(0) + 1;
-        json!({"fmt": words, "place": place, "side": home, "rank": rank, "of": kind.len()})
+        let kept = self.flags.entry("place").or_insert_with(|| json!({}));
+        kept[fmt.name()] = json!(place);
+        let out = json!({"fmt": words, "place": place, "side": home});
+        let spot = places(&ways(&rows, him_in(&rows)), &way);
+        joined_up(joined_up(out, spot), way.queue(place == Some("state")))
     }
 
     /// Is he good enough for this Under-19 (or "u23": Under-23) side?
@@ -1569,8 +2026,7 @@ impl PlayerCareer {
         let men = self.youth_players(data, side, level, fmt).into_iter();
         let men = men.map(|p| Who::Man(Box::new(p))).chain([Who::Id(ME.into())]);
         let rows = self.rows(data, men.collect(), fmt);
-        let mine = rows.iter().find(|r| r.id == ME).expect("he is among them");
-        good_enough(&rows, mine, false, None)
+        best_way(&rows, him_in(&rows), false, None, None).1
     }
 
     pub(crate) fn eligible(&self) -> bool {
@@ -1594,10 +2050,12 @@ impl PlayerCareer {
             .cloned()
             .collect();
         let rows = self.rows_of(data, &ids);
-        let mut vals: Vec<f64> = rows.iter().filter(|r| r.group == me.group).map(|r| r.value).collect();
-        vals.sort_by(f64::total_cmp);
-        let bar = vals.get((vals.len() as f64 * SHORTLIST) as usize);
-        bar.is_some_and(|v| me.value > *v)
+        let mut all = ways(&rows, &me);
+        all.retain(|w| w.men.len() > 1);
+        all.iter_mut().any(|w| {
+            w.weigh(false, SHORTLIST);
+            w.margin > 0.0
+        })
     }
 
     /// `_auction`: December: the IPL's auction, with his name in it once he is old enough.
@@ -1667,16 +2125,227 @@ impl PlayerCareer {
         Ok(out)
     }
 
+    // ---------------------------------------------------------------- his country's tours
+    /// `touring`: has the year its tours? Not the one in which a career saved before there were any was loaded.
+    pub(crate) fn touring(&self) -> bool {
+        self.year() >= self.flags.get("tours_from").map_or(0, int)
+    }
+
+    /// `capped`: was he in his country's squad in any format when they were last named?
+    fn capped(&self) -> bool {
+        let was = self.flags.get("capped").and_then(Value::as_object);
+        self.touring() && was.is_some_and(|w| w.values().any(|v| *v == true))
+    }
+
+    /// `sides`: the men of another country for a format, as they are this year.
+    fn national_side(&self, data: &Data, nation: &str, fmt: Fmt) -> Vec<Player> {
+        let mut kept = self.nations.borrow_mut();
+        let sides = kept.get_or_insert_with(|| {
+            // as they really are when the world starts; a career saved before this: aged since then
+            let season = &self.world.club.start_season;
+            let began = year_of(season);
+            let past = starts(data)[1..].contains(season).then_some(began);
+            Nations::new(data, self.seed, began.min(self.year()), None, past)
+        });
+        while sides.year < self.year() {
+            sides.advance(data);
+        }
+        sides.side(data, nation, fmt)
+    }
+
+    /// `tour`: a tour of this year, its squads named the first time it is asked for: {"opp", "home", "legs"}, each leg with
+    /// "in", and "rest" if he sits it out.
+    fn tour(&mut self, data: &Data, t: &str) -> Value {
+        let got = self.picked.entry("tours").or_insert_with(|| json!({}));
+        if let Some(d) = got.get(t) {
+            return d.clone();
+        }
+        let turn = self.rng("turn").randrange(60).expect("a number");
+        let i = tours::TOURS.iter().position(|x| *x == t).expect("a tour");
+        let mut d = tours::plan(&self.nation, self.year(), turn)[i].take();
+        let what = format!("to play {}", s(&d["opp"]));
+        for leg in d["legs"].as_array_mut().into_iter().flatten() {
+            let fmt = FORMATS.into_iter().find(|f| leg["fmt"] == f.name()).expect("a format");
+            let looked = self.looked_at(fmt);
+            let was = self.was_capped(fmt);
+            let picked = looked && self.name_squad(data, fmt, &what, t != "tour1");
+            leg["looked"] = looked.into();
+            leg["in"] = picked.into();
+            leg["dropped"] = (was && looked && !picked).into();
+            if looked {
+                // why, as it is today: something may happen before he reads it
+                let all = self.naming(data, fmt);
+                let keys = ["why", "squad", "ahead", "help"];
+                let why: Map<String, Value> = keys.map(|k| (k.to_string(), all[k].clone())).into_iter().collect();
+                let xi = list(&why["squad"]).iter().any(|m| m["me"] == true && m["xi"] == true);
+                (leg["why"], leg["xi"]) = (why.into(), xi.into());
+            }
+        }
+        self.picked["tours"][t] = d.clone();
+        d
+    }
+
+    fn was_capped(&self, fmt: Fmt) -> bool {
+        self.flags
+            .get("capped")
+            .is_some_and(|c| c.get(fmt.name()) == Some(&Value::Bool(true)))
+    }
+
+    /// `leg`: the series of a step, if he plays in it.
+    fn leg(&self, k: &str) -> Option<&Value> {
+        let (t, fmt) = leg_of(k)?;
+        let legs = list(self.picked.get("tours")?.get(t)?.get("legs")?).iter();
+        let plays = |x: &&Value| x["in"] == true && !truthy(x.get("rest")) && !truthy(x.get("home"));
+        { legs }.find(|x| x["fmt"] == fmt.name() && plays(x))
+    }
+
+    /// `_shown`: is the naming of a tour's squads something for him to see: he is picked or dropped, or, once a year, is
+    /// near it?
+    fn shown(&mut self, data: &Data, t: &str) -> bool {
+        if !FORMATS.iter().any(|f| self.looked_at(*f)) {
+            return false;
+        }
+        let d = self.tour(data, t);
+        let legs = list(&d["legs"]);
+        let near = |x: &Value| {
+            let fmt = FORMATS.into_iter().find(|f| x["fmt"] == f.name());
+            x["looked"] == true && fmt.is_some_and(|f| self.india_now(data, f)["listed"] == true)
+        };
+        legs.iter().any(|x| x["in"] == true || x["dropped"] == true) || (t == "tour1" && legs.iter().any(near))
+    }
+
+    /// `_tour_named`: the day the squads of a tour are named.
+    fn tour_named(&mut self, data: &Data, t: &str) -> Value {
+        let d = self.tour(data, t);
+        let (mut rows, mut got) = (Vec::new(), Vec::new());
+        for leg in list(&d["legs"]) {
+            let fmt = FORMATS.into_iter().find(|f| leg["fmt"] == f.name()).expect("a format");
+            let (words, n) = (india_words(fmt), int(&leg["n"]));
+            let row = json!({"id": leg["fmt"], "fmt": words, "n": n, "in": leg["in"], "xi": leg["xi"] == true,
+                             "looked": leg["looked"]});
+            rows.push(joined_up(row, leg.get("why").cloned().unwrap_or_default()));
+            if leg["in"] == true {
+                got.push(format!("{n} {words}{}", if n > 1 { "s" } else { "" }));
+            }
+        }
+        let title = if d["home"] == true {
+            format!("{} in {}", s(&d["opp"]), self.nation)
+        } else {
+            format!("{} in {}", self.nation, s(&d["opp"]))
+        };
+        let text = if got.is_empty() {
+            "You are not in any of the squads.".to_string()
+        } else {
+            let side = if self.foreign() { "side" } else { "state" };
+            format!(
+                "You are picked for {}. While you are away your {side} plays without you.",
+                and(&got)
+            )
+        };
+        json!({"title": title, "legs": rows, "in": !got.is_empty(), "text": text})
+    }
+
+    /// `_rest`: he sits out series he was picked for: no matches in those days, here or at home. A man who is only cover
+    /// goes back to play at home instead.
+    fn rest(&mut self, t: &str, fmts: &[String]) {
+        let mut d = self.picked["tours"][t].take();
+        let opp = s(&d["opp"]);
+        for leg in d["legs"].as_array_mut().into_iter().flatten() {
+            let Some(fmt) = FORMATS.into_iter().find(|f| leg["fmt"] == f.name()) else {
+                continue;
+            };
+            if leg["in"] != true || !fmts.iter().any(|f| f == fmt.name()) {
+                continue;
+            }
+            let words = india_words(fmt);
+            if leg["xi"] == true {
+                leg["rest"] = true.into();
+                self.life.risk = py::round(self.life.risk * REST_RISK, 3);
+                self.trust = py::max2(0.0, self.trust - 1.0);
+                self.heal(int(&leg["n"]) + 2);
+                self.say(format!("Rests from the {words}s against {opp}."), false);
+            } else {
+                leg["home"] = true.into();
+                self.say(
+                    format!("Let go from the {words} squad against {opp}, to play at home."),
+                    false,
+                );
+            }
+        }
+        self.picked["tours"][t] = d;
+    }
+
+    /// `_day_away`: is he with his country on this day: during a series he was picked for, or between two of them on one
+    /// tour?
+    fn day_away(&self, day: Option<f64>) -> bool {
+        let Some(day) = day else { return false };
+        let tours = self.picked.get("tours").and_then(Value::as_object);
+        for d in tours.into_iter().flat_map(|t| t.values()) {
+            let mut end = None; // of the series before, if he is in it
+            for x in list(&d["legs"]) {
+                let at = |k: &str| x[k].as_f64().unwrap_or(0.0);
+                let there = x["in"] == true && !truthy(x.get("home"));
+                if there && end.unwrap_or(at("from")) <= day && day <= at("to") {
+                    return true;
+                }
+                end = there.then(|| at("to"));
+            }
+        }
+        false
+    }
+
+    /// `is_away`: is he with his country, or resting from it, on the day of this match of a competition at home?
+    fn is_away(&self, no: i64) -> bool {
+        let Some(e) = self.event.as_ref().filter(|e| tours::is_domestic(&e.comp)) else {
+            return false;
+        };
+        let part = (no as f64 - 0.5) / e.total.max(1) as f64;
+        self.touring() && self.day_away(tours::day_of(&self.nation, &e.comp, part))
+    }
+
+    /// `_all_away`: does his country keep him from the whole of a competition at home?
+    fn all_away(&mut self, k: &str) -> bool {
+        let away = |i: i64| self.day_away(tours::day_of(&self.nation, k, (i as f64 + 0.5) / 30.0));
+        if !self.touring() || !(0..30).all(away) {
+            return false;
+        }
+        let said = self.picked.entry("missed").or_insert_with(|| json!([]));
+        if !list(said).iter().any(|x| x == k) {
+            said.as_array_mut().expect("a list").push(k.into());
+            let text = format!(
+                "{} play the {} without him: he is with {}.",
+                self.home(format_of(k)),
+                self.label(k),
+                self.nation
+            );
+            self.say(text, false);
+        }
+        true
+    }
+
+    /// `busy`: is he with his country for a good part of the days of the leagues abroad?
+    pub(crate) fn busy(&self, window: &str) -> bool {
+        let (a, b) = tours::abroad(window);
+        let there = |i: &i32| self.day_away(Some(a + (b - a) * (f64::from(*i) + 0.5) / 20.0));
+        self.touring() && (0..20).filter(there).count() >= 8
+    }
+
     // ---------------------------------------------------------------- India
-    /// `indians`: the men the national selectors look at, the best first: of everybody in the IPL, or capped, the best of
-    /// each kind.
-    fn indians(&self, data: &Data, fmt: Fmt) -> Vec<Row> {
+    /// `looked_at`: do the national selectors look at him in a format: from the IPL, from his state's T20 side, and where he
+    /// plays for his state.
+    fn looked_at(&self, fmt: Fmt) -> bool {
+        !self.abroad() && (self.team().is_some() || self.in_state() || self.place(fmt) == Some("state"))
+    }
+
+    /// `all_indians`: everybody the national selectors (India's, or his country's) could pick, the best first: the men in the
+    /// IPL, or capped, and he where he is looked at.
+    fn all_indians(&self, data: &Data, fmt: Fmt) -> Vec<Row> {
         let (w, c) = (&self.world, self.ipl());
         let mut ids: HashSet<&String> = c.franchises.iter().flat_map(|t| c.squads[t].keys()).collect();
         if self.foreign() {
             ids.extend(w.club.franchises.iter().flat_map(|t| w.club.squads[t].keys()));
         }
-        ids.extend(w.players.iter().filter(|x| x.1.cap_year.is_some()).map(|x| x.0));
+        ids.extend(w.players.iter().filter(|x| w.club.capped(x.1)).map(|x| x.0));
         let fits = |p: &&String| {
             let r = &w.players[*p];
             r.retired.is_none()
@@ -1686,46 +2355,194 @@ impl PlayerCareer {
                 && !(*p == ME && self.abroad())
         };
         let mut ids: Vec<String> = ids.into_iter().filter(fits).cloned().collect();
-        if (self.team().is_some() || self.in_state()) && !ids.iter().any(|i| i == ME) {
+        if self.looked_at(fmt) && !ids.iter().any(|i| i == ME) {
             ids.push(ME.into());
         }
         ids.sort();
-        let mut most = HashMap::from([("wk", 6), ("bat", 14), ("ar", 10), ("bowl", 16)]);
-        let mut rows = self.rows(data, ids.into_iter().map(Who::Id).collect(), fmt);
-        rows.retain(|r| {
-            let n = most.get_mut(r.group).expect("one of the kinds");
-            let keep = *n > 0 || r.id == ME;
-            *n = (*n - 1).max(0);
-            keep
-        });
-        rows
+        self.rows(data, ids.into_iter().map(Who::Id).collect(), fmt)
     }
 
-    /// `india`: India's squad of 15 for the winter: the best XI, then cover for each kind.
-    fn india(&self, data: &Data, fmt: Fmt) -> Vec<String> {
-        let rows = self.indians(data, fmt);
+    /// `india`: India's squad of 15, from all of them: from the best of each kind (`shortlist`) the best XI, then cover: a
+    /// keeper, a batter and two bowlers. An all-rounder may be the cover for a batter or a bowler, on that alone (`ways`).
+    fn india(&self, data: &Data, fmt: Fmt, all: &[Row]) -> Vec<Row> {
+        let mut most: HashMap<&str, usize> = HashMap::new();
+        let mut rows: Vec<&Row> = Vec::new();
+        for r in all {
+            let left = most.entry(r.group).or_insert_with(|| listed(r.group));
+            if *left > 0 || r.id == ME {
+                *left = left.saturating_sub(1);
+                rows.push(r);
+            }
+        }
         let men: Vec<Player> = rows.iter().map(|r| r.p.clone()).collect();
         let xi = selection::pick(data, &men, fmt, &self.base(data, fmt));
-        let xi: HashSet<usize> = xi
-            .unwrap_or_else(|| (0..rows.len().min(11)).collect())
-            .into_iter()
+        let xi = xi.unwrap_or_else(|| (0..rows.len().min(11)).collect());
+        let best = rows.iter().enumerate().filter(|(i, _)| xi.contains(i));
+        let mut squad: Vec<Row> = best
+            .map(|(_, r)| Row {
+                xi: true,
+                ..(*r).clone()
+            })
             .collect();
-        let mut squad: Vec<usize> = (0..rows.len()).filter(|i| xi.contains(i)).collect();
-        let is = |i: usize, g: &str| rows[i].group == g;
-        let fast = |i: usize| is(i, "bowl") && rows[i].p.bowl_type.as_deref() != Some("spin");
+        let pace = |r: &Row| r.p.bowl_type.as_deref() != Some("spin");
         // the squad always has its fast bowlers
-        let short = squad.iter().filter(|i| fast(**i)).count() < PACE_BOWLERS;
-        for cover in ["wk", "bat", "fast", if short { "fast" } else { "bowl" }] {
-            let free = |i: &usize| !squad.contains(i);
-            let ok = |i: &usize| if cover == "fast" { fast(*i) } else { is(*i, cover) };
-            let all = 0..rows.len();
-            let next = all
-                .clone()
-                .find(|i| ok(i) && free(i))
-                .or_else(|| all.clone().find(free));
-            squad.extend(next);
+        let short = squad.iter().filter(|r| r.group == "bowl" && pace(r)).count() < PACE_BOWLERS;
+        for (g, fast) in [("wk", false), ("bat", false), ("bowl", true), ("bowl", short)] {
+            let ok = |r: &Row| !fast || pace(r);
+            let left: Vec<&Row> = rows
+                .iter()
+                .copied()
+                .filter(|r| !squad.iter().any(|x| x.id == r.id))
+                .collect();
+            let mut fit: Vec<Row> = left
+                .iter()
+                .filter(|r| r.group == g && ok(r))
+                .map(|r| (*r).clone())
+                .collect();
+            let mut best = match fit.first() {
+                Some(r) => r.clone(),
+                None => left[0].clone(),
+            };
+            if g != "wk" {
+                // is an all-rounder better at it than the best of them?
+                for r in left.iter().copied().filter(|r| r.group == "ar" && ok(r)) {
+                    let all = ways(&fit, r);
+                    if let Some(way) = all.iter().find(|w| w.group == g && w.at == 0) {
+                        let parts = if g == "bowl" {
+                            (0.0, way.value)
+                        } else {
+                            (way.value, 0.0)
+                        };
+                        best = Row {
+                            group: g,
+                            value: way.value,
+                            parts,
+                            cover: Some(g),
+                            ..r.clone()
+                        };
+                        fit.push(best.clone());
+                    }
+                }
+            }
+            if best.cover.is_some() {
+                best.group = "ar";
+            }
+            squad.push(best);
         }
-        squad.into_iter().map(|i| rows[i].id.clone()).collect()
+        squad
+    }
+
+    /// `india_queue`, with everybody they could pick and the squad they pick today.
+    fn india_now(&self, data: &Data, fmt: Fmt) -> Value {
+        let rows = self.all_indians(data, fmt);
+        self.india_queue(&rows, &self.india(data, fmt, &rows))
+    }
+
+    /// `india_queue`: how near he is to his country's squad in a format: his place among the men of his kind, who is just
+    /// ahead, and why he is in it or not.
+    fn india_queue(&self, rows: &[Row], squad: &[Row]) -> Value {
+        let all = ways(rows, him_in(rows));
+        let got = squad.iter().find(|r| r.id == ME);
+        let cover = got.and_then(|r| r.cover);
+        let main = cover
+            .and_then(|g| all.iter().find(|w| w.group == g))
+            .unwrap_or_else(|| first_of(&all));
+        let (word, rank) = (role_words(main.group), main.at + 1);
+        let men: Vec<&Stood> = main.men.iter().filter(|r| squad.iter().any(|x| x.id == r.id)).collect();
+        let mut why = format!(
+            "You are {} of the {} {word} they can pick from. ",
+            nth(rank),
+            main.men.len()
+        );
+        why += &match (got, py::min_by_key(&men, |r| r.value)) {
+            (Some(r), _) => {
+                let there = match (r.xi, cover) {
+                    (true, _) => "in their best XI",
+                    (_, Some("bat")) => "there as cover for a batter",
+                    (_, Some(_)) => "there as cover for a bowler",
+                    _ => "there as cover",
+                };
+                format!("The squad has {} of them, and you are {there}.", men.len())
+            }
+            (None, None) if main.group == "ar" => "None of them made the best XI, and there were better batters and \
+                                                   bowlers for the cover."
+                .into(),
+            (None, None) => format!("The squad has no {word}."),
+            (None, Some(last)) => {
+                let gap = py::round(last.value - main.value, 1);
+                let how = if gap > 0.0 {
+                    format!("You are {gap:?} runs a match behind the last of them, {}.", last.name)
+                } else {
+                    format!(
+                        "You are rated no lower than {}, but they wanted another balance of the side.",
+                        last.name
+                    )
+                };
+                format!("The squad has {}. {how}", men.len())
+            }
+        };
+        let mut out = places(&all, main);
+        (out["in"], out["xi"]) = (got.is_some().into(), got.is_some_and(|r| r.xi).into());
+        (out["n"], out["why"]) = (men.len().into(), why.into());
+        out["listed"] = all.iter().any(|w| w.at < listed(w.group)).into();
+        joined_up(out, main.queue(true))
+    }
+
+    /// `india_card`: the card of his place for his country, one row a format, from the day he first plays for his state.
+    fn india_card(&self, data: &Data) -> Value {
+        if !FORMATS.iter().any(|f| self.looked_at(*f)) {
+            return Value::Null;
+        }
+        let was = self.flags.get("india_was");
+        let row = |fmt: Fmt| {
+            let looked = self.looked_at(fmt);
+            let mut row = json!({"fmt": india_words(fmt), "looked": looked});
+            if looked {
+                row = joined_up(row, self.india_now(data, fmt));
+                row["help"] = self.helps(data, fmt)["skill"].clone();
+                // this winter's squad, once it is named
+                let named = self.picked.get(&squad_key(fmt));
+                row["named"] = json!(named.map(|x| list(x).iter().any(|i| i == ME)));
+                // (a number: an older save)
+                let (kind, rank) = match was.and_then(|w| w.get(fmt.name())) {
+                    Some(Value::Array(x)) => (s(&x[0]), x[1].as_i64()),
+                    x => (
+                        group_of(&self.seen(data), Fmt::T20).to_string(),
+                        x.and_then(Value::as_i64),
+                    ),
+                };
+                let up = rank.filter(|_| row["kind"] == kind.as_str());
+                row["up"] = json!(up.map(|n| n - int(&row["rank"])));
+            }
+            row
+        };
+        json!({"nation": self.nation, "rows": FORMATS.map(row)})
+    }
+
+    /// `_naming`: the day the squad is named: who is in it, and why he is or is not.
+    fn naming(&self, data: &Data, fmt: Fmt) -> Value {
+        // the same men as call_up took: nothing has happened since
+        let rows = self.all_indians(data, fmt);
+        let squad = self.india(data, fmt, &rows);
+        let q = self.india_queue(&rows, &squad);
+        let picked = q["in"] == true;
+        let start = if picked {
+            "You are in it. "
+        } else {
+            "You are not in it. "
+        };
+        let men: Vec<Value> = squad
+            .iter()
+            .map(|r| json!({"name": r.name, "group": r.group, "xi": r.xi, "me": r.id == ME}))
+            .collect();
+        let help = if picked {
+            Value::Null
+        } else {
+            self.helps(data, fmt)["skill"].clone()
+        };
+        json!({"title": format!("{}'s {} squad", self.nation, india_words(fmt)), "in": picked,
+               "text": format!("{start}{}", s(&q["why"])), "why": q["why"], "squad": men, "ahead": q["ahead"],
+               "help": help})
     }
 
     fn call_up(&mut self, data: &Data, k: &str) -> bool {
@@ -1741,16 +2558,54 @@ impl PlayerCareer {
             return ok;
         }
         let fmt = format_of(k);
+        if self.touring() {
+            return self.name_squad(data, fmt, "for the World Cup", false);
+        }
         let key = squad_key(fmt);
         if !self.picked.contains_key(&key) {
-            let ids = self.india(data, fmt);
-            let ok = ids.iter().any(|i| i == ME);
+            let rows = self.all_indians(data, fmt);
+            let squad = self.india(data, fmt, &rows);
+            let ids: Vec<&String> = squad.iter().map(|r| &r.id).collect();
             self.picked.insert(key.clone(), json!(ids));
-            if ok {
+            if squad.iter().any(|r| r.id == ME) {
                 self.mark("india", format!("Picked for {}.", self.nation));
+            } else if self.looked_at(fmt) {
+                let place = queue_words(&self.india_queue(&rows, &squad));
+                let text = format!("Not in {}'s {} squad: {place}.", self.nation, india_words(fmt));
+                self.say(text, false);
             }
         }
         list(&self.picked[&key]).iter().any(|i| i == ME)
+    }
+
+    /// `_name_squad`: his country's squad in a format is picked anew. Is he in it? quiet: a man who was not in the last one
+    /// and is not in this is no news.
+    fn name_squad(&mut self, data: &Data, fmt: Fmt, what: &str, quiet: bool) -> bool {
+        let rows = self.all_indians(data, fmt);
+        let squad = self.india(data, fmt, &rows);
+        let ids: Vec<&String> = squad.iter().map(|r| &r.id).collect();
+        self.picked.insert(squad_key(fmt), json!(ids));
+        self.flags.entry("capped").or_insert_with(|| json!({}));
+        let (was, now) = (self.was_capped(fmt), squad.iter().any(|r| r.id == ME));
+        let side = format!("{}'s {} squad", self.nation, india_words(fmt));
+        if now {
+            self.mark("india", format!("Picked for {}.", self.nation));
+            if !was {
+                self.say(format!("In {side} {what}."), false);
+            }
+        } else if self.looked_at(fmt) && (was || !quiet) {
+            let place = queue_words(&self.india_queue(&rows, &squad));
+            let text = if was && self.life.injury.is_some() {
+                format!("Not fit for {side} {what}.")
+            } else if was {
+                format!("Dropped from {side}: {place}.")
+            } else {
+                format!("Not in {side}: {place}.")
+            };
+            self.say(text, false);
+        }
+        self.flags["capped"][fmt.name()] = now.into();
+        now
     }
 
     // ---------------------------------------------------------------- the sides
@@ -1836,6 +2691,7 @@ impl PlayerCareer {
         };
         let overseas = comp == "abroad" || (self.foreign() && comp == "ipl");
         (p.overseas, thought.overseas) = (overseas, overseas);
+        p.unavailable = self.life.injury.is_some() || self.away;
         p.seen_as = Some(Box::new(thought));
     }
 
@@ -1871,6 +2727,7 @@ impl PlayerCareer {
 
     /// `_open`: a competition begins.
     fn open(&mut self, data: &Data, k: &str) {
+        let all_away = k == "state" && self.in_state() && self.all_away(k);
         let (year, state, nation) = (self.year(), &self.state, &self.nation);
         let mut rng = self.rng(&format!("draw|{year}|{k}"));
         let label = |x: &str| format!("{} {}", self.label(x), self.world.club.season_label);
@@ -1937,7 +2794,10 @@ impl PlayerCareer {
                 (e.team, e.total) = (Some(format!("{nation} Under-19")), 15);
                 e.label = format!("Under-19 World Cup {}", year + 1);
             }
-            "state" => (e.team, e.total) = (self.in_state().then(|| state.clone()), self.world.match_total()),
+            "state" => {
+                let plays = self.in_state() && !all_away;
+                (e.team, e.total) = (plays.then(|| state.clone()), self.world.match_total());
+            }
             "oneday" => {
                 let (groups, each) = ONE_DAY;
                 let teams = self.best_states(data, k, groups * each);
@@ -1965,8 +2825,22 @@ impl PlayerCareer {
                 e.label = format!("IPL {}", self.ipl().season_label);
             }
             "worldcup" | "odiwc" => {
-                e.teams = world_cup(&mut rng, pathway::opponents(nation, Fmt::T20));
-                (e.team, e.total) = (Some(nation.clone()), 15);
+                let touring = self.touring();
+                let teams = if touring {
+                    let mut teams = NATIONS.map(String::from).to_vec();
+                    rng.shuffle(&mut teams);
+                    teams
+                } else {
+                    world_cup(&mut rng, pathway::opponents(nation, Fmt::T20)).expect("a list")
+                };
+                // with ten sides the one-day cup is a league, as the real one was; the other has two groups
+                let n = teams.len() as i64;
+                e.total = 3 + if k == "odiwc" && touring {
+                    round(n)
+                } else {
+                    n * (n / 2 - 1) / 2
+                };
+                (e.team, e.teams) = (Some(nation.clone()), Some(teams));
                 let name = COMPS.iter().find(|c| c.0 == k).map_or("", |c| c.1);
                 e.label = format!("{name} {}", year + 1);
             }
@@ -1975,6 +2849,22 @@ impl PlayerCareer {
                 (e.total, e.label) = self.abroad_event(data, &d);
                 e.comp = "abroad".into();
                 (e.team, e.league) = (Some(s(&d["team"])), Some(s(&d["league"])));
+            }
+            _ if leg_of(k).is_some() => {
+                let (t, fmt) = leg_of(k).expect("seen above");
+                let (d, leg) = (&self.picked["tours"][t], self.leg(k).expect("he plays in it"));
+                let mut teams = vec![nation.clone(), s(&d["opp"])];
+                if d["home"] != true {
+                    teams.reverse();
+                }
+                let when = match t {
+                    "tour3" => self.world.club.season_label.clone(),
+                    "tour4" => (year + 1).to_string(),
+                    _ => year.to_string(),
+                };
+                e.label = format!("{} in {}, {}s, {when}", teams[1], teams[0], india_words(fmt));
+                (e.comp, e.leg) = (comp_of(k).into(), Some(k.into()));
+                (e.team, e.teams, e.total) = (Some(nation.clone()), Some(teams), int(&leg["n"]));
             }
             _ => {
                 let sides = pathway::opponents(nation, format_of(k));
@@ -2181,6 +3071,8 @@ impl PlayerCareer {
                                 _ => self.format_man(data, p, fmt),
                             };
                             ids.iter().map(|p| put(man(p))).collect()
+                        } else if self.touring() {
+                            self.national_side(data, n, fmt).into_iter().map(put).collect()
                         } else {
                             let ids = &pathway::squads(data, fmt)[n];
                             let man = |p: &String| data.player(fmt, p, None, None, None, Mode::Blend);
@@ -2190,11 +3082,23 @@ impl PlayerCareer {
                     })
                     .collect();
                 match series_of(k) {
-                    Some(n) => {
+                    Some(_) => {
+                        // one-day matches and T20s go round the host's Test grounds; a Test series finds its own
+                        let host = teams().next().filter(|_| e.leg.is_some() && fmt != Fmt::Test);
+                        let its = host.and_then(|n| home_grounds(data).get(n).map(names_in));
+                        let mut grounds = its.unwrap_or_default();
+                        self.rng(&format!("grounds|{}|{k}", self.year())).shuffle(&mut grounds);
                         let b = specs.swap_remove(1);
-                        intl(json!({"team_a": specs.swap_remove(0), "team_b": b, "n": n}))
+                        let mut v = json!({"team_a": specs.swap_remove(0), "team_b": b, "n": e.total});
+                        if !grounds.is_empty() {
+                            v["venues"] = json!(grounds);
+                        }
+                        intl(v)
                     }
-                    None => intl(json!({"teams": specs, "groups": 2, "knockout": "semis"})),
+                    None => {
+                        let groups = (k != "odiwc" || !self.touring()).then_some(2);
+                        intl(json!({"teams": specs, "groups": groups, "knockout": "semis"}))
+                    }
                 }
             }
         };
@@ -2235,10 +3139,11 @@ impl PlayerCareer {
     pub fn play<'d>(
         &mut self,
         data: &'d Data,
-        cards: Cards,
+        mut cards: Cards,
         control: Option<Value>,
         matches: Option<i64>,
     ) -> Result<Playing<'d>, String> {
+        self.away = false;
         if self.todo(data)?["kind"] != "comp" {
             return Err("There is no match to play now.".into());
         }
@@ -2248,7 +3153,8 @@ impl PlayerCareer {
         for no in nos {
             let e = self.event.as_ref().expect("a competition");
             if e.team.as_ref().is_some_and(|t| plays(&cards[&no], t)) && !e.seen.contains(&no) {
-                self.after(data, &cards[&no], &[]);
+                keep_told(&mut cards[&no], Vec::new());
+                self.after(data, &cards[&no]);
             }
         }
         let run = self.start_run(data, &cards, &control)?;
@@ -2264,12 +3170,12 @@ impl PlayerCareer {
     fn start_run<'d>(&self, data: &'d Data, cards: &Cards, control: &Option<Value>) -> Result<Played1<'d>, String> {
         let (mut args, men) = self.args(data);
         let e = self.event.as_ref().expect("a competition");
-        let leads = self.leads_now();
+        let (leads, captain) = (self.leads_now(), self.leads_side_of_event());
         if let Some(team) = &e.team {
             let mut man = control.clone().unwrap_or_else(|| json!({"manual": []}));
             man["player"] = ME.into();
             args["control"] = json!({team.as_str(): man});
-            if leads {
+            if captain {
                 let lead = |sp: &mut Value| {
                     if sp["name"] == team.as_str() {
                         sp["captain"] = ME.into();
@@ -2300,36 +3206,60 @@ impl PlayerCareer {
     /// Play on until a person is asked, a match is over, or the stretch or the competition is. answers: to the
     /// questions of the step before.
     pub fn step<'d>(&mut self, data: &'d Data, p: &mut Playing<'d>, answers: Vec<Answer>) -> Result<Went, String> {
+        let went = self.go_on(data, p, answers);
+        if went.is_err() {
+            self.away = false;
+        }
+        went
+    }
+
+    fn go_on<'d>(&mut self, data: &'d Data, p: &mut Playing<'d>, answers: Vec<Answer>) -> Result<Went, String> {
         let mut answers = answers;
         loop {
             let step = p.run.step(std::mem::take(&mut answers))?;
             let e = self.event.as_mut().ok_or("There is no match to play now.")?;
             match step {
                 Step::Ask(q) => return Ok(Went::Ask(q)),
-                Step::Played(card) => {
-                    p.cards.insert(int(&card["match_no"]), card.clone());
-                    e.played = p.cards.len() as i64;
+                Step::Played(mut card) => {
                     let team = e.team.clone();
                     let his = team.as_ref().is_some_and(|t| plays(&card, t));
                     if let Some(t) = team.filter(|_| his) {
-                        let told = p.run.desk().take_told(&t);
-                        self.after(data, &card, &told);
+                        keep_told(&mut card, p.run.desk().take_told(&t));
+                    }
+                    p.cards.insert(int(&card["match_no"]), card.clone());
+                    e.played = p.cards.len() as i64;
+                    if his {
+                        self.after(data, &card);
                         p.his = true;
-                        p.left = p.left.map(|n| n - 1);
+                        let last = self.event.as_ref().and_then(|e| e.mine.last());
+                        if last.is_none_or(|r| r.away.is_none()) {
+                            p.left = p.left.map(|n| n - 1);
+                        }
                     }
                     return Ok(Went::Played(card, his));
                 }
                 Step::Next(mut m) => {
-                    let Some(t) = e.team.as_ref().filter(|t| plays(&m, t)) else {
+                    let Some(t) = e.team.clone().filter(|t| plays(&m, t)) else {
                         continue;
                     };
-                    m["opp"] = opponent(&m, t).into();
-                    e.next = m;
-                    if p.left.is_some_and(|n| n <= 0) {
+                    let away = self.is_away(int(&m["match_no"]));
+                    if away != self.away {
+                        self.away = away;
+                        p.his = true;
+                    }
+                    if !away {
+                        m["opp"] = opponent(&m, &t).into();
+                        if let Some(e) = &mut self.event {
+                            e.next = m;
+                        }
+                    }
+                    // while he is away the side plays on without him: nothing to stop for
+                    if !away && p.left.is_some_and(|n| n <= 0) {
                         let table = self.table(&p.cards);
                         if let Some(e) = &mut self.event {
                             e.table = table;
                         }
+                        self.away = false;
                         return Ok(Went::Paused);
                     }
                     if std::mem::take(&mut p.his) {
@@ -2338,6 +3268,7 @@ impl PlayerCareer {
                     }
                 }
                 Step::Done(res) => {
+                    self.away = false;
                     self.finish(data, &res?)?;
                     return Ok(Went::Over);
                 }
@@ -2435,13 +3366,16 @@ impl PlayerCareer {
         py::round(growth::clamp(v * if long { LONG_MARK } else { 1.0 }, -25.0, 40.0), 1)
     }
 
-    /// `_after`: a match of his side is over. told: what his captain asked of him in it.
-    fn after(&mut self, data: &Data, card: &Value, told: &[Value]) {
-        let no = int(&card["match_no"]);
+    /// `_after`: a match of his side is over. The card has what his captain asked of him in it (`keep_told`).
+    fn after(&mut self, data: &Data, card: &Value) {
+        let (no, told) = (int(&card["match_no"]), list(&card["told"]));
+        let with_nation = self.is_away(no);
         let e = self.event.as_mut().expect("a competition");
         e.seen.push(no);
         let (k, team) = (e.comp.clone(), e.team.clone().unwrap_or_default());
         let won = card["result"]["winner"] == team.as_str();
+        let drawn = !truthy(card["result"].get("winner"));
+        let leg = e.leg.clone();
         let sides = |v: &Value| {
             v.as_object()
                 .into_iter()
@@ -2464,9 +3398,16 @@ impl PlayerCareer {
             won,
             text: s(&card["result"]["text"]),
             was_in: started || came,
+            leg,
+            away: None,
             hurt: None,
             did: None,
         };
+        if !row.was_in && with_nation {
+            row.away = Some(self.nation.clone());
+            self.add_mine(row);
+            return;
+        }
         if !row.was_in {
             row.hurt = self.life.injury.as_ref().map(|j| j.what.clone());
             if row.hurt.is_some() {
@@ -2507,10 +3448,16 @@ impl PlayerCareer {
         }
         self.form.push(mark);
         keep_last(&mut self.form, FORM_N);
-        // a captain is judged on results
+        // a captain is judged on results; a draw is neither
         let ways = match (self.leads_now(), won) {
             (true, true) => 1.0,
-            (true, false) => -1.2,
+            (true, false) => {
+                if drawn {
+                    0.0
+                } else {
+                    -1.2
+                }
+            }
             _ => self.followed(told, &m) as f64,
         };
         let good = if mark > 8.0 {
@@ -2526,7 +3473,7 @@ impl PlayerCareer {
         self.trust = py::round(growth::clamp(trust, 0.0, 100.0), 1);
         let step_up = 1.0 + (self.standard(&k) - overall(self.me())) / 30.0;
         self.work += 0.045 * growth::clamp(step_up, 0.4, 1.6) * share(&k);
-        self.after_match(&k, no);
+        self.after_match(&k, row.leg.as_deref(), no);
         row.did = Some(did);
         self.log.push(row.clone());
         keep_last(&mut self.log, 600);
@@ -2679,7 +3626,8 @@ impl PlayerCareer {
         let series = series_of(k).is_some();
         let result = if series { res["result"].clone() } else { Value::Null };
         let mut line = json!({"season": self.world.club.season_label, "comp": k, "label": e.label, "team": e.team,
-                              "champion": champ, "m": marks.len(), "of": e.mine.len(), "result": result});
+                              "champion": champ, "m": marks.len(),
+                              "of": e.mine.iter().filter(|r| r.away.is_none()).count(), "result": result});
         if let Some(t) = e
             .team
             .as_ref()
@@ -2697,7 +3645,8 @@ impl PlayerCareer {
             let par = self.mark_scale(data, k) + 2.0;
             if n >= 4 && avg > par {
                 // he plays above himself: there is more in him than was thought
-                let c = self.me().ceiling + py::min2(1.2, 0.12 * (avg - par)) * share(k);
+                let less = if e.leg.is_some() { TOUR_CEILING } else { 1.0 };
+                let c = self.me().ceiling + py::min2(1.2, 0.12 * (avg - par)) * share(k) * less;
                 self.me_mut().set_ceiling(c, 0.0, 97.0, 2);
             }
         }
@@ -2804,6 +3753,10 @@ impl PlayerCareer {
     }
 
     fn new_year(&mut self, data: &Data) {
+        let named = |f: &Fmt| strings(self.picked.get(&squad_key(*f))).iter().any(|i| i == ME);
+        if self.leads(Some("india")) && self.touring() && self.life.injury.is_none() && !FORMATS.iter().any(named) {
+            self.lose_lead("india", "he is not in any of its squads");
+        }
         let year = self.year();
         for (pid, r) in self.world.players.iter_mut().filter(|(_, r)| r.retired.is_none()) {
             // he, and the men who came up from his district
@@ -2844,6 +3797,13 @@ impl PlayerCareer {
         self.u19 = false;
         self.work = py::min2(self.work, 0.2);
         self.life_new_year(data);
+        // to say if he has moved up
+        let mut was = Map::new();
+        for f in FORMATS.into_iter().filter(|f| self.looked_at(*f)) {
+            let q = self.india_now(data, f);
+            was.insert(f.name().into(), json!([q["kind"], q["rank"]]));
+        }
+        self.flags.insert("india_was".into(), was.into());
     }
 
     pub(crate) fn friend_state(&self) -> String {
@@ -2867,7 +3827,7 @@ impl PlayerCareer {
             let top: Vec<f64> = rows.iter().take(13).map(|r| r.value).collect();
             let n = top.len().max(1) as f64;
             rows.push(self.my_row(data));
-            let fits = good_enough(&rows, &rows[rows.len() - 1], false, Some(MOVE_ENTRY));
+            let fits = best_way(&rows, him_in(&rows), false, Some(MOVE_ENTRY), None).1;
             (t.clone(), py::sum(top) / n, fits)
         };
         let all: Vec<Side> = self.world.club.franchises.iter().map(side).collect();
@@ -2908,6 +3868,8 @@ impl PlayerCareer {
         if inn || self.sides(data).iter().any(|x| x.0 == to && x.2) {
             self.world.club.squads[to].insert(ME.into(), 0);
             self.owe = CHANCE;
+            // they asked for him: he keeps his place at his first trials there
+            self.flags.insert("signed".into(), to.into());
             self.life.leads.retain(|x| x != "state");
             self.first_squad();
         }
@@ -2931,7 +3893,7 @@ impl PlayerCareer {
     pub(crate) fn scouted(&mut self, data: &Data, balls: i64) {
         let n = self.me().kind.main.map(|w| if w.is_some() { balls } else { 0 });
         let p = self.world.club.engine_player(data, self.rec());
-        let mut rng = self.rng(&format!("scout|{}|{}", self.year(), self.step));
+        let mut rng = self.rng(&format!("scout|{}|{}", self.year(), self.part()));
         let got = belief::outside_obs(&p, n, &self.base(data, Fmt::T20), &mut rng);
         self.add_seen(got);
     }
@@ -2973,6 +3935,7 @@ impl PlayerCareer {
         let text = text.replace(&format!("\"{ME}\""), &format!("\"was-me-{n}\""));
         let v: Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
         let mut w = StateCareer::from_json(&v)?;
+        w.nations = self.nations.borrow().as_ref().map(Nations::to_json);
         w.advance(data);
         Ok(w)
     }
@@ -3007,7 +3970,7 @@ impl PlayerCareer {
         let pts = [
             ("state", py::min2(12.0, 0.15 * m(&["state", "oneday"]))),
             ("ipl", py::min2(28.0, 0.2 * m(&["ipl"]) + 0.08 * m(&["abroad"]))),
-            ("india", py::min2(30.0, 0.45 * m(&FOR_INDIA))),
+            ("india", py::min2(30.0, INDIA_POINTS * m(&FOR_INDIA))),
             ("best", py::max2(0.0, py::min2(20.0, (top - 45.0) * 0.45))),
             ("cups", py::min2(10.0, 2.0 * cups as f64)),
         ];
@@ -3117,22 +4080,23 @@ impl PlayerCareer {
             .collect();
         let over = truthy(Some(&self.over));
         let card = if over { Value::Null } else { self.card(data) };
-        Ok(
-            json!({"name": self.name, "age": self.age(), "season": c.season_label, "state": self.state, "club": self.club,
-                "team": self.team(), "in_state": self.in_state(), "type": me.kind.label, "type_id": me.kind.id,
-                "hand": me.hand, "level": py::round(overall_of(me, &worth), 1), "aged": self.aged(data),
-                "ceiling": growth::ceiling_words(me, self.age()),
-                "skills": skills, "todo": t, "card": card, "trust": py::round_int(self.trust),
-                "form": last(&self.log, FORM_N), "form_runs": py::round(self.form_runs(), 1),
+        let india = if over { Value::Null } else { self.india_card(data) };
+        let first = json!({"name": self.name, "age": self.age(), "season": c.season_label, "state": self.state,
+                "club": self.club, "team": self.team(), "in_state": self.in_state(), "type": me.kind.label,
+                "type_id": me.kind.id, "hand": me.hand, "level": py::round(overall_of(me, &worth), 1),
+                "aged": self.aged(data), "ceiling": growth::ceiling_words(me, self.age()), "skills": skills, "todo": t,
+                "card": card, "india": india, "trust": py::round_int(self.trust)});
+        let last = json!({"form": last(&self.log, FORM_N), "form_runs": py::round(self.form_runs(), 1),
                 "news": last(&self.news, 40).iter().rev().collect::<Vec<_>>(), "totals": totals(false),
                 "seasons": totals(true), "log": last(&self.log, 60).iter().rev().collect::<Vec<_>>(),
-                "history": self.history.iter().rev().collect::<Vec<_>>(), "books": self.books(), "life": self.life_view(), "comps": labels,
-                "nation": self.nation, "pace": self.pace, "over": self.over, "abroad": self.abroad(),
+                "history": self.history.iter().rev().collect::<Vec<_>>(), "books": self.books(),
+                "life": self.life_view(), "comps": labels, "nation": self.nation, "pace": self.pace,
+                "difficulty": me.difficulty.as_deref().unwrap_or("real"), "over": self.over, "abroad": self.abroad(),
                 "steps": self.steps(),
                 "training": {"focus": focus, "effort": [{"id": "easy", "label": "Take it easy"},
                              {"id": "normal", "label": "Normal"}, {"id": "hard", "label": "Work hard"}]},
-                "look": {"rec": self.rec().look, "face": me.face}}),
-        )
+                "look": {"rec": self.rec().look, "face": me.face}});
+        Ok(joined_up(first, last))
     }
 
     /// `books`: his figures added up as the record books do: T20, List A, first-class, and what is below them.
@@ -3164,8 +4128,18 @@ impl PlayerCareer {
     fn steps(&self) -> Vec<&'static str> {
         let ways = self.windows();
         let (age, team) = (self.age(), self.team().is_some());
+        let touring = self.touring();
+        let looked = FORMATS.iter().any(|f| self.looked_at(*f));
         let never = |k: &str| match k {
             "auction" | "ipl" => self.nation == NO_IPL,
+            _ if tours::TOURS.contains(&k) => !touring || !looked,
+            _ if leg_of(k).is_some() => !touring || self.leg(k).is_none(),
+            _ if series_of(k).is_some() => touring,
+            _ if pick_for(k, false).is_some() => {
+                // (the format is the same with tours and without)
+                let fmt = pick_for(k, false).map(format_of).expect("seen above");
+                !self.looked_at(fmt) || touring && tours::cup(self.year()) != Some(fmt)
+            }
             "u19wc" => age > U19_AGE,
             _ if youth(k) => age > if k.starts_with("u19") { U19_AGE } else { U23_AGE },
             _ => team && local(k),
@@ -3201,7 +4175,8 @@ impl PlayerCareer {
                "owe": self.owe, "log": self.log, "totals": self.totals, "news": self.news, "report": self.report,
                "work": self.work, "clubs": clubs, "u19": self.u19, "picked": self.picked, "history": self.history,
                "flags": self.flags, "over": self.over, "name": self.name, "nation": self.nation, "life": self.life,
-               "best": self.best, "world": self.world.to_json()})
+               "best": self.best, "world": self.world.to_json(),
+               "nations": self.nations.borrow().as_ref().map(Nations::to_json)})
     }
 
     pub fn from_json(v: &Value) -> Result<PlayerCareer, String> {
@@ -3216,14 +4191,23 @@ impl PlayerCareer {
         let mut step: usize = read(v, "step")?;
         let mut flags: Map<String, Value> = read(v, "flags")?;
         let world = StateCareer::from_json(&v["world"])?;
-        if int(&v["version"]) < 2 {
-            // the year had fewer parts: he goes on where he was, the new cricket starts next season
-            let k = STEPS_1.get(step).ok_or("the saved career's \"step\" is not one")?;
+        let version = int(&v["version"]);
+        let old: Option<&[&str]> = match version {
+            ..2 => Some(&STEPS_1),
+            2 => Some(&STEPS_2),
+            3 => Some(&STEPS_3),
+            _ => None,
+        };
+        if let Some(old) = old {
+            // the year had fewer parts (the longer formats, the days on which squads are named, the tours): he goes on
+            // where he was, the new cricket starts next season
+            let k = old.get(step).ok_or("the saved career's \"step\" is not one")?;
             step = STEPS.iter().position(|x| x == k).expect("all are still there");
-            flags.insert(
-                "formats_from".into(),
-                (world.club.year + i64::from(*k != "summer")).into(),
-            );
+            let next: Value = (world.club.year + i64::from(*k != "summer")).into();
+            if version < 2 {
+                flags.insert("formats_from".into(), next.clone());
+            }
+            flags.insert("tours_from".into(), next);
         }
         if step >= STEPS.len() {
             return Err("the saved career's \"step\" is not one".into());
@@ -3256,6 +4240,8 @@ impl PlayerCareer {
             world,
             u19_sides: RefCell::default(),
             sides: RefCell::default(),
+            nations: RefCell::new(v.get("nations").filter(|n| n.is_object()).map(Nations::from_json)),
+            away: false,
         })
     }
 }
@@ -3289,17 +4275,20 @@ pub enum Went {
     Over,
 }
 
-/// `good_enough`: is he worth a place in this squad: better than its weakest men of his kind (to stay: about as good).
-fn good_enough(rows: &[Row], mine: &Row, already: bool, entry: Option<f64>) -> bool {
-    let kind = rows.iter().filter(|r| r.group == mine.group && r.id != ME);
-    let mut v: Vec<f64> = kind.map(|r| r.value).collect();
-    v.sort_by(f64::total_cmp);
-    if v.is_empty() {
-        mine.value > -7.0
-    } else if already {
-        mine.value >= v[0] - 0.3
-    } else {
-        mine.value > v[(v.len() as f64 * entry.unwrap_or(STATE_ENTRY)) as usize]
+/// His place in a queue, in words.
+fn queue_words(q: &Value) -> String {
+    let has = match int(&q["n"]) {
+        0 => "none".to_string(),
+        n => n.to_string(),
+    };
+    let rank = nth(int(&q["rank"]) as usize);
+    format!("{rank} of {} {}, and it has {has}", q["of"], s(&q["group"]))
+}
+
+/// Kept on the card: a match counted again after a stop is judged on what he was told then.
+fn keep_told(card: &mut Value, told: Vec<Value>) {
+    if card.get("told").is_none() {
+        card["told"] = told.into();
     }
 }
 

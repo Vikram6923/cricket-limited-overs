@@ -184,7 +184,12 @@
     "Well stopped.",
     "He's found the fielder.",
     "Nothing there.",
-    "Not this time."]},
+    "Not this time.",
+    "Good stop.",
+    "Straight at him.",
+    "Oh, well fielded.",
+    "Can't beat him there.",
+    "No run there."]},
   "dot.leave": {"mood": "calm", "lines": [
     "Left alone.",
     "No shot.",
@@ -197,32 +202,57 @@
     "Oh, that was close!",
     "He had no idea about that.",
     "How did that miss?",
-    "Too good for him."]},
+    "Too good for him.",
+    "Oh, how close was that!",
+    "Beaten him all ends up!",
+    "Oh, that's a beauty!",
+    "Well, he's gone fishing there.",
+    "Just past the edge!"]},
   "edge.safe": {"mood": "lively", "lines": [
     "He gets away with it.",
     "No harm done.",
     "Not quite where he meant it.",
-    "Safe enough."]},
+    "Safe enough.",
+    "Oh, he's got away with that!",
+    "A little nick there.",
+    "Not where he was aiming!"]},
   "one": {"mood": "calm", "lines": [
     "Just the one.",
     "They take the single.",
     "One more.",
     "An easy single.",
-    "One, and no fuss."]},
+    "One, and no fuss.",
+    "They'll get one.",
+    "There's a single.",
+    "One to him.",
+    "Just a single there.",
+    "They go through for one.",
+    "One more to the total."]},
   "two": {"mood": "calm", "lines": [
     "Two more.",
     "They come back for the second.",
     "Quick between the wickets. Two.",
-    "Two, and well run."]},
+    "Two, and well run.",
+    "They've pinched a second!",
+    "Back for two.",
+    "Nicely judged, that second.",
+    "Two in the end.",
+    "Oh, good running there!"]},
   "three": {"mood": "lively", "lines": [
     "They'll get three!",
     "Back for the third!",
-    "Three. That's hard work."]},
+    "Three. That's hard work.",
+    "They've got three!",
+    "And they're back for a third!",
+    "Three of them!"]},
   "air.safe": {"mood": "lively", "lines": [
     "Safe.",
     "It drops short.",
     "Just out of reach!",
-    "Nobody can get there."]},
+    "Nobody can get there.",
+    "Oh, it's fallen safe!",
+    "Nobody there to take it!",
+    "Well, he's got away with it!"]},
   "four": {"mood": "lively", "lines": [
     "Four.",
     "That's four.",
@@ -353,47 +383,77 @@
     "You miss, they hit. It's as simple as that.",
     "Good ball. Good reward.",
     "He won't enjoy watching that again.",
-    "That's why you aim at the stumps."]},
+    "That's why you aim at the stumps.",
+    "Always a good idea to make him play.",
+    "The bowler won't mind seeing that again.",
+    "One line with the bat, quite another with the ball."]},
   "x.caught": {"mood": "expert", "lines": [
     "He never quite got hold of it.",
     "Good catch. Don't underrate that.",
     "He'll be seeing that one again tonight.",
     "The idea was fine. The shot wasn't.",
-    "He had to go for it. It just found the man."]},
+    "He had to go for it. It just found the man.",
+    "He's picked him out to a nicety.",
+    "Watch the hands as the ball goes in.",
+    "Those always look easier from up here."]},
   "x.nick": {"mood": "expert", "lines": [
     "Just enough to take the edge. That's all you need.",
-    "Lovely line. He had to play."]},
+    "Lovely line. He had to play.",
+    "Well, the keeper knew straight away.",
+    "Just the faintest of edges."]},
   "x.lbw": {"mood": "expert", "lines": [
     "He won't like the look of that.",
-    "Miss a straight one, and that's what happens."]},
+    "Miss a straight one, and that's what happens.",
+    "The umpire's had a much better view than we have.",
+    "You can see why the bowler fancied that."]},
   "x.runout": {"mood": "expert", "lines": [
     "There was never a run there.",
     "Two men, two ideas, one wicket.",
-    "Sharp work in the field."]},
+    "Sharp work in the field.",
+    "Have a look at the bat when the bails come off.",
+    "That's a wicket for the fieldsman, really."]},
   "x.stumped": {"mood": "expert", "lines": [
     "He went looking for it, and it wasn't there.",
-    "Sharp work from the keeper."]},
+    "Sharp work from the keeper.",
+    "Look how little time the keeper needs.",
+    "He's out of his ground, and that's enough."]},
   "x.duck": {"mood": "expert", "lines": [
     "A duck. It's a long walk back.",
-    "No runs, and plenty to think about."]},
+    "No runs, and plenty to think about.",
+    "Long way back when you haven't troubled the scorers.",
+    "Well, he's had better afternoons."]},
   "x.set": {"mood": "expert", "lines": [
     "That's a fine innings. He can be proud of it.",
-    "That's the one they really wanted."]},
+    "That's the one they really wanted.",
+    "He'd done the hard part, too.",
+    "He was just the man they'd have wanted out."]},
   "x.six": {"mood": "expert", "lines": [
     "He saw that early. Very early.",
     "Bowl it there, and that's where it goes.",
     "Look how still his head is.",
     "Nothing wrong with that at all.",
-    "The bowler can't do much about that."]},
+    "The bowler can't do much about that.",
+    "You'd want a ticket to catch that one.",
+    "Listen to the sound off the bat.",
+    "Well, he didn't need to run for that.",
+    "I doubt the bowler will try that again.",
+    "That's gone a good deal further than I thought."]},
   "x.four": {"mood": "expert", "lines": [
     "Beautiful balance.",
     "He found the gap. That's the art of it.",
     "Good hands. No violence in it.",
     "Not a bad ball. Just a better shot.",
-    "Lovely placement."]},
+    "Lovely placement.",
+    "He'll take those all afternoon.",
+    "There's the value of timing.",
+    "A lot of timing in that.",
+    "That's rather easy on the eye.",
+    "Look at the gap he's found."]},
   "x.edge": {"mood": "expert", "lines": [
     "A bit of luck. You need that.",
-    "The bowler deserved better."]},
+    "The bowler deserved better.",
+    "Well, there's no column for that in the scorebook.",
+    "I'm not sure he'd play it quite that way again."]},
   "mark.fifty": {"mood": "lively", "lines": [
     "Fifty. Well played.",
     "That's his fifty. He's earned it.",
@@ -456,5 +516,126 @@
     "You will not see many closer than that!"]},
   "tie": {"mood": "big", "lines": [
     "It's a tie! Nobody can separate them!",
-    "The scores are level! Unbelievable!"]}
+    "The scores are level! Unbelievable!"]},
+  "x.jtwo": {"mood": "expert", "lines": [
+    "Out for two. Just ninety-eight short of his century."]},
+  "x.jone": {"mood": "expert", "lines": [
+    "One. He's beaten his duck by the narrowest possible margin."]},
+  "x.jgolden": {"mood": "expert", "lines": [
+    "He's spent longer taking guard than he did batting.",
+    "Well, at least he remembers where he left his seat.",
+    "No need to mark his guard for a second time.",
+    "He might still catch the end of his own introduction."]},
+  "x.jduck": {"mood": "expert", "lines": [
+    "The scorers knew he was out there. They saw him come in.",
+    "He's given the scorebook a lovely round figure.",
+    "He can tell them all about the view on the way out.",
+    "His average would prefer we moved on."]},
+  "x.jfortynine": {"mood": "expert", "lines": [
+    "Forty-nine. Somebody's put the champagne back on ice."]},
+  "x.jrun": {"mood": "expert", "lines": [
+    "Two excellent judges of a run. Two different verdicts.",
+    "I suspect they'll discuss that run. Separately.",
+    "The calling was clear enough. Both calls were.",
+    "They might need separate taxis tonight.",
+    "There's a team meeting I'd rather miss."]},
+  "x.jstump": {"mood": "expert", "lines": [
+    "He went for a stroll. The keeper cut it short.",
+    "He came down the pitch and kept on walking.",
+    "I think the keeper enjoyed that little excursion."]},
+  "x.jbowled": {"mood": "expert", "lines": [
+    "The bat's in excellent condition. Can't say that for the stumps.",
+    "He left a forwarding address between bat and pad.",
+    "The bails have made their own arrangements.",
+    "He's had a second opinion. From the stumps."]},
+  "x.jcaught": {"mood": "expert", "lines": [
+    "Lovely bit of catching practice. Inconvenient time to arrange it.",
+    "Of all the people to pick out, he picked one with hands.",
+    "He's found a willing audience of one.",
+    "That was a very generous invitation to the fielder."]},
+  "x.jsix": {"mood": "expert", "lines": [
+    "That's one for the crowd. I hope they brought a spare ball.",
+    "The best chance of catching that was in the cheap seats.",
+    "Somebody in row twelve has just become a fieldsman.",
+    "I think that one needs a customs declaration.",
+    "A good ball to be watching from indoors.",
+    "The umpire's getting a nice stretch in.",
+    "No need to chase it. It'll come back in the post."]},
+  "x.jedge": {"mood": "expert", "lines": [
+    "Lovely shot. I'd be interested to know which one he played.",
+    "He's found a gap he didn't know he was looking for.",
+    "The maker's name is safe for another ball.",
+    "That's the outside of a very expensive bat.",
+    "I don't think they teach that bit at the academy."]},
+  "x.jninetynine": {"mood": "expert", "lines": [
+    "Ninety-nine. I wouldn't ask him for change for a hundred."]},
+  "x.jhit": {"mood": "expert", "lines": [
+    "He's got the wicket himself. Unfortunately, it's his own.",
+    "That's one way to get your name in the bowling highlights."]},
+  "dot.yorker": {"mood": "lively", "lines": [
+    "Right in the blockhole!",
+    "A yorker, beautifully bowled.",
+    "Right up at the toes."]},
+  "dot.slower": {"mood": "lively", "lines": [
+    "Took the pace off it.",
+    "Oh, the slower one!",
+    "Clever change of pace."]},
+  "dot.short": {"mood": "lively", "lines": [
+    "Short of a length.",
+    "He's dug that one in.",
+    "Back of a length there."]},
+  "dot.spin": {"mood": "lively", "lines": [
+    "A dot for the spinner.",
+    "The spinner keeps him quiet.",
+    "Nothing off the spinner there."]},
+  "dot.full": {"mood": "lively", "lines": [
+    "Pitched right up.",
+    "Full length there.",
+    "That's well up to the bat."]},
+  "dot.dive": {"mood": "lively", "lines": [
+    "What a stop!",
+    "At full stretch!",
+    "Oh, he's got across to that!"]},
+  "dot.slide": {"mood": "lively", "lines": [
+    "Slides across to cut it off.",
+    "Good work on the slide.",
+    "Down he goes to stop it."]},
+  "dot.barrier": {"mood": "lively", "lines": [
+    "Body behind the ball.",
+    "Safely gathered.",
+    "No getting through there."]},
+  "out.gloves": {"mood": "big", "lines": [
+    "Sharp work behind the stumps!",
+    "The keeper makes no mistake.",
+    "Straight into the gloves!"]},
+  "out.leap": {"mood": "big", "lines": [
+    "Diving catch!",
+    "Oh, he's taken it on the dive!",
+    "What a catch at full stretch!"]},
+  "x.jfour": {"mood": "expert", "lines": [
+    "The bowler will be asking for a slower outfield.",
+    "Four runs and the batsman's hardly disturbed the grass.",
+    "A very economical use of shoe leather.",
+    "That's saved them the bother of running four.",
+    "He'll want that on a loop in the dressing room."]},
+  "x.jlbw": {"mood": "expert", "lines": [
+    "His bat has a rather convincing alibi."]},
+  "x.chatsix": {"mood": "expert", "lines": [
+    "Where do you bowl now? From the other end of town.",
+    "How far did that go? Ask the man in the car park."]},
+  "x.chatfour": {"mood": "expert", "lines": [
+    "Would you set a field for that? Yes. A little wider than the ground.",
+    "What was wrong with that ball? The chap at the other end."]},
+  "x.chatcaught": {"mood": "expert", "lines": [
+    "Would you have played that? With somebody else's wicket."]},
+  "x.chatrun": {"mood": "expert", "lines": [
+    "Whose call was that? Neither will admit to it."]},
+  "x.chatbowled": {"mood": "expert", "lines": [
+    "Any doubt about that one? Only where the bails went."]},
+  "x.chatstump": {"mood": "expert", "lines": [
+    "Was he well out? He needed a return ticket."]},
+  "x.chatedge": {"mood": "expert", "lines": [
+    "Did he mean that? He will by this evening."]},
+  "x.chatduck": {"mood": "expert", "lines": [
+    "Any positives? His pads are still clean."]}
 }

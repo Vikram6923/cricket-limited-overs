@@ -63,6 +63,8 @@ pub struct Rec {
     pub made: Option<Box<Man>>,
     /// a created player's look, if one was drawn for him (null: his made one)
     pub look: Option<Value>,
+    /// an international of a career begun in a year that is over: no squad drops him
+    pub keep: bool,
 }
 
 pub type Players = IndexMap<String, Rec>;
@@ -115,6 +117,7 @@ impl Rec {
             ipl: None,
             made: None,
             look: None,
+            keep: false,
         }
     }
 
@@ -140,6 +143,9 @@ impl Rec {
         }
         if let Some(l) = &self.look {
             v["look"] = l.clone();
+        }
+        if self.keep {
+            v["keep"] = true.into();
         }
         v
     }
@@ -174,6 +180,7 @@ impl Rec {
                 .and_then(|m| Man::from_value(m).ok())
                 .map(Box::new),
             look: v.get("look").cloned(),
+            keep: v["keep"] == true,
         }
     }
 }

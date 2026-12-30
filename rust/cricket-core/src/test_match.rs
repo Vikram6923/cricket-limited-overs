@@ -588,6 +588,7 @@ impl<'d> TestInnings<'d> {
                 o = winning_delivery(o, t - self.runs);
             }
             if m.cap.any() {
+                o = m.review(self, &mut shot, &mut bowled, o).await;
                 o = m.field(self, bowler, base.wkt, o).await;
                 self.unlogged = Some(Unlogged {
                     o,
