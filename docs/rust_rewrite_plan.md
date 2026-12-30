@@ -486,6 +486,7 @@ Studio (and Xcode on a Mac for iOS) — not needed until then.
   before phase 9; 4, 5, 6 before phase 3a; 9 after phase 4; 10 at the go / no-go).
 - 2026-12-22 (overnight run, where I was told to choose and write it down; **all open to change**):
   - 2, iOS: nothing decided or needed yet. The website and an Android shell come first; both use `dist/web` as it is.
+    (Written since: see "The iPhone app" at the end.)
   - 3, the phone shell: a WebView around `dist/web`, so `cricket-wasm` and no UniFFI. (Planned with Capacitor; written
     without it, see "The Android app" at the end.)
   - 4, two engines: `main` stayed at 9f04dd0 for the whole run; later engine commits are ported after it
@@ -1272,3 +1273,22 @@ Python suite: 68 of 68.
 from the page in 2021-22 as a "future star", played on to 2024-25, with the card that says how near he is to India; and a captained T20 with
 two reviews asked for and answered, through the page's own calls. Not seen there: a tour, which the comparisons cover, and a review in the 3D
 view, as that pane draws no frames while it is hidden.
+
+### The iPhone app: written, to be built by GitHub's Macs (2026-12-31)
+
+`ios/`: one Swift file and no libraries, the twin of `android/`. Only a Mac can build it, and there is none here, so
+`.github/workflows/ios.yml` does: the site on Linux, then the app on a Mac, started in a simulated iPhone where its engine has to
+answer (`-check` in `App.swift`, in the debug build only). It leaves a picture and an unsigned `LimitedOvers.ipa`.
+
+- The pages are at `game://app/`, answered from the app's own files. **The address must never change:** what a person saved is kept
+  by it. There is no service worker on such an address, and none is needed.
+- iOS 16.4 or newer (`color-mix` in the styles needs 16.2). iPhone and iPad, upright or on their side; the 3D view fills the page
+  instead of the screen, as the pages do wherever a browser has no full screen, and the person turns the phone.
+- `alert`, `confirm` and `prompt` are the app's dialogs. If iOS ends the pages' process, they are opened again, once.
+- The signing is the owner's: an iPhone takes no unsigned app. The name and `app.limitedovers.cricket` are as undecided as Android's.
+- **Not known until it has run:** whether the web view hands the app the requests of the engine's worker, as Android's does; the 3D
+  view, memory and speed on a real iPhone.
+
+**The Android app** was built again from this version: 25.7 MB, with the site's 180 files byte for byte. On the simulated phone (Android 17) it
+opened, its engine answered, and a T20 was simulated to its result, with no crash; the laptop was short of memory, so its times say
+nothing. The 3D view was not tried there, and neither app has been on a real phone.

@@ -1,0 +1,79 @@
+name: iphone
+
+# The iPhone app (ios/), which only a Mac can build: the website is built first, then the app, which has to start in a
+# simulated iPhone and get answers from its engine. What a run leaves: the app for a real iPhone, unsigned (whoever installs
+# it signs it), and a picture of the simulated one. It is slow, so only on a change to the app itself, or by hand.
+on:
+  push:
+    paths: ["ios/**", ".github/workflows/ios.yml"]
+  workflow_dispatch:
+
+concurrency:
+  group: iphone-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  site:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      RUSTUP_TOOLCHAIN: 1.100.1      # as in tests.yml
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: rustup toolchain install $RUSTUP_TOOLCHAIN --profile minimal --target wasm32-unknown-unknown
+      - run: python scripts/build_web.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: site
+          path: dist/web
+          retention-days: 3
+
+  app:
+    needs: site
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: site
+          path: dist/web
+      - name: Build for the simulated iPhone
+        run: >
+          xcodebuild build -project ios/LimitedOvers.xcodeproj -target LimitedOvers -configuration Debug -sdk iphonesimulator
+          SYMROOT="$PWD/ios/build" CODE_SIGNING_ALLOWED=NO -quiet
+      - name: Start it there, and wait for its engine
+        run: |
+          phone=$(xcrun simctl list devices available -j | python3 -c '
+          import json, sys
+          all = json.load(sys.stdin)["devices"]
+          print([p["udid"] for system in sorted(all) if "iOS" in system for p in all[system] if p["name"].startswith("iPhone")][-1])')
+          xcrun simctl bootstatus "$phone" -b
+          xcrun simctl install "$phone" ios/build/Debug-iphonesimulator/LimitedOvers.app
+          xcrun simctl launch --console-pty --terminate-running-process "$phone" app.limitedovers.cricket -check > said.txt 2>&1 &
+          for i in $(seq 1 60); do grep -q CHECK said.txt && break; sleep 5; done
+          sleep 5
+          xcrun simctl io "$phone" screenshot iphone.png
+          cat said.txt
+          grep -q "CHECK ok careers 200 .* status 200 webgl2 true storage true" said.txt
+      - name: Build for a real iPhone, unsigned
+        run: |
+          xcodebuild build -project ios/LimitedOvers.xcodeproj -target LimitedOvers -configuration Release -sdk iphoneos \
+            SYMROOT="$PWD/ios/build" CODE_SIGNING_ALLOWED=NO -quiet
+          mkdir Payload
+          cp -R ios/build/Release-iphoneos/LimitedOvers.app Payload/
+          zip -qry LimitedOvers.ipa Payload
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: iphone-app
+          path: |
+            LimitedOvers.ipa
+            iphone.png
+          if-no-files-found: ignore

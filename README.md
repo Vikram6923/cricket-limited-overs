@@ -1072,6 +1072,17 @@ Without Android Studio's window: `gradlew assembleDebug` in `android/`, with `JA
 After a change to the game, do 1 and Run again: the pages, the engine and the data are only in `webui/`, `rust/` and `data/`.
 `python tests/test_android.py` checks what can be checked without Android's tools.
 
+### The iPhone app
+
+`ios/` is its twin for the iPhone (iOS 16.4 or newer): the same website in a web view, no network and no permission. **Only a Mac
+can build it**, so GitHub's Macs do (`.github/workflows/ios.yml`), whenever `ios/` changes: they build the site and the app, start
+it in a simulated iPhone and check that its engine answers. The run's page on GitHub then has `iphone-app` to download: a picture of
+that phone, and `LimitedOvers.ipa` for a real one. It is unsigned, and an iPhone takes only signed apps: sign it with your own
+Apple account when you install it (with a free account it has to be installed again after seven days). On a Mac: build the site,
+open `ios/LimitedOvers.xcodeproj` in Xcode, choose your account under Signing, press Run.
+
+`python tests/test_iphone.py` checks what can be checked without a Mac.
+
 ## Project layout
 
 ```
