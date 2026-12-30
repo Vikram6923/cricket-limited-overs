@@ -1078,8 +1078,8 @@ After a change to the game, do 1 and Run again: the pages, the engine and the da
 can build it**, so GitHub's Macs do (`.github/workflows/ios.yml`), whenever `ios/` changes: they build the site and the app, start
 it in a simulated iPhone and check that its engine answers. The run's page on GitHub then has `iphone-app` to download: a picture of
 that phone, and `LimitedOvers.ipa` for a real one. It is unsigned, and an iPhone takes only signed apps: sign it with your own
-Apple account when you install it (with a free account it has to be installed again after seven days). On a Mac: build the site,
-open `ios/LimitedOvers.xcodeproj` in Xcode, choose your account under Signing, press Run.
+Apple account when you install it (with a free account it has to be installed again after seven days). With a Mac and a paid
+Apple developer account it goes by cable or by TestFlight, step by step in [`ios/README.md`](ios/README.md); build the site first.
 
 `python tests/test_iphone.py` checks what can be checked without a Mac.
 

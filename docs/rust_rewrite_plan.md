@@ -1274,7 +1274,7 @@ from the page in 2021-22 as a "future star", played on to 2024-25, with the card
 two reviews asked for and answered, through the page's own calls. Not seen there: a tour, which the comparisons cover, and a review in the 3D
 view, as that pane draws no frames while it is hidden.
 
-### The iPhone app: written, to be built by GitHub's Macs (2026-12-31)
+### The iPhone app, built by GitHub's Macs (2026-12-31)
 
 `ios/`: one Swift file and no libraries, the twin of `android/`. Only a Mac can build it, and there is none here, so
 `.github/workflows/ios.yml` does: the site on Linux, then the app on a Mac, started in a simulated iPhone where its engine has to
@@ -1286,8 +1286,9 @@ answer (`-check` in `App.swift`, in the debug build only). It leaves a picture a
   instead of the screen, as the pages do wherever a browser has no full screen, and the person turns the phone.
 - `alert`, `confirm` and `prompt` are the app's dialogs. If iOS ends the pages' process, they are opened again, once.
 - The signing is the owner's: an iPhone takes no unsigned app. The name and `app.limitedovers.cricket` are as undecided as Android's.
-- **Not known until it has run:** whether the web view hands the app the requests of the engine's worker, as Android's does; the 3D
-  view, memory and speed on a real iPhone.
+- **The first run passed:** on a simulated iPhone 17 the home page opened, the engine answered from its worker, and storage and WebGL 2
+  were there. The app for a real iPhone holds the site's 180 files. `ios/README.md` says how it gets onto one with a paid account.
+- **Not known yet:** a match, the 3D view, memory and speed on a real iPhone.
 
 **The Android app** was built again from this version: 25.7 MB, with the site's 180 files byte for byte. On the simulated phone (Android 17) it
 opened, its engine answered, and a T20 was simulated to its result, with no crash; the laptop was short of memory, so its times say
