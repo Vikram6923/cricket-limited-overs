@@ -1,7 +1,8 @@
 """State career: one Mushtaq Ali Trophy state (or all 38, watched) season after season, Elite and Plate.
 
 Start: a real season that has a Plate (2020-21, 2021-22, 2025-26 in data/domestic_seasons.json), with its groups,
-format and squads. Every later season keeps that format (group sizes, knockouts, the Plate's knockout and how
+format and squads. (A career as one player may start in one without: then nobody goes up or down, and every real season is played
+in its own format and groups, the states that joined in it included, until the first with a Plate.) Every later season keeps that format (group sizes, knockouts, the Plate's knockout and how
 many Plate sides join the Elite knockouts) and:
 1. the season is played: Elite groups and knockouts, the Plate alongside (engine/tournament.py);
 2. the Plate winner goes up, the lowest Elite side goes down, and next season's Elite groups are dealt by
@@ -62,35 +63,6 @@ def start_seasons() -> list[str]:
 
 def _label(year: int) -> str:
     return f"{year}-{(year + 1) % 100:02d}"
-
-
-def _t20_years(pid: str) -> list[int]:
-    return [int(y) for side in ("bat", "bowl") for y in (load_years(FMT)[side].get(pid) or {})]
-
-
-@lru_cache(maxsize=None)
-def between(season: str) -> dict | None:
-    """A season the data has no squads for, put together from the real ones before and after it (the format is the one
-    before's): the men of both played on, and changed state halfway. Of the men of one only, the matches in the data say who
-    was there; the rest go, the oldest first, and come, the oldest first, in equal parts a year."""
-    ps, year = {int(k[:4]): _presets()[k] for k in start_seasons()}, int(season[:4])
-    a, b = max((y for y in ps if y < year), default=None), min((y for y in ps if y > year), default=None)
-    if a is None or b is None or year in ps or season != _label(year):
-        return None
-    was, will = ({p: t["name"] for t in ps[y]["teams"] for p in t["players"]} for y in (a, b))
-    part = (year - a) / (b - a)
-    squads = {t["name"]: [] for t in ps[a]["teams"]}
-    for p in was.keys() & will.keys():
-        squads.setdefault(was[p] if part < 0.5 else will[p], []).append(p)
-    born = lambda p: (profile(p, year)[0], p)
-    for st in squads:
-        old = sorted((p for p in was if was[p] == st and p not in will), key=born, reverse=True)
-        new = sorted((p for p in will if will[p] == st and p not in was), key=born)
-        stay, come = old[:round(len(old) * (1 - part))], new[:round(len(new) * part)]
-        squads[st] += stay + [p for p in old if p not in stay and max(_t20_years(p), default=0) > year]
-        squads[st] += come + [p for p in new if p not in come and min(_t20_years(p), default=9999) <= year]
-    return {**ps[a], "season": season, "year": year, "squads": "between",
-            "teams": [{"name": st, "players": sorted(ids)} for st, ids in squads.items()]}
 
 
 def _first_year(pid: str, fallback: int) -> int:
@@ -155,17 +127,17 @@ class StateCareer(Career):
     KEYS = Career.KEYS + ("kind", "format", "groups", "plate")
 
     def __init__(self, season: str, user: str | None = None, seed: int | None = None, name: str | None = None,
-                 knowledge: str = "realistic", ipl: bool = False, _blank: bool = False):
+                 knowledge: str = "realistic", ipl: bool = False, plate: bool = True, _blank: bool = False):
+        """plate=False: the season may be one without a Plate."""
         self.kind = "state"
         self.ipl: LinkedIpl | None = None
         self.scout: list = []           # the last season's [player, MVP points] (for the IPL scouts)
         if _blank:
             return
         self.knowledge = check_knowledge(knowledge)
-        pre = _presets().get(season) or between(season)
-        if not pre or not pre["format"].get("plate"):
+        pre = _presets().get(season)
+        if not pre or plate and not pre["format"].get("plate"):
             raise ValueError("A state career starts from a season with a Plate: " + ", ".join(start_seasons()) + ".")
-        f, pl = pre["format"], pre["format"]["plate"]
         self.league, self.league_label = COMP, competitions()[COMP]["label"]
         self.franchises = sorted(t["name"] for t in pre["teams"])
         if user and user not in self.franchises:
@@ -179,11 +151,7 @@ class StateCareer(Career):
         self.players, self.squads, self.free = {}, {}, {}
         self.history, self.stats, self.news = [], {}, []
         self.phase, self.auction_kind = "season", None
-        self.format = {"labels": list(f["groups"]), "sizes": [len(g) for g in f["groups"].values()],
-                       "advance": f["advance"], "knockout": f["knockout"],
-                       "plate_knockout": pl.get("knockout", "final"), "plate_advance": pl.get("advance", 0)}
-        self.groups = {k: list(v) for k, v in f["groups"].items()}
-        self.plate = list(pl["teams"])
+        self._as_real(pre)
         for t in pre["teams"]:
             for pid in t["players"]:
                 self._add_real(pid, False)
@@ -191,6 +159,19 @@ class StateCareer(Career):
         if ipl:
             self.ipl = LinkedIpl.start(self.players, self.year + 1, self.seed, self.knowledge)
         self._draw_form()
+
+    def _as_real(self, pre: dict) -> None:
+        """The format, groups and Plate of a real season."""
+        f, pl = pre["format"], pre["format"].get("plate") or {}
+        self.format = {"labels": list(f["groups"]), "sizes": [len(g) for g in f["groups"].values()],
+                       "advance": f["advance"], "knockout": f["knockout"],
+                       "plate_knockout": pl.get("knockout", "final"), "plate_advance": pl.get("advance", 0)}
+        self.groups = {k: list(v) for k, v in f["groups"].items()}
+        self.plate = list(pl.get("teams") or [])
+
+    def _plate_args(self, teams) -> dict | None:
+        f = self.format
+        return {"teams": teams, "knockout": f["plate_knockout"], "advance": f["plate_advance"]} if self.plate else None
 
     def add_internationals(self) -> list[str]:
         """For a start in a year that is over: the men who played for India in it or the year before, and are in no squad of
@@ -244,24 +225,23 @@ class StateCareer(Career):
                 "groups": [list(g) for g in self.groups.values()], "advance": f["advance"],
                 "knockout": f["knockout"], "win_points": 4, "venues": ref.get("venues") or None,
                 "knockout_venues": ref.get("knockout_venues") or None,
-                "plate": {"teams": [self._spec(t) for t in self.plate], "knockout": f["plate_knockout"],
-                          "advance": f["plate_advance"]},
+                "plate": self._plate_args([self._spec(t) for t in self.plate]),
                 "seed": zlib.crc32(f"{self.seed}|season|{self.year}".encode())}
 
     def match_total(self) -> int:
         f = self.format
         return match_count(sum(f["sizes"]), 1, [list(g) for g in self.groups.values()], f["knockout"], f["advance"],
-                           {"teams": len(self.plate), "knockout": f["plate_knockout"], "advance": f["plate_advance"]})
+                           self._plate_args(len(self.plate)))
 
     def record(self, res: dict, run: str | None = None) -> dict:
         """A played season into the history and statistics; promotion, relegation and next season's groups."""
         elite, plate = self.elite(), list(self.plate)
         ko = [k for k in res["knockouts"] if not k["stage"].startswith("Plate")]
         pko = [k for k in res["knockouts"] if k["stage"].startswith("Plate")]
-        p = res["plate"]
+        p = res.get("plate") or {"tables": {}, "winner": None, "runner_up": None}
         e_order = _order(elite, res["tables"], ko, res["winner"], res["runner_up"], res.get("super_league"))
         p_order = _order(plate, p["tables"], pko, p["winner"], p["runner_up"])
-        up, down = res["promoted"], res["relegated"]
+        up, down = res.get("promoted"), res.get("relegated")
         me, pos = self.user, None
         if me:
             if me == res["winner"]:
@@ -275,9 +255,9 @@ class StateCareer(Career):
                 lost = [k["stage"] for k in res["knockouts"] if me in k["teams"] and k["winner"] != me]
                 pos = f"Out in the {re.sub(r' [0-9]+$', '', lost[-1])} ({_nth(n)} in {where})" if lost \
                     else f"{_nth(n)} in {where}"
-            if me == up:
+            if up and me == up:
                 pos += ", promoted"
-            elif me == down:
+            elif down and me == down:
                 pos += ", relegated"
         h = {"season": self.season_label, "year": self.year, "champion": res["winner"],
              "runner_up": res["runner_up"], "plate_winner": p["winner"], "promoted": up, "relegated": down,
@@ -287,9 +267,10 @@ class StateCareer(Career):
         self._add_stats(res)
         self._observe(res)
         self.scout = [[r["id"], r["balanced"]] for r in (res.get("mvp") or {}).get("balanced") or []]
-        new_elite = [t for t in e_order if t != down] + [up]
-        self.plate = [down] + [t for t in p_order if t != up]
-        self.groups = _deal(new_elite, self.format["labels"], self.format["sizes"])
+        if self.plate:                         # else the next real season says who meets whom
+            new_elite = [t for t in e_order if t != down] + [up]
+            self.plate = [down] + [t for t in p_order if t != up]
+            self.groups = _deal(new_elite, self.format["labels"], self.format["sizes"])
         self.phase = "advance"
         return h
 
@@ -315,12 +296,15 @@ class StateCareer(Career):
                 gone.append((pid, self._team_of(pid), a))
                 self._leave(pid, "retired")
         news += self._retire_news([g for g in gone if g[1]])
-        pre = _presets().get(self.season_label)
+        pre = self._preset()
         news += self._real_season(pre) if pre else self._made_up_season()
         self._draw_form()
         news += self._trim()
         self.news = news
         self.phase = "season"
+
+    def _preset(self) -> dict | None:
+        return _presets().get(self.season_label)
 
     def _career_score(self, pid: str) -> float:
         s = self.stats.get(pid) or {}
@@ -354,7 +338,12 @@ class StateCareer(Career):
 
     def _real_season(self, pre: dict) -> list[str]:
         """The real season's debutants join their states; players who really changed state move."""
-        joined, moved = [], []
+        joined, moved, fresh = [], [], []
+        if not self.plate:
+            fresh = [t["name"] for t in pre["teams"] if t["name"] not in self.squads]
+            self.squads.update({st: {} for st in fresh})
+            self.franchises = sorted(self.squads)
+            self._as_real(pre)
         for t in pre["teams"]:
             st = t["name"]
             if st not in self.squads:
@@ -378,6 +367,8 @@ class StateCareer(Career):
                     joined.append((pid, st))
         out = [f"The real {pre['season']} season: {len(joined)} players join or rejoin their state squads"
                + (f", {len(moved)} change state." if moved else ".")]
+        if fresh:
+            out.append(f"New in the {self.league_label}: {', '.join(fresh)}.")
         extra, made = self._new_men(self._rng("newcomers", self.year), lambda st: SHORT - len(self.squads[st]))
         if extra:
             out.append(f"{extra} young players fill the squads that are short.")
@@ -493,7 +484,8 @@ class StateCareer(Career):
             after = c.contracted()
             noticed = got["noticed"]
             if got["joined"]:
-                news.append(f"The IPL grows to {len(c.franchises)} teams: {' and '.join(got['joined'])} join.")
+                news.append(f"The IPL {'has' if got.get('left') else 'grows to'} {len(c.franchises)} teams: {' and '.join(got['joined'])} join"
+                            + (f", {' and '.join(got['left'])} are gone." if got.get("left") else "."))
             if noticed:
                 mine = [p for p in noticed if me and state_of.get(p) == me]
                 named = (mine + [p for p in noticed if p not in mine])[:4]

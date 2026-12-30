@@ -356,7 +356,7 @@ def api_meta():
                                    "knockout": s["format"]["knockout"],
                                    "groups": [len(g) for g in s["format"]["groups"].values()],
                                    "plate": len(s["format"]["plate"]["teams"]) if s["format"]["plate"] else 0,
-                                   "matches": domestic.match_total(s), "real": s["real"],
+                                   "matches": domestic.match_total(s), "real": s["real"], "note": s.get("note"),
                                    "teams": [{"name": t["name"], "n": len(t["players"]),
                                               "plate": bool(s["format"]["plate"])
                                               and t["name"] in s["format"]["plate"]["teams"]} for t in s["teams"]]}

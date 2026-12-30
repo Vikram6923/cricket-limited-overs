@@ -21,7 +21,8 @@ from engine import player_career as PC  # noqa: E402
 
 def make(kind="fast", seed=5, **kw):
     age, at, season = kw.pop("age", 16), kw.pop("at_state", False), kw.pop("season", None)
-    return PC.PlayerCareer(growth.create("Arjun Test", kind, seed=seed, **kw), "Kerala", season=season, seed=seed, age=age, at_state=at)
+    nation, state = kw.pop("nation", "India"), kw.pop("state", "Kerala")
+    return PC.PlayerCareer(growth.create("Arjun Test", kind, seed=seed, nation=nation, **kw), state, season=season, seed=seed, age=age, at_state=at, nation=nation)
 
 
 def again(c):

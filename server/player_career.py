@@ -135,17 +135,15 @@ def api_pc():
     pid = request.args.get("id")
     if pid:
         return _pc_reply(pid, _pc_get(pid))
-    from engine.state_career import start_seasons
-    from engine import domestic as D
-    s = D.season("sma", max(start_seasons()))
-    got = players_list()
+    got, world = players_list(), request.args.get("world")
     from engine import home_league as H
-    nations = [{"id": "India", "league": "Mushtaq Ali Trophy", "sides": sorted(t["name"] for t in s["teams"])}] + \
-        [{"id": n, "league": LEAGUES[k].label, "sides": H.sides(n), "ipl": n not in H.NO_IPL} for n, k in H.HOME.items()]
-    began = PC.starts()
-    seasons = [{"id": x, "label": f"{x}, today's players" if x == began[0] else x,
-                "between": x not in _presets()} for x in began]
-    return jsonify(careers=got, nations=nations, seasons=seasons, skip=any(h["reached_state"] for h in got),
+    def seasons(n):
+        began, ps = PC.starts(n), _presets()
+        return [{"id": x, "label": f"{x}, today's players" if x == began[0] else x, "listed": n == "India" and ps[x]["squads"] == "listed",
+                 "sides": sorted(t["name"] for t in ps[x]["teams"]) if n == "India" else H.sides(n, int(x[:4]))} for x in began]
+    nations = [{"id": "India", "league": "Mushtaq Ali Trophy", "seasons": seasons("India")}] + \
+        [{"id": n, "league": LEAGUES[k].label, "seasons": seasons(n), "ipl": n not in H.NO_IPL} for n, k in H.HOME.items()]
+    return jsonify(careers=got, nations=nations, world_sides=_pc_get(world).world.franchises if world else None, skip=any(h["reached_state"] for h in got),
                    difficulties=[{"id": k, "label": a, "text": b, "up": growth.DIFFICULTY[k][0] - growth.START} for k, a, b in DIFFICULTIES],
                    paces=[{"id": "fast", "label": "Quickly"}, {"id": "normal", "label": "Normally"}, {"id": "slow", "label": "Slowly"}])
 
@@ -170,7 +168,7 @@ def api_pc_new():
                              **({"start": LATER_START + growth.DIFFICULTY[hard][0] - growth.START} if later else {}))
         c = PC.PlayerCareer(rec, str(d.get("state") or ""), seed=seed, pace=d.get("pace") or "normal", age=19 if later else PC.START_AGE,
                             at_state=later, nation=nation, world=world.next_world() if world else None,
-                            season=None if world or d.get("season") in (None, "", PC.starts()[0]) else str(d["season"]))
+                            season=None if world or d.get("season") in (None, "", PC.starts(nation)[0]) else str(d["season"]))
         c.rec["look"] = look_of(d)
     except (ValueError, TypeError, FileNotFoundError) as e:
         return jsonify(error=str(e) or "Could not start the career."), 400

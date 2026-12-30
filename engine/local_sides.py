@@ -13,6 +13,8 @@ for New Zealand's cities, Hobart and Islamabad's zones the associations' own pag
 renamed since) gets the plain names of OTHER."""
 from __future__ import annotations
 
+import re
+
 OTHER = ("North District", "South District", "East District", "West District", "Central District", "City District",
          "Riverside District", "Hill District")
 
@@ -124,6 +126,9 @@ _SIDES = {
         "Jaffna Kings": "Jaffna, Kilinochchi, Mullaitivu, Mannar, Vavuniya, Trincomalee, Batticaloa, Ampara",
         "Kandy Royals": "Kandy, Matale, Nuwara Eliya, Kegalle, Badulla, Kurunegala, Ratnapura, Monaragala"},
     "Bangladesh": {
+        "Fortune Barishal": "Barishal, Bhola, Patuakhali, Pirojpur, Jhalokati, Barguna, Bakerganj, Banaripara",
+        "Khulna Tigers": "Khulna, Jashore, Kushtia, Satkhira, Bagerhat, Jhenaidah, Magura, Narail",
+        "Cumilla Warriors": "Laksam, Chandina, Daudkandi, Debidwar, Muradnagar, Burichong, Homna, Barura",
         "Chattogram Royals": "Chittagong, Cox's Bazar, Rangamati, Khagrachhari, Bandarban, Cumilla, Brahmanbaria, Chandpur",
         "Dhaka Capitals": "Dhaka, Gazipur, Narayanganj, Narsingdi, Manikganj, Munshiganj, Tangail, Faridpur",
         "Noakhali Express": "Begumganj, Chatkhil, Hatiya, Senbagh, Sonaimuri, Subarnachar, Kabirhat, Lakshmipur",
@@ -138,15 +143,28 @@ _SIDES = {
         "St Kitts and Nevis Patriots": "Saint George Basseterre, Saint Peter Basseterre, Saint Mary Cayon, Saint Anne Sandy Point, Saint Paul Charlestown, Saint John Figtree, Saint James Windward, Saint Thomas Lowland",
         "St Lucia Kings": "Castries, Gros Islet, Vieux Fort, Micoud, Dennery, Laborie, Choiseul, Canaries",
         "Trinbago Knight Riders": "Port of Spain, San Fernando, Chaguanas, Arima, Point Fortin, Princes Town, Siparia, Tobago"}}
-_SIDES["England"]["Warwickshire"] = _SIDES["England"]["Birmingham Bears"]        # the county, under its other name
+# Sides whose owner and name changed are known by their place, here and in engine/home_league.py.
+PLACES = (("Antigua", "Antigua"), ("Barbados", "Barbados"), ("Guyana", "Guyana"), ("Jamaica", "Jamaica"), ("St Kitts", "St Kitts"), ("St Lucia", "St Lucia"),
+          ("Trin", "Trinidad"), ("Barish?al", "Barishal"), ("Chittagong|Chattogram", "Chattogram"), ("Comilla|Cumilla", "Cumilla"), ("Dhaka", "Dhaka"),
+          ("Khulna", "Khulna"), ("Noakhali", "Noakhali"), ("Rajshahi", "Rajshahi"), ("Rangpur", "Rangpur"), ("Sylhet", "Sylhet"), ("Colombo", "Colombo"),
+          ("Dambulla", "Dambulla"), ("Galle", "Galle"), ("Jaffna", "Jaffna"), ("Kandy", "Kandy"), ("Birmingham Bears", "Warwickshire"))
+
+
+def place(side: str) -> str:
+    """What a side is known by whatever it is called this year."""
+    return next((to for word, to in PLACES if re.search(word, side)), side)
+
+
+_BY_PLACE = {(nation, place(side)): names for nation, sides in _SIDES.items() for side, names in sides.items()}
+_LEAGUE_BY_PLACE = {place(side): name for side, name in LEAGUES_OF.items()}
 
 
 def clubs(nation: str, side: str) -> tuple:
     """The eight sides of the league he starts in."""
-    names = _SIDES.get(nation, {}).get(side)
+    names = _SIDES.get(nation, {}).get(side) or _BY_PLACE.get((nation, place(side)))
     return tuple(names.split(", ")) if names else OTHER
 
 
 def league(nation: str, side: str) -> str:
     """What their league is called."""
-    return LEAGUES_OF.get(side) or LEAGUES.get(nation, "District League")
+    return LEAGUES_OF.get(side) or _LEAGUE_BY_PLACE.get(place(side)) or LEAGUES.get(nation, "District League")

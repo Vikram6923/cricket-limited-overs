@@ -17,6 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from engine import life, nations as N, tours as T  # noqa: E402
 from engine import player_career as PC  # noqa: E402
 from engine.state_career import _presets  # noqa: E402
+from engine.tournament import play_tournament  # noqa: E402
 from test_player_career import again, make, to_matches  # noqa: E402
 
 SEEN = {"bat": [4000, 8000, 4000 * 1.3, 90, 180, 1400, 1500, 500, 400, 250, 180, 7000]}      # selectors have seen it all
@@ -245,7 +246,7 @@ def past(season: str) -> str:
     w.squads["Saurashtra"].update({p: 0 for p in w.squads["Mumbai"]})
     w._trim()
     assert puj in w.squads["Saurashtra"] and len(w.squads["Saurashtra"]) <= 23
-    for bad in ({"season": "2015-16"}, {"season": season, "nation": "Australia"}):
+    for bad in ({"season": "2014-15"}, {"season": season, "nation": "South Africa"}):
         try:
             PC.PlayerCareer(c.me, "Kerala", **bad)
         except ValueError:
@@ -254,10 +255,9 @@ def past(season: str) -> str:
     return f"past: {season}, with {sum(r['name'] in ('V Kohli', 'RG Sharma') for r in w.players.values())} of Kohli and Rohit, and the national sides of then"
 
 
-def gap(year: int) -> str:
-    """The seasons with no state squads in the data can be started in too, and lead into the real one after them."""
+def listed(year: int) -> str:
+    """The seasons whose squads are the lists of the time can be started in too, and lead into the real one after them."""
     season = f"{year}-{year - 1999}"
-    assert PC.starts() == ["2026-27", "2025-26", "2024-25", "2023-24", "2022-23", "2021-22", "2020-21"]
     c = make("opener", 3, season=season)
     w, s = c.world, c.sides()
     assert c.year == year and c.ipl.season_label == str(year + 1) and len(c.ipl.franchises) == 10 and s.data == year
@@ -265,8 +265,9 @@ def gap(year: int) -> str:
     size = [len(q) for q in w.squads.values()]
     assert len(w.franchises) == 38 and len(ids) == len(set(ids)) and min(size) >= 13 and max(size) <= 30, sorted(size)
     assert {"V Kohli", "RG Sharma", "JJ Bumrah"} <= {r["name"] for r in w.players.values()}
-    young = [w.players[p]["name"] for p in ids if w.age(p) < 14]
+    young = [w.players[p]["name"] for p in ids if w.age(p) < 13]          # V Suryavanshi was 13 when Bihar picked him
     assert not young, young
+    assert len(w.plate) == (6 if year == 2025 else 0) and (year == 2025 or w.match_total() == 135)
     for n in N.NATIONS:
         assert len(s.side(n, "t20")) >= 12, n
     c = to_matches(again(c))
@@ -275,12 +276,73 @@ def gap(year: int) -> str:
     w.year, w.season_label = 2026, "2026-27"
     w._real_season(_presets()["2026-27"])
     assert all(len(s) >= 13 for s in w.squads.values()), "a real season leaves no side short"
-    return f"gap: {season}, {len(ids)} state players, {min(size)}-{max(size)} a side"
+    return f"listed: {season}, {len(ids)} state players, {min(size)}-{max(size)} a side"
+
+
+def year_on(c) -> list[str]:
+    """The world a year later, as if the season had been played."""
+    w = c.world
+    news = w.ipl_auction() if w.season_no else []      # the first IPL is played with its real squads
+    w.phase = c.ipl.phase = "advance"
+    w.advance()
+    return news + w.news
+
+
+def early() -> str:
+    """From the first season there are squads for: no Plate, states join, IPL sides come and go, until 2020 brings the Plate."""
+    assert PC.starts() == [f"{y}-{y - 1999}" for y in range(2026, 2014, -1)]
+    c = make("opener", 3, season="2015-16")
+    w, seen, told = c.world, {}, []
+    assert "V Sehwag" in {w.players[p]["name"] for s in w.squads.values() for p in s} and c.sides().data == 2015
+    c.ipl.squads["Gujarat Lions"][PC.ME] = 0
+    res = play_tournament(w.specs(), **w.play_args())
+    h = w.record(res)
+    assert len(res["matches"]) == w.match_total() == 91 and h["champion"] in w.franchises and not h["promoted"] and not h["relegated"], h
+    while w.year < 2021:
+        told += year_on(c)
+        seen[w.year] = len(w.franchises), len(w.plate), len(c.ipl.franchises)
+        assert sorted(w.elite() + w.plate) == w.franchises == sorted(w.squads), w.year
+        assert min(map(len, w.squads.values())) >= 13, w.year
+        if w.year == 2018:
+            assert {"Chennai Super Kings", "Rajasthan Royals"} <= set(c.ipl.franchises) and not {"Gujarat Lions", "Rising Pune Supergiant"} & set(c.ipl.franchises)
+    assert seen == {2016: (28, 0, 8), 2017: (28, 0, 8), 2018: (37, 0, 8), 2019: (38, 0, 8), 2020: (38, 8, 8), 2021: (38, 8, 8)}, seen
+    assert any("Chandigarh" in x and x.startswith("New in") for x in told) and any("are gone" in x for x in told), told
+    json.dumps(c.view())
+    return f"early: 2015-16, then (states, in the Plate, IPL sides) {seen}"
+
+
+def country(nation: str, first: str, side: str, later: str, man: str, new: str) -> str:
+    """The other countries' leagues can be started in years ago too: the men of then, the real new ones in their years, and a side
+    that was sold goes on under its new name."""
+    assert PC.starts(nation)[0] == "2025-26" and PC.starts(nation)[-1] == first, PC.starts(nation)
+    year = int(first[:4])
+    c = make("opener", 3, nation=nation, season=first, state=side, at_state=True)
+    w = c.world
+    here = lambda: {w.players[p]["name"] for s in w.squads.values() for p in s}
+    assert w.season_label == first and c.sides().data == year and man in here() and new not in here(), here()
+    assert man in {r["name"] for r in c.all_indians("test")}
+    ids = [p for s in w.squads.values() for p in s]
+    assert len(ids) == len(set(ids)) and min(map(len, w.squads.values())) >= 12
+    c = to_matches(again(c))
+    w = c.world
+    while w.year < 2027:
+        for q in (c.ipl, w):
+            q.phase = "advance"
+        c._new_year()
+        assert c.state in w.franchises and len(w.franchises) <= 18 and all(13 <= len(s) <= 40 for s in w.squads.values()), (w.year, c.state, {k: len(v) for k, v in w.squads.items()})
+        assert w.groups == {"League": w.franchises} and set(w.want) == set(w.squads) == set(w.franchises)
+        real = [p for s in w.squads.values() for p in s if w.players[p]["joined"] == w.year and not w.players[p]["made_up"]]
+        assert bool(real) == (w.year <= 2025), (w.year, len(real))
+    assert c.state == later and new in {r["name"] for r in w.players.values()}, c.state
+    return f"country: {nation} from {first}, {side} became {c.state}"
 
 
 def main() -> None:
     with ProcessPoolExecutor(4) as ex:
-        for j in [ex.submit(sides_age, 1), ex.submit(sides_age, 2), *(ex.submit(past, s) for s in ("2020-21", "2021-22")), *(ex.submit(gap, y) for y in (2022, 2023, 2024, 2025)), *map(ex.submit, (first_india, calendar, choices, captain, old_save))]:
+        for j in [ex.submit(sides_age, 1), ex.submit(sides_age, 2), *(ex.submit(past, s) for s in ("2020-21", "2021-22")), *(ex.submit(listed, y) for y in (2022, 2023, 2024, 2025)), ex.submit(early),
+                  ex.submit(country, "West Indies", "2015-16", "Barbados Tridents", "Barbados Tridents", "JO Holder", "JNT Seales"),
+                  ex.submit(country, "Pakistan", "2015-16", "Karachi Kings", "Karachi Kings", "Azhar Ali", "Shaheen Shah Afridi"),
+                  ex.submit(country, "England", "2015-16", "Durham", "Durham", "BA Stokes", "HC Brook"), *map(ex.submit, (first_india, calendar, choices, captain, old_save))]:
             print(j.result())
     print("All checks passed.")
 

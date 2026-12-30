@@ -136,8 +136,10 @@ on a phone too. Modes:
   its conditions are those of 2026.
 - **Mushtaq Ali Trophy** (Seasons & careers): India's domestic T20 with its 38 state sides. A real season's groups
   and format, 4 points a win, then that season's knockouts (Super League, quarter-finals or preliminary
-  quarter-finals) and, from 2020-21, the Plate with promotion and relegation. Real squads for 2015-16, 2017-18
-  to 2021-22 and 2026-27; 2025-26 uses each player's latest state in the data. Captain any state or just watch. To run one
+  quarter-finals) and, in most seasons from 2020-21, the Plate with promotion and relegation. Every season from 2015-16:
+  squads from the matches for 2015-16, 2017-18 to 2021-22 and 2026-27; from Wikipedia's lists of the time and what matches the
+  data has for 2016-17 and 2022-23 to 2024-25 (a man who never played in a match of the data is left out, and small states are
+  filled up from the seasons around); 2025-26 uses each player's latest state in the data. Captain any state or just watch. To run one
   state for years, start a Career and pick the Mushtaq Ali Trophy (below).
 - **First-class season** (Seasons & careers): four-day cricket at home. England's County Championship (2014-2019,
   2022-2026: two divisions, sides going up and down), Australia's Sheffield Shield (2017-18 to 2025-26: a
@@ -189,11 +191,12 @@ on a phone too. Modes:
   assumptions). His country comes first: he misses his state's matches on the days he is away with India, and plays them
   when he is left out or free. He may rest from a series, and a man who is only cover may play at home instead. The
   other countries' sides move on every year too: men age, retire and make room for new ones (`engine/nations.py`).
-  An Indian can also start in any season from 2020-21, among the players, squads and national sides of that season (Kohli and
-  Rohit were 32 and 33 in 2020). The men who really came to the IPL and to other countries' sides later come in their own
-  year, until the data ends in 2026; new state players of 2022 to 2024 are made up. What happens is played, not copied,
-  and how good a man is comes from his whole career, so a star of 2025 may be picked before his time. The data has no
-  state squads for 2022-23 to 2024-25: a start in one of those has squads put together from the real ones before and after.
+  He can also start in a season that is over, among the players, squads and national sides of then (Kohli was 27 in 2015): an
+  Indian in any from 2015-16, the first with state squads in the data; others in any from 2015-16 that their league was played in
+  (New Zealand from 2017-18, Sri Lanka from 2019-20, South Africa from 2022-23). The men who really came to his states or
+  league, to the IPL and to other countries' sides later come in their own year, until the data ends in 2026; sides change their
+  names, join and (in the IPL) go when they really did, and Indian seasons without a Plate are played without one. What happens
+  is played, not copied, and how good a man is comes from his whole career, so a star of 2025 may be picked before his time.
   An all-rounder is compared with the other all-rounders, with the batters on his batting alone and with the bowlers on
   his bowling alone (as if he bowled as much as they do), and any of the three can win him a place at the trials, on the
   IPL auction's list or as India's cover; the screens show all three.
@@ -919,6 +922,7 @@ python scripts/build_ratings.py        # player ratings -> data/ratings_{odi,t20
                                        #   batting positions -> data/engine/positions_{odi,t20,test}.json
 python scripts/build_league_presets.py # every season of 11 leagues (+ home grounds) -> data/league_seasons.json
 python scripts/build_home_grounds.py   # national sides' home grounds -> data/home_grounds.json
+python scripts/fetch_state_squads.py   # state squads of 2016-17 and 2022-23 to 2024-25 from old versions of Wikipedia's pages (~8 min first time)
 python scripts/build_domestic_presets.py # Mushtaq Ali Trophy seasons -> data/domestic_seasons.json
 python scripts/build_first_class_presets.py # County Championship, Sheffield and Plunket Shield seasons -> data/first_class_seasons.json
 python scripts/build_surfaces.py       # the 3D view's real sky and the relief on the pitch, grass, pads and bat -> webui/b3tex/ (Poly Haven's CC0 assets; needs Node)

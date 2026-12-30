@@ -18,7 +18,7 @@ in December and the IPL of Y+1 in the spring. So after each state season:
    after the real seasons, as many Trophy performers as the IPL really had Indian debutants a season (average of
    its last 5 seasons) and made-up overseas newcomers (franchise career's method);
    while real seasons last, franchises follow the real league: new ones join (with an empty squad, at a mega
-   auction) and renamed ones take their new name;
+   auction), renamed ones take their new name, and the men of one that is gone are in the auction;
 3. the auction, the computer for everyone: a mega auction in the real mega auction years (MEGA_YEARS) and every
    MEGA_EVERY seasons after the last one, a mini auction in between;
 4. the season (double round robin and IPL playoffs).
@@ -32,7 +32,7 @@ LEAGUE = "ipl"
 MEGA_EVERY = 3
 MEGA_YEARS = (2008, 2011, 2014, 2018, 2022, 2025)
 RENAMES = {"Delhi Daredevils": "Delhi Capitals", "Kings XI Punjab": "Punjab Kings",
-           "Royal Challengers Bangalore": "Royal Challengers Bengaluru"}
+           "Royal Challengers Bangalore": "Royal Challengers Bengaluru", "Rising Pune Supergiants": "Rising Pune Supergiant"}
 SCOUTED = 6                       # real seasons: Trophy performers added to the real debutants
 SCOUT_AGE = 32                    # older uncapped players are not noticed
 
@@ -73,17 +73,22 @@ class LinkedIpl(Career):
         ss = _seasons(LEAGUE)
         if self.phase == "season" or self.real_i + 1 >= len(ss):
             return len(self.franchises)
-        names = {t["franchise"] for t in ss[self.real_i + 1]["teams"]}
-        return len(set(self.franchises) | names) - sum(o in self.franchises and n in names for o, n in RENAMES.items())
+        return len(ss[self.real_i + 1]["teams"])
 
-    def _follow(self, s: dict) -> list[str]:
-        """Franchises as in the real season s: renamed ones take their new name, new ones join. Returns the new."""
+    def _follow(self, s: dict) -> tuple[list[str], list[str]]:
+        """Franchises as in the real season s: renamed ones take their new name, new ones join, and the men of those that are
+        gone go into the auction. Returns the new and the gone."""
         names = [t["franchise"] for t in s["teams"]]
         for old, new in RENAMES.items():
             if old in self.franchises and new in names and new not in self.franchises:
                 self.franchises[self.franchises.index(old)] = new
                 self.squads[new] = self.squads.pop(old)
                 self.homes[new] = self.homes.pop(old, None)
+        left = [t for t in self.franchises if t not in names]
+        for t in left:
+            self.franchises.remove(t)
+            self.homes.pop(t, None)
+            self.free.update({pid: 0 for pid in self.squads.pop(t)})
         added = [t for t in s["teams"] if t["franchise"] not in self.franchises]
         for t in added:
             self.franchises.append(t["franchise"])
@@ -92,7 +97,7 @@ class LinkedIpl(Career):
         for t in s["teams"]:
             self.homes[t["franchise"]] = t.get("home_venue") or self.homes.get(t["franchise"])
         self.max_overseas = s["max_overseas"]
-        return [t["franchise"] for t in added]
+        return [t["franchise"] for t in added], left
 
     def contracted(self) -> dict:
         """player -> (franchise, contract in lakh) for everyone in an IPL squad."""
@@ -108,12 +113,12 @@ class LinkedIpl(Career):
             self.squads[t] = {pid: v for pid, v in self.squads[t].items() if not gone(pid)}
         self.free = {pid: n for pid, n in self.free.items() if not gone(pid) and n < UNSOLD_LEAVE}
         ss = _seasons(LEAGUE)
-        real, overseas, joined = [], 0, []
+        real, overseas, joined, left = [], 0, [], []
         if self.real_i + 1 < len(ss):
             self.real_i += 1
             s = ss[self.real_i]
             self.season_label = s["season"]
-            joined = self._follow(s)
+            joined, left = self._follow(s)
             before = {pid for x in ss[:self.real_i] for t in x["teams"] for pid in t["players"]}
             here = set(self.active())
             for t in s["teams"]:
@@ -141,4 +146,4 @@ class LinkedIpl(Career):
                 noticed.append(pid)
         self.auction_kind = "mega" if joined or self.mega(self.year) else "mini"
         self.phase = "auction"
-        return {"real": real, "noticed": noticed, "overseas": overseas, "kind": self.auction_kind, "joined": joined}
+        return {"real": real, "noticed": noticed, "overseas": overseas, "kind": self.auction_kind, "joined": joined, "left": left}

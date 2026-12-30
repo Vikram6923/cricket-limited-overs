@@ -29,7 +29,7 @@ from .control import Controller
 from .data import baseline, player as rated_player, scale_indexes
 from .one_player import OneMan, his_match
 from .selection import choose, value_parts
-from .state_career import COMP, ME, StateCareer, _label, start_seasons
+from .state_career import COMP, ME, StateCareer, _label, _presets, start_seasons
 from .test_series import home_grounds
 from .test_tournament import test_table
 from .tournament import play_series, play_tournament, points_table
@@ -52,8 +52,7 @@ COMPS = (*LOCAL, *YOUTH, "state", "oneday", "ranji", "u19wc", "odis", "odiwc", "
 FORMAT = {**dict.fromkeys(("district_od", "u19_od", "u23_od", "oneday", "odis", "odiwc"), "odi"),
           **dict.fromkeys(("district_long", "u19_long", "u23_long", "ranji", "tests"), "test")}      # the others are T20
 FORMATS = (FMT, "odi", "test")
-FIRST = 2020                     # an Indian may start in any season from this one: before it the states have no Plate
-PAST = tuple(f"{y}-{(y + 1) % 100:02d}" for y in range(int(max(start_seasons())[:4]) - 1, FIRST - 1, -1))
+PAST = tuple(sorted(set(_presets()) - {max(start_seasons())}, reverse=True))     # an Indian may start in every season there are squads for
 AT_HOME = (*(k for k in (*LOCAL, *YOUTH) if k in FORMAT), "oneday", "ranji")       # one-day and longer cricket below India
 FORMAT_WORDS = {FMT: "T20", "odi": "one-day", "test": "four-day"}
 INDIA_WORDS = {FMT: "T20", "odi": "ODI", "test": "Test"}
@@ -115,9 +114,9 @@ class Pause(Exception):
 OVERS = {"t20": 1.0, "odi": 2.2, "test": 4.5}         # overs a man bowls in a match of the format, against a T20
 
 
-def starts() -> list[str]:
+def starts(nation: str = "India") -> list[str]:
     """The seasons a career can start in, the newest first."""
-    return [max(start_seasons()), *PAST]
+    return [max(start_seasons()), *PAST] if nation == "India" else [_label(y) for y in range(2025, home_league.first_year(nation) - 1, -1)]
 
 
 def group_of(p, fmt: str = FMT) -> str:
@@ -166,21 +165,22 @@ class PlayerCareer:
         self._live, self._nations = [], None
         if _blank:
             return
-        if season and (nation != "India" or world or season not in starts()):
-            raise ValueError("A career can start in: " + ", ".join(starts()) + ", and before this year only in India.")
-        season = season or max(start_seasons())
         self.version, self.seed = VERSION, seed if seed is not None else random.randrange(1 << 30)
         if pace not in PACE:
             raise ValueError("Unknown pace.")
         self.pace = pace
         if nation != "India" and nation not in home_league.HOME:
             raise ValueError("Unknown country.")
+        began = starts(nation)
+        if season and (world or season not in began):
+            raise ValueError(f"A career for {nation} can start in: {', '.join(began)}.")
+        season = season or began[0]
         self.nation = nation
-        self.world = world or (StateCareer(season, seed=self.seed, ipl=True, name=me["name"]) if nation == "India" else
-                               home_league.HomeLeague(nation, seed=self.seed, name=me["name"]))
+        self.world = world or (StateCareer(season, seed=self.seed, ipl=True, name=me["name"], plate=False) if nation == "India" else
+                               home_league.HomeLeague(nation, seed=self.seed, name=me["name"], year=int(season[:4])))
         if state not in self.world.franchises:
             raise ValueError("Choose a side.")
-        if season in PAST and not world and nation == "India":
+        if season != began[0] and not world:
             self.world.add_internationals()
         self.state, self.name = state, me["name"]
         me = {k: v for k, v in me.items() if k != "look"} | {"nation": nation}
@@ -1247,7 +1247,7 @@ class PlayerCareer:
             n = len(teams)
             ev.update(team=self.home("test"), teams=teams, total=n * (n - 1) // 2 + ((home_league.LONGER[self.nation][2] == "final") if self.foreign else 3))
             if self.nation == "England":
-                div = home_league.division(self.home("test"), teams)[0]
+                div = home_league.division(self.home("test"), teams, self.year)[0]
                 ev["label"] = f"{self.labels[k]} {div} {self.world.season_label}"
         elif k == "ipl":
             ev.update(team=self.team(), total=self.world.background_matches(), label=f"IPL {self.ipl.season_label}")
@@ -1279,7 +1279,7 @@ class PlayerCareer:
         if self.foreign:
             teams = sorted({home_league.plays_for(self.nation, s) for s in w.franchises})
             if k == "ranji" and self.nation == "England":
-                teams = home_league.division(self.home("test"), teams)[1]
+                teams = home_league.division(self.home("test"), teams, self.year)[1]
             self._rng(k, self.year).shuffle(teams)
             return teams
         order = [s for s in [*w.elite(), *w.plate] if s != self.state]
@@ -1673,6 +1673,7 @@ class PlayerCareer:
                 if pid != ME:
                     growth.grow(r["made"], w.age(pid), 1.0)
         w.advance()
+        self.state = getattr(w, "renamed", {}).get(self.state, self.state)
         left = pathway.district_year(self.clubs, self._rng("clubs", self.year), self._names(self.state), self.year, nation=self.nation, keep=
                                      tuple(x for x in (self.flags.get("friend", {}).get("id"),) if x))
         friend = next((m for m in self.clubs[self.club] if m["id"] == self.life["friend"]["id"]), None)

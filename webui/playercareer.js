@@ -46,13 +46,12 @@ async function pcNew(world) {
   PCR.world = typeof world === 'string' ? world : null;           // a retired player's world, to start again in
   showView('v-pcnew');
   $('pn-msg').textContent = '';
-  try { await mkOpts(); PCR.opts = await api('/api/pc'); } catch (e) { $('pn-msg').textContent = e.message; return; }
+  try { await mkOpts(); PCR.opts = await api('/api/pc' + (PCR.world ? '?world=' + encodeURIComponent(PCR.world) : '')); } catch (e) { $('pn-msg').textContent = e.message; return; }
   if (!PCR.form) PCR.form = makerForm($('pn-form'), {}, {career: true});
   const old = PCR.world && PCR.s && PCR.s.nation;                 // the same world: the same country
   fillSelect($('pn-nation'), PCR.opts.nations.map(n => ({v: n.id, t: n.id})), true);
   if (old) $('pn-nation').value = old;
   $('pn-nation').disabled = !!old;
-  fillSelect($('pn-year'), PCR.opts.seasons.map(x => ({v: x.id, t: x.label})), true);
   pcNation();
   fillSelect($('pn-pace'), PCR.opts.paces.map(p => ({v: p.id, t: p.label})), true);
   fillSelect($('pn-hard'), PCR.opts.difficulties.map(x => ({v: x.id, t: x.label})), true);
@@ -69,14 +68,17 @@ function pcHard() {
 }
 /* a past start: whom he will meet */
 function pcYear() {
+  const x = pcLand().seasons[Math.max(0, $('pn-year').selectedIndex)];
+  fillSelect($('pn-state'), PCR.opts.world_sides || x.sides, true);
   $('pn-yhint').textContent = $('pn-year').selectedIndex <= 0 ? '' : 'The players, squads and national sides of that season, and the men who really came after them. What happens then is played, not copied: nobody has to do what he did.'
-    + (PCR.opts.seasons[$('pn-year').selectedIndex].between ? ' There are no state squads for this season in the data: they are put together from the real ones before and after it.' : '');
+    + (x.listed ? ' The state squads of this season are the lists of the time. Those of the smaller states are not complete: men of the seasons around it fill them.' : '');
 }
+const pcLand = () => PCR.opts.nations.find(x => x.id === $('pn-nation').value) || PCR.opts.nations[0];
 /* the sides of the country chosen */
 function pcNation() {
-  const n = PCR.opts.nations.find(x => x.id === $('pn-nation').value) || PCR.opts.nations[0], india = n.id === 'India';
-  fillSelect($('pn-state'), n.sides, true);
-  $('pn-year-box').hidden = !india || !!PCR.world;                 // the other leagues start from today's squads
+  const n = pcLand(), india = n.id === 'India';
+  fillSelect($('pn-year'), n.seasons.map(x => ({v: x.id, t: x.label})), true);
+  $('pn-year-box').hidden = !!PCR.world;
   if ($('pn-year-box').hidden) $('pn-year').selectedIndex = 0;
   pcYear();
   $('pn-slabel').textContent = india ? 'His state' : 'His side';

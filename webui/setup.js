@@ -355,9 +355,11 @@ function initDomestic() {
     const s = cup.seasons.find(x => x.season === $('dm-season').value);
     if (!s) return;
     const plate = s.teams.filter(t => t.plate), elite = s.teams.filter(t => !t.plate);
-    $('dm-teams').innerHTML = `${elite.length} Elite sides in ${s.groups.length} groups of ${[...new Set(s.groups)].join(' and ')}`
+    $('dm-teams').innerHTML = `${elite.length} ${plate.length ? 'Elite ' : ''}sides in ${s.groups.length} groups of ${[...new Set(s.groups)].join(' and ')}`
       + (plate.length ? `; Plate: ${plate.map(t => esc(t.name)).join(', ')}` : '')
-      + `<br><span class="muted">Real winner: ${esc(s.real.winner)} (beat ${esc(s.real.runner_up)} in the final)</span>`;
+      + (s.real ? `<br><span class="muted">Real winner: ${esc(s.real.winner)} (beat ${esc(s.real.runner_up)} in the final)</span>` : '')
+      + (s.note ? `<br><span class="muted">${esc(s.note)}</span>` : '')
+      + (s.squads === 'listed' ? '<br><span class="muted">The squads are the lists of the time; those of the smaller states are not complete.</span>' : '');
     $('dm-total').textContent = `${s.teams.length} teams · ${s.matches} matches · groups, then ${KO_NAME[s.knockout] || s.knockout}${plate.length ? ' · Plate' : ''}`;
     const opts = [...s.teams].sort((a, b) => a.name.localeCompare(b.name)).map(t => ({v: t.name, t: t.name + (t.plate ? ' (Plate)' : '')}));
     captainPick('dm', opts);
