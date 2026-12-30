@@ -1032,6 +1032,15 @@ const B3BODY = (() => {
         solve(f,P);
       }
     }
+    // A side-on batter keeps the eyes nearly level even as the shoulders
+    // dip. Roll around the sight line so the gaze stays on the ball.
+    if(o.look){
+      const up=V(0,1,0).applyQuaternion(f.head.getWorldQuaternion(new T.Quaternion()).invert());
+      const bank=Math.atan2(up.x,up.y);
+      const level=smooth((up.y-.18)/.58);
+      f.head.rotateZ(-clamp(bank,-.58,.58)*.84*level);
+      f.head.updateMatrixWorld(true);
+    }
     if(prev && state.settling) {
       // A ball passing behind the helmet can switch atan2 branches.
       f.head.quaternion.copy(prev.head.rotateTowards(f.head.quaternion,6*state.step));
@@ -1138,7 +1147,26 @@ const B3BODY = (() => {
 
   /* the body file (an ArrayBuffer) into a geometry with its shape keys, the skeleton's bind pose, each bone's
      frame offset and the pictures (loaded in a page, not under node) */
-  function model(buf) {
+  // Five HSRD-100 contour fields, Digital Reality Lab, CC BY 4.0.
+  // See scripts/fit_heads.py. The sixth profile keeps the original relief.
+  function headFields(buf,n){
+    if(!buf || buf.byteLength<8)return [];
+    const header=new DataView(buf),count=header.getUint16(6,true);
+    if(header.getUint32(0)!==0x48535231 || header.getUint16(4,true)!==n ||
+       !count || buf.byteLength!==8+22*count)return [];
+    const ids=new Uint16Array(buf,8,count);
+    if(ids.some(v=>v>=n))return [];
+    return Array.from({length:5},(_,i)=>{
+      const data=new Int8Array(buf,8+2*count+i*count*4,count*4);
+      const slopes=new Int8Array(2*n);
+      for(let j=0;j<count;j++){
+        slopes[2*ids[j]]=data[4*j+2];
+        slopes[2*ids[j]+1]=data[4*j+3];
+      }
+      return {ids,data,slopes};
+    });
+  }
+  function model(buf,heads) {
     const dv = new DataView(buf);
     if (String.fromCharCode(...new Uint8Array(buf, 0, 4)) !== 'B3M2') throw new Error('not a body file');
     const jl = dv.getUint32(4, true), H = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 8, jl)));
@@ -1216,7 +1244,7 @@ const B3BODY = (() => {
       const arm=idx['upperarm_'+side];
       if(arm==null || chest==null) continue;
       const helper=B.length+sleeves.length;
-      sleeves.push({arm,chest,helper,rest:wq[chest].clone().invert().multiply(wq[arm])});
+      sleeves.push({arm,chest,helper,side:side.toUpperCase(),rest:wq[chest].clone().invert().multiply(wq[arm])});
     }
     if(sleeves.length===2){
       const shirt=geo.groups.find(g=>H.regions[g.materialIndex]==='shirt');
@@ -1240,7 +1268,7 @@ const B3BODY = (() => {
       }
     }
     if (typeof B3PRO !== 'undefined') B3PRO?.bind(geo,morph);
-    MODEL = {geo, sleeves, legVertices:[...new Set(ix.subarray(H.groups[1][0],H.groups[1][0]+H.groups[1][1]))], shirtVertices:[...new Set(ix.subarray(H.groups[0][0],H.groups[0][0]+H.groups[0][1]))], bones: B, ibm, OFF, idx, regions: H.regions, need: [...need].sort((a, b) => a - b), keys, morph, tex, mean: H.mean, ready: Promise.all(wait), shapes: new Map(),
+    MODEL = {geo, heads:headFields(heads,n), sleeves, legVertices:[...new Set(ix.subarray(H.groups[1][0],H.groups[1][0]+H.groups[1][1]))], shirtVertices:[...new Set(ix.subarray(H.groups[0][0],H.groups[0][0]+H.groups[0][1]))], bones: B, ibm, OFF, idx, regions: H.regions, need: [...need].sort((a, b) => a - b), keys, morph, tex, mean: H.mean, ready: Promise.all(wait), shapes: new Map(),
       bq: B.map(b => new T.Quaternion(...b.r)), bt: B.map(b => V(...b.t))};
     return MODEL;
   }
@@ -1330,25 +1358,140 @@ const B3BODY = (() => {
       if (x > 0.02) pos[o] = s * Math.max(0.004, cx + (x - cx) * at(3));
     }
   }
+  // Jaw width, malar projection, chin depth, bridge width, temple width.
+  // Millimetres on the neutral cage. Both the detailed skin and the
+  // distance meshes inherit these contours before equipment is fitted.
+  const headForms=[
+    [5,1,3,1,2],[-5,4,1,-1,1],[2,3,-2,2,3],
+    [-3,-1,4,0,-2],[1,5,2,-2,-1],[4,-1,-1,1,-3]
+  ];
+  function sculptHead(keys,pos) {
+    const neutral=MODEL.geo.attributes.position.array;
+    const [jaw,cheek,chin,nose,temple]=headForms[keys.profile-1];
+    const fall=(v,r)=>Math.exp(-(v*v)/(r*r));
+    for(let i=0;i<pos.length;i+=3){
+      const y=neutral[i+1],z=neutral[i+2],x=Math.abs(neutral[i]);
+      if(y<1.49 || y>1.73 || x>.1 || z<0)continue;
+      const side=Math.sign(neutral[i]),front=smooth((z-.055)/.065);
+      const angle=fall(y-1.554,.036)*smooth(x/.055)*smooth(z/.05);
+      const malar=fall(y-1.588,.02)*fall(x-.045,.024)*front;
+      const bridge=fall(y-1.59,.023)*fall(x-.01,.009)*smooth((z-.14)/.019)*smooth(x/.01);
+      pos[i]+=.001*side*(jaw*angle+cheek*.5*malar+nose*bridge+
+        temple*fall(y-1.635,.044)*smooth((x-.048)/.03)*smooth(z/.048));
+      const tip=fall(y-1.578,.018)*fall(x,.014)*smooth((z-.15)/.018);
+      pos[i+2]+=.001*(chin*front*fall(y-1.523,.021)*fall(x,.036)+cheek*malar-nose*1.65*tip);
+      pos[i+1]+=.001*tip*(chin-cheek)*.57;
+      // A slight difference between the two halves, including eyelids and brows.
+      pos[i+1]+=.0012*keys.asymmetry*side*smooth(x/.03)*front*fall(y-1.625,.04);
+    }
+  }
+  // Work in the neutral pose so height and build keys cannot move a muscle
+  // past its joint. The fitted mesh also drives shadows and kit attachments.
+  function athlete(pos,nor,padded) {
+    const ref=MODEL.geo.attributes.position.array, skin=regionV('skin');
+    const bell=(t,width)=>Math.exp(-((t/width)**2));
+    for(const v of MODEL.shirtVertices){
+      const i=v*3,x=Math.abs(ref[i]),y=ref[i+1],z=ref[i+2];
+      const torso=1-smooth((x-.135)/.062);
+      const chest=bell(y-1.305,.084), ribs=bell(y-1.223,.085);
+      const waist=bell(y-1.094,.095)*smooth((y-.935)/.076);
+      const front=smooth((z-.05)/.075);
+      // Balance the rib cage against the pelvis. The refined shirt already
+      // adds depth over the pectorals, so ease the underlying chest back.
+      const hem=bell(y-.953,.079);
+      pos[i]*=1+torso*(.019*ribs-.092*waist)-.024*hem;
+      pos[i+2]+=torso*(front*(-.021*chest-.009*waist-.003*hem)
+        -(1-front)*.003*ribs);
+      // Round off the sleeve along its diagonal axis, keeping the cuff open.
+      const sleeve=smooth((x-.15)/.071)*smooth((y-1.18)/.054);
+      const cap=bell(x-.226,.072)*bell(y-1.389,.061);
+      pos[i+1]-=.023*cap;
+      const round=.008*bell(x-.259,.052)*bell(y-1.34,.077);
+      for(let k=0;k<3;k++)pos[i+k]-=round*nor[i+k];
+      pos[i+2]-=sleeve*.115*(z-.018);
+      const radial=.69*(x-.204)+.724*(y-1.369);
+      pos[i]-=Math.sign(pos[i])*sleeve*.089*radial;
+      pos[i+1]-=sleeve*.094*radial;
+    }
+    for(let v=0;v<skin.length;v++){
+      if(!skin[v])continue;
+      const i=v*3,x=Math.abs(ref[i]),y=ref[i+1],z=ref[i+2];
+      if(x<.24 || y>1.34 || y<1)continue;
+      // Distance along the bent arm, measured from the elbow. Keep
+      // the joint narrow, with the forearm fullest just below it.
+      const t=.65*(x-.382)-.54*(y-1.161)+.53*(z-.047);
+      const fade=smooth((t+.14)/.064)*(1-smooth((t-.123)/.06));
+      const depth=fade*(-.002*bell(t+.072,.05)-.005*bell(t,.032)
+        -.008*bell(t-.064,.055)-.003*bell(t-.135,.045));
+      for(let k=0;k<3;k++)pos[i+k]+=nor[i+k]*depth;
+    }
+    if(padded)return;
+    for(const v of MODEL.legVertices){
+      const i=v*3,y=ref[i+1],x=Math.abs(ref[i]);
+      if(y>.91)continue;
+      const cx=lerp(.2,.112,clamp((y-.1)/.62,0,1));
+      const cz=lerp(.014,.036,clamp((y-.3)/.4,0,1));
+      // Let fabric break over the boot and behind the knee, leaving
+      // room over the quadriceps and the upper calf.
+      const knee=bell(y-.49,.065),ankle=bell(y-.16,.117);
+      const thigh=bell(y-.665,.148)*smooth((.91-y)/.15);
+      const taper=.186*knee+.19*ankle+.225*bell(y-.305,.118)+.257*thigh;
+      const fold=.036*Math.sin(84*y+13*x+7*ref[i+2])*(ankle+knee);
+      // Keep the inner seam joined at the seat. Leave the upper calf
+      // fuller in profile than at the sides.
+      const seam=1-smooth((y-.678)/.11)*(1-smooth(x/.088));
+      pos[i]-=Math.sign(pos[i])*(x-cx)*(taper-fold)*seam;
+      pos[i+2]-=(ref[i+2]-cz)*(taper*.84-fold)*seam;
+    }
+  }
+
   function copy(keys) {
     const base = MODEL.geo, n = base.attributes.position.count, g = new T.BufferGeometry();
     const pos = new Float32Array(3 * n), nor = new Float32Array(3 * n);
     mix(keys, pos, nor);
+    if(keys.profile) sculptHead(keys,pos);
+    if(keys.portraitFit) g.userData.portraitFit=true;
+    const scan=MODEL.heads[keys.profile-1];
+    if(scan){
+      g.userData.headSlopes=scan.slopes;
+      for(let j=0;j<scan.ids.length;j++){
+        const i=3*scan.ids[j],k=4*j;
+        pos[i]+=scan.data[k]*.0001;
+        pos[i+2]+=scan.data[k+1]*.0001;
+        nor[i]+=scan.data[k+2]/200;
+        nor[i+1]+=scan.data[k+3]/200;
+      }
+    }
     // Ease the sleeve cap into the shoulder. Use the same fitted surface
     // for the close mesh, far mesh and shadows, leaving the arm untouched.
     if(keys.matchFit) for(const i of MODEL.shirtVertices){
       const o=i*3,x=Math.abs(pos[o]),y=pos[o+1];
+      // Ease the jersey over the rib cage, drawing in the sides above
+      // the waistband. Fade out before the collar, seams and armholes.
+      if(y<1.43 && y>1.01 && x<.21){
+        const torso=1-smooth((x-.14)/.07);
+        const waist=Math.exp(-(((y-1.12)/.092)**2))*smooth((y-1.01)/.065);
+        const chest=Math.exp(-(((y-1.315)/.071)**2))*smooth((1.43-y)/.06);
+        pos[o]*=1+torso*(.035*chest-.052*waist);
+        pos[o+2]+=torso*(.009*chest-.005*waist)*nor[o+2];
+      }
       if(x<.09 || y<1.19) continue;
       const cap=Math.exp(-(((x-.213)/.082)**2+((y-1.415)/.101)**2));
       const sleeve=T.MathUtils.smoothstep(x,.14,.232);
       // the shoulder slopes down to the sleeve: straight out and then down, it looked padded
       const top=smooth((y-1.3)/.07)*smooth((x-.12)/.09)*(1-smooth((x-.25)/.05));
-      pos[o+1]-=.021*cap+.007*sleeve*nor[o+1]+.02*top;
-      pos[o]-=(.009*sleeve+.012*top*Math.max(0,nor[o]*Math.sign(pos[o])))*nor[o];
-      pos[o+2]-=.009*sleeve*nor[o+2];
+      const taper=sleeve*smooth((y-1.19)/.08);
+      pos[o+1]-=.021*cap+.007*sleeve*nor[o+1]+.027*top;
+      pos[o]-=(.009*sleeve+.005*taper+.012*top*Math.max(0,nor[o]*Math.sign(pos[o])))*nor[o];
+      pos[o+2]-=(.009*sleeve+.007*taper)*nor[o+2];
     }
     if (keys.slack) slacken(pos, nor, keys.slack);
+    if (keys.athleticFit) {
+      athlete(pos,nor,keys.slack<1);
+      g.userData.athleticFit=true;
+    }
     g.setAttribute('position', new T.BufferAttribute(pos, 3));
+    if(keys.matchFit) g.setAttribute('neutral',base.attributes.position);
     g.setAttribute('normal', new T.BufferAttribute(nor, 3));
     for (const a of ['uv', 'skinIndex', 'skinWeight']) g.setAttribute(a, base.attributes[a]);
     g.setIndex(base.index);
@@ -1898,10 +2041,18 @@ const B3BODY = (() => {
       bone.quaternion.copy(inv).multiply(q);
       bone.position.copy(p).sub(pp).applyQuaternion(inv).divideScalar(k);
     }
-    for(const {arm,chest,helper,rest} of MODEL.sleeves){
+    for(const {arm,chest,helper,rest,side} of MODEL.sleeves){
       const sleeve=bd.mesh.skeleton.bones[helper];
       inv.copy(bd.q[chest]).invert();
       sleeve.position.copy(bd.p[arm]).sub(bd.p[chest]).applyQuaternion(inv).divideScalar(k);
+      // The shoulder blade rotates upward as the arm passes horizontal.
+      // Offset only the sleeve helper so release and hand targets stay fixed.
+      if(bd.keys?.athleticFit){
+        const q=f['sh'+side].quaternion;
+        const raise=smooth((2*(q.x*q.x+q.z*q.z)-.55)/1.4);
+        d.set(side==='L'?-.013:.013,.036,.006).applyQuaternion(jq.spine).applyQuaternion(inv);
+        sleeve.position.addScaledVector(d,raise);
+      }
       tmp.copy(inv).multiply(bd.q[arm]);
       // Ease through the ambiguous half-turn to avoid flipping a sleeve.
       const blend=.5*clamp(Math.abs(tmp.dot(rest))/.18,0,1);

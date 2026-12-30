@@ -350,7 +350,10 @@ on a phone too. Modes:
     the fielders are its players, each with his name and number on his back. Every player looks the same in every
     match (his appearance record, `engine/look.py`: skin and hair, height, build, face, beard, sunglasses, gear
     and bowling action, made from his id and, broadly, his nation; one set in `data/looks.json` wins, ready for a
-    player creator), so a tall fast bowler stays tall. Caps and helmets are fitted to
+    player creator), so a tall fast bowler stays tall. There are six head shapes, five of them from real head
+    scans (see Credits), and close up a face moves: the jaw opens with effort or an appeal, the brows lift, a
+    wicket or a boundary brings a smile or a frown once it is announced. Sleeves, shirt and trousers pull and
+    fold with the arms and knees. Caps and helmets are fitted to
     each player's head (taller bodies carry the head higher, and a bigger skull gets a bigger cap) with the hair
     tucked under them; about half the players have stubble or a beard, and a third of those without a helmet wear
     sunglasses by day. Between balls nobody is a statue: fielders wait hands on hips or behind the back and
@@ -919,6 +922,7 @@ python scripts/build_first_class_presets.py # County Championship, Sheffield and
 python scripts/build_surfaces.py       # the 3D view's real sky and the relief on the pitch, grass, pads and bat -> webui/b3tex/ (Poly Haven's CC0 assets; needs Node)
 blender -b --factory-startup --python scripts/build_gear.py  # the 3D view's helmet, cap, umpire's hat, bat, pads, stumps and bails -> webui/b3gear.bin (modelled from numbers; Blender 5.x, the portable zip will do)
 python scripts/build_body.py           # the 3D view's people -> webui/b3model.bin + webui/b3tex/ (MakeHuman's CC0 assets, downloaded by hand into data/raw/makehuman/)
+python scripts/fit_heads.py            # five players' head shapes from real head scans -> webui/b3heads.bin (HSRD-100 scans, downloaded by hand into data/raw/heads/; needs NumPy and SciPy)
 python scripts/fetch_mocap.py          # free motion capture for fielding and running (65 CMU clips, ~25 MB) -> data/raw/mocap/cmu/
 blender -b --factory-startup --python scripts/fbx_to_bvh.py  # the bowling pack's FBX -> data/raw/mocap/unity_bowling/bvh/ (only with the pack: see Credits)
 python scripts/build_moves.py          # the motion-capture moves the 3D view plays (after the lines above) -> webui/b3moves.json, and webui/b3bowl.json with the pack
@@ -1135,6 +1139,8 @@ tests/             engine, tournament, mode and server tests; run_all.py runs th
 - [ ] Later: match settings panel (overs, toss, pitch), player-v-player matchups, an international career world
 
 ## Data, credits and licences
+
+Five player profiles use adapted facial contours from Digital Reality Lab (2025), [HSRD-100: 100 High-Quality 3D Human Scans Dataset](https://huggingface.co/datasets/digitalrealitylab/HSRD-100), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The game blends smoothed, re-aligned surface and normal offsets with its existing animated faces: `scripts/fit_heads.py` makes `webui/b3heads.bin` from captures HSR0023-Body-017, HSR0040-Body-004, HSR0042-Body-045, HSR0081-Body-014 and HSR0161-Body-007. The players' faces are blends, not likenesses of the people scanned, and no endorsement is implied.
 
 Featured player faces incorporate [Infinite, 3D Head Scan](https://sketchfab.com/3d-models/head-lee-perry-smith-4d07eb2030db4406bc7eee971d1d3a97) by Lee Perry-Smith / Infinite-Realities, licensed under [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). The [Three.js sample files](https://github.com/mrdoob/three.js/tree/dev/examples/models/gltf/LeePerrySmith) supplied the geometry, colour and normal maps. The game remaps the scan to its own animation mesh, masks the closed eyes and blends pigmentation with player-specific skin. Body and facial proportions also use the [Blender Studio Human Base Meshes](https://www.blender.org/download/demo-files/) library, CC0.
 

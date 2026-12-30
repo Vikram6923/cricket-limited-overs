@@ -6,6 +6,7 @@ rates. They use a separate stream so a referral never rerolls a delivery.
 import random
 
 from .ballmodel import Outcome
+from .scorebook import take_seen
 
 
 def remaining(inn, team):
@@ -59,6 +60,8 @@ def resolve(m, desk, inn, shot, bowled, outcome):
         "delivery_n": len(inn.ball_log), "state": desk.live(inn), "side": "bat" if batting else "bowl",
         "appeal": kind, "given": original, "remaining": left, "batter": inn.striker.p.name,
     })
+    if isinstance(answer, dict) and answer.get("seen"):
+        take_seen(m.innings, answer["seen"])
     # Abandoned questions (skip/cancel/auto) leave the original simulation intact.
     if not isinstance(answer, dict) or type(answer.get("review")) is not bool:
         return outcome

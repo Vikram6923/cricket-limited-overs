@@ -103,6 +103,32 @@ class Reviews(unittest.TestCase):
             calls = [q["remaining"] for q in captain.calls if q["innings"] == innings]
             self.assertEqual(calls, [3, 2, 1][:len(calls)])
 
+    def test_bowling_match_log(self):
+        class Bowler(Controller):
+            def decide(self, q):
+                if q["kind"] == "drs":
+                    self.calls.append(q)
+                    return {"review": True, "pad": "hitting"}
+                self.log.extend(q["since"])
+                if q["side"] != "bowl":
+                    return {}
+                spin = q["bowler"]["type"] == "spin"
+                return {"drs": True, "ball": {"kind": "stock", "y": 5, "line": .05,
+                        "speed": 85 if spin else 135, "q": 0, "nb": False, "spin": spin}}
+
+        captain = Bowler(GAMES["t20"][0], {"ball"})
+        captain.calls, captain.log = [], []
+        play("t20", 4, captain)
+        captain.log.extend(captain.last_balls)
+        reviewed = [e for e in captain.log if (e.get("bowled") or {}).get("drs")]
+        self.assertTrue(reviewed)
+        self.assertEqual(len(reviewed), len(captain.calls))
+        for q, e in zip(captain.calls, reviewed):
+            self.assertFalse(q["given"])
+            self.assertEqual(q["delivery_n"], e["n"])
+            self.assertEqual(e["wicket"], q["appeal"])
+            self.assertEqual(e["bowled"]["drs"]["remaining"], 2)
+
 
 if __name__ == "__main__":
     unittest.main()

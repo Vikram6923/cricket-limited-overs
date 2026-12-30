@@ -68,12 +68,12 @@ const BAT3D = (() => {
     // shapes made here from spheres and cylinders
     const bin = u => fetch(u).then(r => (r.ok ? r.arrayBuffer() : null)).catch(() => null);
     loading = Promise.all([import('/ui/vendor/three/three.module.js'), bin('/ui/b3model.bin'),
-      json('/ui/b3moves.json'), json('/ui/b3bowl.json'), json('/ui/b3appeal.json'), ldr, bin('/ui/b3gear.bin'), bin('/ui/athletes.bin'), bin('/ui/b3tailor.bin'), bin('/ui/match-kit.bin')]).then(([m, body, mv, bw, av, l, gear, kit, tailoring, matchKit]) => {
+      json('/ui/b3moves.json'), json('/ui/b3bowl.json'), json('/ui/b3appeal.json'), ldr, bin('/ui/b3gear.bin'), bin('/ui/athletes.bin'), bin('/ui/b3tailor.bin'), bin('/ui/match-kit.bin'), bin('/ui/b3heads.bin')]).then(([m, body, mv, bw, av, l, gear, kit, tailoring, matchKit, heads]) => {
       T = m; LDR = l; B3BODY.init(m); B3PAINT.init(m); B3BODY.moves(mv, bw, av);
       try { GEAR = gear && gearParts(gear); } catch (e) { GEAR = null; }
       try { B3PRO?.load(m,kit,tailoring && matchKit); } catch (err) { console.warn('Match kit unavailable', err); }
       try { B3TAILOR?.load(m,tailoring); } catch (err) { console.warn('Close mesh unavailable',err); }
-      if (body) try { return B3BODY.model(body).ready; } catch (e) { /* the shaped figures, then */ }
+      if (body) try { return B3BODY.model(body,heads).ready; } catch (e) { /* the shaped figures, then */ }
     }).catch(err => { loading = null; throw err; });
     return loading;
   }
@@ -544,6 +544,16 @@ const BAT3D = (() => {
     const official = pro==='ump';
     if (pro) {
       lk.keys.matchFit = 1;
+      if(!official) lk.keys.athleticFit = 1;
+      // Independent of team, batting order, lighting and the match RNG.
+      const signature=L?.keys ? Object.entries(L.keys).sort(([a],[b])=>a<b?-1:a>b?1:0) : opt.seed || shirt;
+      const identity=rng(JSON.stringify(signature)+':portrait');
+      lk.keys.profile=1+Math.floor(identity()*6);
+      lk.keys.asymmetry=identity()*2-1;
+      f.features=new T.Vector4(identity(),identity(),identity(),lk.keys.old || 0);
+      // First detailed portrait: the close-cropped third head, without headgear.
+      if (lk.keys.profile===3 && f.features.y<.36 && !opt.helmet && !opt.cap && !opt.hat)
+        lk.keys.portraitFit=1;
       lk.keys.slack = opt.pads ? 0.35 : 1;       // (under the pads' straps they are held in)
       if (!L && !official) lk.keys.muscle = Math.max(lk.keys.muscle || 0, pro==='bat' ? .83 : .68);
     }
@@ -557,6 +567,7 @@ const BAT3D = (() => {
     const shades = (!featured || L) && !opt.helmet && !(S && S.night) && (L ? !!L.shades : rf() < 0.35);
     // the beard in his hair's colour, a shade darker
     const bc = L && L.hair ? '#' + new T.Color(L.hair).multiplyScalar(0.8).getHexString() : '#17120e';
+    if(pro) f.whiskers={density:beard,colour:bc};
     const skin = beard ? paintMat(skin0, BEARD_FS, {kAccent: {value: new T.Color(bc)}, kText: {value: new T.Color(beard, 0, 0)}, kTex: {value: null}},
       'beard|' + skin0.uuid + beard + bc) : skin0;
     const cloth = mat(shirt), legs = mat(opt.legs || shirt), shoe = mat('#b2b2af', {roughness: 0.9});
@@ -993,26 +1004,14 @@ const BAT3D = (() => {
       compile.call(this,shader,renderer);
       const src=shader.vertexShader;
       if(!src.includes('#include <skinbase_vertex>') || !src.includes('#include <skinning_vertex>'))return;
-      // Match palettes use one RGBA row per bone, so a joint number is
-      // its texel row. Keep the standard layout for shared preview materials.
-      shader.vertexShader=src.replace('#include <skinning_pars_vertex>',`
-        #include <skinning_pars_vertex>
+      // Three's matrix reader supports both our four-column palettes and
+      // preview skeletons. Avoid a branching matrix return on ANGLE/D3D.
+      shader.vertexShader=src.replace('#include <skinbase_vertex>',`
         #ifdef USE_SKINNING
-          mat4 jointAt(float joint) {
-            if(textureSize(boneTexture,0).x!=4) return getBoneMatrix(joint);
-            int row=int(joint);
-            return mat4(texelFetch(boneTexture,ivec2(0,row),0),
-                        texelFetch(boneTexture,ivec2(1,row),0),
-                        texelFetch(boneTexture,ivec2(2,row),0),
-                        texelFetch(boneTexture,ivec2(3,row),0));
-          }
-        #endif
-      `).replace('#include <skinbase_vertex>',`
-        #ifdef USE_SKINNING
-          mat4 poseBlend = skinWeight.x * jointAt(skinIndex.x);
-          if(skinWeight.y != 0.0) poseBlend += skinWeight.y * jointAt(skinIndex.y);
-          if(skinWeight.z != 0.0) poseBlend += skinWeight.z * jointAt(skinIndex.z);
-          if(skinWeight.w != 0.0) poseBlend += skinWeight.w * jointAt(skinIndex.w);
+          mat4 poseBlend = skinWeight.x * getBoneMatrix(skinIndex.x);
+          if(skinWeight.y != 0.0) poseBlend += skinWeight.y * getBoneMatrix(skinIndex.y);
+          if(skinWeight.z != 0.0) poseBlend += skinWeight.z * getBoneMatrix(skinIndex.z);
+          if(skinWeight.w != 0.0) poseBlend += skinWeight.w * getBoneMatrix(skinIndex.w);
         #endif
       `).replace('#include <skinnormal_vertex>',`
         #ifdef USE_SKINNING
@@ -1348,10 +1347,11 @@ const BAT3D = (() => {
   }
   function advance(dt,now){
     const timer=S.timer;
-    if(!timer.enabled){tick(dt,now);return;}
-    const begin=performance.now();
+    const begin=timer.enabled ? performance.now() : 0;
     tick(dt,now);
-    timer.simulation=performance.now()-begin;
+    if(typeof B3TAILOR!=='undefined' && B3TAILOR?.motion)
+      for(const id in S.figs) B3TAILOR.motion(S.figs[id],dt);
+    if(timer.enabled) timer.simulation=performance.now()-begin;
   }
   function build() {
     const wrap = document.createElement('div'); wrap.className = 'b3-wrap';
@@ -2316,6 +2316,8 @@ const BAT3D = (() => {
       }
       gearLevel(f, lv > 0 ? 2 : tier === 2 ? 1 : 0);
       if (lv === 0 && bd.close) faceAway(f, cp);
+      if (lv===0 && bd.close && typeof B3TAILOR!=='undefined')
+        B3TAILOR?.portrait?.(f,!bd.away && !tier && px>850);
       if (lv<2 && f.faceRole && typeof B3TAILOR !== 'undefined') B3TAILOR?.update?.(f,S);
     }
   }
@@ -2471,6 +2473,7 @@ const BAT3D = (() => {
         prev.ph=0;prev.moving=false;prev.ftStart=false;
         prev.gearFar=undefined;
         prev.lookState?.set(0,0,0,0);
+        prev.clothMotion=null;
         for(const [joint,p,r] of prev.restJoints){
           joint.position.copy(p);
           joint.quaternion.copy(r);
@@ -2560,7 +2563,7 @@ const BAT3D = (() => {
     // the umpire stands a little to the other side from where the bowler runs past him
     add('ump', player('#f2f2f2', {pro:'ump', kit:{}, seed: 'ump' + q.over, hat: '#f2f2f2', legs: '#23262b'}), -(Math.sign(d.relX) || 1) * 0.32, -BP.PITCH_LEN - 2.3, 0);
     // the bowler: sized and placed so that his hand is at the release point at the release (b3body.js)
-    add('bowl', player(bowlCol, {pro:'bowl', seed: q.bowler && q.bowler.name, look: q.bowler && q.bowler.look, cap: capCol, legs: whiteLegs, grip: 0.65, kit: sideKit(opp, q.bowler && q.bowler.name, 'bowler')}), d.relX, -BP.PITCH_LEN - 14, 0);
+    add('bowl', player(bowlCol, {pro:'bowl', seed: q.bowler && q.bowler.name, look: q.bowler && q.bowler.look, cap: d.spin && capCol, legs: whiteLegs, grip: 0.65, kit: sideKit(opp, q.bowler && q.bowler.name, 'bowler')}), d.relX, -BP.PITCH_LEN - 14, 0);
     S.bowlD = {rel: new T.Vector3(...d.path[0].p), arm: d.arm, spin: d.spin, wrist: d.wrist, fast: d.fast, crease: -BP.PITCH_LEN + BP.CREASE};
     B3BODY.fitBowler(S.figs.bowl, S.bowlD);
     // the keeper: well back for pace (behind the camera), up at the stumps for spin, crouched and wide of the
@@ -3881,7 +3884,16 @@ const BAT3D = (() => {
     if (!S) { done(); return; }
     if (S.sentAt) S.responseMs = performance.now() - S.sentAt;
     S.res = e; S.done = done;
-    if (S.drs) return;
+    if (S.drs) {
+      // The provisional stroke for a keeper appeal is an edge. The saved
+      // tracking view and replay must instead show a miss when it is rejected.
+      if (S.mode==='bowl' && S.drs.q.appeal==='caught_keeper' && !e.wicket && S.shot) {
+        S.shot.contact='miss';
+        S.shot.cpu='beaten';
+        if (S.shot.meet) S.shot.meet={...S.shot.meet,cls:'miss',edge:null,thick:false};
+      }
+      return;
+    }
     if (S.waitNote) S.wrap.querySelector('.b3-hint').textContent = '';
     if (S.mode === 'bowl' && !S.shot && S.bowled) cpuPlay(e);
     if (S.st === 'wait' || (S.shot && S.simT >= S.tcEff)) startPost();
@@ -4397,11 +4409,14 @@ const BAT3D = (() => {
         changing(fg);
         continue;
       }
-      const k = clamp(1 + tau / S.runup, 0, 1), walking = k > 0 && k < 1 && fl.walk.distanceToSquared(fl.home) > 0.01;
       const close=/slip|gully|short leg|silly/.test(fl.name);
+      // Plant before release so the walk-to-stand blend has time to finish.
+      const walkTime=Math.max(.35,S.runup-(close ? .34 : .26));
+      const k=clamp((S.runup+tau)/walkTime,0,1);
+      const walking=k>0 && k<1 && fl.walk.distanceToSquared(fl.home)>.01;
       if (tau <= 0) fg.g.position.copy(fl.walk.clone().lerp(fl.home, k));
       changesTo(fg, walking ? 'walk' : tau < 0 && k < 0.85 ? 'still' : 'set', dt);
-      if (walking) B3BODY.gait(fg, dt, fl.walk.distanceTo(fl.home) / S.runup, {look});
+      if (walking) B3BODY.gait(fg, dt, fl.walk.distanceTo(fl.home) / walkTime, {look});
       else if (tau < 0 && k < 0.85) B3BODY.fieldStand(fg,0,look);
       else if (close) {   // the close catchers go right down, hands cupped low, as the keeper does
         const dn = S.st === 'runup' ? clamp((k - 0.85) / 0.15, 0, 1) : S.st === 'flight' ? 1 : 0.5;
@@ -6060,6 +6075,7 @@ const BAT3D = (() => {
     const trig = sm((t - 0.05) / 0.2);
     back.x += 0.08 * h * trig; back.z += 0.03 * trig;
     let yawFront = 0.45 * h, yawBack = 0, weight = 0.45, crouch = 0.06 + (S.st === 'ready' ? S.breath || 0 : 0);
+    let guard=1;
     // (in a replay the stroke is known from the start, and its footwork comes in with the stride)
     const early = S.shot && S.rp && !trainedStroke(S.shot);
     const tF = early ? Math.min(S.shot.t, S.tcEff - 0.42) : S.shot && S.shot.t;
@@ -6080,6 +6096,7 @@ const BAT3D = (() => {
       // a second and is done 0.2 s before (docs/batting_strokes.md)
       const fwd = fwdOf(d), ts = Math.max(0.15, tcm - (fwd ? 0.5 : 0.46)), te = Math.max(ts + 0.1, tcm - (fwd ? 0.13 : 0.2));
       const k = clamp((t - ts) / (te - ts), 0, 1), e = sm(k);
+      guard=1-e;
       const lift = 0.07 * Math.sin(Math.PI * k), cx = cp[0], leave = S.shot && S.shot.intent === 'leave' ? sm((t - S.shot.t) / 0.32) : 0;
       if (fwd) {
         const to = new T.Vector3(tx, A, tz);
@@ -6097,6 +6114,10 @@ const BAT3D = (() => {
       }
       crouch = 0.06 + 0.05 * e;
     }
+    // Stagger the feet at guard, then transfer into the authored stride.
+    // At contact the original foot and pad targets are unchanged.
+    front.x+=.085*h*guard;
+    crouch-=.037*guard;
     // the stroke's own footwork once it is picked (b3shots.js: feet, [along, off] in m), over 0.15 s from the swipe;
     // a sweep goes down on one knee
     let kneel = 0, lean = 0;
@@ -8061,6 +8082,11 @@ const BAT3D = (() => {
     window.bat3d = () => S;
     window.bat3dPause = on => { S.paused = on; };                              // without animation frames (a hidden page gets none)
     window.bat3dRender = render;
+    window.bat3dDetails = () => {
+      details();
+      for (const f of Object.values(S.figs)) if (f.g.visible) B3BODY.wear(f);
+      placeScene();
+    };
     window.bat3dStep = (ms = 16) => { const now = S.last + ms; const dt = Math.min(0.05, ms / 1000); S.last = now; advance(dt, now); render(); return S.st; };
     window.bat3dPlay = (intent, angle = 0) => played({intent, angle: angle * S.d.hand, at: S.last});
     window.bat3dTrack = (offered = true) => track(S.d, offered);
