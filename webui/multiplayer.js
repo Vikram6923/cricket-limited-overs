@@ -104,7 +104,7 @@ async function mpCreate() {
   const p = payload();
   const [lo, hi] = META.years[p.fmt];
   const r = await api('/api/mp/create', {fmt: p.fmt, comp: p.comp, year: p.year, venues: p.venues, seed: p.seed,
-    rain: p.rain, clock: $('mp-clock').value, series: $('mp-series').value,
+    rain: p.rain, surface: p.surface, clock: $('mp-clock').value, series: $('mp-series').value,
     teams: $('mp-teams').value, host: 'neutral',
     y1: Math.max(lo, hi - 9), y2: hi, source: 'full', cpu: 0, name: lsGet(MP_NAME_KEY) || ''});
   mpStore(r.code, r.token); MP.active = true; MP.built = false; mpPoll();

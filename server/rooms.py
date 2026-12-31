@@ -20,6 +20,9 @@ MP_CPU = (0, 2, 4, 6)  # draft / auction: computer teams that pick or bid too, t
 MP_BID_CLOCK = 15     # auction with a shot clock: seconds per bid (then a pass); other auction questions 60 s
 
 
+SPECTATORS_MAX = 50
+
+
 def _token() -> str:
     return secrets.token_urlsafe(12)
 
@@ -122,7 +125,7 @@ def _mp_start(r: dict) -> str | None:
         err = check_entries([t1, t2], st["fmt"], owners)
         if err:
             return "Both players picked the same team - one of you choose another." if "picked twice" in err else err
-    if err := _capacity_error():
+    if err := _capacity_error(*(s["visitor"] for s in r["seats"]), room=r):
         return err
     names = [s["dname"] for s in r["seats"]] if d else [_mp_label(t1), _mp_label(t2)]
     league = bool(d) and len(d.teams) > 2
@@ -137,7 +140,7 @@ def _mp_start(r: dict) -> str | None:
                       if st["fmt"] == "test" else f", best of {n}") if n > 1 else ""), n)
     params = {"mode": "mp", **{k: st[k] for k in ("fmt", "comp", "year", "venues", "seed", "rain", "series",
                                                     "host", "best_of")},
-              "length": st.get("length"), "day_night": st.get("day_night")}
+              "surface": st.get("surface"), "length": st.get("length"), "day_night": st.get("day_night")}
     if d:
         params.update(specs=d.team_specs(), knockout=_mp_ko(len(d.teams)),
                       draft_info={"teams": d.teams, "user": None, "board": d.state()["board"],
@@ -177,7 +180,7 @@ def _mp_auction_play(r: dict) -> str | None:
     """Both ready after the auction: the bought squads play a league with the computer teams, or a series between
     the two players (the room's setting; with no computer teams it is a series)."""
     st, a = r["settings"], r["auction"]
-    if err := _capacity_error():
+    if err := _capacity_error(*(s["visitor"] for s in r["seats"]), room=r):
         return err
     names = list(a.users)
     league = st["after"] == "league" and len(a.teams) > 2
@@ -185,7 +188,7 @@ def _mp_auction_play(r: dict) -> str | None:
     fmt, comp, year = (a.fmt, a.comp, a.year) if a.comp else (st["fmt"], st["comp"], st["year"])
     specs = {sp["name"]: sp for sp in a.team_specs()}
     params = {"mode": "mp", "fmt": fmt, "comp": comp, "year": year, "seed": st["seed"], "rain": st["rain"],
-              "venues": [] if a.comp else st["venues"], "series": n, "host": st.get("host"),
+              "venues": [] if a.comp else st["venues"], "surface": st.get("surface"), "series": n, "host": st.get("host"),
               "best_of": st.get("best_of"), "length": st.get("length"), "day_night": st.get("day_night"),
               "draft_info": {"teams": a.teams, "user": None, "board": a.board(), "auction": True, "purse": a.purse,
                              "players": names, **({"years": list(a.years)} if a.years else {})}}
@@ -235,6 +238,7 @@ def _mp_settings(p: dict) -> dict | str:
     if source == "leagues" and fmt != "t20":
         source = "full"
     return {"fmt": fmt, "comp": p.get("comp"), "year": year, "venues": list(p.get("venues") or []),
+            "surface": str(p.get("surface") or ""),
             "seed": p.get("seed") or "", "rain": bool(p.get("rain")),
             "clock": p.get("clock") if p.get("clock") in MP_CLOCKS else "off",
             "series": int(p.get("series")) if str(p.get("series")) in map(str, MP_TESTS if test else MP_SERIES)
@@ -447,7 +451,15 @@ def api_mp_join():
         if guest["token"] is None:
             guest.update(token=tok, seen=time.time(), visitor=V(), pname=_mp_pname(p))
             r["record"] = _mp_record_new()        # a new opponent: a new head to head
+            if not _mp_running(r):                # and not the match of the one before
+                r["job"] = r["names"] = None
             return jsonify(token=tok, seat=1)
+        if app.config.get("MULTI"):               # one place for a browser, however often it asks
+            old = next((t for t, who in r["spectators"].items() if who is V()), None)
+            if old:
+                return jsonify(token=old, seat="spectator")
+        if len(r["spectators"]) >= SPECTATORS_MAX:
+            return jsonify(error="This room is full."), 409
         r["spectators"][tok] = V()
         return jsonify(token=tok, seat="spectator")
 

@@ -67,6 +67,43 @@ def at_venue(table: dict, venue: str | None):
     return next((table[n] for n in (k, *OLD_NAMES.get(k, ())) if n in table), None)
 
 
+@lru_cache(maxsize=1)
+def venue_hosts() -> dict:
+    """Physical hosts of the game's grounds. Rain tables can credit a neutral ground to a visiting side."""
+    groups = json.loads((DATA / "venue_hosts.json").read_text(encoding="utf-8"))
+    return {name: host for host, grounds in groups.items() for name in grounds}
+
+
+def venue_host(venue: str | None) -> str | None:
+    return at_venue(venue_hosts(), venue) if venue else None
+
+
+# Optional prepared surfaces. Gameplay tuning, not fitted venue statistics.
+# Runs, wickets, spin wicket edge (log scale) and the pre-match pitch report.
+SURFACES = {
+    "good":  (1.00, 1.00,  0.00, "even bounce and carry"),
+    "flat":  (1.08, 0.90,  0.00, "flat and true for batting"),
+    "hard":  (1.02, 1.07, -0.14, "hard with extra bounce"),
+    "green": (0.93, 1.13, -0.28, "green with help for seamers"),
+    "dry":   (0.97, 1.06,  0.28, "dry with grip for spin"),
+    "slow":  (0.91, 1.02,  0.10, "slow with low bounce"),
+}
+
+
+def prepared_pitch(kind: str) -> dict:
+    runs, wkt, edge, report = SURFACES[kind]
+    return {"runs": runs, "wkt": wkt, "kind": kind, "report": report, "spin": {"runs": -edge / 3, "wkt": edge}}
+
+
+def live_ground(c: dict) -> dict:
+    ground = {k: c[k] for k in ("venue_known", "venue_runs", "venue_wkt", "pitch_runs", "pitch_wkt", "spin_edge")}
+    if host := venue_host(c["venue"]):
+        ground["country"] = host
+    if "pitch_kind" in c:
+        ground["pitch_kind"] = c["pitch_kind"]
+    return ground
+
+
 @lru_cache(maxsize=None)
 def venue_table(fmt: str) -> dict:
     p = DATA / "engine" / f"venues_{fmt}.json"

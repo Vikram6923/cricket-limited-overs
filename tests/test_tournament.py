@@ -58,6 +58,11 @@ def test_stats_add_up():
     assert res["winner"] in finalists and res["runner_up"] in finalists
     assert res["player_of_series"]["name"]
     assert res["mvp"]["official"][0]["impact"] >= res["mvp"]["official"][-1]["impact"]
+    won = {t: sum(c["result"].get("winner") == t for c in res["matches"]) for t in res["teams"]}
+    apps = {(r["id"], r["team"]): r["matches"] for r in res["batting"] + res["bowling"]}
+    for r in res["mvp"]["official"]:       # the matches he played, and those his side won with him in it
+        assert r["wins"] <= min(r["matches"], won[r["team"]]) and apps.get((r["id"], r["team"]), r["matches"]) == r["matches"], r
+    assert sum(r["pom"] for r in res["mvp"]["official"]) == len(res["matches"])
 
 
 def test_ipl_playoffs():

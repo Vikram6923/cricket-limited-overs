@@ -55,13 +55,20 @@ def resolve(m, desk, inn, shot, bowled, outcome):
 
     # The player challenges only an adverse on-field ruling.
     original = batting
+    # A faint sound can also come from the pad. Use a separate presentation
+    # draw so replaying a delivery cannot change either the cue or the result.
+    cue = {}
+    if kind == "caught_keeper":
+        sound = random.Random(f"{m.key}|{inn.number}|{len(inn.ball_log)}|sound")
+        cue["tick"] = sound.random() < (.82 if outcome.wicket else .18)
     answer = desk.control[team.name].decide({
         "kind": "drs", "team": team.name, "match_key": m.key, "innings": inn.number,
         "delivery_n": len(inn.ball_log), "state": desk.live(inn), "side": "bat" if batting else "bowl",
-        "appeal": kind, "given": original, "remaining": left, "batter": inn.striker.p.name,
+        "appeal": kind, "given": original, "remaining": left, "batter": inn.striker.p.name, **cue,
     })
     if isinstance(answer, dict) and answer.get("seen"):
-        take_seen(m.innings, answer["seen"])
+        # (a limited-overs match lists its innings only when it is over)
+        take_seen(m.innings_so_far() if hasattr(m, "innings_so_far") else m.innings, answer["seen"])
     # Abandoned questions (skip/cancel/auto) leave the original simulation intact.
     if not isinstance(answer, dict) or type(answer.get("review")) is not bool:
         return outcome

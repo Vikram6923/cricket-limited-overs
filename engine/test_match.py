@@ -23,7 +23,7 @@ from .ballmodel import NO_SITUATION, BallModel, winning_delivery
 from .captain import choose_keeper
 from .data import FORMATS, Player, baseline, basics, player
 from .match import Team
-from .scorebook import BatInns, Scorebook
+from .scorebook import BatInns, Scorebook, impact_of, put_by_team, put_impact
 from .test_balls import HandBalls
 from .test_situation import TestSituation, tail_role, tail_table
 
@@ -311,7 +311,7 @@ class TestInnings(HandBalls, Scorebook):
                     m.pending = (striker.p.id, bowler.id, v)
                 else:
                     v2 = wdl.value(self.number, self.wkts, self.x(), left - balls / 6)
-                    m.credit(striker.p.id, bowler.id, v2 - v)
+                    m.credit(self, striker.p.id, bowler.id, v2 - v)
                     v = v2
         if balls == 6 and f.runs == conceded0:
             f.maidens += 1
@@ -444,6 +444,8 @@ class TestMatch:
         cw = self.venue_info["wkt"] * self.pitch["wkt"]
         self.base = conditions.apply(self.base, cr, cw)
         self.spin = conditions.spin_edge(FMT, venue, self.seed) if use_spin else {"runs": 0.0, "wkt": 0.0}
+        if use_spin and "kind" in self.pitch:
+            self.spin = self.pitch["spin"]
         self.base_type = conditions.by_type(self.base, self.spin, FMT)
         dn = test_conditions.day_night() if day_night else None
         if dn:                                 # the pink ball: by bowling kind; an unknown kind is read as pace
@@ -460,6 +462,8 @@ class TestMatch:
                            + (f"; {sr}" if (sr := conditions.spin_report(self.spin)) else ""),
                            "spin_edge": {k: round(v, 3) for k, v in self.spin.items()},
                            "host": self.host}
+        if "kind" in self.pitch:
+            self.conditions.update(pitch_kind=self.pitch["kind"], report=self.pitch["report"])
         if self.day_night:
             self.conditions["day_night"] = True
             self.conditions["report"] += "; day-night, pink ball"
@@ -488,11 +492,12 @@ class TestMatch:
         self.conditions["home"] = self.home.name if self.home else None
         self.toss_spec, self.decision_spec = toss, decision
         self.innings: list[TestInnings] = []
+        self.shower_at = None
         self.overs_bowled = 0                  # in the match (pitch wear)
         self.day_log: list[dict] = []
         self._today = {"overs": 0, "runs": 0, "wickets": 0, "lost": 0}
         self.wdl = test_wdl.table() if use_wdl else None     # None also when the table has not been built
-        self.wpa: dict[str, float] = {}        # each player's impact: chances added (win + half a draw)
+        self.wpa: dict[tuple, float] = {}      # (player id, team) -> impact: chances added (win + half a draw)
         self.pending: tuple | None = None      # the ball that ended the last innings, until it is settled
         self.key = f"{self.seed}|{self.teams[0].name}|{self.teams[1].name}"
         self.desk = (test_control.Desk(self, control)
@@ -513,9 +518,9 @@ class TestMatch:
         """A player's bars, for the record of a ball (engine/test_balls.py)."""
         return self.desk.bars_of(team, p)
 
-    def credit(self, striker_id: str, bowler_id: str, d: float) -> None:
-        self.wpa[striker_id] = self.wpa.get(striker_id, 0.0) + d
-        self.wpa[bowler_id] = self.wpa.get(bowler_id, 0.0) - d
+    def credit(self, inn: TestInnings, striker_id: str, bowler_id: str, d: float) -> None:
+        for k, v in (((striker_id, inn.bat.name), d), ((bowler_id, inn.bowl.name), -d)):
+            self.wpa[k] = self.wpa.get(k, 0.0) + v
 
     def chances(self, inn: TestInnings, left: float) -> list:
         """[the side that batted first wins, a draw] in the innings' present state, for the chart."""
@@ -529,7 +534,7 @@ class TestMatch:
         state, or the result). The ball that ended it gets the difference; its last over gets the chart point."""
         if self.pending:
             sid, bid, v0 = self.pending
-            self.credit(sid, bid, v - v0)
+            self.credit(inn, sid, bid, v - v0)
             self.pending = None
         if inn.overs and (force or "wdl" not in inn.overs[-1]):
             inn.overs[-1]["wdl"] = chances
@@ -551,6 +556,8 @@ class TestMatch:
             if n <= 0:
                 return
             self._today["lost"] += n
+            if "rain" in w["why"]:
+                self.shower_at = (day, sum(i.legal for i in self.innings))
             inn.event(f"Day {day}: {w['why']}, {n} over{'' if n == 1 else 's'} lost", "weather", overs=n, day=day)
             self.intervals(inn, clock.spend(n))
 
@@ -698,7 +705,7 @@ class TestMatch:
             "events": [e for i in self.innings for e in i.events],
         }
         if self.wdl:
-            card["impact"] = {pid: round(v, 3) for pid, v in sorted(self.wpa.items(), key=lambda kv: -kv[1])}
+            put_impact(card, self.wpa)
             card["runs_per_win"] = self.wdl.runs_per_win
             tp = test_wdl.turning_point(card)
             if tp:
@@ -777,37 +784,39 @@ def player_of_match(card: dict, base: dict) -> dict:
     wk = sum(i["wickets"] for i in inns)
     rpw = sum(i["runs"] for i in inns) / wk if wk else par
     weight = min(max(par / max(rpw, 1.0), 0.5), 2.0)
-    parts, names, team_of = {}, {}, {}
+    parts, names = {}, {}                                # (player id, team): one man can be in both teams
 
-    def add(pid, k, v):
-        parts.setdefault(pid, [0.0, 0.0, 0.0, 0.0])[k] += v
+    def add(man, k, v):
+        parts.setdefault(man, [0.0, 0.0, 0.0, 0.0])[k] += v
     for i in inns:
         for b in i["batting"]:
             if b["batted"]:
-                names[b["id"]], team_of[b["id"]] = b["name"], i["team"]
-                add(b["id"], 0, b["runs"] * weight)
+                names[b["id"], i["team"]] = b["name"]
+                add((b["id"], i["team"]), 0, b["runs"] * weight)
             h = b.get("how_out") or {}
             fid = h.get("fielder_id")
             if fid and h["kind"] in ("caught_fielder", "caught_keeper", "stumped", "run_out"):
-                add(fid, 2, 5)
-                team_of.setdefault(fid, i["bowling_team"])
-                names.setdefault(fid, h["fielder"])
+                add((fid, i["bowling_team"]), 2, 5)
+                names.setdefault((fid, i["bowling_team"]), h["fielder"])
         for w in i["bowling"]:
-            names[w["id"]], team_of[w["id"]] = w["name"], i["bowling_team"]
-            add(w["id"], 1, par * w["wickets"])
+            names[w["id"], i["bowling_team"]] = w["name"]
+            add((w["id"], i["bowling_team"]), 1, par * w["wickets"])
     win = card["result"].get("winner")
-    for pid in parts:
-        if win and team_of.get(pid) == win:
-            add(pid, 3, 25)
-    card["points"] = {pid: [round(x, 1) for x in v] for pid, v in parts.items()}
-    impact = card.get("impact") or {}
+    for man in parts:
+        if win and man[1] == win:
+            add(man, 3, 25)
+    card["points"] = {}
+    for (pid, _), v in parts.items():
+        card["points"][pid] = [x + y for x, y in zip(card["points"].get(pid) or [0.0] * 4, v)]
+    card["points"] = {pid: [round(x, 1) for x in v] for pid, v in card["points"].items()}
+    put_by_team(card, "points", {man: [round(x, 1) for x in v] for man, v in parts.items()})
     k = card.get("runs_per_win") or 0.0
-    score = {pid: sum(v) + k * impact.get(pid, 0.0) for pid, v in parts.items()}
+    score = {man: sum(v) + k * (impact_of(card, *man) or 0.0) for man, v in parts.items()}
     if not score:
         return {}
     best = max(score, key=score.get)
-    return {"id": best, "name": names[best], "team": team_of[best], "score": round(score[best], 1),
-            "impact": impact.get(best)}
+    return {"id": best[0], "name": names[best], "team": best[1], "score": round(score[best], 1),
+            "impact": impact_of(card, *best)}
 
 
 def simulate_test(team_a: dict, team_b: dict, comp: str | None = None, year: int = 2025,

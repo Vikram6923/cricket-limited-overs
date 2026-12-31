@@ -68,7 +68,8 @@ const BAT3D = (() => {
     // shapes made here from spheres and cylinders
     const bin = u => fetch(u).then(r => (r.ok ? r.arrayBuffer() : null)).catch(() => null);
     loading = Promise.all([import('/ui/vendor/three/three.module.js'), bin('/ui/b3model.bin'),
-      json('/ui/b3moves.json'), json('/ui/b3bowl.json'), json('/ui/b3appeal.json'), ldr, bin('/ui/b3gear.bin'), bin('/ui/athletes.bin'), bin('/ui/b3tailor.bin'), bin('/ui/match-kit.bin'), bin('/ui/b3heads.bin')]).then(([m, body, mv, bw, av, l, gear, kit, tailoring, matchKit, heads]) => {
+      json('/ui/b3moves.json'), json('/ui/b3bowl.json'), json('/ui/b3appeal.json'), ldr, bin('/ui/b3gear.bin'), bin('/ui/athletes.bin'), bin('/ui/b3tailor.bin'), bin('/ui/match-kit.bin'), bin('/ui/b3heads.bin'),
+      B3PAINT.loadStadiumArt()]).then(([m, body, mv, bw, av, l, gear, kit, tailoring, matchKit, heads]) => {
       T = m; LDR = l; B3BODY.init(m); B3PAINT.init(m); B3BODY.moves(mv, bw, av);
       try { GEAR = gear && gearParts(gear); } catch (e) { GEAR = null; }
       try { B3PRO?.load(m,kit,tailoring && matchKit); } catch (err) { console.warn('Match kit unavailable', err); }
@@ -801,7 +802,9 @@ const BAT3D = (() => {
   function floodShadows() {
     const on = S.night, tw = S.lit.towerXZ, sd = S.lit.sunDay;
     const sx = sd.x, sz = sd.z - BP.CENTRE_Z, sunTh = Math.atan2(sx, sz), sunLen = 1.8 * Math.hypot(sx, sz) / sd.y;
-    S.floodI.material.opacity = on ? 0.32 : 0.69;    // (the sun's one shadow is darker than three floodlights' each)
+    const c=S.lit.clock;
+    S.floodI.material.opacity = on ? (S.lit.ring?.055:S.lit.banks.length===6?.19:.26)*c.flood :
+      .69*B3LIGHT.smooth(4,25,c.altitude);
     for (const k in S.figs) {
       const f = S.figs[k];
       if (!f.flood) continue;
@@ -809,9 +812,9 @@ const BAT3D = (() => {
       // A stationary player's shadow directions don't change when only
       // their bones move. Keep the three original floodlight projections.
       const old=f.lightPose ||= {};
-      if(old.on===on && old.shown===shown && old.hi===S.hi &&
+      if(old.clock===c && old.shown===shown && old.hi===S.hi &&
          old.x===p.x && old.z===p.z && old.yaw===f.g.rotation.y)continue;
-      old.on=on;old.shown=shown;old.hi=S.hi;
+      old.clock=c;old.shown=shown;old.hi=S.hi;
       old.x=p.x;old.z=p.z;old.yaw=f.g.rotation.y;f.shadowNight=null;      // (shadowBatch: placed again)
       for (let i = 0; i < 3; i++) {
         const m = f.flood[i];
@@ -822,7 +825,8 @@ const BAT3D = (() => {
         }
         m.visible = shown;
         if (!m.visible) continue;
-        m.scale.set(1, 1, 1);
+        const length=1.8*Math.hypot(p.x-tw[i][0],p.z-tw[i][1])/tw[i][2];
+        m.scale.set(S.lit.ring?1.65:1,1,Math.min(1.65,length/4));
         const th = Math.atan2(p.x - tw[i][0], p.z - tw[i][1]);
         m.rotation.y = th + Math.PI - f.g.rotation.y;
       }
@@ -1002,6 +1006,7 @@ const BAT3D = (() => {
     const compile=m.onBeforeCompile, key=m.customProgramCacheKey().replace(/-pose-blend/g,'');  // (a copy of a patched one compiles to the same)
     m.onBeforeCompile=function(shader,renderer) {
       compile.call(this,shader,renderer);
+      if(!m.isMeshDepthMaterial && S?.lit?.shade)S.lit.shade.patch(shader);
       const src=shader.vertexShader;
       if(!src.includes('#include <skinbase_vertex>') || !src.includes('#include <skinning_vertex>'))return;
       // Three's matrix reader supports both our four-column palettes and
@@ -1071,8 +1076,10 @@ const BAT3D = (() => {
       chunk=chunk.replace(pattern,`(turnDisc * vec2(${(k*Math.cos(a)).toFixed(10)},${(k*Math.sin(a)).toFixed(10)}))`);
     }
     m.onBeforeCompile=sh=>{
+      S.lit.shade.patch(sh);
       sh.fragmentShader=sh.fragmentShader.replace('#include <shadowmap_pars_fragment>',chunk);
       if(!turf)return;
+      S.lit.air.turfShader(sh);
       // the blades close by (bladeTex), over the painted colour
       sh.uniforms.blades={value:turf.blades}; sh.uniforms.bladeTiles={value:new T.Vector2(...turf.tiles)}; sh.uniforms.bladeMuch={value:turf.much};
       sh.fragmentShader='uniform sampler2D blades; uniform vec2 bladeTiles; uniform float bladeMuch;\n'+sh.fragmentShader.replace('#include <map_fragment>',
@@ -1217,7 +1224,7 @@ const BAT3D = (() => {
   // separate depth texture so live fans still sit behind rails and gates.
   function stadiumPlate(r,scene,parts) {
     const layer=28,view=new T.Matrix4(),projection=new T.Matrix4();
-    const objects=parts.filter(o=>o.isMesh && o.name!=='Meridian supporters');
+    const objects=parts.filter(o=>o.isMesh && o.name!=='Supporters');
     for(const o of objects)o.layers.enable(layer);
     for(const o of scene.children)if(o.isLight)o.layers.enable(layer);
     const zMat=new T.MeshBasicMaterial({colorWrite:false,side:T.DoubleSide});
@@ -1236,7 +1243,7 @@ const BAT3D = (() => {
     const panel=new T.Mesh(new T.PlaneGeometry(2,2),shader);
     panel.frustumCulled=false;panel.renderOrder=-1000;panel.visible=false;
     scene.add(panel);
-    let colour,depth,valid=false,stable=0,made=null;
+    let colour,depth,valid=false,stable=0,made=null,skyTime=0;
     // With the effects on, the picture being drawn is theirs (light not yet tone mapped), and so is the plate's.
     function bake(cam,w,h){
       const to=S.fx ? S.fx.target : null;
@@ -1259,7 +1266,7 @@ const BAT3D = (() => {
         sky.layers.disable(layer);
         r.setRenderTarget(depth);
         r.render(scene,cam);
-        valid=true;api.builds++;
+        valid=true;api.builds++;skyTime=performance.now();
       }finally{
         r.setRenderTarget(null);sky.layers.enable(layer);cam.layers.mask=mask;
         r.shadowMap.autoUpdate=au;scene.overrideMaterial=override;
@@ -1267,6 +1274,14 @@ const BAT3D = (() => {
     }
     const api={
       enabled:true,builds:0,hits:0,
+      replace(oldParts,newParts){
+        for(const o of oldParts){
+          const i=objects.indexOf(o);
+          if(i>=0)objects.splice(i,1);
+        }
+        for(const o of newParts)if(o.name!=='Supporters'){o.layers.enable(layer);objects.push(o);}
+        api.invalidate();
+      },
       behind(){return objects.map(o=>[o,zMat]);},              // what the plate's depth is drawn with (warmUnseen)
       invalidate(){valid=false;stable=0;},
       begin(cam){
@@ -1277,7 +1292,8 @@ const BAT3D = (() => {
           view.copy(cam.matrixWorldInverse);projection.copy(cam.projectionMatrix);
           api.invalidate();return;
         }
-        if(!valid || depth.width!==w || depth.height!==h || made!==(S.fx ? S.fx.target : null)){
+        if(!valid || depth.width!==w || depth.height!==h || made!==(S.fx ? S.fx.target : null) ||
+           (!S.reduced && performance.now()-skyTime>400)){
           if(++stable<3)return;
           bake(cam,w,h);
         }else api.hits++;
@@ -1353,7 +1369,7 @@ const BAT3D = (() => {
       for(const id in S.figs) B3TAILOR.motion(S.figs[id],dt);
     if(timer.enabled) timer.simulation=performance.now()-begin;
   }
-  function build() {
+  function build(style) {
     const wrap = document.createElement('div'); wrap.className = 'b3-wrap';
     wrap.innerHTML = `<canvas class="b3-canvas" aria-label="Batting view: swipe at the ball to play a shot"></canvas><div class="b3-vig"></div>
       <div class="b3-tv" role="img"></div>
@@ -1370,7 +1386,7 @@ const BAT3D = (() => {
       <div class="b3-hk" hidden></div>
       <div class="b3-nets" hidden><div class="b3-nets-h"><b>Nets</b><span class="b3-nets-k" role="radiogroup" aria-label="Bowler">${Object.entries(NETS_KINDS).map(([k, v]) => `<button type="button" data-k="${k}" role="radio">${v.word}</button>`).join('')}</span><button class="b3-nets-x" type="button" title="Back to the match">Leave</button></div>
         <div class="b3-nets-ch" aria-hidden="true"><i class="b3-nets-win"></i><i class="b3-nets-mid"></i></div><div class="b3-nets-s"></div></div>
-      <div class="b3-rp" hidden><b>REPLAY</b><span></span><small>tap to skip</small></div>
+      <div class="b3-rp" hidden><b>REPLAY</b><em></em><span></span><small>tap to skip</small></div>
       <div class="b3-hint"></div>
       <div class="b3-coach" hidden><button type="button">Nets</button><button type="button">Calibrate</button></div>
       <svg class="b3-sw" aria-hidden="true"><path class="b3-sw-g"/><path/></svg>
@@ -1418,7 +1434,13 @@ const BAT3D = (() => {
         <label class="b3-volume">Volume <input type="range" min="0" max="100"></label>
         <label class="b3-opt b3-bloom"><input type="checkbox"> Bloom · Sharp or Auto</label>
         <label class="b3-opt b3-ao"><input type="checkbox"> Ambient occlusion · Sharp or Auto</label>
-        <label class="b3-opt b3-nightc"><input type="checkbox"> Night match under the floodlights</label>
+        <label class="b3-lightmode">Lighting <select><option value="auto">Match time · automatic</option><option value="day">Daylight</option><option value="night">Night · floodlights</option></select></label>
+        <label class="b3-lightmode b3-grounds">Ground view <select>
+          <option value="">Playing camera</option><option value="oval">Stadium panorama</option>
+          <option value="district">Surrounding streets</option><option value="land">Landmarks</option>
+          <option value="bench">Dugouts</option><option value="photo">Photographers</option>
+          <option value="crew">Ground staff</option>
+        </select></label>
         <label class="b3-opt b3-rpc"><input type="checkbox"> Replays of sixes, fours and wickets</label>
         <label class="b3-opt b3-mapc"><input type="checkbox"> Field map: where the fielders are and where the ball goes</label>
         <label class="b3-opt b3-shc"><input type="checkbox"> Celebration shots of fifties, hundreds, partnerships and wickets</label>
@@ -1459,32 +1481,10 @@ const BAT3D = (() => {
 
     const R = BP.ROPE + 14;
     const gb = grassBump(); gb.repeat.set(2 * R / 1.5, 2 * R / 1.5);
-    // Bake broad light falloff into vertex colours on the outfield only.
-    // RingGeometry keeps the circle's planar UVs. The central square stays
-    // white in both sets so it meets the separate playing strip seamlessly.
     const turf = new T.RingGeometry(0, R, 96, 20);
     const pGrass = turf.attributes.position;
-    const tint = night => {
-      const rgb = new Float32Array(pGrass.count*3);
-      for(let i=0;i<pGrass.count;i++){
-        const x=pGrass.getX(i)/R, z=-pGrass.getY(i)/R;
-        const d=Math.hypot(x,z);
-        // A roof shadow on the sunward boundary, and spill between
-        // the four diagonal banks of lamps under floodlights.
-        const rim=T.MathUtils.smoothstep(d, .62, 1);
-        const shade=T.MathUtils.smoothstep(d-.14*x+.05*z,.91,1.01);
-        const spill=T.MathUtils.smoothstep(d,.22,1)*(.44-.92*Math.abs(x*z));
-        const a=night?1-spill-.29*rim:1-.51*shade-.12*rim;
-        // by day the outfield away from the square is sunburnt a little yellower: in films of real grounds red is
-        // about four fifths of green, ours was two thirds
-        const sun=night?0:T.MathUtils.smoothstep(d*R,13,30);
-        rgb.set([a*(1+.27*sun), a+(night ? .025*rim:.04*shade), a*(1+.16*sun)+(night ? .105*rim:.14*shade)],3*i);
-      }
-      return new T.BufferAttribute(rgb,3);
-    };
-    const turfLight = [tint(false), tint(true)];
-    turf.setAttribute('color',turfLight[0]);
-    const ground = new T.Mesh(turf, new T.MeshLambertMaterial({vertexColors: true, map: grassTex(R), bumpMap: gb, bumpScale: 0.6}));
+    turf.setAttribute('color',new T.BufferAttribute(new Float32Array(pGrass.count*3),3));
+    const ground = new T.Mesh(turf, new T.MeshLambertMaterial({vertexColors: true, map: grassTex(R,style), bumpMap: gb, bumpScale: 0.6}));
     // The grass and the pitch are matt, so they take only soft light (Lambert), with the sky's light all round as
     // everything else. They fill most of the picture: the glossy material they had, its shine turned down to a
     // seventh so the grazing view had no pale haze, was a third of the graphics card's time for no visible difference.
@@ -1509,7 +1509,7 @@ const BAT3D = (() => {
     const creases = merged(lines); creases.receiveShadow = true; scene.add(creases);
     const rope = new T.Mesh(new T.TorusGeometry(BP.ROPE, 0.12, 8, 200), mat('#f3f3f3', {roughness: 0.6}));
     rope.rotation.x = Math.PI / 2; rope.position.set(0, 0.1, BP.CENTRE_Z); scene.add(rope);
-    const bt = boardTex(); bt.wrapS = T.RepeatWrapping; bt.repeat.set(-8, 1);                // seen from inside: mirrored back
+    const bt = boardTex(style); bt.wrapS = T.RepeatWrapping; bt.repeat.set(-8, 1);                // seen from inside: mirrored back
     const boardM = new T.MeshStandardMaterial({color: '#ffffff', map: bt, side: T.BackSide, roughness: 0.5, metalness: 0, emissive: '#ffffff', emissiveMap: bt, emissiveIntensity: 0.25});
     const boards = new T.Mesh(new T.CylinderGeometry(BP.ROPE + 3.5, BP.ROPE + 3.5, 0.9, 160, 1, true), boardM);
     boards.position.set(0, 0.45, BP.CENTRE_Z); scene.add(boards);
@@ -1522,27 +1522,28 @@ const BAT3D = (() => {
     const people = new T.MeshBasicMaterial({color: 0x213749, side:T.DoubleSide});
     const wt = wallTex(); wt.wrapS = T.RepeatWrapping; wt.repeat.set(-Math.round(2 * Math.PI * (R + 0.5) / 32), 1);   // seen from inside: mirrored back
     const wallM = new T.MeshStandardMaterial({color: '#ffffff', map: wt, side: T.DoubleSide, roughness: 0.85, metalness: 0});
+    const bowlStart=scene.children.length;
     lathe([[R + 0.5, 0], [R + 0.5, 2.2], [R + 2, 2.2]], wallM, 160);
     const tiers = [lathe([[R + 2, 2.2], [R + 24, 12.5]], people)];
     const tierM = new T.MeshStandardMaterial({color: '#5c636e', side: T.DoubleSide, roughness: 0.9, metalness: 0});
     lathe([[R + 24, 12.5], [R + 24, 15], [R + 25, 15]], tierM, 120, 0.48);
     // Mount the LED fascia just in front of the concrete, facing inwards.
-    const ribbon=canvasTex(2048,128,(c,w,h)=>{
+    const ribbon=design=>canvasTex(2048,128,(c,w,h)=>{
       c.fillStyle='#102539';c.fillRect(0,0,w,h);
-      c.fillStyle='#007980';c.fillRect(0,0,1024,h);
+      c.fillStyle=design.band;c.fillRect(0,0,1024,h);
       c.font='bold 81px Arial';c.fillStyle='#fff5df';c.textAlign='center';
-      c.fillText('MERIDIAN   PARK',512,94);
+      c.fillText((design.country || design.name).toUpperCase(),512,94,700);
       c.fillText('CRICKET    CLUB',1536,94);
-      c.fillStyle='#d8a855';
+      c.fillStyle=design.trim;
       for(const x of [30,875,1054,1899])for(let i=0;i<3;i++)c.fillRect(x,38+i*23,112,8);
     },{repeat:[-20,1]});
-    lathe([[R+23.91,12.84],[R+23.91,14.53]],new T.MeshBasicMaterial({map:ribbon,side:T.DoubleSide}),120,.48);
+    const led=lathe([[R+23.91,12.84],[R+23.91,14.53]],new T.MeshBasicMaterial({map:ribbon(style),side:T.DoubleSide}),120,.48);
     tiers.push(lathe([[R + 25, 15], [R + 44, 25]], people, 120, 0.48));
     scene.remove(...tiers); scene.add(merged(tiers));
     lathe([[R + 44, 25], [R + 44, 27]], concrete, 120, 0.48);
     const roofM = new T.MeshBasicMaterial({color:'#b5c9d2',side:T.DoubleSide});
     lathe([[R + 36, 30], [R + 50, 33]], roofM, 120, 0.48);
-    const pavilion = B3VENUE.build(T, scene, R, BP.CENTRE_Z, canvasTex, ct);
+    const stockBowl=scene.children.slice(bowlStart);
     const steel = mat('#bfc5cc', {roughness: 0.4, metalness: 0.6});
     const lamp = new T.MeshStandardMaterial({color: '#fffbe8', roughness: 0.8, metalness: 0, emissive: '#fff6d0', emissiveIntensity: 1.3});
     // at night each tower is a light: the one behind the bowler's left casts the shadows (the sun's light, moved),
@@ -1563,7 +1564,16 @@ const BAT3D = (() => {
         scene.add(f, f.target); fills.push(f);
       }
     }
-    scene.add(merged(poles), merged(heads));
+    const fixtures=[merged(poles),merged(heads)];
+    scene.add(...fixtures);
+    const makeStand=design=>{
+      for(const mesh of stockBowl)mesh.visible=!design.layout;
+      // Grounds with integrated lamps or bespoke masts retain the four
+      // lighting directions for the player and ball shadow system.
+      for(const mesh of fixtures)mesh.visible=!design.layout;
+      return B3VENUE.build(T,scene,R,BP.CENTRE_Z,canvasTex,ct,design);
+    };
+    const pavilion = makeStand(style);
     // white ball: a dark sight screen, of ten hinged panels (seams, a faint sheen higher up) in a steel frame on
     // legs, so it reads as a structure and not as a hole in the stand
     // (a red ball: the same panels in white)
@@ -1581,12 +1591,44 @@ const BAT3D = (() => {
       const old = screenF.map; screenF.map = screenTex(white); screenF.userData.white = white; old.dispose();
       return true;
     };
-    // its face, and all the steel (its back too) in one piece
+    // its face, and all the steel (its back too) in one piece. The back stands 20 cm behind the face and the frame 10 cm
+    // in front of it: 100 m away the depth buffer tells surfaces about 6 mm apart, and closer ones flicker in stripes.
     const screenM = new T.Mesh(new T.PlaneGeometry(15, 6.5), screenF);
     screenM.position.set(0, 3.5, SZ + 0.15); scene.add(screenM);
-    scene.add(merged([[15, 6.5, 0, 3.5, 0.29], [15.6, 0.35, 0, 6.85], [15.6, 0.3, 0, 0.2], [0.35, 7, -7.65, 3.5], [0.35, 7, 7.65, 3.5]].map(([w, hgt, x, y, d = 0.35]) => {
-      const m = new T.Mesh(new T.BoxGeometry(w, hgt, d), scrSteel); m.position.set(x, y, SZ); return m;
-    })));
+    const screenFrame=merged([[15, 6.5, 0, 3.5, 0.1, -0.1], [15.6, 0.35, 0, 6.85], [15.6, 0.3, 0, 0.2], [0.35, 7, -7.65, 3.5], [0.35, 7, 7.65, 3.5]].map(([w, hgt, x, y, d = 0.5, z = 0]) => {
+      const m = new T.Mesh(new T.BoxGeometry(w, hgt, d), scrSteel); m.position.set(x, y, SZ + z); return m;
+    }));
+    scene.add(screenFrame);
+    // Map the boundary, advertising and terraces independently so the runoff
+    // stays in metres. Always start from the original mesh on venue changes.
+    const originalGrass=pGrass.clone();
+    const perimeterOrigins=new WeakMap();
+    function fitGround({boundary:b},stand){
+      rope.name='Boundary rope';
+      rope.position.x=boards.position.x=b.cx;
+      rope.scale.set(b.rx/BP.ROPE,b.rz/BP.ROPE,1);
+      boards.scale.set((b.rx+3.5)/(BP.ROPE+3.5),1,(b.rz+3.5)/(BP.ROPE+3.5));
+      SCREEN.z=BP.CENTRE_Z-b.straight-6;
+      screenM.position.z=SCREEN.z+.15;
+      screenFrame.position.z=SCREEN.z-SZ;
+      const sx=(b.rx+14)/R, sz=(b.rz+14)/R;
+      for(const mesh of [...stockBowl,...stand.parts,...fixtures,...glows]){
+        if(!perimeterOrigins.has(mesh))perimeterOrigins.set(mesh,mesh.position.clone());
+        const p=perimeterOrigins.get(mesh);
+        mesh.position.x=b.cx+p.x*sx;
+        mesh.position.z=BP.CENTRE_Z+(p.z-BP.CENTRE_Z)*sz;
+        if(!mesh.isSprite)mesh.scale.set(sx,1,sz);
+      }
+      // Keep the 30-yard markings, centre square and crease dimensions intact.
+      for(let i=0;i<pGrass.count;i++){
+        const x=originalGrass.getX(i), y=originalGrass.getY(i);
+        const t=Math.max(0,(Math.hypot(x,y)-40)/(R-40));
+        pGrass.setXY(i,x+t*(b.cx+x*(sx-1)),y+t*y*(sz-1));
+      }
+      pGrass.needsUpdate=true;
+      turf.computeBoundingSphere();
+    }
+    fitGround(style,pavilion);
     const stands=[sky,...scene.children.slice(scene.children.indexOf(rope))];
     const near = stumpSet(0), far = stumpSet(-BP.PITCH_LEN); scene.add(near.g, far.g);
 
@@ -1671,7 +1713,15 @@ const BAT3D = (() => {
     hkG.add(lane, zone, zoneEdge, pitchMk, impMk, hkBall);
     const hkObj = {g: hkG, lane, zone, zoneEdge, pitchMk, impMk, ball: hkBall, pathM, predM, path: null, pred: null};
 
-    const lit = {turf: turfLight, pavilion, env, hemi, sky, skyD, stars, ground, square, boardM, lamp, stands: [[people, '#20364a', '#111f31'], [wallM, '#ffffff', '#6a7280'], [concrete, '#8d939c', '#3e434d'], [tierM, '#5c636e', '#2b2f37'], [roofM, '#82959e', '#27394e']], glows, fills, sunDay: sun.position.clone(), flood: towers[3], towerXZ: towers.map(t => [t.x, t.z])};
+    const lit = {pavilion, env, hemi, sky, skyD, stars, ground, square, boardM, lamp, stands: [[people, '#20364a', '#111f31'], [wallM, '#ffffff', '#6a7280'], [concrete, '#8d939c', '#3e434d'], [tierM, '#5c636e', '#2b2f37'], [roofM, '#82959e', '#27394e']], glows, fills, sunDay: sun.position.clone(), flood: towers[3]};
+    lit.air=B3WEATHER.create(T);
+    lit.skyTime=B3LIGHT.sky(T,sky,skyNightTex(),lit.air);
+    lit.shade=B3LIGHT.shadeMap(T,renderer,BP.CENTRE_Z);
+    function fitLighting(design){
+      lit.shade.fit([...stockBowl,...lit.pavilion.parts,...fixtures,screenM,screenFrame]);
+      B3LIGHT.banks(T,scene,lit,design.boundary,R,BP.CENTRE_Z);
+    }
+    fitLighting(style);
     S = {wrap, canvas, renderer, scene, camera, sun, lit, hkObj, blobI, floodI, night: lsGetN(NIGHT_KEY, 1) === 1, near, far, ballM, ballSh, puff, dust, aid, aimM, overG, trail, trailPts: [], pitchM: pitch, screenF, scuffs: [], figs: {}, bat: null, raf: 0, last: 0, st: 'idle',
       look: new T.Vector3(0, 0.8, -14), camPos: new T.Vector3(0, 2.3, 5.8), loft: lsGetN(LOFT_KEY, 0) === 1, hi: lsGetN(GFX_KEY, PHONE ? 0 : 1) === 1,
       aidOn: lsGetN(AID_KEY, 0) === 1, fxQ: lsGetN(FXQ_KEY, PHONE ? 0 : 3), replayOn: lsGetN(REPLAY_KEY, 1) === 1, tv: lsGetN(CAM_KEY, 0) === 1,
@@ -1680,7 +1730,37 @@ const BAT3D = (() => {
     const owner = S;
     B3BODY.startPoses();
     S.events = new AbortController();
-    S.plate=stadiumPlate(renderer,scene,stands);
+    S.world=B3WORLD.build(T,scene,style,BP.CENTRE_Z,canvasTex);
+    S.plate=stadiumPlate(renderer,scene,[...stands,...S.world.still]);
+    // The renderer and wicket survive a whole series, including venue changes.
+    // Replace only the stand and its artwork, retaining the shared crowd atlas.
+    S.venue=style;
+    S.lightMode=['day','night'][lsGetN(NIGHT_KEY,2)] || 'auto';
+    S.changeVenue=design=>{
+      if(S.venue.key===design.key)return;
+      const old=lit.pavilion;
+      lit.pavilion=makeStand(design);
+      fitGround(design,lit.pavilion);
+      S.mapKey=null;
+      fitLighting(design);
+      S.plate.replace(old.parts,lit.pavilion.parts);
+      const world=S.world;
+      S.world=B3WORLD.build(T,scene,design,BP.CENTRE_Z,canvasTex);
+      S.plate.replace(world.still,S.world.still);
+      world.dispose();
+      old.dispose();
+      led.material.map.dispose();
+      led.material.map=ribbon(design);
+      const map=boardTex(design);
+      map.wrapS=T.RepeatWrapping;map.repeat.set(-8,1);
+      boardM.map.dispose();
+      boardM.map=boardM.emissiveMap=map;
+      ground.material.map.dispose();
+      square.material.map.dispose();
+      ground.material.map=grassTex(R,design);
+      square.material.map=squareTex(ground.material.map,R);
+      S.venue=design;
+    };
     S.atlas=wicketAtlas(renderer,scene,sun,[near,far]);
     S.timer=pipelineTimer(renderer);
     S.depthCache=shadowCache(scene,sun,ballM);
@@ -1703,7 +1783,7 @@ const BAT3D = (() => {
       if (S === owner && wrap.isConnected) wrap.dispatchEvent(new Event('pitchlost', {bubbles:true}));
     }, {signal:S.events.signal});
     canvas.addEventListener('webglcontextrestored', () => {
-      if (S === owner && wrap.isConnected && S.warm) { applyGfx(); render(); }
+      if (S === owner && wrap.isConnected && S.warm) { applyGfx(); applyNight(false); render(); }
     }, {signal:S.events.signal});
     wireInput();
     wirePanel();
@@ -1911,10 +1991,10 @@ const BAT3D = (() => {
     for (const o of parts) o.visible = true;
     for (const o of culled) o.frustumCulled = true;
   }
-  async function warmUp(gently) {
+  async function warmUp() {
     const owner = S;
     const hint = S.wrap.querySelector('.b3-hint'), was = hint.textContent;
-    hint.textContent = S.lit.made ? 'Changing the lights…' : 'Getting the ground ready…';
+    hint.textContent = 'Getting the ground ready…';
     // the bodies of everyone in the middle, near and far (skins, hair and beards differ): made in the first run-up, as the
     // bowler came nearer, they held it up for most of a second
     for (const k in S.figs) if (S.figs[k].body) for (const lv of [2, 1, 0]) B3BODY.detail(S.figs[k], lv);
@@ -1926,15 +2006,7 @@ const BAT3D = (() => {
     try {
       if (S.fx) r.setRenderTarget(S.fx.target);
       if (r.compileAsync) {
-        // gently: a figure a frame, the page going on meanwhile
-        const made = [];
-        if (gently) for (const o of [...S.scene.children]) {
-          made.push(r.compileAsync(o, S.camera, S.scene));
-          if (o.children.length) await new Promise(go => setTimeout(go));
-          if (S !== owner) return;
-          if (S.fx) r.setRenderTarget(S.fx.target);
-        }
-        if (!gently) made.push(r.compileAsync(S.scene, S.camera));
+        const made = [r.compileAsync(S.scene, S.camera)];
         warmUnseen(made);
         await sendPictures(owner);
         await Promise.all(made);
@@ -1948,7 +2020,6 @@ const BAT3D = (() => {
     await firstDraws(owner);
     if (S !== owner) return;
     for (const o of hidden) o.visible = false;
-    (S.lit.made ||= new Set()).add(S.night);
     S.warm = true;
     hint.textContent = was;
   }
@@ -1969,73 +2040,74 @@ const BAT3D = (() => {
     r.setRenderTarget(rt);
     B3BODY.detail(f, lv, 29, f.body.compact || 0);
   }
-  /* day, or a night match under the floodlights: a dark sky with stars, the four towers lit (a glow each) and
-     lighting the ground from all round, the boards brighter; the trail adds light at night (it glows), by day it
-     is laid over the sky */
-  function applyLighting(n) {
-    const L = S.lit, sc = S.scene;
-    L.pavilion(n);
-    L.ground.geometry.setAttribute('color',L.turf[+n]);
-    S.sun.shadow.radius = n ? 2.8 : 1.65;
-    sc.background.set(n ? NIGHT_BG : HORIZON);
-    sc.fog.color.set(n ? NIGHT_FOG : HORIZON); sc.fog.near = n ? 90 : 60; sc.fog.far = n ? 540 : 495;
-    L.sky.material.map = n ? (L.skyN || (L.skyN = skyNightTex())) : L.skyD; L.sky.material.needsUpdate = true;
-    // the light all round now comes from the environment map; the hemisphere light only tops it up a little
-    sc.environment = n ? L.env.night : L.env.day; sc.environmentIntensity = n ? ENV_NIGHT : ENV_DAY;
-    L.hemi.color.set(n ? '#93aeea' : '#c4dcff'); L.hemi.groundColor.set(n ? '#434f42' : '#81734e'); L.hemi.intensity = n ? HEMI_NIGHT : HEMI_DAY;
-    S.sun.color.set(n ? '#e0ecff' : '#ffe4bb'); S.sun.intensity = n ? 3.05 : 2.85; S.sun.position.copy(n ? L.flood : L.sunDay);
-    // The other three towers only by night: at no strength they were still worked out for every surface, by day too.
-    // So day and night have shaders of their own, made when they are first wanted (relight).
-    for (const f of L.fills) {
-      f.visible=n;
-      f.intensity=n ? (f===L.fills[1]?1.3:.86) : 0;
+  function applyLighting(c) {
+    const L=S.lit, sc=S.scene, {dusk,flood,warm,night}=c;
+    const blend=(dest,a,b,k)=>dest.set(a).lerp(new T.Color(b),k);
+    L.clock=c;
+    L.pavilion(dusk);
+    B3LIGHT.spill(L,flood);
+    L.shade.draw(c);
+    L.sky.material.map=L.skyD;
+    L.skyTime(c);
+    blend(sc.background,HORIZON,NIGHT_BG,dusk);
+    blend(sc.fog.color,HORIZON,'#f4ae88',warm);
+    sc.fog.color.lerp(new T.Color(NIGHT_FOG),dusk);
+    sc.fog.near=60+30*dusk;sc.fog.far=495+45*dusk;
+    sc.environment=night ? L.env.night : L.env.day;
+    sc.environmentIntensity=lerp(ENV_DAY,ENV_NIGHT,dusk);
+    blend(L.hemi.color,'#c4dcff','#93aeea',dusk);
+    blend(L.hemi.groundColor,'#81734e','#434f42',dusk);
+    L.hemi.intensity=lerp(HEMI_DAY,HEMI_NIGHT,dusk)+.19*warm;
+
+    // Crossfade into three banks first. Reassign the shadow-casting light
+    // from the sun to the fourth only when the direct sun has faded out.
+    const direct=B3LIGHT.smooth(4,26,c.altitude);
+    const key=1-B3LIGHT.smooth(-4,4,c.altitude);
+    L.sunDay.set(c.x*90,Math.max(.05,c.y)*90,BP.CENTRE_Z+c.z*90);
+    S.sun.position.copy(night ? L.flood : L.sunDay);
+    S.sun.shadow.radius=night ? (L.ring?4:2.8) : 1.65+warm;
+    if(night)S.sun.color.set('#f2f6ff');
+    else blend(S.sun.color,'#fff0d3','#ffa668',warm);
+    const strength=L.ring?1.65:L.banks.length===6?2.25:2.62;
+    S.sun.intensity=night ? strength*key : 2.85*direct;
+    for(const f of L.fills){
+      const share=f===L.fills[1] ? .38 : .31;
+      f.intensity=share*(6.05-strength*key)*flood;
     }
-    S.plate.invalidate();
-    S.atlas.invalidate();
-    S.depthCache.invalidate();
-    L.lamp.emissiveIntensity = n ? 4 : 1.3; L.boardM.emissiveIntensity = n ? 0.85 : 0.25;
-    for (const g of L.glows) g.visible = n;
-    L.stars.visible = n;
-    for (const [m, day, nt] of L.stands) m.color.set(n ? nt : day);
-    S.trail.material.blending = n ? T.AdditiveBlending : T.NormalBlending; S.trail.material.needsUpdate = true;
-    S.renderer.toneMappingExposure = n ? 1.1 : 1.01;
-    if (S.rain) S.rain.exp = S.renderer.toneMappingExposure;       // switched under a shower: it clears to this light
-    S.fx?.night(n);
+    S.plate.invalidate();S.atlas.invalidate();S.depthCache.invalidate();
+    L.lamp.emissiveIntensity=.12+4*flood;
+    L.boardM.emissiveIntensity=.25+.6*flood;
+    L.stars.visible=c.altitude<-5;
+    L.stars.material.color.setScalar(1-B3LIGHT.smooth(-11,-5,c.altitude));
+    for(const [m,day,nt] of L.stands)blend(m.color,day,nt,dusk);
+    S.trail.material.blending=night?T.AdditiveBlending:T.NormalBlending;
+    S.renderer.toneMappingExposure=1.01+.09*dusk;
+    if(S.rain)S.rain.exp=S.renderer.toneMappingExposure;
+    L.air.reset(S);
+    S.world.light(c.dusk,c.warm);
+    S.fx?.night(dusk);
   }
-  function applyNight() {
-    const n = S.night;
-    applyLighting(n);
-    const b = S.wrap.querySelector('.b3-night');
-    b.textContent = n ? '\u{1F319}' : '\u{2600}\u{FE0F}'; b.classList.toggle('on', n); b.setAttribute('aria-pressed', n ? 'true' : 'false');
-    S.wrap.querySelector('.b3-nightc input').checked = n;
-    if (S.lit.made && !S.lit.made.has(n)) relight();
-    else if (S.st === 'idle' || S.st === 'ready') render();
+  function applyNight(refresh=true) {
+    const c=B3LIGHT.clock(S.q || {},S.venue,S.lightMode);
+    S.night=c.night;
+    applyLighting(c);
+    const b=S.wrap.querySelector('.b3-night');
+    b.textContent=c.night?'🌙':c.warm>.4?'🌇':'☀️';
+    b.classList.toggle('on',c.night); b.setAttribute('aria-pressed',String(c.night));
+    b.title=(S.lightMode==='auto'?'Match lighting':'Manual lighting')+' · Switch day/night (N)';
+    S.wrap.querySelector('.b3-lightmode select').value=S.lightMode;
+    if(refresh && (S.st==='idle' || S.st==='ready'))render();
   }
-  /* the first time under these lights: their shaders are made beside the page, the last picture standing meanwhile */
-  function relight() {
-    const owner = S;
-    S.warm = false;
-    (S.warming ||= warmUp(true).finally(() => { owner.warming = null; })).then(() => { if (S === owner && (S.st === 'idle' || S.st === 'ready')) render(); });
-  }
-  /* a Test is played by day (a day-night one goes under the lights for its last session), with the red ball in front
-     of a white sight screen; the rest under the lights or not as he has it. Once a session, so the button still works. */
   function testLight(q) {
-    const st = q.state || {}, test = st.format === 'test', key = test ? `${q.match_key}|${st.day}|${st.session}` : '';
-    if (S.lightKey === key) return;
-    if (key || S.lightKey) {
-      const n = test ? !!st.day_night && st.session === 3 : lsGetN(NIGHT_KEY, 1) === 1;
-      if (n !== S.night) { S.night = n; applyNight(); }
-    }
-    S.lightKey = key;
-    // the stands behind are a picture kept while the camera stands still: taken again with the screen's new colour
-    if (S.screenF.userData.paint(test && !st.day_night)) S.plate.invalidate();
+    const st=q.state || {};
+    S.screenF.userData.paint(st.format==='test' && !st.day_night);
+    applyNight(false);
   }
   function setNight(on) {
-    lsPut(NIGHT_KEY, on ? 1 : 0);
-    // not in the middle of a ball, the first time: the lights change once it is over
-    S.nightNext = null;
-    if (on !== S.night && S.lit.made && !S.lit.made.has(on) && !S.flow.is('idle', 'ready')) { S.nightNext = on; flashHint(on ? 'Lights on after this ball' : 'Daylight after this ball'); return; }
-    S.night = on; applyNight();
+    const mode=on==='auto'?'auto':on?'night':'day';
+    lsPut(NIGHT_KEY,mode==='auto'?2:+on);
+    S.lightMode=mode;
+    applyNight();
   }
   // Keep native UI and input coordinates. Only Auto can undersample the
   // canvas and only between deliveries. Preserve at least 540 short-edge
@@ -2075,6 +2147,8 @@ const BAT3D = (() => {
     S.camPos.set(0.62 * S.d.hand, S.d.spin ? 3.2 : 2.75, 5.8); S.look.set(0.1 * S.d.hand, S.d.spin ? 0.55 : 0.7, -14);
   }
   function resetCamOnly() {
+    S.viewGround='';
+    S.wrap.classList.remove('b3-looking');
     if (S.tv) { S.camPos.set(TV_POS[0] * S.d.hand, TV_POS[1], TV_POS[2]); S.look.set(...TV_LOOK); }
     else batCam();
     S.camera.fov = camFov(); S.camera.updateProjectionMatrix();
@@ -2084,45 +2158,37 @@ const BAT3D = (() => {
     SND.crowd(level, dur, what);
     if (S.reduced || S.rp) return;
     const b=S.ballM.position, z=b.z-BP.CENTRE_Z;
-    const nearRope=Math.hypot(b.x,z)>BP.ROPE*.68;
+    const nearRope=S.venue.boundary.norm(b.x,b.z)>.68**2;
     S.cheer = {t0:performance.now(),dur:dur*1000,a:Math.min(1,level),
       angle:Math.atan2(b.x,-z),spread:nearRope ? .36 : what==='appeal' ? .06 : .12};
   }
-  /* rain (engine/rain.py decides when and how much play it costs; the page says so): a shower over the ground when
-     a break has just happened, the light going grey under it, for RAIN_S seconds, then it clears for play. Drops
-     are short streaks falling at 9 m/s (light rain's terminal speed, 2-4 mm drops: Gunn and Kinzer 1949), a little
-     slanted by the wind, in a 40 m box that moves with the camera. */
-  const RAIN_S = 5, RAIN_N = 1600, RAIN_BOX = 40;
+  // A short weather cutaway after an interruption. The field keeps drying
+  // after the shower has passed, including when overs have been simulated.
+  const RAIN_S=5;
   function rainStart(text) {
-    if (!S.rainM) {
-      // drawn twice, 18 m apart, and the whole set slides down and wraps: nothing is sent to the GPU per frame
-      const pos = new Float32Array(RAIN_N * 12);
-      for (let i = 0; i < RAIN_N; i++) {
-        const x = (Math.random() - 0.5) * RAIN_BOX, y = Math.random() * 18, z = (Math.random() - 0.5) * RAIN_BOX;
-        pos.set([x, y, z, x + 0.03, y + 0.45, z + 0.02, x, y + 18, z, x + 0.03, y + 18.45, z + 0.02], i * 12);
-      }
-      const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(pos, 3));
-      S.rainM = new T.LineSegments(g, new T.LineBasicMaterial({color: '#cfd9e6', transparent: true, opacity: 0, fog: false}));
-      S.rainM.frustumCulled = false; S.scene.add(S.rainM);
-    }
-    S.rain = {t0: performance.now(), exp: S.renderer.toneMappingExposure};
-    S.rainM.visible = true;
-    flash('RAIN', '#9ec9ff');
-    flashHint(`☂ ${text}`);
+    S.rainM ||= B3WEATHER.shower(T,S.scene);
+    S.rain={t0:performance.now(),exp:S.renderer.toneMappingExposure};
+    S.rainM.visible=true;
+    S.plate.invalidate();
+    flash('RAIN','#9ec9ff');
+    flashHint('☂ '+text);
   }
   function rainStep() {
-    if (S.rainNext && S.st === 'ready' && S.warm) { const t = S.rainNext; S.rainNext = null; rainStart(t); }
-    const R = S.rain;
-    if (!R) return;
-    const t = (performance.now() - R.t0) / 1000, k = Math.min(1, t / 0.8, (RAIN_S - t) / 1.2);
-    if (t >= RAIN_S) {
-      S.rain = null; S.rainM.visible = false; S.renderer.toneMappingExposure = R.exp;
-      if (S.wrap.querySelector('.b3-flash').textContent === 'RAIN') flash('');
-      return;
+    if(S.rainNext && S.st==='ready' && S.warm){
+      rainStart(S.rainNext);S.rainNext=null;
     }
-    S.rainM.position.set(S.camera.position.x, -((9 * t) % 18), S.camera.position.z);
-    S.rainM.material.opacity = 0.55 * Math.max(0, k);
-    S.renderer.toneMappingExposure = R.exp * (1 - 0.3 * Math.max(0, k));    // the grey under the cloud
+    const now=performance.now(), R=S.rain;
+    const t=R ? (now-R.t0)/1000 : 0;
+    const k=clamp(Math.min(t/.8,(RAIN_S-t)/1.2),0,1);
+    const wind=S.lit.air.step(S,now,k);
+    if(!R)return;
+    S.rainM.step(t,k,wind);
+    S.renderer.toneMappingExposure=R.exp*(1-.2*k);
+    if(t>=RAIN_S){
+      S.rain=null;S.rainM.visible=false;
+      S.plate.invalidate();
+      if(S.wrap.querySelector('.b3-flash').textContent==='RAIN')flash('');
+    }
   }
   function crowdStep() {
     const now=performance.now(), c=S.cheer;
@@ -2408,6 +2474,7 @@ const BAT3D = (() => {
     if (ai !== S.aimOn) { S.aimOn = ai; S.wrap.querySelector('.b3-bowl').hidden = !ai; S.aimM.visible = S.overG.visible = ai; }
     if (fo !== S.feetOn) { S.feetOn = fo; S.wrap.classList.toggle('b3-nofeet', !fo); }
     mapDraw(performance.now());
+    if(S.viewGround && S.st==='ready')S.world.view(S.camera,S.viewGround);
     S.timer.begin();
     crowdStep();
     rainStep();
@@ -2523,6 +2590,7 @@ const BAT3D = (() => {
     const whites = String((q.state || {}).format || '') === 'test' ? '#f3f0e7' : null, whiteLegs = whites ? '#f1eee4' : undefined;
     const batCol = whites || (typeof tcol === 'function' && batTeam && tcol(batTeam).c) || '#1868ce';
     const bowlCol = whites || (typeof tcol === 'function' && opp && tcol(opp).c) || '#efac2a';
+    S.world.teams(batCol,bowlCol);
     // each side's kit: the team's colour, its accent on the trims, its own colour for the writing; the players'
     // names and numbers on their backs (a number from the name; the fielders get one each)
     const TC = t => (typeof tcol === 'function' && t ? tcol(t) : null);
@@ -2576,14 +2644,22 @@ const BAT3D = (() => {
     S.keeper = new T.Vector3(kx, 0.6, kz - 0.3);
     const e = {innings: (q.state || {}).innings || 0, over: q.over, ball: q.ball, n: 0, batter_id: q.striker.id, phase: q.phase,
       plan: (q.side === 'bowl' && S.plan) || (q.bowler && q.bowler.bars) || fieldMood(q), fmt: (q.state || {}).format || undefined, bowler: q.bowler && q.bowler.name, fresh: (q.striker.balls || 0) < 6, hand: h < 0 ? 'left' : 'right', bowl_type: d.spin ? 'spin' : 'pace', runs: 0};
-    const K = 65 / 150;
+    const K = BP.ROPE / 150, boundary=S.venue.boundary;
     // each keeps his place in the field from over to over; the one who bowls gives his to the one who has just bowled
     const was = (S.spots && S.spots.match === q.match_key && S.spots.side === opp && S.spots.who) || [], still = was.map(n => others.find(p => p.name === n));
     for (const p of still) if (p) others.splice(others.indexOf(p), 1);
     const spots = Array.from({length: 9}, (_, i) => still[i] || others.shift());
     S.spots = {match: q.match_key, side: opp, who: spots.map(p => p && p.name)};
     S.field = HL.plan(e).field.map((f,fieldIndex) => {
-      const x = (f.p.x - 160) * K, z = -1.05 + (f.p.y - 192) * K;
+      let x = (f.p.x - 160) * K, z = -1.05 + (f.p.y - 192) * K;
+      if(f.deep){
+        // Preserve the captain's distance in from the rope, leaving room
+        // for the walk-in. Slips, keeper and ring stay at cricket distances.
+        const p=[0,0,-1.05], a=Math.atan2(x,-z-1.05)/D2R;
+        const dist=Math.hypot(x,z+1.05), inset=Math.max(4,BP.toRope(p,a)-dist);
+        const scale=(boundary.toRope(p,a)-inset)/dist;
+        x*=scale; z=(z+1.05)*scale-1.05;
+      }
       const pl = spots[fieldIndex], bat = /short leg|silly/.test(f.name);     // under the batter's nose: helmet and pads
       const fg = add('f_' + f.name, player(bowlCol, {pro:'field', actorKey:'field'+fieldIndex, seed: pl ? pl.name : f.name + opp, look: pl && pl.look, cap: bat ? null : capCol, legs: whiteLegs, ...(bat ? {helmet: helmetOf(opp), pads: true} : {}), kit: sideKit(opp, pl ? pl.name : '', 'field' + fieldIndex)}), x, z, Math.atan2(-x, -1.05 - z));
       if (!pl) fg.g.scale.setScalar(0.94 + 0.12 * rng('h' + f.name + opp)());   // not all one height: 1.65 to 1.86 m
@@ -2675,6 +2751,8 @@ const BAT3D = (() => {
     S.keys = ev => {
       // (shown: in the page, or in full screen, where it is fixed and so has no offsetParent)
       if (!S || !S.wrap.isConnected || !(S.wrap.offsetParent || S.full) || /INPUT|SELECT|TEXTAREA/.test(ev.target.tagName)) return false;
+      if (ev.ctrlKey || ev.metaKey || ev.altKey) return false;                       // the browser's own: copy, find, reload
+      if (S.drs && ev.target.closest && ev.target.closest('.b3-drs')) return false;    // Review / Accept: the button's key
       if (S.calKey) return S.calKey(ev);
       SND.wake();
       if (ev.key === 'l' || ev.key === 'L') { setLoft(!S.loft); return true; }
@@ -3105,8 +3183,19 @@ const BAT3D = (() => {
     S.offShow = show;
     const help = S.wrap.querySelector('.b3-help');
     const closeHelp = () => { pn.hidden = true; help.focus({preventScroll:true}); };
+    const views=pn.querySelector('.b3-grounds select');
+    views.onchange=()=>{
+      if(S.st!=='ready')return;
+      closeHelp();
+      S.viewGround=views.value;
+      S.wrap.classList.toggle('b3-looking',!!views.value);
+      if(!views.value)resetCamOnly();
+      cancelAnimationFrame(S.raf);render();idle();
+    };
     help.onclick = () => {
       if (!pn.hidden) return closeHelp();
+      views.value=S.viewGround || '';
+      views.disabled=S.st!=='ready';
       pn.hidden = false; show();
       pn.scrollTop = 0;
       ([...pn.querySelectorAll('button,input,select')].find(el => el.offsetWidth && !el.disabled && el.tabIndex >= 0) || pn).focus({preventScroll:true});
@@ -3179,7 +3268,7 @@ const BAT3D = (() => {
     S.wrap.querySelector('.b3-nets-x').onclick = ev => { ev.stopPropagation(); netsEnd(false); };
     for (const b of S.wrap.querySelectorAll('.b3-nets-k button')) b.onclick = ev => { ev.stopPropagation(); netsSetKind(b.dataset.k); };
     setLevel(levelOf());
-    pn.querySelector('.b3-nightc input').onchange = ev => setNight(ev.target.checked);
+    pn.querySelector('.b3-lightmode select').onchange = ev => setNight(ev.target.value==='auto'?'auto':ev.target.value==='night');
     const rp = pn.querySelector('.b3-rpc input');
     rp.checked = S.replayOn;
     rp.onchange = () => { S.replayOn = rp.checked; lsPut(REPLAY_KEY, S.replayOn ? 1 : 0); };
@@ -3367,7 +3456,7 @@ const BAT3D = (() => {
   function prepare() {
     if (supported()) load().catch(() => {}); // ready() can retry and show the 2D fallback
   }
-  async function mount(box, id) {
+  async function mount(box, id, state) {
     if (!supported()) throw new Error('This browser cannot draw 3D (WebGL is off).');
     await load();
     if (id !== requestId) return;
@@ -3380,12 +3469,17 @@ const BAT3D = (() => {
       for (const f of Object.values(S.figs)) B3BODY.undress(f);
       S.fx?.dispose();
       S.plate.dispose();
+      S.lit.shade.dispose();
+      S.lit.air.dispose();
+      S.world.dispose();
       S.atlas.dispose();
       S.timer.stop();
       S.skinDepth?.dispose();
       S.wrap.remove(); S.renderer.dispose(); S = null;
     }
-    if (!S) build();
+    const design=B3VENUE.profile(state || {});
+    if (!S) build(design);
+    else S.changeVenue(design);
     if (S.wrap.parentNode !== box) { box.innerHTML = ''; box.appendChild(S.wrap); }
     if (FULL && !S.full) fillPage(true);
     resize();
@@ -3405,7 +3499,8 @@ const BAT3D = (() => {
     S.wrap.querySelector('.b3-who').textContent = `${sur(q.bowler.name)} to ${sur(q.striker.name)}${d.round ? ', round the wicket' : ''}`;
     S.wrap.querySelector('.b3-speed').textContent = speed ? `${Math.round(B3FLOW.speedKmh(d))} km/h` : '';
     const G = d.ground;
-    S.wrap.querySelector('.b3-pitch').textContent = `${d.round ? 'Round the wicket · ' : ''}Pitch: ${G.word}${d.wear >= 0.3 ? ', wearing' : ''}${G.outfield !== 'average' ? ` · ${G.outfield} outfield` : ''}`;
+    const field=G.wet>.08?'damp':G.outfield;
+    S.wrap.querySelector('.b3-pitch').textContent = `${d.round ? 'Round the wicket · ' : ''}Pitch: ${G.word}${d.wear >= 0.3 ? ', wearing' : ''}${field !== 'average' ? ` · ${field} outfield` : ''}`;
   }
   /* the score bar and the line before the ball (b3show.js), from the question; the bar moves on when the ball's result
      is on the screen (tvLand), never before */
@@ -3434,6 +3529,7 @@ const BAT3D = (() => {
     if (c) { el.innerHTML = B3SHOW.card(c); el.classList.add('on'); S.wrap.classList.add('b3-showing'); S.wrap.querySelector('.b3-say').textContent = B3SHOW.cardText(c); }
   }
   function tvBar(m, bump) {
+    if(S.lit.pavilion.score?.(m))S.plate.invalidate();
     const el = S.wrap.querySelector('.b3-tv');
     el.hidden = !m;
     el.innerHTML = B3SHOW.bar(m);
@@ -3457,15 +3553,19 @@ const BAT3D = (() => {
     const live = S.flow.is('runup', 'flight', 'wait', 'post', 'hold'), key = `${S.st}|${S.mapQ === S.q}`;
     if (S.mapKey === key && !(live && now - S.mapT > 80)) return;
     S.mapKey = `${S.st}|true`; S.mapT = now; S.mapQ = S.q;
-    const cv = S.mapC ||= S.wrap.querySelector('.b3-map canvas'), g = cv.getContext('2d'), M = cv.width / 2, k = (M - 5) / BP.ROPE, f = S.mode === 'bowl' ? -1 : 1;
-    const X = x => M + f * k * x, Y = z => M + f * k * (z - BP.CENTRE_Z);
+    const boundary=S.venue.boundary;
+    const cv = S.mapC ||= S.wrap.querySelector('.b3-map canvas'), g = cv.getContext('2d'), M = cv.width / 2, k = (M - 5) / Math.max(boundary.rx,boundary.rz), f = S.mode === 'bowl' ? -1 : 1;
+    const X = x => M + f * k * (x-boundary.cx), Y = z => M + f * k * (z - BP.CENTRE_Z);
     const disc = (x, z, r, c) => { g.fillStyle = c; g.beginPath(); g.arc(X(x), Y(z), r, 0, 7); g.fill(); };
     g.clearRect(0, 0, 2 * M, 2 * M);
     g.fillStyle = 'rgba(14,52,33,.8)'; g.strokeStyle = 'rgba(255,255,255,.75)'; g.lineWidth = 3;
-    g.beginPath(); g.arc(M, M, M - 4, 0, 7); g.fill(); g.stroke();
+    g.beginPath(); g.ellipse(M,M,boundary.rx*k,boundary.rz*k,0,0,2*Math.PI); g.fill(); g.stroke();
     g.strokeStyle = 'rgba(255,255,255,.3)'; g.lineWidth = 2; g.setLineDash([5, 5]);
-    g.beginPath(); g.arc(M, M, 27.4 * k, 0, 7); g.stroke(); g.setLineDash([]);
-    g.fillStyle = '#c8ab78'; g.fillRect(M - 3.5, M - BP.PITCH_LEN * k / 2 - 2, 7, BP.PITCH_LEN * k + 4);
+    g.beginPath();
+    g.arc(X(0),M+BP.PITCH_LEN*k/2,27.43*k,0,Math.PI);
+    g.arc(X(0),M-BP.PITCH_LEN*k/2,27.43*k,Math.PI,2*Math.PI);
+    g.closePath();g.stroke();g.setLineDash([]);
+    g.fillStyle = '#c8ab78'; g.fillRect(X(0) - 3.5, M - BP.PITCH_LEN * k / 2 - 2, 7, BP.PITCH_LEN * k + 4);
     const P = S.post && S.post.path;
     if (P && S.flow.is('post', 'hold')) {
       g.strokeStyle = '#ffb14a'; g.lineWidth = 3; g.beginPath(); g.moveTo(X(P[0].p[0]), Y(P[0].p[2]));
@@ -3567,18 +3667,44 @@ const BAT3D = (() => {
     const el = S.wrap.querySelector('.b3-card');
     el.classList.remove('on'); el.innerHTML = '';
   }
-  /* the pitch's look for this match (and its wear, in steps) */
   function dressPitch(d) {
-    const key = `${d.ground.kind}|${Math.round(d.wear * 4)}`;
-    if (S.pitchKey === key) return;
-    S.pitchKey = key;
-    const m = S.pitchM.material, old = m.map;
-    // the same picture is the bump map: cracks and scuffs (darker) sit a little lower than the surface round them
-    m.map = pitchTex(d.ground.kind, Math.round(d.wear * 4) / 4); m.bumpMap = m.normalMap ? null : m.map; m.needsUpdate = true;
-    if (old) old.dispose();
+    const q=S.q, id=S.venue.key+'|'+q.match_key+'|'+d.ground.kind;
+    if(S.pitchId!==id){
+      S.pitchId=id;S.marks=[];S.painted=0;
+    }
+    // Finer stages while fresh. Keep the actual bounce and landing marks
+    // when the underlying texture changes or the next over begins.
+    const stage=Math.floor(Math.sqrt(d.wear)*32), key=id+'|'+stage;
+    const m=S.pitchM.material;
+    if(S.pitchKey!==key){
+      S.pitchKey=key;S.painted=0;
+      m.map.dispose();
+      m.map=pitchTex(d.ground.kind,(stage/32)**2,id);
+      m.bumpMap=m.normalMap?null:m.map;
+    }
+    if(S.painted===S.marks.length)return;
+    const c=m.map.image, g=c.getContext('2d');
+    g.save();g.translate(c.width/2,c.height/2);g.scale(c.width/3.05,c.height/24);
+    for(;S.painted<S.marks.length;S.painted++){
+      const {x,z,side,seed,end}=S.marks[S.painted], r=B3BALL.rng(seed);
+      g.fillStyle='#53311856';g.beginPath();
+      g.ellipse(x*end,(z-BP.CENTRE_Z)*end,.032,.064,0,0,2*Math.PI);g.fill();
+      const foot=end*side*(.43+.33*r()), crease=-BP.PITCH_LEN/2+1.1+r()*.22;
+      for(const step of [0,1.25])for(let j=0;j<16;j++){
+        g.fillStyle=j%4?'#4f2d1a60':'#f5e7b661';
+        g.fillRect(foot+(r()-.5)*.14,end*(crease+step+(r()-.5)*.32),.018,.038);
+      }
+    }
+    g.restore();m.map.needsUpdate=true;
   }
   /* the marks balls leave on the pitch, kept for the over */
   function scuff(p, v) {
+    const d=S.d;
+    if(S.marks.at(-1)?.seed!==d.seed){
+      const end=S.q.over%2===0?-1:1;
+      S.marks.push({x:p[0],z:p[2],side:Math.sign(d.relX),seed:d.seed,end});
+      if(S.marks.length>360){S.marks.shift();S.painted=Math.max(0,S.painted-1);}
+    }
     const g = geo('scuff', () => new T.CircleGeometry(0.07, 14));
     const m = MAT.scuff || (MAT.scuff = new T.MeshBasicMaterial({color: '#7a6340', transparent: true, opacity: 0.32, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3}));
     const o = new T.Mesh(g, m);
@@ -3624,7 +3750,7 @@ const BAT3D = (() => {
     // the match's screen readying its ball while he is in the nets (it redraws as it polls): kept for when he leaves
     if (NETS && !q.nets) { NETS.back.q = q; return; }
     const id = ++requestId;
-    await mount(box, id);
+    await mount(box, id, q.state);
     if (id !== requestId) return;
     if (S.nextLevel != null) applyTier(S.nextLevel);
     S.waitMax = 0; S.waitNote = '';
@@ -3642,9 +3768,15 @@ const BAT3D = (() => {
     S.runup = d.spin ? 1.05 : 1.5;
     cancelAnimationFrame(S.raf);
     // a rain break since the last ball of this match (the page's list of them grew): the shower, once
-    const rains = (q.state && q.state.rain) || [];
-    if (S.rainKey === q.match_key && rains.length > (S.rainN || 0)) S.rainNext = rains[rains.length - 1];   // (rainStep starts it once he is ready)
-    S.rainKey = q.match_key; S.rainN = rains.length;
+    const at=q.state?.shower_at;
+    const fresh=at!=null && (S.rainKey!==q.match_key || S.lastShower!==at);
+    if(S.rainKey!==q.match_key || S.lastShower!==at){
+      S.rain=null;S.rainNext=null;
+      if(S.rainM)S.rainM.visible=false;
+    }
+    S.demoWet=0;
+    if(fresh && d.ground.wet>.75)S.rainNext='Play resumes after rain';
+    S.rainKey=q.match_key;S.lastShower=at;
     const over = `${q.match_key}|${q.state && q.state.innings}|${q.over}`;
     if (S.scuffOver !== over) { clearScuffs(); S.scuffOver = over; S.overBalls = []; }
     // the sky and the surfaces before the players are dressed and the warm-up, so the pads and bat have their
@@ -3652,7 +3784,6 @@ const BAT3D = (() => {
     if (!S.tex) await Promise.race([S.surf, new Promise(r => setTimeout(r, 5000))]);
     if (id !== requestId) return;
     dressPitch(d);
-    if (S.nightNext != null) { S.night = S.nightNext; S.nightNext = null; applyNight(); }
     testLight(q);
     tvReady(q);
     if (q.side === 'bowl') S.plan = (q.bowler && q.bowler.bars) || 5;
@@ -3776,6 +3907,7 @@ const BAT3D = (() => {
     if (S && S.st === 'track') trkStop();
     if (!S || S.q !== q) await ready(box, q);
     if (!S || S.q !== q || S.st !== 'ready') throw new Error('The delivery changed. Please try again.');
+    if(S.viewGround)resetCamOnly();
     const send = data => { S.sentAt = performance.now(); onShot(data); };
     S.onShot = S.mode === 'bowl' ? null : send; S.onBall = S.mode === 'bowl' ? send : null;
     S.shot = null; S.fw = null; feetShow(null); S.res = null; S.post = null; S.relTap = null; S.bowled = S.settled = null; S.swipeRes = null; S.bswp = null;
@@ -3803,6 +3935,11 @@ const BAT3D = (() => {
   }
   function requestReview(q,send) {
     if (!S) return;
+    if (S.drs && S.drs.q.id===q.id) {
+      // Polls can supply a fresh captain callback for the same question.
+      S.drs.send=send;
+      return;
+    }
     S.drs={q,send,age:0};
     S.waitFrom=0;
   }
@@ -3811,64 +3948,239 @@ const BAT3D = (() => {
     if (!S.drs) return;
     const panel=S.wrap.querySelector('.b3-drs');
     panel.hidden=true; panel.replaceChildren();
-    S.wrap.classList.remove('b3-reviewing');
+    S.wrap.classList.remove('b3-reviewing','b3-decision','b3-edge-check');
     if (S.drs.camera) {
+      B3BODY.grip(S.figs.ump,.5,.4,'R');
       hkStop();
       S.camera.position.copy(S.drs.camera.p);
       S.camera.quaternion.copy(S.drs.camera.q);
+      S.camera.fov=S.drs.camera.fov;
+      S.camera.updateProjectionMatrix();
       S.ballM.visible=true;
       S.trailOn=0;
     }
     S.drs=null;
   }
+  function reviewLens(eye,look,fov){
+    const c=S.camera;
+    c.position.copy(eye);
+    c.lookAt(look);
+    c.fov=fov;
+    c.updateProjectionMatrix();
+  }
+  // Keep the live question pending while the ball finishes. Only the
+  // physical play is provisional. No score, commentary or wicket yet.
+  function beginAppeal(r,panel){
+    const c=S.camera,q=r.q;
+    r.camera={p:c.position.clone(),q:c.quaternion.clone(),fov:c.fov};
+    S.at0=Object.values(S.figs).map(f=>[f,f.g.position.clone(),f.g.rotation.clone()]);
+    S.simT=S.tcEff;S.postT=0;S.scale=1;
+    const P=S.post=plan({runs:0,shot:{drs:q}});
+    const behind=q.appeal==='caught_keeper';
+    const impact=behind || !S.track?.pad ? P.path.at(-1).t : Math.max(.02,S.track.impact.t-S.tcEff);
+    P.appealT=impact+.1;
+    P.appealKind=behind?'behind':'lbw';
+    P.sayT=P.appealT+.8;
+    P.end=P.sayT+1;
+    r.end=P.sayT+.86;
+    r.hit=behind || !S.track?.pad ? S.tcEff : S.track.impact.t;
+    if(behind && S.shot.contact!=='edge'){
+      // A leave can be registered well after the ball passes the blade.
+      // Find the closest approach to the blade segment in the actual pose.
+      const a=S.bat.position.clone().addScaledVector(bladeNow(),.25);
+      const blade=new T.Line3(a,S.bat.position.clone().addScaledVector(bladeNow(),.735));
+      const ball=new T.Vector3(),nearest=new T.Vector3();
+      let best=Infinity;
+      for(let ms=0;ms<=100;ms++){
+        const t=Math.max(0,S.tcEff-ms*.001);
+        ball.fromArray(BP.at(S.d.path,t).p);
+        const gap=blade.closestPointToPoint(ball,true,nearest).distanceToSquared(ball);
+        if(gap<best){best=gap;r.hit=t;}
+      }
+    }
+    r.point=BP.at(S.d.path,r.hit).p;
+    S.wrap.classList.add('b3-reviewing');
+    panel.hidden=true;
+    flash('');
+    if(behind && q.tick)SND.bat('edge',.42);
+  }
+  function appealFrame(r,t,dt,live){
+    const P=S.post;
+    S.flow.asIf(t<S.tcEff?'flight':'post',()=>{
+      S.simT=Math.min(t,S.tcEff);
+      S.postT=Math.max(0,t-S.tcEff);
+      S.ballM.visible=true;
+      if(t<S.tcEff)placeBall(BP.at(S.d.path,t).p,t);
+      else {
+        placeBall(BP.at(P.path,S.postT).p);
+        keeperGather(P);
+        if(live)for(const ev of P.events)if(!ev.done && S.postT>=ev.t){ev.done=true;ev.fn();}
+      }
+      people(dt,t);
+      if(t>=S.tcEff)ballInHand(P);
+      batPose();
+      if(live && S.postT>=P.appealT){
+        const elapsed=S.postT-P.appealT;
+        if(!r.appealed){r.appealed=true;SND.crowd(.57,1.2,'appeal');}
+        appeal(P,elapsed);
+        const u=S.figs.ump,callT=S.postT-P.sayT;
+        if(callT>=0){
+          if(r.q.given){
+            umpSignal({wk:true,label:'OUT'},callT);
+            B3BODY.grip(u,.95,.76,'R',keeperEase(callT/.3));
+          }
+          else u.head.rotateY(.19*Math.sin(callT*15)*Math.sin(Math.PI*clamp(callT/.85,0,1)));
+        }
+        if(!S.reduced){
+          const ump=elapsed>.57,at=(ump?u:S.figs.bowl).g.position.clone();
+          // Stay on the open side of the umpire, clear of the non-striker.
+          const open=S.figs.ns.g.position.x<at.x?1:-1;
+          const eye=at.clone().add(new T.Vector3(ump?1.25*open:3.3*S.d.hand,1.36,ump?4.65:3.6));
+          reviewLens(eye,at.setY(ump?1.31:1.18),S.camera.aspect<.85?36:26);
+        }
+      }
+    });
+  }
+  function reviewReplay(r,dt){
+    const end=r.hit;
+    const t=Math.min(end,r.time+dt*(r.checking ? .046 : .18));
+    const side=r.side,h=S.d.hand,[x,y,z]=r.point;
+    const portrait=S.camera.aspect<.85;
+    const at=new T.Vector3(x*.65,clamp(y,.77,1.09),z);
+    const eye=side ? new T.Vector3(3.65*h,1.1,z-.78) : new T.Vector3(.32*h,1.56,z-6.8);
+    const fov=(side?31:17)*(portrait?1.5:1);
+    // Reserve the right of a landscape shot for the decision graphic.
+    if(!portrait)at.add(new T.Vector3().subVectors(at,eye).cross(S.camera.up).normalize().multiplyScalar(.31*S.camera.aspect));
+    else at.y-=.42;
+    reviewLens(eye,at,fov);
+    appealFrame(r,t,t-r.time,false);
+    // The keeper path can start a sample beyond the blade. On the
+    // contact frame retain the exact incoming position.
+    if(t===end){
+      // The thick pad shell sits outside the leg used for tracking. Hold
+      // the incoming ball just before it disappears into that shell.
+      const pad=r.q.appeal==='lbw' && S.track?.pad;
+      const sample=pad ? end-.085/Math.max(5,Math.hypot(...BP.at(S.d.path,end).v)) : end;
+      placeBall(pad?BP.at(S.d.path,sample).p:r.point,sample);
+    }
+    S.ballM.scale.setScalar(1/1.9);
+    r.time=t;
+    if(t>=end){
+      r.playing=false;
+      if(!r.checking){
+        r.replay.textContent='Replay again';
+        r.caption.textContent=side?'Side on · Freeze frame':'End on · Freeze frame';
+      }
+    }
+  }
+  function closeAppeal(r){
+    const e=S.res,P=S.post;
+    clearReview();
+    S.flow.go('post');
+    S.simT=S.tcEff;S.postT=r.end;S.scale=1;S.stopT=0;
+    S.said=false;S.rpDone=true;S.tracked=undefined;
+    P.wk=!!e.wicket;
+    P.label=P.wk?(e.wicket==='lbw'?'LBW':'CAUGHT BEHIND'):'NOT OUT';
+    P.color=P.wk?'#ff5d5d':'#3ee08f';
+    P.sayT=S.postT;P.end=P.sayT+(P.wk?1.6:.85);
+    P.show=S.q.nets?[]:B3SHOW.moments(S.tvm,e);
+    P.events=[];delete P.appealT;
+    if(watchFn && e.n!==undefined)try{watchFn(seenOf(e));}catch{}
+    if(P.wk)crowdUp(1,2.4);
+    talkBall(e,P);
+  }
   function reviewStep(dt) {
     const r=S.drs, q=r.q, panel=S.wrap.querySelector('.b3-drs');
     const lbw=q.appeal==='lbw', name=lbw?'LBW':'Caught behind';
     const call=out=>out?'OUT':'NOT OUT';
+    if(!r.camera)beginAppeal(r,panel);
     r.age+=dt;
+    if(!r.open){
+      dustStep(dt);
+      appealFrame(r,S.tcEff+Math.min(r.end,r.age),dt,true);
+      if(r.age>=S.post.sayT && !r.called){
+        r.called=true;panel.hidden=false;
+        panel.innerHTML='<small>ON-FIELD DECISION</small><strong>'+call(q.given)+'</strong>';
+      }
+      if(r.age<r.end)return;
+    }
     if (!r.open) {
       r.open=true;
-      S.wrap.classList.add('b3-reviewing');
+      S.wrap.classList.add('b3-decision');
       panel.hidden=false;
       panel.innerHTML=`<small>ON-FIELD DECISION · ${name}</small><strong>${call(q.given)}</strong>
-        <p></p><div><button type="button">Review</button><button type="button">Accept decision</button></div>
+        <p></p><section class="b3-evidence"><b></b><span></span></section>
+        <div class="b3-angles"><button type="button">Replay again</button><button type="button"></button></div>
+        <div class="b3-choice"><button type="button">Review</button><button type="button">Accept decision</button></div>
         <footer>${lbw?'Keep your review on an overturn or umpire’s call.':'Keep your review if the decision is overturned.'}</footer>`;
       panel.querySelector('p').textContent=q.batter+' · '+reviewCount(q.remaining);
-      panel.querySelectorAll('button').forEach((button,i)=>button.onclick=()=>{
+      r.caption=panel.querySelector('b');
+      const tr=S.track;
+      panel.querySelector('.b3-evidence span').textContent=lbw?
+        (tr?.pad?(tr.pitch.p?'Pitched '+tr.pitch.v.toLowerCase():'Full toss')+' · Pad '+tr.dist.toFixed(1)+' m from stumps':'No clear pad contact'):
+        (q.tick?'Faint tick near the bat':'No clear sound near the bat');
+      const [again,angle]=panel.querySelectorAll('.b3-angles button');
+      r.replay=again;
+      const play=(side,freeze=false)=>{
+        r.side=side;r.time=freeze?r.hit:Math.max(0,r.hit-.31);
+        r.playing=true;again.textContent='Freeze frame';
+        angle.textContent=side?'End on':'Side on';
+        r.caption.textContent=(side?'Side on':'End on')+' · Slow motion';
+        S.lastBall=null;
+        reviewReplay(r,0);
+      };
+      again.onclick=()=>play(r.side,r.playing);
+      angle.onclick=()=>play(!r.side);
+      play(!lbw,S.reduced);
+      panel.querySelectorAll('.b3-choice button').forEach((button,i)=>button.onclick=()=>{
         if (r.sent || S.drs!==r) return;
-        r.sent=true;
+        r.sent=true;r.playing=false;
+        if(i===0 && !lbw)play(true,true);
+        S.wrap.classList.remove('b3-decision');
         panel.textContent=i===0?'Review requested…':'Decision accepted';
         r.send(i===0,lbw?padVerdict(S.track):undefined);
       });
-      SND.crowd(.57,1.2,'appeal');
     }
+    if(r.playing)reviewReplay(r,dt);
     if (!S.res) return;
     const verdict=S.res.shot?.drs || S.res.bowled?.drs;
-    if (!verdict?.reviewed) { clearReview();startPost();return; }
+    if (!verdict?.reviewed) { closeAppeal(r);return; }
     if (!r.checking) {
       r.checking=true;r.age=0;
       panel.innerHTML='<small>THIRD UMPIRE</small><strong></strong><p></p>';
       panel.querySelector('strong').textContent=lbw?'Ball tracking':'Checking the edge';
       if (lbw && S.track?.pad) {
-        r.camera={p:S.camera.position.clone(),q:S.camera.quaternion.clone()};
         hkStart(S.track,0);
       } else if (!lbw) {
         // A simulated contact trace, never presented as recorded audio.
+        S.wrap.classList.add('b3-edge-check');
         const trace=document.createElement('canvas');
         trace.width=540;trace.height=92;panel.append(trace);
-        const ctx=trace.getContext('2d');
-        ctx.fillStyle='#243c53';ctx.fillRect(269,0,2,92);
-        ctx.strokeStyle='#59edda';ctx.lineWidth=2;ctx.beginPath();
-        for(let x=0;x<540;x++){
-          const amp=3+(verdict.out?38*Math.exp(-(((x-270)/14)**2)):0);
-          ctx.lineTo(x,46+amp*Math.sin(x*1.7)*Math.cos(x*.37));
-        }
-        ctx.stroke();
+        r.trace=trace.getContext('2d');
+        r.time=S.reduced?r.hit:Math.max(0,r.hit-.046);
         panel.querySelector('p').textContent='Simulated contact trace';
       }
     }
-    if (r.camera) { S.postT=r.age;hkStep(); }
-    const reveal=r.camera?3.65:1.6;
+    if(r.trace && !r.shown){
+      // The centre cursor is the frame on screen. The spike reaches it
+      // as the ball passes the blade, even on a slow device.
+      reviewReplay(r,dt);
+      const ctx=r.trace, offset=(r.hit-r.time)*6400;
+      ctx.clearRect(0,0,540,92);
+      ctx.fillStyle='#213950';
+      for(let x=30;x<540;x+=60)ctx.fillRect(x,0,1,92);
+      ctx.fillRect(0,46,540,1);
+      ctx.strokeStyle='#59edda';ctx.lineWidth=2;ctx.beginPath();
+      for(let x=0;x<540;x++){
+        const phase=x-270-offset;
+        const amp=3+(verdict.out?38*Math.exp(-((phase/14)**2)):0);
+        ctx.lineTo(x,46+amp*Math.sin(phase*1.7)*Math.cos(phase*.37));
+      }
+      ctx.stroke();
+      ctx.fillStyle='#fff';ctx.fillRect(269,0,2,92);
+    }
+    if (S.hk) { S.postT=r.age;hkStep(); }
+    const reveal=S.hk?4.05:1.85;
     if (!r.shown && r.age>=reveal) {
       r.shown=true;
       const changed=verdict.out!==verdict.given;
@@ -3878,7 +4190,7 @@ const BAT3D = (() => {
         <strong>${call(verdict.out)}</strong><p>${reason} · Review ${changed||verdict.umpires_call?'retained':'lost'}</p>
         <footer>${reviewCount(verdict.remaining)}</footer>`;
     }
-    if (r.age>=reveal+2.05) { clearReview();startPost(); }
+    if (r.age>=reveal+2.05) closeAppeal(r);
   }
   function result(e, done) {
     if (!S) { done(); return; }
@@ -3978,7 +4290,7 @@ const BAT3D = (() => {
     if (S.t0) S.t0 += gap;
     if (S.waitFrom) S.waitFrom += gap;
     if (S.st === 'ready') idle();
-    else { SND.ambient(true); loop(); }
+    else { if (S.wrap.offsetParent || S.full) SND.ambient(true); loop(); }      // (not on another page of the app)
   }
   function loop() {
     cancelAnimationFrame(S.raf);
@@ -4640,7 +4952,8 @@ const BAT3D = (() => {
 
   function boundarySlide(home, hit, release, direct) {
     const [x,y,z]=hit.p, radialZ=z-BP.CENTRE_Z;
-    const radius=Math.hypot(x,radialZ), margin=BP.ROPE-radius;
+    const boundary=S?.venue?.boundary || BP.standard;
+    const radius=Math.hypot(x,radialZ), margin=boundary.toRope([0,0,BP.CENTRE_Z],Math.atan2(x,-radialZ)/D2R)-radius;
     const dx=x-home.x, dz=z-home.z, gap=Math.hypot(dx,dz);
     // Include room for the boots and the planted hand as the player rises.
     return !direct && y<.20 && margin>1.05 && margin<5 && gap>4 && release-hit.t>=.98
@@ -7166,6 +7479,7 @@ const BAT3D = (() => {
     label.hidden = false;
     label.querySelector('span').textContent = Math.round(B3FLOW.speedKmh(S.d)) + ' km/h';
     S.rp.caption = label.querySelector('small');
+    S.rp.label=label;
     S.rpCam = {pos: new T.Vector3(), look: new T.Vector3()};
     S.wrap.classList.add('b3-rping');
     S.camera.fov = S.camera.aspect < 0.9 ? 50 : 38; S.camera.updateProjectionMatrix();
@@ -7184,7 +7498,15 @@ const BAT3D = (() => {
     let pos = side, look = sideLook;
     const appealShot = P.appealT !== undefined && (P.appealKind === 'behind' || P.label === 'LBW') &&
       rp.T - S.tcEff >= P.appealT + 0.16;
-    if (appealShot) {
+    // Establish the delivery line before cutting tight to the bat. A cut
+    // avoids a fast camera sweep across the crease during slow motion.
+    const delivery=!S.reduced && rp.T<rp.slow0;
+    if(delivery){
+      // A fixed high long lens keeps the run-up, feet and popping crease
+      // in shot. Tracking the bowler's root here cropped the delivery arm.
+      pos=new T.Vector3(1.62*h,5.2,-35);
+      look=new T.Vector3(0,.93,-14);
+    } else if (appealShot) {
       const bowler = S.figs.bowl.g.position;
       pos = bowler.clone().add(new T.Vector3(h * distance, 1.46, 1.5));
       look = bowler.clone().setY(1.12);
@@ -7193,9 +7515,17 @@ const BAT3D = (() => {
       pos = new T.Vector3(b.x * 0.3 + 3 * h, 5 + far * 0.25, Math.max(-1, b.z * 0.25) + 9);
       look = new T.Vector3(b.x, Math.max(0.5, b.y * 0.85), b.z);
     }
-    if (snap || (appealShot && !rp.appealShot)) { C.pos.copy(pos); C.look.copy(look); }
+    const angle=delivery?'Bowler’s end':appealShot?'Appeal':look===sideLook?'Side on':'Outfield';
+    const cut=rp.angle!==angle;
+    if(rp.angle!==angle){
+      rp.angle=angle;
+      rp.label.querySelector('em').textContent=angle;
+      S.camera.fov=delivery ? (S.camera.aspect<.9?37:23) : (S.camera.aspect<.9?50:38);
+      S.camera.updateProjectionMatrix();
+    }
+    rp.label.style.setProperty('--progress',100*clamp((rp.T-rp.t0)/(rp.tEnd-rp.t0),0,1)+'%');
+    if (snap || cut) { C.pos.copy(pos); C.look.copy(look); }
     else { const k = 1 - Math.exp(-dt * 3); C.pos.lerp(pos, k); C.look.lerp(look, 1 - Math.exp(-dt * 6)); }
-    rp.appealShot = appealShot;
     S.camera.position.copy(C.pos); S.camera.lookAt(C.look);
   }
   function rpStep(dt) {
@@ -7234,9 +7564,14 @@ const BAT3D = (() => {
       flyBails();
       zingStep();
       batPose();
-      trailStep(step);
+      // Keep the live shot tracer out of the broadcast cutaway.
+      S.trail.visible=false;
     });
     rpCamAt(false, dt);
+    if(T0<=S.tcEff || (!P.gloves && T0<S.tcEff+.18)){
+      const distance=S.ballM.position.distanceTo(S.camera.position);
+      S.ballM.scale.setScalar(lerp(1/1.9,1,keeperEase((distance-6)/11)));
+    }
     if (rp.T >= rp.tEnd) rpStop(false);
   }
   function rpStop(skip) {
@@ -7493,11 +7828,12 @@ const BAT3D = (() => {
       for (const q of P.path) { const dd = Math.hypot(q.p[0], q.p[2] + 1.05); if (dd > fd) { fd = dd; far = q.p; } }
       const a = Math.atan2(far[0] * h, -(far[2] + 1.05)) / D2R;
       rec.ang = Math.round(a * 10) / 10;
-      rec.reach = r2(Math.min(1.2, fd / BP.toRope([0, 0, -1.05], a, h)));
+      rec.reach = r2(Math.min(1.2, fd / S.venue.boundary.toRope([0, 0, -1.05], a, h)));
     }
     return rec;
   }
   function plan(e) {
+    const boundary=S.venue?.boundary || BP.standard;
     const d = S.d, sh = S.shot, h = d.hand, G = d.ground, dec = {decel: G.decel};
     const C = S.contact.p, vIn = S.contact.v, tc = S.tcEff;
     const P = {path: null, events: [], moves: [], end: 2.2, label: '', color: '#fff'};
@@ -7541,7 +7877,9 @@ const BAT3D = (() => {
     const m = sh.meet, edged = m && m.cls === 'edge', rd = rng(`deflect|${d.seed}`)();
     const edgeAng = !edged ? null : m.edge === 'outside' ? (m.thick ? 118 + 30 * rd : 158 + 14 * rd)
       : m.edge === 'inside' ? -(m.thick ? 120 + 30 * rd : 156 + 16 * rd) : m.edge === 'leading' ? 25 + 55 * rd : (rd < 0.5 ? -1 : 1) * (150 + 50 * rd);
-    const ang = edged ? edgeAng : sh.angle + (1 - Math.max(0, sh.q)) * 12 * (Math.sin(d.tc * 997) > 0 ? 1 : -1);
+    const directed=boundary!==BP.standard && (Number.isFinite(e.direction) || sh.contact==='middle' || m?.cls==='middle');
+    const ang = edged ? edgeAng : directed ? (e.direction ?? Math.round(sh.angle*10)/10)
+      : sh.angle + (1 - Math.max(0, sh.q)) * 12 * (Math.sin(d.tc * 997) > 0 ? 1 : -1);
     const missed = sh.contact ? sh.contact === 'miss' : sh.intent === 'leave' || sh.q < -0.1;
     const w = e.wicket;
     const nb = e.extra === 'nb';
@@ -7590,7 +7928,7 @@ const BAT3D = (() => {
       let best = null;
       for (const x of Fs) {
         if (upClose && x.f === S.keeperF && pastKeeper(pth, x)) continue;
-        const hit = BP.intercept(pth, x, {step: 1, tMax: best ? best.hit.t : Infinity});
+        const hit = BP.intercept(pth, x, {field:boundary,step: 1, tMax: best ? best.hit.t : Infinity});
         if (!hit || (x.f === S.keeperF && hit.d > 12) || (x.f === S.bowlerF && hit.d > 18)) continue;   // they stay near their stumps
         if (!best || hit.t < best.hit.t) best = {x, hit};
       }
@@ -7612,7 +7950,7 @@ const BAT3D = (() => {
     // a chip someone could take in the air (between knee and a jump, before it lands) would be a catch: not this
     const catchable = (pth, tb, Fs) => {
       const air = pth.filter(x => x.t < tb);
-      return Fs.some(x => { const hit = BP.intercept(air, x, {step: 1, h: 2.6}); return hit && hit.p[1] > 0.5; });
+      return Fs.some(x => { const hit = BP.intercept(air, x, {field:boundary,step: 1, h: 2.6}); return hit && hit.p[1] > 0.5; });
     };
     // the first angle (nearest the aim) with a stroke that ok() accepts; ok returns a score (lower is better) or
     // null. Strokes: along the ground, or chipped over the ring (the person's choice of loft goes first)
@@ -7666,7 +8004,7 @@ const BAT3D = (() => {
       for (const x of Fs) {
         for (let i = 0; i < pth.length; i += 5) {
           const s = pth[i];
-          if (!BP.inField(s.p)) break;
+          if (!BP.inField(s.p,boundary)) break;
           if (s.p[1] > 1.2 || s.t < 0.35) continue;             // (past him before he can move: he doesn't dive after it)
           const miss = Math.hypot(s.p[0] - x.x, s.p[2] - x.z) - BP.runDist(s.t, x);
           if (!best || miss < best.miss) best = {x, s, miss};
@@ -7829,7 +8167,7 @@ const BAT3D = (() => {
       // time; else as far towards it as he can. If it takes all his time, he dives for it.
       const home = f.fig.g.position.clone().setY(0), u = BP.dir(ang, h), el = f.deep ? 42 : 20;
       const height = f.deep && sh.intent === 'loft' ? 1.81*f.fig.g.scale.y : 1.4;
-      const along = Math.max(8, (home.x - C[0]) * u[0] + (home.z - C[2]) * u[2]);
+      const along = Math.min(boundary.toRope(C,ang,h)-1.5,Math.max(8, (home.x - C[0]) * u[0] + (home.z - C[2]) * u[2]));
       let to = new T.Vector3(C[0] + u[0] * along, 0, C[2] + u[2] * along), path = null, tl = 0, dive = false;
       for (let it = 0; it < 3; it++) {
         const s = BP.airShot(C, fieldAngle(to), h, Math.hypot(to.x - C[0], to.z - C[2]), el, height, dec);
@@ -7853,7 +8191,7 @@ const BAT3D = (() => {
       say(`CAUGHT${e.fielder ? ' · ' + String(e.fielder).split(/\s+/).pop() : ''}`, '#ff5d5d', tl); P.path = path; P.end = tl + (dive ? 1.65 : 0.9); return P;
     }
     // the runs: along the ground (or lofted into the deep), to a gap for a boundary, to a fielder otherwise
-    const ropeAt = a => BP.toRope(C, a, h);
+    const ropeAt = a => boundary.toRope(C, a, h);
     const gap = (a0, span) => {
       let best = a0, bd = -1;
       for (let k = -5; k <= 5; k++) {
@@ -7873,7 +8211,7 @@ const BAT3D = (() => {
       P.path = s.path.filter(x => x.t < 6);
       const near = byAngle(a, true), u = BP.dir(a, h), R = ropeAt(a) - 1;
       if (near) chase(near, new T.Vector3(C[0] + u[0] * R, 0, C[2] + u[2] * R), {t0: 0.1});
-      const over = P.path.findIndex(x => !BP.inField(x.p)), tOver = over > 0 ? P.path[over].t : endT();
+      const over = P.path.findIndex(x => !boundary.inside(x.p)), tOver = over > 0 ? P.path[over].t : endT();
       cheer(0.6, 0.45, 1.5, 'rise'); cheer(tOver, 0.95, 3);
       P.onSay = () => { S.shake = {t: 0, dur: 0.3, amp: 0.05}; };
       say('SIX', '#3ee08f', tOver); P.end = Math.min(5, Math.max(endT(), tOver + 0.6)); return P;
@@ -7884,9 +8222,10 @@ const BAT3D = (() => {
       // along the ground: the hardest-looking angle near the aim that no fielder (nor his dive) reaches before the rope
       if (sh.intent !== 'loft' || edged || bye) {
         const want = 24 + 10 * Math.max(0, sh.q);
-        const best = search(base, [20, 23, 26, 30, 34, 38], c => (c.got ? null : Math.abs(c.s - want)), Fs, 44, [4]);
+        const best = search(base, [20, 23, 26, 30, 34, 38, 42], c =>
+          c.got || boundary.inside(c.pth.at(-1).p) ? null : Math.abs(c.s - want), Fs, 44, [4]);
         if (best) {
-          const full = aim(roll(best.s, 4), best.a), cross = full.findIndex(x => !BP.inField(x.p));
+          const full = aim(roll(best.s, 4), best.a), cross = full.findIndex(x => !boundary.inside(x.p));
           P.path = full.slice(0, cross > 0 ? Math.min(full.length, cross + 40) : full.length);
           chaseMiss(P.path, Fs);
           const tx = cross > 0 ? full[cross].t : P.path[P.path.length - 1].t;
@@ -7895,7 +8234,8 @@ const BAT3D = (() => {
         }
       }
       const a = gap(base, 14), R = ropeAt(a);              // a gap near where the person aimed
-      const s = sh.intent === 'loft' && !bye ? BP.airShot(C, a, h, R * 0.82, 26, BP.RADIUS, dec) : BP.groundShot(C, a, h, R + 22, 4, dec);
+      let s = sh.intent === 'loft' && !bye ? BP.airShot(C, a, h, R * 0.82, 26, BP.RADIUS, dec) : BP.groundShot(C, a, h, R + 22, 4, dec);
+      if(boundary.inside(s.path.at(-1).p))s=BP.groundShot(C,a,h,R+10,12,dec);
       const cross = s.path.findIndex(x => BP.flat(x.p, C) >= R + 2);
       P.path = s.path.slice(0, cross > 0 ? cross : s.path.length);
       chaseMiss(P.path, Fs);
@@ -8063,6 +8403,7 @@ const BAT3D = (() => {
   }
   /* the match's screen is left: out of full screen too */
   function leave() {
+    if (S && S.st !== 'idle') { SND.ambient(false); TALK.stop(); }                  // (the next ball brings the crowd back)
     if (!FULL) return;
     if (S) { setFull(false); return; }
     FULL = false;
@@ -8091,7 +8432,7 @@ const BAT3D = (() => {
     window.bat3dPlay = (intent, angle = 0) => played({intent, angle: angle * S.d.hand, at: S.last});
     window.bat3dTrack = (offered = true) => track(S.d, offered);
     window.bat3dFeet = k => setFeet(k);
-    window.bat3dRain = (text = 'Rain: a test shower') => rainStart(text);
+    window.bat3dRain = (text = 'Rain: a test shower') => { S.demoWet=1; rainStart(text); };
     // the card and the shot of a moment made up on the spot (b3show.js: moments), or of a ball record
     window.bat3dShow = list => { S.flow.go('hold'); S.post = {...S.post, show: [].concat(list)}; S.last = performance.now(); return showStart(); };
     window.bat3dFlow = () => S && {st: S.st, bad: S.flow.bad.slice(), frameMs: S.frameMs, metrics: S.metrics, offset: timingOffset()};

@@ -37,7 +37,7 @@ from __future__ import annotations
 
 import bisect
 
-from . import test_captain
+from . import conditions, test_captain
 from .data import Player
 from .match import Match
 from .scorebook import over_balls, take_seen, unseen_balls
@@ -136,8 +136,7 @@ class Desk(BallDesk, ManDesk):
                 "format": "test", "overs": None, "days": m.days, "timeless": m.timeless, "day_night": m.day_night, "day_overs": m.clock.day_overs, "rain": [],
                 "host": m.host, "opponent": (b if team is a else a).name,
                 # the numbers behind the pitch report, for the 3D view (engine/match.py: pre_state)
-                "ground": {k: m.conditions[k] for k in ("venue_known", "venue_runs", "venue_wkt", "pitch_runs",
-                                                        "pitch_wkt", "spin_edge")}}
+                "ground": conditions.live_ground(m.conditions)}
 
     def chances(self, inn, left: float) -> list | None:
         """[the batting side wins, a draw, the bowling side wins] as things stand, or None without the table."""
@@ -153,6 +152,8 @@ class Desk(BallDesk, ManDesk):
         need = inn.target - inn.runs if inn.target is not None else None
         st.update({
             "innings": inn.number, "label": inn.label, "batting": inn.bat.name, "bowling": inn.bowl.name,
+            "pitch_balls": sum(i.legal for i in m.innings),
+            "shower_at": m.shower_at[1] if m.shower_at and m.shower_at[0] == c.day else None,
             "runs": inn.runs, "wkts": inn.wkts, "overs_done": inn.over_str(), "max_overs": None,
             "target": inn.target, "need": need, "balls_left": None, "win_prob": None,
             "crr": round(6 * inn.runs / inn.legal, 2) if inn.legal else None,

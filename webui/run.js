@@ -3,10 +3,11 @@
 
 /* ───────────────────────── saved runs ───────────────────────── */
 async function saveRun() {
+  const run_id = R.run_id || null;                    // these results, not those of a newer run
   const name = prompt('Name this run', R.title || 'My run');
   if (!name) return;
   try {
-    META.saved = (await api('/api/saved', {name})).saved;
+    META.saved = (await api('/api/saved', {name, run_id})).saved;
     const sv = META.saved.find(s => s.name === name.trim()) || META.saved[0];
     $('r-save').style.display = 'none'; $('r-saved').textContent = `Saved as “${sv.name}”`;
     toast('Saved. Find it under “Saved”.'); aRefresh();
@@ -32,8 +33,8 @@ function drawSaved() {
     el.querySelector('[data-a="delete"]').onclick = async () => {
       if (!confirm(`Delete the saved run “${s.name}”? This cannot be undone.`)) return;
       try { META.saved = (await api('/api/saved/delete', {id})).saved; } catch (e) { toast(e.message, true); return; }
+      if (R_RUN === id) { R_RUN = ''; R = null; }          // it was the one open under Results: back to the last run
       drawSaved(); aRefresh();
-      if (R_RUN === id) showView('v-home');
     };
   });
 }
@@ -41,7 +42,7 @@ function drawSaved() {
 /* ───────────────────────── start / poll ───────────────────────── */
 function payload() {
   const base = {mode: MODE, fmt: $('c-fmt').value, comp: $('c-comp').value, year: +$('c-year').value,
-    venues: [...$('c-venues').selectedOptions].map(o => o.value), seed: $('c-seed').value.trim(),
+    venues: [...$('c-venues').selectedOptions].map(o => o.value), surface: $('c-surface').value, seed: $('c-seed').value.trim(),
     rain: $('c-rain').checked, length: $('g-length').value, day_night: $('g-dn').checked};
   if (MODE === 'series') return {...base, team1: $('s-t1').value, team2: $('s-t2').value, matches: +$('s-n').value, host: $('s-host').value,
     length: $('s-length').value, day_night: $('s-dn').checked};
@@ -122,13 +123,15 @@ function showError(st) {
   $('e-more').style.display = st.detail ? '' : 'none'; $('e-more').open = false;
   showView('v-error');
 }
-let POLL_T = null;
+let POLL_T = null, LIVE_ON = false;            // LIVE_ON: something is being played
+const onMatchPage = () => ['v-captain', 'v-running', 'v-pre'].includes(document.body.dataset.view);      // (another page stays open)
 async function poll() {
   if (mpOn()) return mpPoll();
   clearTimeout(POLL_T);
   let st;
   try { st = await api('/api/status'); } catch (e) { POLL_T = setTimeout(poll, 1500); return; }
   const running = st.status === 'running';
+  LIVE_ON = running;
   livePill(running, st);
   // the match ended on a ball still being shown in 3D: let it finish; the ball he bowled to end it has no question
   // after it to bring its result, so that comes here
@@ -150,13 +153,18 @@ async function poll() {
     if (!LIVE_AWAY) { showView('v-captain'); capRender(st); }
     POLL_T = setTimeout(poll, LIVE_AWAY ? 1500 : st.captain.pending ? 700 : b3Waiting() ? 15 : 200);
   } else if (running) {
-    showView('v-running');
+    if (!LIVE_AWAY) showView('v-running');
     $('run-title').textContent = st.title || 'Simulating…';
     $('run-bar').style.width = (st.total ? Math.round(100 * st.done / st.total) : 0) + '%';
     $('run-count').textContent = `${st.done} of ${st.total} ${/Test/.test(st.title || '') || (CAR && CAR.kind === 'test' && /season/.test(st.title || '')) ? 'Tests' : 'matches'} · ${fmtTime(st.elapsed)} elapsed`;
     POLL_T = setTimeout(poll, 500);
   } else if (st.status === 'done') { if (typeof seenFlush === 'function') await seenFlush(null); MD.played(st.captain && CAP.q ? CAP.q.team : null); showResults(); }
   else if (st.status === 'error') showError(st);
-  else if (st.status === 'stopped') { toast('Simulation stopped.'); goHome(); }
+  else if (st.status === 'stopped') { toast('Simulation stopped.'); if (onMatchPage()) goHome(); }
+  else {                                         // idle: the simulator was started again, and what was being played is gone
+    CAP.b3 = null; CAP.qid = null;
+    toast('The simulator was restarted, so the match that was being played is gone.', true);
+    if (onMatchPage()) goHome();
+  }
 }
 async function stopJob() { await api('/api/stop', {}); setTimeout(poll, 300); }

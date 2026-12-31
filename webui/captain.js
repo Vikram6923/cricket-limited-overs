@@ -466,8 +466,8 @@ function impactChoice(imp) {
   if (!imp || !$('ib-in')) return null;
   const inn = imp.ins.find(p => p.id === $('ib-in').value), out = imp.outs.find(p => p.id === $('ib-out').value);
   if (!inn || !out) return null;
-  if (imp.max_overseas !== null && inn.overseas && !out.overseas && imp.overseas_in_xi >= imp.max_overseas) {
-    $('ib-err').textContent = `That would make more than ${imp.max_overseas} overseas players.`;
+  if (imp.max_overseas !== null && inn.overseas && imp.overseas_in_xi >= imp.max_overseas) {
+    $('ib-err').textContent = `Your side already has ${imp.max_overseas} overseas players, so the Impact Player must be a home player.`;
     return 'bad';
   }
   $('ib-err').textContent = '';
@@ -735,6 +735,7 @@ function setBars(v) {
 }
 BAT3D.onField(setBars);
 document.addEventListener('keydown', e => {
+  if (document.body.dataset.view !== 'v-captain') return;             // another page is open: its keys are not the match's
   if (sheetOpen() || e.defaultPrevented || (e.target.closest('button') && ['Enter', ' '].includes(e.key) && !BAT3D.busy())) return;
   if (BAT3D.onKey(e)) { e.preventDefault(); return; }
   if (CAP.keys) CAP.keys(e);
@@ -791,6 +792,7 @@ function pitchLost() {
   BAT3D.unmount();
   toast('3D interrupted. Continue in 2D or switch 3D back on.', true);
   if (pending?.next) { capRender(pending.next); return; }
+  if (q?.kind === 'drs' && CAP.qid === q.id) { qDrs(q); return; }         // the umpire still waits for the review: ask it here
   if (q?.kind === 'ball' && CAP.qid === q.id && pending?.st !== 'wait') {
     HL.idle(box, nextBall(q)); qBall(q);
   }
@@ -837,6 +839,12 @@ function b3Known(q, a) {
   const c = a.contact || '', feet = c === 'miss' ? a.feet || '' : (c === 'middle' || c === 'edge') && a.feet === 'leg' ? 'leg' : '';
   let i = R.of[a.wide ? 'wide' : [a.intent, c, feet, a.lbw === false ? '0' : ''].join('|')];
   if (i && typeof i === 'object') i = i[Math.floor(a.q * 20 + 20.5)];
+  if(Array.isArray(i)){
+    if(!R.rope || !Number.isFinite(a.angle))return null;
+    const p=[0,0,-1.05], h=q.striker.hand==='left' ? -1 : 1;
+    const delta=BP.oval(R.rope).toRope(p,a.angle,h)-BP.toRope(p,a.angle,h);
+    i=i[Number(delta.toFixed(5))<=i[0] ? 1 : 2];
+  }
   return Number.isInteger(i) && R.balls[i] ? {...R.base, ...R.balls[i], shot: a} : null;
 }
 /* bowl the ball in 3D; the shot is sent the moment it is played, while the ball is still on its way */

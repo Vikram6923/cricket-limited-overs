@@ -1192,6 +1192,16 @@ input.picked{display:none}
 .tl.end_of_innings .tg{background:var(--text);color:var(--bg);border-color:var(--text)}
 .tl .tx b{font-weight:600}
 .mvp-why{margin:10px 0 12px;display:grid;gap:2px}
+/* two players side by side */
+.cmp{margin:14px 0 18px}.cmp.pad{max-width:760px}.cmp h3{margin-bottom:8px}
+.cmp-pick{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px;margin-bottom:10px}.cmp-pick select{width:100%;min-width:0}
+.cmp-t{width:100%;border-collapse:collapse;table-layout:fixed;font-variant-numeric:tabular-nums}
+.cmp-t th,.cmp-t td{padding:6px 8px;text-align:center;border-bottom:1px solid var(--border);font-weight:400;white-space:normal;text-transform:none;letter-spacing:0;background:none}.cmp-t .cmp-v{width:40%}
+.cmp-t thead th{padding-bottom:10px;font-weight:600;vertical-align:top;overflow-wrap:anywhere}.cmp-t thead th>span:not(.ini),.cmp-t thead small{display:block}.cmp-t thead .ini{margin:0 auto 4px}
+.cmp-t thead small{color:var(--muted);font-weight:400}.cmp-t thead .cmp-v{color:var(--muted);vertical-align:middle}
+.cmp-t tbody th{color:var(--muted);font-size:.86rem}.cmp-t .cmp-h th{color:var(--text);font-weight:600;text-align:center;padding-top:14px}
+.cmp-t td.up{color:var(--brand)}.cmp-w{margin:12px 0 0;line-height:1.5}
+#pc-aw{max-width:100%;margin-bottom:8px}#pc-aw-t .pc-t th:first-child{white-space:normal}#pc-aw-t p{margin:4px 0 10px;line-height:1.6}
 #mvp-info{vertical-align:middle;margin-left:4px;width:22px;height:22px;font-size:.7rem}
 @media (max-width:760px){
   .stat-tiles{grid-template-columns:repeat(2,minmax(0,1fr))}
@@ -1264,6 +1274,7 @@ svg.chart .dayline{stroke:var(--muted);stroke-dasharray:2 4;stroke-width:1;opaci
 .b3-feet button.on{background:var(--green);border-color:var(--green);color:#04210f}
 .b3-feet.used button:not(.on){opacity:.45}
 .b3-trking .b3-feet,.b3-nofeet .b3-feet{display:none}
+.b3-wrap.b3-looking :is(.b3-feet,.b3-map,.b3-hint,.b3-top,.b3-up,.b3-strap,.b3-trk,.b3-loft,.b3-tv,.b3-bowl){display:none!important}
 .b3-ctl button{min-width:40px;height:36px;border-radius:99px;border:1px solid rgba(255,255,255,.45);background:rgba(8,13,24,.55);color:#fff;font-weight:650;padding:0 12px}
 .b3-ctl .b3-loft.on{background:var(--green);border-color:var(--green);color:#04210f}
 .b3-ctl .b3-night.on{background:#1c2a55;border-color:#8fa6e8}
@@ -1271,7 +1282,7 @@ svg.chart .dayline{stroke:var(--muted);stroke-dasharray:2 4;stroke-width:1;opaci
 .b3-panel p{margin:7px 0}
 .b3-off{display:flex;align-items:center;gap:8px;margin-top:10px}
 .b3-off input{flex:1}
-.b3-gfx{display:flex;align-items:center;gap:8px;margin-top:12px}
+.b3-gfx,.b3-lightmode{display:flex;align-items:center;gap:8px;margin-top:12px}
 .b3-opt{display:flex;align-items:center;gap:8px;margin-top:10px}
 .b3-pitch{display:block;font-weight:500;font-size:.72rem;opacity:.9;margin-top:2px}
 .b3-tm{display:inline-block;position:relative;width:54px;height:6px;margin-left:8px;vertical-align:middle;background:rgba(255,255,255,.18);border-radius:3px}
@@ -1538,7 +1549,7 @@ body.b3-maxed.cap-ask .b3-go,body.b3-maxed.cap-ask:has(.bsheet.on) .cl-act{displ
 .pc-tabs button{padding:10px 12px;color:var(--muted);white-space:nowrap;border-bottom:2px solid transparent}
 .pc-tabs button.on{color:var(--text);border-color:var(--brand)}
 .pc-ms{display:grid;gap:2px;margin-bottom:14px}
-.pc-ms button{display:flex;gap:12px;align-items:center;text-align:left;padding:8px;border-radius:var(--r2)}
+.pc-ms button{color:var(--text);display:flex;gap:12px;align-items:center;text-align:left;padding:8px;border-radius:var(--r2)}
 .pc-ms button:hover{background:var(--panel2)}
 .pc-ms small{display:block;color:var(--muted)}
 .pc-t{width:100%;border-collapse:collapse;font-size:.86rem;font-variant-numeric:tabular-nums}

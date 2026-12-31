@@ -147,12 +147,20 @@ const BP = (() => {
 
   /* a field angle (degrees, + = off side) as a unit vector on the ground, for a right (1) or left (-1) hander */
   const dir = (a, hand) => [Math.sin(a * D2R) * hand, 0, -Math.cos(a * D2R)];
-  /* distance from point p along field angle a to the rope */
-  function toRope(p, a, hand) {
-    const u = dir(a, hand), dx = p[0], dz = p[2] - CENTRE_Z;
-    const b = dx * u[0] + dz * u[2], c = dx * dx + dz * dz - ROPE * ROPE;
-    return -b + Math.sqrt(b * b - c);
+  // Same frame as engine.ballphys.Oval. Distances are measured from the
+  // middle of the pitch, but batting rays start at the actual contact.
+  function oval([left,right,straight]=[ROPE,ROPE,ROPE]) {
+    const cx=(right-left)/2, rx=(right+left)/2, rz=straight/Math.sqrt(1-(cx/rx)**2);
+    const norm=(x,z,inset=0)=>((x-cx)/(rx-inset))**2+((z-CENTRE_Z)/(rz-inset))**2;
+    const inside=(p,inset=0)=>norm(p[0],p[2],inset)<1;
+    function toRope(p,a,hand=1){
+      const ray=dir(a,hand), x=(p[0]-cx)/rx, z=(p[2]-CENTRE_Z)/rz;
+      const u=ray[0]/rx, v=ray[2]/rz, b=x*u+z*v, d=u*u+v*v;
+      return (Math.sqrt(Math.max(0,b*b+d*(1-x*x-z*z)))-b)/d;
+    }
+    return {left,right,straight,cx,rx,rz,norm,inside,toRope};
   }
+  const standard=oval(), toRope=standard.toRope;
 
   /* a delivery: release point, speed (m/s), where it pitches (x, z), swing, spin (w) and seam (turn). Aims by
      shooting (drag, swing and spin included): the elevation by bisection (higher pitches further up), then the aim
@@ -262,7 +270,8 @@ const BP = (() => {
      an unknown ground draws it from u2. u1, u2: numbers in [0, 1) seeded by the venue. */
   function ground(c, u1, u2) {
     let kind = 'good';
-    if (c && c.pitch_runs != null) {
+    if (c && Object.prototype.hasOwnProperty.call(PITCHES,c.pitch_kind)) kind = c.pitch_kind;
+    else if (c && c.pitch_runs != null) {
       const cr = (c.venue_runs ?? 1) * c.pitch_runs, cw = (c.venue_wkt ?? 1) * (c.pitch_wkt ?? 1);
       const s = c.spin_edge || {runs: 0, wkt: 0};
       if (s.wkt > 0.2 || s.wkt - s.runs > 0.25) kind = 'dry';                                // "it turned"
@@ -307,7 +316,7 @@ const BP = (() => {
     for (let i = 0; i < 50; i++) { const m = (lo + hi) / 2; if (runDist(m, f) < d) lo = m; else hi = m; }
     return (lo + hi) / 2;
   }
-  const inField = p => p[0] * p[0] + (p[2] - CENTRE_Z) * (p[2] - CENTRE_Z) < (ROPE - 0.3) * (ROPE - 0.3);
+  const inField = (p,field=standard) => field.inside(p,.3);
   /* Where a fielder f (x, z, react, vmax, tau, reach, dive) first gets to a ball on `path` (t from the hit): the
      first sample, at or below height h, that he can reach standing (within reach of where he has run to), or
      diving (within dive) when that is a quarter of a second sooner. Only inside the rope; a ball that has stopped
@@ -318,7 +327,7 @@ const BP = (() => {
     for (let i = 0; i < path.length; i += step) {
       const s = path[i];
       if (s.t > tMax) { last = null; break; }
-      if (!inField(s.p)) { last = null; break; }
+      if (!inField(s.p,opt.field)) { last = null; break; }
       last = s;
       if (s.p[1] > h) continue;
       const dx = s.p[0] - f.x, dz = s.p[2] - f.z, d = Math.sqrt(dx * dx + dz * dz), r = runDist(s.t, f);
@@ -326,7 +335,7 @@ const BP = (() => {
       if (r >= d - reach) { stand = {t: s.t, i, p: s.p, v: s.v, d}; break; }
     }
     const end = path[path.length - 1];
-    if (!stand && last && end.ev === 'stop' && inField(end.p) && end.t <= tMax) {
+    if (!stand && last && end.ev === 'stop' && inField(end.p,opt.field) && end.t <= tMax) {
       const d = Math.hypot(end.p[0] - f.x, end.p[2] - f.z);
       stand = {t: Math.max(end.t, runTime(d - reach, f)), i: path.length - 1, p: end.p, v: end.v, d};
     }
@@ -334,7 +343,7 @@ const BP = (() => {
     return stand ? {...stand, dive: false} : null;
   }
 
-  return {fly, at, first, dir, toRope, deliver, groundShot, airShot, flat, swing, ground, pitchBall, PITCHES,
+  return {fly, at, first, dir, oval, standard, toRope, deliver, groundShot, airShot, flat, swing, ground, pitchBall, PITCHES,
     runDist, runTime, intercept, inField, FIELDER, BATTER,
     crossing, PITCH_LEN, CREASE, STUMP_W, STUMP_H, WICKET_H, ROPE, CENTRE_Z, RADIUS, DT, ROLL_DECEL};
 })();

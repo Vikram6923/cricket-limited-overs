@@ -27,6 +27,7 @@ from .captain import WICKET_VALUE
 from .career import FMT
 from .control import Controller
 from .data import baseline, player as rated_player, scale_indexes
+from .ipl_link import RENAMES
 from .one_player import OneMan, his_match
 from .selection import choose, value_parts
 from .state_career import COMP, ME, StateCareer, _label, _presets, start_seasons
@@ -60,6 +61,7 @@ BOOKS = {"T20": ("state", "ipl", "abroad", "series", "worldcup"), "List A": ("on
          "Local and youth": (*LOCAL, *YOUTH, "u19wc")}       # how a career's figures are added up
 FOR_INDIA = ("odis", "odiwc", "tests", "series", "worldcup")
 SERIES = {"odis": 3, "tests": 3, "series": 5}                              # matches in a series, before there were tours
+CUP_MATCHES = 7              # about what a side plays at a World Cup, for a man who is injured when its squad is named
 SERIES_OF = {"odi": "odis", "test": "tests", FMT: "series"}
 TOUR_CEILING = 1 / 3         # what a series of a tour counts for in how high he may go: there are many a year
 COMP_LABEL = {"district": "District League", "u19": "State Under-19 T20 Cup", "u19_od": "Vinoo Mankad Trophy (Under-19)", "u19_long": "Cooch Behar Trophy (Under-19)",
@@ -154,6 +156,11 @@ class Man(OneMan):
     @sure.setter
     def sure(self, v) -> None:
         pass
+
+
+def key_of(ev: dict) -> str:
+    """What tells a competition, or a leg of a tour, from the others of its year."""
+    return ev.get("league", "") + (ev.get("leg") or ev["comp"])
 
 
 class PlayerCareer:
@@ -285,6 +292,11 @@ class PlayerCareer:
             self.flags[flag] = {"season": self.world.season_label, "age": self.age}
             self.say(text, True)
 
+    @property
+    def nations(self) -> str:
+        """His country's, as in "India's squad"."""
+        return self.nation + ("'" if self.nation.endswith("s") else "'s")
+
     def team(self) -> str | None:
         return self.ipl._team_of(ME) if self.ipl else None
 
@@ -351,10 +363,10 @@ class PlayerCareer:
         """The XI a captain would pick from them."""
         return test_selection.choose(men, self._base(fmt)) if fmt == "test" else choose(men, fmt, self._base(fmt))
 
-    def in_format(self, pid: str, fmt: str = "odi", seen: bool = False):
+    def in_format(self, pid: str, fmt: str = "odi", seen: bool = False, today: bool = False):
         """A man of the world in a one-day match or a Test, as good as he is or (seen) as his selectors think. His record in it,
         or the estimate from his T20 one (engine/stand_in.py), with the same age, form and distance between what he is
-        and what is believed of him as in T20."""
+        and what is believed of him as in T20. today: for the XI of his next match, which he misses while injured or away."""
         from .belief import level
         w, r = self.world, self.world.players[pid]
         if r.get("made"):
@@ -364,7 +376,7 @@ class PlayerCareer:
             p.id, p.name, p.overseas = pid, r["name"], r["overseas"]
             scale_indexes(p, w.factors(pid))
         if seen:
-            real, thought = w.engine_player(pid), self.for_match() if pid == ME else w.seen_player(pid)
+            real, thought = w.engine_player(pid), (self.for_match() if today else self.judged()) if pid == ME else w.seen_player(pid)
             k = {}
             for side in ("bat", "bowl"):
                 a, b = level(real, side), level(thought, side)
@@ -441,7 +453,10 @@ class PlayerCareer:
     def _leads_check(self) -> None:
         """Before a season: does he keep the captaincies he has?"""
         for side in list(self.life["leads"]):
-            if side == "state" and not self.in_state() or side == "ipl" and self.life.get("lead_team") != self.team():
+            led = self.life.get("lead_team")
+            if side == "ipl" and self.team() and RENAMES.get(led) == self.team():        # the same side under its new name
+                led = self.life["lead_team"] = self.team()
+            if side == "state" and not self.in_state() or side == "ipl" and led != self.team():
                 self.life["leads"].remove(side)
             elif self.trust < LEAD_LOST:
                 self.lose_lead(side, "the results were not good enough")
@@ -673,11 +688,14 @@ class PlayerCareer:
             self._next()
             return self.todo()
         if self.report is None:
-            self.report = self._naming(FORMAT.get(PICKS[k], FMT)) if k in PICKS else self._tour_named(k) if k in tours.TOURS else {"trials": self._trials, "auction": self._auction, "end": self._end}[k]()
+            self.report = self._naming(FORMAT.get(PICKS[k], FMT), CUP_OF.get(k, k) if self.touring else PICKS[k]) if k in PICKS else self._tour_named(k) if k in tours.TOURS else {"trials": self._trials, "auction": self._auction, "end": self._end}[k]()
         return {"step": k, "kind": "info", "report": self.report}
 
     def _next(self) -> None:
         self.event = self.report = None
+        unfit = (self.picked.get("unfit") or {}).pop(self.key(), None)
+        if unfit:                              # the series he was not picked for: he rests while it is played
+            life.heal(self, unfit[0] + 2)
         self.step += 1
         if self.step == len(STEPS):
             self.step = 0
@@ -919,14 +937,16 @@ class PlayerCareer:
         got = self.picked.setdefault("tours", {})
         if t not in got:
             got[t] = self.plan()[t]
+            ahead = 0                          # matches before a series of the tour: he heals while they are played
             for leg in got[t]["legs"]:
-                fmt = leg["fmt"]
+                fmt, step = leg["fmt"], f"{t}_{leg['fmt']}"
                 leg["looked"] = self.looked_at(fmt)
                 was = (self.flags.get("capped") or {}).get(fmt)
-                leg["in"] = leg["looked"] and self._name_squad(fmt, f"to play {got[t]['opp']}", quiet=t != "tour1")
+                leg["in"] = leg["looked"] and self._name_squad(fmt, f"to play {got[t]['opp']}", leg["n"], step, ahead, quiet=t != "tour1")
+                ahead += leg["n"]
                 leg["dropped"] = bool(was and leg["looked"] and not leg["in"])
                 if leg["looked"]:              # why, as it is today: something may happen before he reads it
-                    leg["why"] = {k: v for k, v in self._naming(fmt).items() if k in ("why", "squad", "ahead", "help")}
+                    leg["why"] = {k: v for k, v in self._naming(fmt, step).items() if k in ("why", "squad", "ahead", "help")}
                     leg["xi"] = any(m["me"] and m["xi"] for m in leg["why"]["squad"])
         return got[t]
 
@@ -1067,6 +1087,7 @@ class PlayerCareer:
         spot = self._places(ways, main)
         word, rank, ids = spot["group"], spot["rank"], {r["id"] for r in squad}
         men = [r for r in main["men"] if r["id"] in ids]
+        balance = False                        # is he left out though rated no lower than a man of his kind who is in?
         why = f"You are {pathway_nth(rank)} of the {spot['of']} {word} they can pick from. "
         if got:
             alone = {"bat": " for a batter", "bowl": " for a bowler"}.get(got.get("as"), "")
@@ -1076,9 +1097,10 @@ class PlayerCareer:
         else:
             last = min(men, key=lambda r: r["value"])
             gap = round(last["value"] - main["value"], 1)
+            balance = gap <= 0
             why += f"The squad has {len(men)}. " + (f"You are {gap} runs a match behind the last of them, {last['name']}." if gap > 0 else
                                                    f"You are rated no lower than {last['name']}, but they wanted another balance of the side.")
-        return {**spot, "in": bool(got), "xi": bool(got and got.get("xi")), "n": len(men), "why": why,
+        return {**spot, "in": bool(got), "balance": balance, "xi": bool(got and got.get("xi")), "n": len(men), "why": why,
                 "listed": any(w["at"] < LISTED[w["group"]] for w in ways), "ahead": self._queue(main)["ahead"]}
 
     def _india_key(self, fmt: str) -> str:
@@ -1100,14 +1122,38 @@ class PlayerCareer:
             out.append(row)
         return {"nation": self.nation, "rows": out}
 
-    def _naming(self, fmt: str) -> dict:
+    def _unfit(self, n: int, ahead: int = 0) -> bool:
+        """Would his injury keep him out of most of a series of n matches that starts in `ahead` matches' time?"""
+        j = self.life["injury"]
+        return bool(j) and 2 * (j["left"] - ahead) > n
+
+    def _best_squad(self, fmt: str, rows: list[dict], n: int, ahead: int, step: str) -> list[dict]:
+        """His country's squad for a step of the year with n matches. If he would be in it but for an injury it is picked
+        without him, and that is kept (picked["unfit"]) for the news, for the day it is named and for his rest (_next)."""
+        men = self.shortlist(rows)
+        squad = self.india(fmt, men)
+        if any(r["id"] == ME for r in squad) and self._unfit(n, ahead):
+            self.picked.setdefault("unfit", {})[step] = [n, self.life["injury"]["what"]]
+            squad = self.india(fmt, [r for r in men if r["id"] != ME])
+        return squad
+
+    def _naming(self, fmt: str, step: str) -> dict:
         """The day the squad is named: who is in it, and why he is or is not."""
-        squad = self.india(fmt)                # the same men as _call_up took: nothing has happened since
+        hurt = (self.picked.get("unfit") or {}).get(step)
+        # the same men as _call_up took: nothing has happened since
+        squad = self.india(fmt, [r for r in self.indians(fmt) if not (hurt and r["id"] == ME)])
         q = self.india_queue(fmt, squad=squad)
+        if hurt:
+            q["why"] = f"You are injured ({hurt[1]}) and would miss most of the matches. Fit, you would have been in it."
         what = INDIA_WORDS[fmt]
-        return {"title": f"{self.nation}'s {what} squad", "in": q["in"], "text": ("You are in it. " if q["in"] else "You are not in it. ") + q["why"],
+        return {"title": f"{self.nations} {what} squad", "in": q["in"], "text": ("You are in it. " if q["in"] else "You are not in it. ") + q["why"],
                 "why": q["why"], "squad": [{"name": r["name"], "group": r["group"], "xi": bool(r.get("xi")), "me": r["id"] == ME} for r in squad], "ahead": q["ahead"],
-                "help": None if q["in"] else self._helps(fmt)["skill"]}
+                "help": None if q["in"] or hurt else self._helps(fmt)["skill"]}
+
+    def _not_in(self, fmt: str, q: dict, start: str = "Not in") -> str:
+        """The news that he is not in his country's squad, and why."""
+        why = "but they wanted another balance of the side" if q["balance"] else f"and it has {q['n'] or 'none'}"
+        return f"{start} {self.nations} {INDIA_WORDS[fmt]} squad: {pathway_nth(q['rank'])} of {q['of']} {q['group']}, {why}."
 
     def _call_up(self, k: str) -> bool:
         if k in abroad.WINDOWS:
@@ -1120,36 +1166,38 @@ class PlayerCareer:
             return ok
         fmt = FORMAT.get(k, FMT)
         if self.touring:
-            return self._name_squad(fmt, "for the World Cup")
+            return self._name_squad(fmt, "for the World Cup", CUP_MATCHES, k)
         key = self._india_key(fmt)
         ids = self.picked.get(key)
         if ids is None:
             rows = self.all_indians(fmt)
-            squad = self.india(fmt, self.shortlist(rows))
+            squad = self._best_squad(fmt, rows, SERIES.get(k, CUP_MATCHES), 0, k)
             ids = self.picked[key] = [r["id"] for r in squad]
-            if ME in ids:
+            hurt = (self.picked.get("unfit") or {}).get(k)
+            if hurt:
+                self.say(f"Not fit for {self.nations} {INDIA_WORDS[fmt]} squad: {hurt[1]}.")
+            elif ME in ids:
                 self.mark("india", f"Picked for {self.nation}.")
             elif self.looked_at(fmt):
-                q = self.india_queue(fmt, rows, squad)
-                self.say(f"Not in {self.nation}'s {INDIA_WORDS[fmt]} squad: {pathway_nth(q['rank'])} of {q['of']} {q['group']}, and it has {q['n'] or 'none'}.")
+                self.say(self._not_in(fmt, self.india_queue(fmt, rows, squad)))
         return ME in ids
 
-    def _name_squad(self, fmt: str, what: str, quiet: bool = False) -> bool:
-        """His country's squad in a format is picked anew. Is he in it? quiet: a man who was not in the last one and is not in this is
-        no news."""
+    def _name_squad(self, fmt: str, what: str, n: int, step: str, ahead: int = 0, quiet: bool = False) -> bool:
+        """His country's squad in a format is picked anew, for n matches from step on, which starts in `ahead` matches' time. Is he
+        in it? quiet: a man who was not in the last one and is not in this is no news."""
         rows = self.all_indians(fmt)
-        squad = self.india(fmt, self.shortlist(rows))
+        squad = self._best_squad(fmt, rows, n, ahead, step)
+        hurt = (self.picked.get("unfit") or {}).get(step)
         ids = self.picked[self._india_key(fmt)] = [r["id"] for r in squad]
         was, now = self.flags.setdefault("capped", {}), ME in ids
         if now:
             self.mark("india", f"Picked for {self.nation}.")
             if not was.get(fmt):
-                self.say(f"In {self.nation}'s {INDIA_WORDS[fmt]} squad {what}.")
+                self.say(f"In {self.nations} {INDIA_WORDS[fmt]} squad {what}.")
+        elif hurt:
+            self.say(f"Not fit for {self.nations} {INDIA_WORDS[fmt]} squad {what}: {hurt[1]}.")
         elif self.looked_at(fmt) and (was.get(fmt) or not quiet):
-            q, out = self.india_queue(fmt, rows, squad), self.life["injury"]
-            place = f"{pathway_nth(q['rank'])} of {q['of']} {q['group']}, and it has {q['n'] or 'none'}"
-            self.say(f"Not fit for {self.nation}'s {INDIA_WORDS[fmt]} squad {what}." if was.get(fmt) and out else
-                     f"Dropped from {self.nation}'s {INDIA_WORDS[fmt]} squad: {place}." if was.get(fmt) else f"Not in {self.nation}'s {INDIA_WORDS[fmt]} squad: {place}.")
+            self.say(self._not_in(fmt, self.india_queue(fmt, rows, squad), "Dropped from" if was.get(fmt) else "Not in"))
         was[fmt] = now
         return now
 
@@ -1473,8 +1521,9 @@ class PlayerCareer:
         opp = next(t for t in card["teams"] if t != ev["team"])
         row = {"s": self.world.season_label, "c": k, "no": card["match_no"], "stage": card["stage"], "team": ev["team"], "opp": opp,
                "won": won, "text": card["result"]["text"], "in": played}
-        if ev.get("leg"):
-            row["leg"] = ev["leg"]
+        for x in ("leg", "league"):
+            if ev.get(x):
+                row[x] = ev[x]
         ev["mine"].append(row)
         if not played and self.is_away(card["match_no"]):
             row["away"] = self.nation
@@ -1521,7 +1570,7 @@ class PlayerCareer:
             p.unavailable = bool(self.life["injury"] or self._away)
             if self.event and self.me["type"] != "finisher":       # a finisher is there for the end of the innings
                 p.climbs = (fmt or FMT, self._event_base())
-            p.seen_as = self.in_format(ME, fmt, True) if fmt else self.for_match()
+            p.seen_as = self.in_format(ME, fmt, True, today=True) if fmt else self.for_match()
             if fmt and self.event["comp"] in AT_HOME:
                 p.seen_as.caps = self.experience(ME, fmt)
             p.overseas = p.seen_as.overseas = bool(self.event) and self.event["comp"] in (("abroad", "ipl") if self.foreign else ("abroad",))
@@ -1580,10 +1629,10 @@ class PlayerCareer:
             if k in FOR_INDIA and self.rec["cap_year"] is None:
                 self.rec["cap_year"] = self.year
         for r, *_ in row["bat"]:
-            if r >= 50:
-                self.mark(f"50_{k}", f"A first fifty in the {where}: {r} {vs}.")
             if r >= 100:
                 self.mark(f"100_{k}", f"A first hundred in the {where}: {r} {vs}.")
+            elif r >= 50 and f"100_{k}" not in self.flags:         # after a hundred it is no news
+                self.mark(f"50_{k}", f"A first fifty in the {where}: {r} {vs}.")
         for w, r, _ in row["bowl"]:
             if w >= 4:
                 self.mark(f"4w_{k}", f"{w} for {r} {vs} in the {where}.")
@@ -1600,7 +1649,7 @@ class PlayerCareer:
         champ = res.get("winner")
         mine = [r for r in ev["mine"] if r["in"]]
         line = {"season": w.season_label, "comp": k, "label": ev["label"], "team": ev["team"], "champion": champ, "m": len(mine),
-                "of": sum(not r.get("away") for r in ev["mine"]), "result": res.get("result") if k in SERIES else None}
+                "of": sum(not r.get("away") for r in ev["mine"]), "key": key_of(ev), "result": res.get("result") if k in SERIES else None}
         if ev["team"] and champ == ev["team"] and mine and k not in SERIES:
             self.say(f"Champions: {ev['team']} win the {ev['label']}.", True)
             line["won"] = True
@@ -1842,12 +1891,14 @@ class PlayerCareer:
                 "skills": [{"id": k, "label": growth.LABELS[k], "v": round(skills[k], 1)} for k in show],
                 "todo": t, "card": self.card() if not self.over else None, "india": self.india_card(), "trust": round(self.trust), "form": self.log[-FORM_N:],
                 "form_runs": round(self.form_runs(), 1), "news": self.news[-40:][::-1], "totals": real, "seasons":
-                {k: v for k, v in self.totals.items() if "|" in k}, "log": self.log[-60:][::-1], "history": self.history[::-1], "books": self.books(),
+                {k: v for k, v in self.totals.items() if "|" in k}, "log": [r for r in self.log if int(r["s"][:4]) >= self.year - 1][::-1], "history": self.history[::-1], "books": self.books(),
                 "life": self._life(), "comps": self.labels, "nation": self.nation, "pace": self.pace,
                 "difficulty": me.get("difficulty", "real"), "over": self.over, "abroad": self.abroad,
                 "steps": self.steps(),
                 "training": {"focus": [{"id": k, "label": v} for k, v in growth.FOCUS_LABEL.items()
-                                       if kinds.get("bowls") or k not in ("bowling", "death", "new_ball")],
+                                       if (kinds.get("bowls") or k not in ("bowling", "death", "new_ball"))
+                                       # from 30 batting and bowling follow the age curves: only fitness can be worked on
+                                       and (growth.PACE.get(max(16, self.age)) or k in ("all", "fitness"))],
                              "effort": [{"id": "easy", "label": "Take it easy"}, {"id": "normal", "label": "Normal"}, {"id": "hard", "label": "Work hard"}]},
                 "look": {"rec": self.rec.get("look"), "face": me["face"]}}
 

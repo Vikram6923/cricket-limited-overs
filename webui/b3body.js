@@ -1268,8 +1268,13 @@ const B3BODY = (() => {
       }
     }
     if (typeof B3PRO !== 'undefined') B3PRO?.bind(geo,morph);
+    // Direction of the extended index in the right hand's bind frame.
+    // The fingers point away from the forearm in the source pose.
+    const indexAxis=idx.index_03_r!=null && idx.index_01_r!=null ?
+      wp[idx.index_03_r].clone().sub(wp[idx.index_01_r]).normalize()
+        .applyQuaternion(wq[idx.hand_r].clone().invert()) : null;
     MODEL = {geo, heads:headFields(heads,n), sleeves, legVertices:[...new Set(ix.subarray(H.groups[1][0],H.groups[1][0]+H.groups[1][1]))], shirtVertices:[...new Set(ix.subarray(H.groups[0][0],H.groups[0][0]+H.groups[0][1]))], bones: B, ibm, OFF, idx, regions: H.regions, need: [...need].sort((a, b) => a - b), keys, morph, tex, mean: H.mean, ready: Promise.all(wait), shapes: new Map(),
-      bq: B.map(b => new T.Quaternion(...b.r)), bt: B.map(b => V(...b.t))};
+      indexAxis,bq: B.map(b => new T.Quaternion(...b.r)), bt: B.map(b => V(...b.t))};
     return MODEL;
   }
 
@@ -1901,14 +1906,16 @@ const B3BODY = (() => {
     });
     return chains;
   }
-  function grip(f, c, thumb = c, side = null) {
+  function grip(f, c, thumb = c, side = null, pointing = false) {
     const bd = f.body;
     if (!bd) return;
     bd.w.grasp=null;
+    if(!side || side==='R')bd.w.pointing=Number(pointing);
     const ax = V(1, 0, 0), q = new T.Quaternion();
     const chains=fingerChains(bd);
     for(const chain of side ? [chains[side]] : Object.values(chains))for(const d of chain)
-      d.bone.quaternion.copy(d.bind).multiply(q.setFromAxisAngle(ax,(d.thumb?thumb:c)*d.bend));
+      d.bone.quaternion.copy(d.bind).multiply(q.setFromAxisAngle(ax,
+        (pointing && d.profile===DIGITS.index ? 0 : d.thumb?thumb:c)*d.bend));
   }
 
   // Keeper leather and the thumb web are bound to the body skeleton.
@@ -2000,6 +2007,7 @@ const B3BODY = (() => {
     if (W.grasp?.hL!==W.leftGrip || W.grasp?.hR!==W.rightGrip) {
       W.leftGrip=W.grasp?.hL; W.rightGrip=W.grasp?.hR; same=false;
     }
+    if(W.lastPoint!==W.pointing){same=false;W.lastPoint=W.pointing;}
     if(same){work.reuse++;return;}
     f.g.matrixWorld.decompose(W.gp, W.gq, W.gs);
     const k = W.gs.x, jq = W.jq, jp = W.jp;
@@ -2017,6 +2025,11 @@ const B3BODY = (() => {
         if (Array.isArray(j)) q.copy(jq[j[0]]).slerp(jq[j[1]], j[2] + (j[0] === 'pelvis' ? tip * (0.92 - j[2]) * 0.6 : 0)); else q.copy(jq[j]);
         if (tip && j === 'pelvis') q.slerp(jq.spine, 0.45 * tip);
         q.multiply(MODEL.OFF[b.name]);
+        if(b.name==='hand_r' && W.pointing && MODEL.indexAxis){
+          d.copy(MODEL.indexAxis).applyQuaternion(q);
+          inv.setFromUnitVectors(d,W.s.set(0,1,0));
+          q.premultiply(tmp.identity().slerp(inv,W.pointing));
+        }
       } else q.copy(pq).multiply(MODEL.bq[i]);
       // where it is: at its joint (the limbs, the pelvis), the hand short of the grip; else its bind offset
       const at = AT[b.name];

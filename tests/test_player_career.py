@@ -417,6 +417,34 @@ def web() -> str:
     assert d["todo"]["step"] == "district_od" and len(d["log"]) >= 7
     r = c.get(f"/api/pc/card?id={pid}&comp=district&no={d['log'][0]['no']}").get_json()
     assert "Arjun Test" in json.dumps(r["card"]["xi"])
+    # the best players of the competition that is over are kept, and worked out again from its matches if they are not
+    aw = c.get(f"/api/pc/awards?id={pid}").get_json()["awards"]
+    assert len(aw) == 1 and aw[0]["comp"] == "district" and aw[0]["m"], aw
+    best = c.get(f"/api/pc/awards?id={pid}&n={aw[0]['n']}").get_json()
+    assert best["mvp"]["official"][0]["rank"] == 1 and any(r["id"] == PC.ME for r in best["mvp"]["balanced"]), best["mvp"]
+    for f in web_ui.LOCAL.root.rglob("awards/*.gz"):
+        f.unlink()
+    assert c.get(f"/api/pc/awards?id={pid}").get_json()["awards"] == aw
+    assert c.get(f"/api/pc/awards?id={pid}&n={aw[0]['n']}").get_json() == best
+    assert c.get(f"/api/pc/awards?id={pid}&n=99").status_code == 404 and c.get(f"/api/pc/awards?id={pid}&n=x").status_code == 404
+    # his own scorecards stay when the next competition is on, this season and the one after it; the other matches go
+    got = {r["no"] for r in d["log"] if r["c"] == "district"}
+    cards = next(web_ui.LOCAL.root.rglob("cards/*-district"))
+    assert len(list(cards.glob("*.gz"))) > len(got)
+    assert post("/api/pc/play", {"id": pid, "how": "sim"})[0] == 200
+    while c.get("/api/status").get_json()["status"] == "running":
+        assert time.time() - t0 < 120, "too long"
+        time.sleep(0.05)
+    assert {int(f.name[:4]) for f in cards.glob("*.gz")} == got
+    for no in got:
+        assert "Arjun Test" in json.dumps(c.get(f"/api/pc/card?id={pid}&comp=district&no={no}&season={d['season']}").get_json()["card"]["xi"])
+    assert len(c.get(f"/api/pc/awards?id={pid}").get_json()["awards"]) == 1
+    from server import player_career as S
+    him = S.load_player(pid, web_ui.LOCAL)
+    for later, kept in ((1, True), (2, False)):
+        him.world.year += 1
+        S._tidy(him, cards.parent / "now")
+        assert cards.exists() == kept, later
     assert [x["id"] for x in c.get("/api/pc").get_json()["careers"]] == [pid]
     assert not c.get("/api/careers").get_json()                  # the league careers do not list it
     assert c.get("/api/pc?id=../x").status_code == 404
@@ -454,10 +482,39 @@ def place() -> str:
     return "place in the order of a very good batter: " + ", ".join(out)
 
 
+def small_things() -> str:
+    """A first hundred is not a first fifty as well, a captain keeps his IPL side when it is renamed, and from 30 only what
+    still does something in training is offered."""
+    def row(r):
+        return {"c": "odis", "s": "2026-27", "won": True, "pom": False, "ct": 0, "opp": "England", "team": "India", "bat": [[r, 90, 1, 4, 1]], "bowl": []}
+    c = make("opener")
+    said = lambda: [n["text"] for n in c.news if "first" in n["text"]]
+    for r in (119, 56):
+        c._count(row(r))
+    assert len(said()) == 1 and "first hundred" in said()[0], said()
+    c = make("opener")
+    for r in (56, 119):
+        c._count(row(r))
+    assert ["fifty" in t for t in said()] == [True, False], said()
+    c.life.update(leads=["ipl"], lead_team="Kings XI Punjab")
+    c.trust = 80.0
+    c.team = lambda: "Punjab Kings"
+    c._leads_check()
+    assert c.life["leads"] == ["ipl"] and c.life["lead_team"] == "Punjab Kings"
+    c.team = lambda: "Mumbai Indians"
+    c._leads_check()
+    assert not c.life["leads"]
+    del c.team
+    young = {f["id"] for f in c.view()["training"]["focus"]}
+    old = {f["id"] for f in make("opener", age=31, at_state=True).view()["training"]["focus"]}
+    assert "power" in young and old == {"all", "fitness"}, (young, old)
+    return "a first hundred, a renamed side, training at 31"
+
+
 def main() -> None:
     with ProcessPoolExecutor(5) as ex:
         jobs = [ex.submit(resume), ex.submit(web), ex.submit(one_day), ex.submit(long_game), ex.submit(every_format), ex.submit(selection), ex.submit(three_ways),
-                ex.submit(difficulty), ex.submit(place)]
+                ex.submit(difficulty), ex.submit(place), ex.submit(small_things)]
         got = [ex.submit(seasons, t) for t in ((74, 1), (74, 2), (30, 3))]
         cost = [ex.submit(prices, k) for k in (0, 2)]
         for j in jobs:

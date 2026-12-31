@@ -159,6 +159,34 @@ def choices() -> str:
     return "choices: rest, cover sent home, a match for everybody, the injured stay out"
 
 
+def unfit() -> str:
+    """A man out for most of a series is not picked for it, is told so, and rests while it is played; out for a match of
+    it he is picked, as before."""
+    long, short = star("tour1"), star("tour1")
+    fit = star("tour1").tour("tour1")
+    assert all(leg["in"] for leg in fit["legs"]), fit
+    life.hurt(long, "a stress fracture", 19)
+    life.hurt(short, "a sore back", 1)
+    assert [x["in"] for x in short.tour("tour1")["legs"]] == [True] * len(fit["legs"])
+    legs = again(long).tour("tour1")["legs"]
+    assert not legs[0]["in"] and "injured (a stress fracture)" in legs[0]["why"]["why"] and not any(m["me"] for m in legs[0]["why"]["squad"]), legs[0]
+    long.tour("tour1")
+    said = [n["text"] for n in long.news]
+    assert f"Not fit for India's {PC.INDIA_WORDS[legs[0]['fmt']]} squad to play {fit['opp']}: a stress fracture." in said, said[-4:]
+    assert not any("Dropped" in t or "Not in" in t for t in said), said[-4:]
+    long = again(long)
+    long.answer({})                            # he reads it, and the year goes on
+    long.todo()
+    out = sum(leg["n"] + 2 for leg in legs if not leg["in"])
+    assert out and (long.life["injury"] or {"left": 0})["left"] <= max(0, 19 - out), (out, long.life["injury"])
+    west = make("opener", 3, nation="West Indies", state="Barbados Tridents")
+    assert west.nations == "West Indies'" and long.nations == "India's"
+    row = {"rank": 6, "of": 39, "group": "bowlers", "n": 6}
+    assert long._not_in("t20", {**row, "balance": True}).endswith("6th of 39 bowlers, but they wanted another balance of the side.")
+    assert long._not_in("t20", {**row, "rank": 7, "balance": False}).endswith("7th of 39 bowlers, and it has 6.")
+    return f"unfit: out of {sum(not x['in'] for x in legs)} of {len(legs)} series, {out} matches of rest"
+
+
 def captain() -> str:
     """India's captaincy can be offered and is lost when he is out of all its squads."""
     c = star("tour1")
@@ -342,7 +370,7 @@ def main() -> None:
         for j in [ex.submit(sides_age, 1), ex.submit(sides_age, 2), *(ex.submit(past, s) for s in ("2020-21", "2021-22")), *(ex.submit(listed, y) for y in (2022, 2023, 2024, 2025)), ex.submit(early),
                   ex.submit(country, "West Indies", "2015-16", "Barbados Tridents", "Barbados Tridents", "JO Holder", "JNT Seales"),
                   ex.submit(country, "Pakistan", "2015-16", "Karachi Kings", "Karachi Kings", "Azhar Ali", "Shaheen Shah Afridi"),
-                  ex.submit(country, "England", "2015-16", "Durham", "Durham", "BA Stokes", "HC Brook"), *map(ex.submit, (first_india, calendar, choices, captain, old_save))]:
+                  ex.submit(country, "England", "2015-16", "Durham", "Durham", "BA Stokes", "HC Brook"), *map(ex.submit, (first_india, calendar, choices, unfit, captain, old_save))]:
             print(j.result())
     print("All checks passed.")
 

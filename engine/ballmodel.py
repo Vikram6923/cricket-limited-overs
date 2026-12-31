@@ -11,7 +11,7 @@ from __future__ import annotations
 import json
 import math
 import random
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 DISMISSALS = ("bowled", "lbw", "caught_fielder", "caught_keeper", "caught_bowler", "stumped", "hit_wicket")
@@ -173,6 +173,10 @@ class Outcome:
     ran: int = 0                # runs physically run (decides the change of strike)
     byes: int = 0               # on a no-ball only: byes / leg byes run as well (included in extra_runs)
     bye_kind: str = ""          # "b" | "lb" for those
+    # Position within the sampled scoring band. Reuse the draw for the
+    # distance of a directed hit without advancing the match RNG.
+    fraction: float = field(default=0.5, repr=False, compare=False)
+    direction: float | None = field(default=None, repr=False, compare=False)
 
 
 def winning_delivery(o: Outcome, needed: int) -> Outcome:
@@ -192,6 +196,11 @@ def winning_delivery(o: Outcome, needed: int) -> Outcome:
 
 
 def _pick(rng: random.Random, dist: dict) -> str:
+    return _sample(rng, dist)[0]
+
+
+def _sample(rng: random.Random, dist: dict) -> tuple[str, float]:
+    """Sample a band and retain the uniform position within that band."""
     u = rng.random()
     acc = 0.0
     last = None
@@ -199,8 +208,8 @@ def _pick(rng: random.Random, dist: dict) -> str:
         acc += p
         last = k
         if u < acc:
-            return k
-    return last
+            return k, 1 - (acc - u) / p
+    return last, 1.0
 
 
 class BallModel:
@@ -508,7 +517,7 @@ class BallModel:
         probs, mix, miss_share = given
         if contact:
             probs = self.timed(probs, intent, q, contact)
-        k = _pick(rng, probs)
+        k, fraction = _sample(rng, probs)
         if k == "W":
             return Outcome(legal=True, faced=True, wicket=_pick(rng, mix))
         if k == "RO":
@@ -533,4 +542,4 @@ class BallModel:
                 runs = int(_pick(rng, bys["bye_runs"]))
                 return Outcome(legal=True, faced=True, extra="b", extra_runs=runs, ran=runs if runs != 4 else 0)
             return Outcome(legal=True, faced=True)
-        return Outcome(legal=True, faced=True, bat_runs=r, ran=r if r < 4 else 0)
+        return Outcome(legal=True, faced=True, bat_runs=r, ran=r if r < 4 else 0, fraction=fraction)

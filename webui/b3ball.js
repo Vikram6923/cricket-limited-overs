@@ -37,13 +37,32 @@ const B3BALL = (() => {
      (the pitch) and the ground (the outfield) */
   function groundOf(q) {
     const st = q.state || {};
-    return BP.ground(st.ground, rng(`pitch|${q.match_key || ''}`)(), rng(`outfield|${st.venue || q.match_key || ''}`)());
+    const g=BP.ground(st.ground, rng(`pitch|${q.match_key || ''}`)(), rng(`outfield|${st.venue || q.match_key || ''}`)());
+    // A playable but damp field dries over roughly the next 18 overs.
+    // The covered wicket retains its own bounce and grip.
+    const elapsed=st.shower_at==null ? Infinity : progress(q).played*6-st.shower_at;
+    g.wet=clamp(1-elapsed/108,0,1)**1.4;
+    g.decel*=1+.19*g.wet;
+    return g;
   }
-  /* how worn the pitch is: a little in the second innings, and by the over; in a Test, by the day (0 to 1 on day 5) */
+  // Traffic follows actual play, including simulated overs. The sun follows
+  // scheduled time instead, so rain doesn't put footmarks on an empty pitch.
+  function progress(q) {
+    const s=q.state || {}, test=s.format==='test' || !!s.day;
+    const part=clamp(((q.ball || 1)-1)/6,0,5/6);
+    const ov=Math.max(0,(q.over || 1)-1)+part;
+    const quota=s.overs || (s.format==='odi'?50:20), daily=s.day_overs || 90;
+    const innings=Math.min(1,(s.innings || 1)-1);
+    const today=s.left_today!=null ? daily-s.left_today+part :
+      s.session ? (s.session-1)*daily/3+ov%(daily/3) : ov%daily;
+    const time=test ? today/daily : s.innings>2 ? 1 : (innings+ov/(s.max_overs || quota))/2;
+    const played=s.pitch_balls!=null ? s.pitch_balls/6 :
+      test ? ((s.day || 1)-1)*daily+today : innings*quota+ov;
+    return {test,time:clamp(time,0,1),played};
+  }
   function wearOf(q) {
-    const st = q.state || {};
-    const day = st.day ? (st.day - 1) / 4 : (st.innings || 1) > 1 ? 0.12 : 0;
-    return clamp(day + 0.08 * Math.min(1, (q.over || 1) / 50), 0, 1);
+    const {played,test}=progress(q);
+    return clamp(test ? played/420 : .2*Math.pow(played/100,.72),0,1);
   }
   /* who is bowling: his kind, pace or spin, wrist or finger, his arm, the batter's hand, and his own pace (m/s: the
      same from ball to ball, drawn from his name) */
@@ -478,7 +497,7 @@ const B3BALL = (() => {
     return {cls, edge, thick: au < THIN, u, v, uT, uA, uM, moved};
   }
 
-  return {rng, U, pickW, clamp, lerp, angDist, D2R, LEVELS, LEAD, SHUFFLE, setTiming, groundOf, wearOf, makeDelivery, contactAt, feetFit, judge, meet,
+  return {rng, U, pickW, clamp, lerp, angDist, D2R, LEVELS, LEAD, SHUFFLE, setTiming, groundOf, progress, wearOf, makeDelivery, contactAt, feetFit, judge, meet,
     bowlerOf, BALLS, ballsFor, aimFor, releaseK, tiredK, bowlBall, ballSpeed, SD_LEN, SD_LINE, SPIN_LEN, STRAY,
     MISS, TOE, swipeBall, REL_LEAD, REL_W, REL_SPAN, relErr, relWord, confNext, confK, formK, bowledRecord};                      // (the view's words and its beaten-ball pose read where a miss starts and the toe is)
 })();

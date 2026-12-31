@@ -67,7 +67,7 @@
 .b3-wrap .b3-ctl button.on,.b3-wrap .b3-loft[aria-pressed=true] {color:#ffdf84; border-color:#ffdf84}
 .b3-wrap .b3-flash {width:max-content; max-width:96%; font-size:clamp(1rem,3.7vh,2rem); white-space:normal; text-align:center}
 .b3-wrap .b3-rp {background:rgba(6,10,18,.88); letter-spacing:.12em}
-.b3-rping .b3-top,.b3-rping .b3-hint {visibility:hidden}
+.b3-rping :is(.b3-top,.b3-hint,.b3-ctl,.b3-feet,.b3-bowl,.b3-rel,.b3-coach) {visibility:hidden}
 
 /* The score bar (b3show.js: bar), up all the time the view is, and the cards over the lower part of the picture. The
    bar's height is --tv: whatever else sits at the top of the view starts below it. */
@@ -126,6 +126,31 @@
 .b3-drs button:first-child {background:#42e0cd;color:#061625;border-color:transparent}
 .b3-drs button:focus-visible {outline:2px solid white;outline-offset:2px}
 .b3-drs canvas {display:block;width:100%;height:50px;position:static;background:#041020}
+.b3-reviewing :is(.b3-strap,.b3-fb,.b3-coach) {visibility:hidden}
+.b3-decision .b3-drs {left:auto;right:2.4%;transform:none;top:auto;bottom:6%;width:min(320px,39%);text-align:left;box-shadow:0 8px 28px #0006}
+@container b3 (aspect-ratio >= 0.85) {
+  .b3-edge-check .b3-drs {left:auto;right:2.4%;transform:none;bottom:8%;width:min(370px,37%)}
+}
+.b3-evidence {display:grid;gap:3px;margin-top:12px;padding:9px;background:#182e44;border-radius:3px;font-size:.84rem}
+.b3-evidence b {color:#76eddf;font-size:.72rem;text-transform:uppercase;letter-spacing:.07em}
+.b3-drs .b3-angles button {background:transparent;border:1px solid #597388;color:#e5f4fc;min-height:36px;font-size:.8rem}
+.b3-drs button:hover {filter:brightness(1.18);border-color:white}
+@container b3 (aspect-ratio < 0.85) {
+  .b3-decision .b3-drs {left:3%;width:94%;max-height:46%;bottom:2%;padding:9px}
+  .b3-decision .b3-drs strong {display:inline-block;margin-right:8px}
+  .b3-decision .b3-drs small {display:block}
+  .b3-decision .b3-drs p {display:inline;font-size:.8rem}
+  .b3-decision .b3-drs div,.b3-evidence {margin-top:6px}
+}
+@container b3 (max-height:480px) {
+  .b3-decision .b3-drs {bottom:2%;padding:8px}
+  .b3-decision .b3-drs div,.b3-decision .b3-evidence {margin-top:4px}
+  .b3-decision .b3-drs footer {display:none}
+}
+.b3-wrap .b3-rp:not([hidden]) {padding-bottom:3px}
+.b3-rp::after {content:"";position:absolute;bottom:0;left:0;width:var(--progress,0%);height:3px;background:#67efdd}
+.b3-rp em {font-style:normal;font-weight:650;font-size:.74rem;color:#8eefe5}
+@container b3 (max-width:510px) {.b3-rp span {display:none}}
 @container b3 (max-height:480px) {
   .b3-drs {padding:8px;bottom:3%;width:min(330px,94%)}
   .b3-reviewing .b3-hk {top:calc(var(--tv) + 5px)}

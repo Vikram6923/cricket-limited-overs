@@ -50,9 +50,10 @@ function aRefresh() {
   $('a-season-box').style.display = years ? 'none' : ''; $('a-years-box').style.display = years ? '' : 'none';
   $('a-season-more').style.display = years ? 'none' : ''; $('a-years-more').style.display = years ? '' : 'none';
   if (MODE === 'auction') $('cond').style.display = years ? '' : 'none';
-  const teams = aTeams(), keep = $('a-user').value, kr = $('a-retain').value, first = !$('a-user').options.length;
+  const teams = aTeams(), keep = $('a-user').value, kr = $('a-retain').value, first = !$('a-user').dataset.filled;
   fillSelect($('a-user'), [...teams.filter(Boolean).map(t => ({v: t, t})), {v: '', t: '— none: the computer bids for every team —'}]);
-  if (!first && (keep === '' || teams.includes(keep))) $('a-user').value = keep;
+  if (!first && (keep === '' || teams.includes(keep))) $('a-user').value = keep;       // (first: before the teams were known, only "none" was there)
+  if (teams.some(Boolean)) $('a-user').dataset.filled = '1';
   const opts = [], l = aLeague(), i = aSeasonIdx();
   if (!years && l && i >= 0 && i + 1 < l.seasons.length) opts.push({v: 'previous', t: `Previous season (${l.seasons[i + 1].season} squads)`});
   if ((ALAST.teams || []).some(t => teams.includes(t))) opts.push({v: 'last', t: `Your last auction (${ALAST.label})`});
@@ -89,6 +90,19 @@ async function startAuction() {
     knowledge: $('a-know').value});
   openAuctionRoom(await api('/api/auction/start', body));
 }
+/* back into the auction this browser left (home's Continue line) */
+async function resumeAuction() {
+  const d = await api('/api/auction'), st = d.state;
+  setMode('auction', false);
+  $('a-pool').value = st.comp ? 'season' : 'years';
+  if (st.years) { $('a-ya').value = st.years[0]; $('a-yb').value = st.years[1]; }
+  resumeFormat(st.fmt); aRefresh();
+  openAuctionRoom(d);
+}
+function resumeFormat(fmt) {
+  if ($('c-fmt').value !== fmt) { COND.fmt = true; $('c-fmt').value = fmt; $('c-fmt').dispatchEvent(new Event('change')); }
+  autoConds();
+}
 function openAuctionRoom(d) {          // d.state null: the two-player room renders when its state arrives
   APOOL = new Map(d.pool.map(p => [p.id, p]));
   RP.qseq = null;
@@ -115,18 +129,25 @@ function openAuctionRoom(d) {          // d.state null: the two-player room rend
     : AU.career ? careerAuctionDone() : playAuctionLeague();
   if (d.state) renderAuction(d.state);
 }
+let AU_SENT = null;                    // the question answered last: a second press before the reply answers nothing
 async function auAct(body) {
   if (mpOn()) {                        // two players: the room's endpoint (an answer names its question)
     if (body.answer && AU.question) body = {...body, answer: {...body.answer, seq: AU.question.seq}};
     return mpAuctionSend(body);
   }
   $('au-msg').textContent = '';
+  if (body.answer && AU.question && AU.question.seq) {
+    if (AU_SENT === AU.question.seq) return;
+    AU_SENT = AU.question.seq;
+    body = {...body, answer: {...body.answer, seq: AU.question.seq}};
+  }
   try {
     const d = await api('/api/auction/act', body);
     for (const [id, c] of Object.entries(d.changes)) Object.assign(APOOL.get(id), c);
     TOYOU = d.to_you || {};
+    AU_SENT = null;
     renderAuction(d.state);
-  } catch (e) { $('au-msg').textContent = e.message; }
+  } catch (e) { AU_SENT = null; $('au-msg').textContent = e.message; }
 }
 const answer = a => auAct({answer: a});
 async function setWish(id, max, ask) {
@@ -212,7 +233,7 @@ async function playAuctionLeague() {
        rounds: +$('a-rounds').value, knockout: $('a-ko').value}
     : {mode: 'auction', fmt: 't20', seed: $('a-seed').value.trim(), rain: $('a-rain').checked};
   if (me) { body.captain = me; body.opponents = $('a-opp').value; body.manual = ['toss', 'xi', 'bowler', 'batter', 'result', ...(st.fmt === 'test' ? TEST_ONLY_KINDS : []), ...(impact ? ['impact'] : []), ...($('a-ball').checked ? ['ball'] : [])]; CAP.impact = impact; }
-  try { await api('/api/run', body); poll(); }
+  try { await api('/api/run', body); LIVE_AWAY = false; poll(); }
   catch (e) { $('au-msg').textContent = e.message; toast(e.message, true); }
 }
 

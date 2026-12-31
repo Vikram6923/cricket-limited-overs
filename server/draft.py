@@ -36,7 +36,7 @@ def api_draft_start():
     except ValueError as e:
         return jsonify(error=str(e)), 400
     dr.run_cpu()
-    v.draft = dr
+    v.draft, dr.opened = dr, time.time()
     pool = [p.row() for p in dr.pool]
     return jsonify(state=dr.state(), pool=pool)
 

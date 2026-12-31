@@ -39,7 +39,15 @@ function capHome() {
 }
 
 /* conditions: format, competition, year, venues */
+function surfaceChoices(el) {
+  const prev = el.value;
+  el.replaceChildren(new Option('Automatic · match conditions', ''));
+  for (const [kind, text] of Object.entries(META.surfaces))
+    el.add(new Option(text[0].toUpperCase() + text.slice(1), kind));
+  if (prev) el.value = prev;
+}
 function fillConditions() {
+  surfaceChoices($('c-surface'));
   const f = META.formats[$('c-fmt').value];
   fillSelect($('c-comp'), f.competitions.map(c => ({v: c.id, t: `${c.label} (${c.first}–${c.last})`})), true);
   $('c-venues').innerHTML = f.venues.map(v => `<option value="${esc(v.name)}" data-k="${esc(v.name.toLowerCase())}">${esc(v.name)} (${v.matches} games${v.runs >= 1.03 ? ', high-scoring' : v.runs <= 0.97 ? ', low-scoring' : ''})</option>`).join('');
@@ -51,7 +59,8 @@ function drawVenues() {
   const vs = META.formats[$('c-fmt').value].venues, opts = [...$('c-venues').options];
   const order = vs.map((v, i) => i).sort((a, b) => (opts[b].selected ? 1 : 0) - (opts[a].selected ? 1 : 0));
   $('c-vlist').innerHTML = order.map(i => { const v = vs[i];
-    return `<label data-k="${esc(v.name.toLowerCase())}"><input type="checkbox" data-i="${i}" ${opts[i].selected ? 'checked' : ''}> <span>${esc(v.name)}
+    const name = [v.country, v.name].filter(Boolean).join(' · ');
+    return `<label data-k="${esc(name.toLowerCase())}"><input type="checkbox" data-i="${i}" ${opts[i].selected ? 'checked' : ''}> <span>${esc(name)}
       <span class="muted small full-only">(${v.matches} games${v.runs >= 1.03 ? ', high-scoring' : v.runs <= 0.97 ? ', low-scoring' : ''})</span></span></label>`; }).join('');
   $('c-vlist').querySelectorAll('input').forEach(c => c.onchange = () => { opts[+c.dataset.i].selected = c.checked; venueCount(); });
   filterVenues(); venueCount();

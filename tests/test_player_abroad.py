@@ -12,7 +12,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from engine import growth  # noqa: E402
+from engine import abroad, growth  # noqa: E402
 from engine import player_career as PC  # noqa: E402
 from test_player_career import again, make  # noqa: E402
 
@@ -50,7 +50,7 @@ def leagues_abroad() -> str:
             done = c.play(cards)
             c = again(c)
         legs[d["league"]] = sum(PC.ME in {p["id"] for p in x["xi"][d["team"]]} for x in cards.values() if d["team"] in x["teams"])
-        side = next(s for s in abroad.sides()[d["league"]] if s["name"] == d["team"])
+        side = next(s for s in abroad.sides()[d["league"]] if s["franchise"] == d["team"])
         away = (set(side["overseas"]) - {d["out"]}) | {PC.ME}
         for x in cards.values():
             if d["team"] in x["teams"]:
@@ -64,6 +64,18 @@ def leagues_abroad() -> str:
     assert c.life["stuck"] == 0 and c.abroad and PC.ME not in {p for s in c.world.squads.values() for p in s}
     json.dumps(c.view())
     return f"abroad: {legs}, paid {paid} lakh"
+
+
+def side_names() -> str:
+    """The leagues abroad play under the franchises' own names; a deal saved with the season in the name goes on with it."""
+    for lg, teams in abroad.sides().items():
+        for t in teams:
+            for name in (t["franchise"], t["name"]):
+                d = {"league": lg, "team": name, "out": t["overseas"][0], "pay": 1}
+                got = abroad.squad(d)
+                assert len(got) == len(t["players"]) - 1 and abroad._name(t, d) == name, (lg, name)
+                assert all(abroad._name(x, d) == x["franchise" if name == t["franchise"] else "name"] for x in teams), (lg, name)
+    return "names of the sides abroad"
 
 
 def one_county() -> str:
@@ -207,7 +219,7 @@ def longer(n: str) -> str:
 
 def main() -> None:
     with ProcessPoolExecutor(4) as ex:
-        for j in [ex.submit(one_county), ex.submit(local_sides), ex.submit(leagues_abroad), ex.submit(other_worlds), ex.submit(foreigner, "Australia"), ex.submit(foreigner, "England"), *(ex.submit(longer, n) for n in PC.home_league.HOME)]:
+        for j in [ex.submit(side_names), ex.submit(one_county), ex.submit(local_sides), ex.submit(leagues_abroad), ex.submit(other_worlds), ex.submit(foreigner, "Australia"), ex.submit(foreigner, "England"), *(ex.submit(longer, n) for n in PC.home_league.HOME)]:
             print(j.result())
     print("All checks passed.")
 

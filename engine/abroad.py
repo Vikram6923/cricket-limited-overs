@@ -33,6 +33,13 @@ def sides() -> dict:
     return {k: data[k]["seasons"][0]["teams"] for ks in WINDOWS.values() for k in ks}
 
 
+def _name(t: dict, d: dict | None = None) -> str:
+    """A side's name: the franchise's ("St Lucia Kings"), without the season of the data. d: what he has signed for; in a
+    career saved before the names were plain it has the season in it ("St Lucia Kings 2026"), and then all of its league are called so until it is over."""
+    old = d and any(d["team"] == x["name"] != x.get("franchise") for x in sides()[d["league"]])
+    return t["name"] if old else t.get("franchise") or t["name"]
+
+
 # where the home league is played: a man cannot be in two places
 BUSY = {"bbl": "away_winter", "sat": "away_winter", "bpl": "away_winter", "ssm": "away_winter", "ntb": "away_summer", "lpl": "away_summer",
         "cpl": "away_autumn"}
@@ -54,7 +61,7 @@ def offers(c, window: str) -> list[dict]:
     {"league", "team", "out": the man whose place he takes, "pay"}."""
     me, got = c.rows([ME])[0], []
     for lg in WINDOWS[window]:
-        men = {t["name"]: [r for r in c.rows([rated_player(FMT, p) for p in t["overseas"]]) if r["group"] == me["group"]]
+        men = {_name(t): [r for r in c.rows([rated_player(FMT, p) for p in t["overseas"]]) if r["group"] == me["group"]]
                for t in sides()[lg]}
         vals = sorted(r["value"] for rows in men.values() for r in rows)
         if not vals or me["value"] <= vals[int(len(vals) * ENTRY)]:
@@ -109,7 +116,7 @@ def event(c, d: dict) -> dict:
 
 def squad(d: dict) -> list:
     """The others of his side."""
-    t = next(t for t in sides()[d["league"]] if t["name"] == d["team"])
+    t = next(t for t in sides()[d["league"]] if _name(t, d) == d["team"])
     return [rated_player(FMT, p) for p in t["players"] if p != d["out"]]
 
 
@@ -121,10 +128,11 @@ def args(c, d: dict, me) -> dict:
     """play_tournament's arguments: everybody twice, then the play-offs, as in the app's league seasons."""
     specs, homes = [], {}
     for t in sides()[d["league"]]:
-        mine = t["name"] == d["team"]
+        name = _name(t, d)
+        mine = name == d["team"]
         out = {d["out"]} if mine else set()
-        specs.append({"name": t["name"], "squad": [rated_player(FMT, p) for p in t["players"] if p not in out] + ([me] if mine else []),
+        specs.append({"name": name, "squad": [rated_player(FMT, p) for p in t["players"] if p not in out] + ([me] if mine else []),
                       "overseas": [p for p in t["overseas"] if p not in out] + ([ME] if mine else []), "max_overseas": t["max_overseas"]})
         if t.get("home_venue"):
-            homes[t["name"]] = t["home_venue"]
+            homes[name] = t["home_venue"]
     return {"teams": specs, "fmt": FMT, "comp": d["league"], "year": c.world.cond_year(), "rounds": 2, "knockout": "ipl", "home_venues": homes}

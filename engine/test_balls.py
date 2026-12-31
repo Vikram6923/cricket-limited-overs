@@ -15,8 +15,7 @@ Offered only when the other side is the computer's (two people in a Test set the
 """
 from __future__ import annotations
 
-from . import drs
-from .ballmodel import winning_delivery
+from . import boundaries, drs
 from .look import look
 from .match import Innings, Match
 from .situation import SHOT_BARS, Situation, ball_of, shot_of, shot_q
@@ -48,7 +47,7 @@ class HandBalls:
         return self.situation(bowler)
 
     def roll(self, rng, base: dict, bowler, ph: str, sit: dict, shot: dict | None, bowled: dict | None,
-             memo: dict | None = None):
+             memo: dict | None = None, preview=None):
         """The coming ball's outcome (Innings.roll, with the Test's bars)."""
         bb, wb = self.m.desk.bars_for(self, bowler) if self.m.desk else (NORMAL_BARS, NORMAL_BARS)
         if shot:
@@ -63,7 +62,7 @@ class HandBalls:
                                   s.get("contact"), s.get("wide"), s.get("lbw"), s.get("feet"),
                                   self.hand_ball(bowled, bowler, PHASE, s.get("guess")), s.get("intent"),
                                   s.get("q", 0.0), memo)
-        return winning_delivery(o, self.target - self.runs) if self.target is not None else o
+        return boundaries.settle(self, o, shot, bowled, preview)
 
 
 class BallDesk:

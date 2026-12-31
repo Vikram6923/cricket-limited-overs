@@ -78,8 +78,8 @@ function drawMatchCentre() {
 function pomLine(c, pom) {
   const parts = [];
   c.innings.forEach(i => {
-    const b = i.batting.find(x => x.id === pom.id && x.batted); if (b) parts.push(`${b.runs}${b.out ? '' : '*'} off ${b.balls}`);
-    const w = i.bowling.find(x => x.id === pom.id); if (w) parts.push(`${w.wickets}/${w.runs} (${w.overs} ov)`);
+    const b = i.team === pom.team && i.batting.find(x => x.id === pom.id && x.batted); if (b) parts.push(`${b.runs}${b.out ? '' : '*'} off ${b.balls}`);
+    const w = i.bowling_team === pom.team && i.bowling.find(x => x.id === pom.id); if (w) parts.push(`${w.wickets}/${w.runs} (${w.overs} ov)`);
   });
   return parts.join(' and ');
 }

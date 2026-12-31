@@ -708,10 +708,11 @@ class Auction:
         for x in again:
             yield from self._sell(x.id, name)
             self.again.remove(x.id)
-        # fill up
-        for t in self.teams:
-            while len(self.squad[t]) < self.squad_min:
-                left = [x for x in self.lots.values() if x.status in ("unsold", "pool") and self.can_buy(t, x)]
+        # fill up: first every side's home players, without whom it could not name an XI within the overseas limit
+        for t, home in [(t, h) for h in (True, False) for t in self.teams]:
+            while self._short_of_home(t) if home else len(self.squad[t]) < self.squad_min:
+                left = [x for x in self.lots.values() if x.status in ("unsold", "pool") and self.can_buy(t, x)
+                        and not (home and x.overseas)]
                 if not left:
                     break
                 gain = lambda x: self._xi(self.squad[t] + [x.id])[0] + 0.01 * x.value
@@ -719,6 +720,10 @@ class Auction:
                 self._assign(x, t, min(MIN_PRICE, self.purse[t]), "fill")
         self.lot = None
         self.phase = "done"
+
+    def _short_of_home(self, t: str) -> bool:
+        return (self.xi_overseas is not None
+                and sum(not self.lots[i].overseas for i in self.squad[t]) < 11 - self.xi_overseas)
 
     def nominate(self, t: str, unsold: list[Lot]) -> list[str]:
         """The unsold players team t names for the accelerated round: those worth their base price to it, best
@@ -1043,7 +1048,7 @@ class Auction:
                    "user_max": self.lot["user_max"].get(me)}
         sold = [s for s in self.sales if s["team"]]
         return {"label": self.label, "fmt": self.fmt, "comp": self.comp, "year": self.year, "teams": self.teams,
-                "kind": self.kind,
+                "kind": self.kind, "years": self.years,
                 "user": me, "users": self.users, "phase": self.phase,
                 "done": self.done, "purse": self.purse, "rtm": self.rtm, "squad_min": self.squad_min,
                 "squad_max": SQUAD_MAX, "overseas_max": OVERSEAS_MAX, "xi_overseas": self.xi_overseas,

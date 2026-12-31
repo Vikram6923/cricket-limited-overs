@@ -60,6 +60,55 @@ def test_career_unchanged_during_its_season():
         assert cl.post("/api/career/rename", json={"id": cid, "name": "x"}).status_code == 404
 
 
+def test_teams_survive_a_failed_save():
+    with Temp() as cl:
+        xi = cl.get("/api/teams").get_json()[0]["players"][:11]
+        assert cl.post("/api/team", json={"name": "Mine", "players": xi}).status_code == 200
+        n = len(cl.get("/api/teams").get_json())
+        gone = cl.get("/api/teams").get_json()[1]["name"]
+        assert len(cl.post("/api/team/delete", json={"name": gone}).get_json()["teams"]) == n - 1
+        assert gone not in [t["name"] for t in cl.get("/api/teams").get_json()]          # a deleted default stays deleted
+        r = cl.post("/api/team", data=b'{"name": "Bad \\ud800", "players": []}', content_type="application/json")
+        assert r.status_code == 400
+        before, write = core.TEAMS.read_bytes(), Path.write_text
+
+        def full_disk(p, text, **kw):
+            write(p, text[:50], **kw)
+            raise OSError("no space left")
+        Path.write_text = full_disk
+        try:
+            cl.post("/api/team", json={"name": "Second", "players": xi})
+        except OSError:
+            pass
+        finally:
+            Path.write_text = write
+        assert core.TEAMS.read_bytes() == before and len(cl.get("/api/teams").get_json()) == n - 1
+        assert not list(core.TEAMS.parent.glob("*.tmp"))
+
+
+def test_save_this_run_saves_this_run():
+    """The run on the screen, not one another tab has played since."""
+    with Temp() as cl:
+        ids = []
+        for seed in ("3", "4"):
+            assert cl.post("/api/run", json={**MATCH, "seed": seed}).status_code == 200
+            assert wait_done(cl)["status"] == "done"
+            ids.append(cl.get("/api/results").get_json()["run_id"])
+        assert ids[0] != ids[1]
+        r = cl.post("/api/saved", json={"name": "First", "run_id": ids[0]})
+        assert r.status_code == 409 and not cl.get("/api/saved").get_json()
+        assert cl.post("/api/saved", json={"name": "Second", "run_id": ids[1]}).status_code == 200
+        assert cl.post("/api/saved", json={"name": "Program"}).status_code == 200         # without one: the last run
+
+
+def test_odd_requests_are_refused_in_words():
+    with Temp() as cl:
+        for path in ("/api/run", "/api/team", "/api/auction/start", "/api/draft/start", "/api/career/new", "/api/mp/create", "/api/mine", "/api/saved"):
+            for body in ([], 5, "x", {"name": ["a"], "fmt": ["t20"], "mode": {"a": 1}, "players": 4, "teams": 7, "y1": [], "league": [1], "season": {}}):
+                r = cl.post(path, json=body)
+                assert r.status_code in (400, 404) and r.get_json()["error"], (path, body, r.status_code)
+
+
 def test_other_websites_refused():
     with Temp() as cl:
         fake_run(core.SAVED / "a")

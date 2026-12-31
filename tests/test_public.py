@@ -133,6 +133,40 @@ def test_simulation_limit():
         assert wait_done(b)["status"] == "done"
 
 
+def test_one_visitor_one_simulation():
+    """A run of one's own and a match in a room are one simulation too many; and no run is endless."""
+    conds = {"fmt": "t20", "comp": "t20i_full", "year": 2024, "venues": [], "rain": False, "seed": "9", "clock": "off", "series": "1"}
+    with Public(LIMITS={"matches": 40}):
+        a, b, late = (web_ui.app.test_client() for _ in range(3))
+        h = a.post("/api/mp/create", json=conds).get_json()
+        g = b.post("/api/mp/join", json={"code": h["code"]}).get_json()
+        lobby = lambda cl, tok, **kw: cl.post("/api/mp/lobby", json={"token": tok, **kw})
+        assert a.post("/api/run", json=dict(series(3), captain_i="0", manual=["toss", "xi", "bowler"])).status_code == 200
+        lobby(a, h["token"], team="India T20 2024", manual=["toss", "xi", "bowler"], ready=True)
+        r = lobby(b, g["token"], team="England T20 2024", manual=["toss", "xi", "bowler"], ready=True)
+        assert r.status_code == 400 and "another simulation" in r.get_json()["error"], r.get_json()
+        a.post("/api/stop", json={})
+        assert wait_done(a)["status"] == "stopped"
+        for cl, tok in ((a, h["token"]), (b, g["token"])):
+            assert lobby(cl, tok, ready=True).status_code == 200
+        assert a.get("/api/mp/state?token=" + h["token"]).get_json()["phase"] not in ("lobby", "over", "none")
+        r = b.post("/api/run", json=series(4))
+        assert r.status_code == 503 and "two-player room" in r.get_json()["error"]
+        web_ui._cancel(web_ui.ROOMS[h["code"]]["job"])
+        while web_ui.ROOMS[h["code"]]["job"].status == "running":
+            time.sleep(0.02)
+        # the guest leaves; the next one does not find their match
+        assert lobby(b, g["token"], leave=True).status_code == 200
+        n = late.post("/api/mp/join", json={"code": h["code"]}).get_json()
+        assert n["seat"] == 1 and late.get("/api/mp/state?token=" + n["token"]).get_json()["phase"] == "lobby"
+        w = [b.post("/api/mp/join", json={"code": h["code"]}).get_json()["token"] for _ in range(3)]
+        assert len(set(w)) == 1 and len(web_ui.ROOMS[h["code"]]["spectators"]) == 1
+        teams = [t["name"] for t in a.get("/api/teams").get_json() if "T20 20" in t["name"]]
+        r = a.post("/api/run", json={"mode": "tournament", "fmt": "t20", "comp": "t20i_full", "year": 2024, "teams": teams, "rounds": 4, "knockout": "final"})
+        assert r.status_code == 400 and "matches" in r.get_json()["error"], r.get_json()
+        assert not list(web_ui.VISITORS_DIR.glob("*/teams.json"))             # nobody saved a team
+
+
 def test_rooms_across_visitors():
     """Two rooms at once; each player uses a team from their own saved teams; both players (and a spectator) get
     the results; the room shows this site's join link."""

@@ -194,6 +194,7 @@ def test_series_rankings():
     for p in off[:5] + off[-5:]:
         tot = sum(c["impact"].get(p["id"], 0) for c in cards)
         assert abs(p["impact"] - tot) < 0.005, (p["name"], p["impact"], tot)
+        assert p["win_pts"] <= 25 * p["wins"] and p["matches"] <= len(cards), p
 
 
 def main():

@@ -244,7 +244,7 @@ def test_server_plays_a_test_series():
                          ({"mode": "series", **two, "matches": 1, "captain_i": "5"}, "Choose a team from this run")):
         r = cl.post("/api/run", json={**base, **extra})
         assert r.status_code == 400 and words in r.get_json()["error"], (extra, r.get_json())
-    assert (tmp / "teams.json").exists(), "the test's own copy of the saved teams"
+    assert not (tmp / "teams.json").exists(), "no team of one's own was saved"
     # a series away from home
     assert cl.post("/api/run", json={**base, "mode": "series", **two, "matches": 3, "host": "away"}).status_code == 200
     s = wait_done(cl)

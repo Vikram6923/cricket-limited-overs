@@ -120,7 +120,7 @@ function renderCareer() {
        <div class="checks" style="margin:6px 0">
          ${me ? `<label><input type="checkbox" id="kc-cap" ${$('kc-cap') && !$('kc-cap').checked ? '' : 'checked'}> Captain ${esc(me)}</label>
            <label title="Set each batter's aggression and each bowler's plan (1-9 bars) and play ball by ball"><input type="checkbox" id="kc-ball" ${$('kc-ball') && !$('kc-ball').checked ? '' : 'checked'}> Ball by ball (aggression bars)</label>` : ''}
-         <label><input type="checkbox" id="kc-rain" checked> Rain (DLS)</label></div>
+         <label><input type="checkbox" id="kc-rain" ${$('kc-rain') && !$('kc-rain').checked ? '' : 'checked'}> Rain (DLS)</label></div>
        ${me ? `<div class="fg" style="margin:4px 0 8px"><label>Opponent captains</label><select id="kc-opp">
          <option value="expert">Expert</option><option value="average">Average</option><option value="easy">Easy</option></select></div>` : ''}
        <div class="au-act"><button class="btn go" id="kc-play">▶ Play season ${esc(c.season)}</button></div>`;
@@ -178,7 +178,7 @@ function renderStateCareer() {
      <div class="checks" style="margin:6px 0">
        ${me ? `<label><input type="checkbox" id="kc-cap" ${was('kc-cap')}> Captain ${esc(me)}</label>
          <label title="Set each batter's aggression and each bowler's plan (1-9 bars) and play ball by ball"><input type="checkbox" id="kc-ball" ${was('kc-ball')}> Ball by ball (aggression bars)</label>` : ''}
-       <label><input type="checkbox" id="kc-rain" checked> Rain (DLS)</label></div>
+       <label><input type="checkbox" id="kc-rain" ${$('kc-rain') && !$('kc-rain').checked ? '' : 'checked'}> Rain (DLS)</label></div>
      ${me ? `<div class="fg" style="margin:4px 0 8px"><label>Opponent captains</label><select id="kc-opp">
        <option value="expert">Expert</option><option value="average">Average</option><option value="easy">Easy</option></select></div>` : ''}
      <div class="au-act"><button class="btn go" id="kc-play">▶ Play season ${esc(c.season)}${c.ipl ? ` and IPL ${esc(c.ipl.next)}` : ''}</button>
@@ -303,13 +303,13 @@ async function playCareerSeason() {
   if (CAR.kind === 'test') {
     const body = {mode: 'career', career: CAR_ID, fmt: 'test', rain: false};
     if (cap) { body.captain = me; body.opponents = $('kc-opp').value; body.manual = ['toss', 'xi', 'bowler', 'declare', 'follow_on', 'new_ball', 'nightwatchman', 'result', ...($('kc-ball') && $('kc-ball').checked ? ['ball'] : [])]; }
-    try { await api('/api/run', body); poll(); }
+    try { await api('/api/run', body); LIVE_AWAY = false; poll(); }
     catch (e) { toast(e.message, true); }
     return;
   }
   const impact = CAR.league === 'ipl' && CAR.year >= 2023;
   const body = {mode: 'career', career: CAR_ID, fmt: 't20', rain: $('kc-rain').checked};
   if (cap) { body.captain = me; body.opponents = $('kc-opp').value; body.manual = ['toss', 'xi', 'bowler', 'batter', 'result', ...(impact ? ['impact'] : []), ...($('kc-ball') && $('kc-ball').checked ? ['ball'] : [])]; CAP.impact = impact; }
-  try { await api('/api/run', body); poll(); }
+  try { await api('/api/run', body); LIVE_AWAY = false; poll(); }
   catch (e) { toast(e.message, true); }
 }

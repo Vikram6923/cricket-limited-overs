@@ -8,7 +8,7 @@ const FMT_LABEL = {t20: 'T20', odi: 'ODI', test: 'Test'};
 const fmtLabel = f => FMT_LABEL[f] || String(f || '').toUpperCase();
 
 /* "220 & 310/5d": a side's innings in order, declared and follow-on marked */
-const innScore = i => (i.wickets >= 10 ? String(i.runs) : `${i.runs}/${i.wickets}`) + (i.declared ? 'd' : '');
+const innScore = i => (i.wickets >= 10 || i.ended === 'all out' ? String(i.runs) : `${i.runs}/${i.wickets}`) + (i.declared ? 'd' : '');
 function testScore(c, t) {
   return c.innings.filter(i => i.team === t).map(i => innScore(i) + (i.follow_on ? ' <small>f/o</small>' : '')).join(' <i>&amp;</i> ');
 }

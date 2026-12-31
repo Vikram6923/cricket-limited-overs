@@ -19,8 +19,9 @@ from functools import lru_cache
 
 from .data import DATA, ratings
 from .match import simulate_match
+from .scorebook import all_out, of_team
 from .test_records import test_records
-from .tournament import _seed, match_players, team_spec, tournament_stats
+from .tournament import _seed, match_players, team_spec, tournament_stats, turnout
 
 FMT = "test"
 SIZES = (1, 2, 3, 4, 5, 6)             # a Test series has 1 to 6 matches (the page offers 1, 2, 3 and 5)
@@ -70,7 +71,7 @@ def innings_scores(card: dict) -> list[str]:
         parts = []
         for i in card["innings"]:
             if i["team"] == t:
-                s = str(i["runs"]) if i["wickets"] >= 10 else f"{i['runs']}/{i['wickets']}"
+                s = str(i["runs"]) if all_out(i) else f"{i['runs']}/{i['wickets']}"
                 parts.append(s + ("d" if i.get("declared") else "") + (" (f/o)" if i.get("follow_on") else ""))
         if parts:
             out.append(f"{t} {' & '.join(parts)}")
@@ -110,13 +111,13 @@ def points(cards: list[dict]) -> list[dict]:
     people: dict = {}
     for c in cards:
         sides = match_players(c)               # with anyone hurt and replaced
-        team_of = {p["id"]: t for t, xi in sides.items() for p in xi}
-        name_of = {p["id"]: p["name"] for xi in sides.values() for p in xi}
-        for pid, (bat, bowl, field, win) in (c.get("points") or {}).items():
-            t = team_of.get(pid)
-            if not t:
+        men = {(p["id"], t): p["name"] for t, xi in sides.items() for p in xi}      # (one man can be in both teams)
+        for (pid, t), name in men.items():
+            pts = of_team(c, "points", pid, t)
+            if not pts:
                 continue
-            p = people.setdefault((pid, t), {"id": pid, "name": name_of[pid], "team": t, "runs": 0, "wickets": 0,
+            bat, bowl, field, win = pts
+            p = people.setdefault((pid, t), {"id": pid, "name": name, "team": t, "runs": 0, "wickets": 0,
                                              "catches": 0, "bat_pts": 0.0, "bowl_pts": 0.0, "field_pts": 0.0,
                                              "win_pts": 0.0, "sr_bonus": 0.0, "econ_bonus": 0.0, "impact": 0.0,
                                              "impact_pts": 0.0})
@@ -124,10 +125,11 @@ def points(cards: list[dict]) -> list[dict]:
             p["bowl_pts"] += bowl
             p["field_pts"] += field
             p["win_pts"] += win
-        for pid, v in (c.get("impact") or {}).items():
-            if (pid, team_of.get(pid)) in people:
-                people[(pid, team_of[pid])]["impact"] += v
-                people[(pid, team_of[pid])]["impact_pts"] += v * (c.get("runs_per_win") or 0.0)
+        for k in men:
+            v = of_team(c, "impact", *k)
+            if v and k in people:
+                people[k]["impact"] += v
+                people[k]["impact_pts"] += v * (c.get("runs_per_win") or 0.0)
         for inn in c["innings"]:
             for b in inn["batting"]:
                 if (b["id"], inn["team"]) in people:
@@ -135,8 +137,9 @@ def points(cards: list[dict]) -> list[dict]:
             for w in inn["bowling"]:
                 if (w["id"], inn["bowling_team"]) in people:
                     people[(w["id"], inn["bowling_team"])]["wickets"] += w["wickets"]
-    rows = []
+    rows, went = [], turnout(cards)
     for p in people.values():
+        p.update(went.get((p["id"], p["team"])) or {"matches": 0, "wins": 0, "pom": 0})
         p["catches"] = round(p["field_pts"] / 5)
         for k in ("bat_pts", "bowl_pts", "field_pts", "win_pts"):
             p[k] = round(p[k], 1)

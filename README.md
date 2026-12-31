@@ -92,8 +92,10 @@ Each setup screen shows at most four choices (the teams, how many matches as 1 /
 format as named presets, and which side you captain); the format, *Era & grounds*, venues, rain, the replay code
 and the decisions you make yourself are under **More options**, which remembers whether you left it open. The
 format and *Era & grounds* follow the teams you pick (two ODI sides play ODI conditions, two IPL franchises IPL
-conditions in their own year) until you change them yourself; venues are a tick list you can search, so they work
-on a phone too. Modes:
+conditions in their own year) until you change them yourself; venues are a tick list you can search by ground or
+country, so they work on a phone too. *Pitch* sets the surface for every match (good, flat, hard, green, dry or slow);
+left on Automatic it follows the ground and the day. The prepared surfaces are set by hand, not fitted from data. A quick
+match offers the stadium and the pitch just before the toss. Modes:
 
 - **Match / Series:** two saved teams play one match or a series of up to 7.
 - **Two players:** you against a friend on another device on the same Wi-Fi (the host runs `python web_ui.py --lan`).
@@ -235,6 +237,9 @@ on a phone too. Modes:
   (at the latest at 41, or when nobody has a place for him): one page then rates the career and shows its place in the
   records, and another player can start in the same world the year after. `tests/test_life.py` checks all this.
   The plan is in [`docs/player_career_plan.md`](docs/player_career_plan.md).
+  *Best players* on his page keeps the player of the series, the top five and his own place for every competition of three
+  matches or more, and sets any two players side by side. The scorecards of his own matches stay for the season being
+  played and the one before it.
 - **Captain a team (every mode except Team Builder):** pick one side and make its calls in its matches while the computer
   plays everything else: the toss, the XI in batting order with the keeper (and the 5 Impact substitutes), the
   bowler for every over, the next batter at every wicket, and when to use the Impact Player. Each screen shows a
@@ -414,7 +419,9 @@ on a phone too. Modes:
   - **Umpire reviews (DRS)** in the 3D view, against the computer: when an lbw or caught-behind decision goes against
     you, review it or accept it before the ball is scored. Ball tracking or a simulated edge trace then shows the
     answer. You have two reviews an innings (three in a Test) and keep one that overturns the decision or comes back
-    as umpire's call; the score bar shows how many are left.
+    as umpire's call; the score bar shows how many are left. The ball is played out, appeal and umpire's call included,
+    before you are asked, and you can watch it again side on or end on, freeze it, and see where it pitched or whether
+    there was a faint sound near the bat (the pad can make one too).
   - **Celebrations** in the 3D view: the picture cuts to the players for a fifty (bat raised, a glove touch), a hundred (helmet
     off, bat and helmet raised to the stands, his partner's pat on the shoulder), a 50 or 100 partnership (gloves, then
     both bats up), five wickets (the ball held up to both sides, the others clapping), a hat-trick and the win. During
@@ -422,6 +429,18 @@ on a phone too. Modes:
     beaten to the rope shows it; after a four or six the non-striker raises a glove, and the boundary boards show FOUR,
     SIX or WICKET as the crowd rises from the side the ball went. A tap moves on; a switch turns the shots off. See
     [docs/celebrations.md](docs/celebrations.md). A rain break brings a shower over the ground before play goes on.
+  - **Stadiums**: each country has its own style of stand, roof, colours and mowing pattern, and 18 grounds have a
+    layout of their own (some smaller New Zealand grounds share one), among them Lord's, the MCG, the SCG, Adelaide, Newlands, Galle, Dharamsala, Hagley Oval and Ahmedabad:
+    grass banks, trees, hills, pavilions and a scoreboard that shows the score. They are drawn for the game, not
+    measured from the real grounds. A match with no named ground is played at the made-up Meridian Park.
+  - **Around the ground**: hills, streets, a skyline, water or parkland to suit each of those layouts, with team
+    benches, photographers and ground staff behind the boards. *Ground view* in the ? panel looks round it between balls.
+  - **Light and weather**: the sun moves, the shadows turn and the floodlights come on as the match goes on (or choose
+    daylight or night in the ? panel). One wind moves the clouds and the flags; after rain the outfield is damp, and
+    the ball rolls less far across it, until it dries. The pitch and the ball wear as the overs pass.
+  - **Boundary sizes**: nearly 100 grounds have ropes of their own, most of them estimates from published ground guides
+    (`engine/boundaries.py`). On a ball you bat or bowl yourself the distance in the direction of the hit can turn a
+    four into a six, a six into a four or a catch, or the other way. Simulated balls are not changed by it.
   - **The ground**: a painted wall with its rail and gates under the stands, boundary boards that stay readable
     under lights, and sun shadows for every player by day, on phones' Fast graphics too. At night the crowd shows under the lights. See [docs/bowling_plan.md](docs/bowling_plan.md).
   - **Running and fielding** in the 3D view: feet stay planted as batters brake and turn at the crease and as the keeper
@@ -511,8 +530,9 @@ rain notes, run worm, Manhattan, win-probability and partnership charts, a wagon
 bowler with its average and top speed, a beehive (where each ball passed the stumps, how high) by batter and
 each bowler's pace (in a match you captain, the balls you watched as you saw them: played in 3D or drawn by the
 highlights, the last balls of a match too),
-scorecard and innings log), sortable batting and bowling tables, *Best players* (points: official and balanced) and,
-after a draft or an auction, the squads (with prices). Saved teams go in `data/teams.json` (not in git).
+scorecard and innings log), sortable batting and bowling tables, *Best players* (points: official and balanced, and
+any two players side by side: who won more matches for his side, batting, bowling, and the points a man owes to wins he
+did not play in) and, after a draft or an auction, the squads (with prices). Saved teams go in `data/teams.json` (not in git).
 
 ### Hosting it for friends
 
@@ -522,8 +542,8 @@ visitor (a cookie): its own simulation, draft, auction, saved teams, saved runs 
 send to the other player. Without `--public` nothing changes: one user, the folders above.
 
 - **Password:** set `SITE_PASSWORD` and the browser asks for it once (any user name). Use one on the open internet.
-- **Load:** at most `MAX_JOBS` simulations run at once (default 6); the next person is asked to try again in a
-  minute. It is one Python process, so they share one CPU core: a full IPL season takes about 8 s alone, longer
+- **Load:** at most `MAX_JOBS` simulations run at once (default 6), one for each visitor, rooms included; the next
+  person is asked to try again in a minute. A tournament, draft or auction league may have up to 500 matches. It is one Python process, so they share one CPU core: a full IPL season takes about 8 s alone, longer
   when others are running. Memory: about 300 MB.
 - **Housekeeping:** a run nobody has looked at for 15 minutes is stopped, idle rooms close after 3 hours, and a
   visitor's folder is deleted 30 days after their last visit. Each visitor keeps up to 100 teams, 30 saved runs and
@@ -928,6 +948,7 @@ python scripts/build_first_class_presets.py # County Championship, Sheffield and
 python scripts/build_surfaces.py       # the 3D view's real sky and the relief on the pitch, grass, pads and bat -> webui/b3tex/ (Poly Haven's CC0 assets; needs Node)
 blender -b --factory-startup --python scripts/build_gear.py  # the 3D view's helmet, cap, umpire's hat, bat, pads, stumps and bails -> webui/b3gear.bin (modelled from numbers; Blender 5.x, the portable zip will do)
 python scripts/build_body.py           # the 3D view's people -> webui/b3model.bin + webui/b3tex/ (MakeHuman's CC0 assets, downloaded by hand into data/raw/makehuman/)
+python scripts/build_stadium_textures.py # the 3D view's trees and spectators -> webui/b3tex/canopy.webp and supporters.webp (drawn by the script; needs NumPy, OpenCV and Pillow)
 python scripts/fit_heads.py            # five players' head shapes from real head scans -> webui/b3heads.bin (HSRD-100 scans, downloaded by hand into data/raw/heads/; needs NumPy and SciPy)
 python scripts/fetch_mocap.py          # free motion capture for fielding and running (65 CMU clips, ~25 MB) -> data/raw/mocap/cmu/
 blender -b --factory-startup --python scripts/fbx_to_bvh.py  # the bowling pack's FBX -> data/raw/mocap/unity_bowling/bvh/ (only with the pack: see Credits)
@@ -988,6 +1009,9 @@ python tests/test_usage.py             # the hosted site's usage counts: who is 
 python tests/test_live_play.py         # the live 3D screen without a GPU: ball numbering, timing taps, quality steps, quick start
 python tests/test_arms.py              # 3D poses: no arm inside the chest or the shoulders, in strokes, stances and fielding
 python tests/test_season_book.py       # the players' numbers so far in a series, season or career
+python tests/test_boundaries.py        # boundary sizes: the engine and the page agree on every hit
+python tests/test_daylight.py          # the light, the wear and the drying ground follow the match (needs Node)
+python tests/test_grounds.py           # every ground has its country, a chosen pitch reaches the match and the 3D view
 python tests/test_drs.py               # reviews: when one is offered, how many are kept, and never another ball of the match changed
 python tests/test_test_balls.py        # a Test played ball by ball by the person
 python tests/test_animation.py         # 3D poses: the bat meets the ball, the bowler's release, fielders' runs and pickups, running between the wickets
@@ -1008,7 +1032,8 @@ engine/            match engine (library)
   situation.py     settling in, intent, par, matchups, win probability
   ballphys.py      the 3D view's ball physics in Python, a twin of webui/ballphys.js, for tests
   drs.py           umpire reviews on balls the person plays in 3D
-  conditions.py    venue factor, pitch of the day
+  boundaries.py    how far the ropes are at each ground, and what that does to a ball played by hand
+  conditions.py    venue factor, pitch of the day, prepared pitches, each ground's country
   periods.py       ratings for a year range
   selection.py     XI selection learned from real XIs
   impact.py        IPL Impact Player decisions

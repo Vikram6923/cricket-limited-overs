@@ -56,7 +56,7 @@ def serve_public(host: str, port: int, password: str | None, max_jobs: int) -> N
     thread per request, behind a proxy that terminates HTTPS (Cloudflare Tunnel, Fly.io, Render...)."""
     from werkzeug.middleware.proxy_fix import ProxyFix
     app.config.update(MULTI=True, PASSWORD=password or None, MAX_JOBS=max_jobs,
-                      LIMITS={"teams": 100, "saved": 30, "careers": 10}, MAX_CONTENT_LENGTH=2 << 20)
+                      LIMITS={"teams": 100, "saved": 30, "careers": 10, "matches": 500}, MAX_CONTENT_LENGTH=2 << 20)
     app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)   # https links and secure cookies
     usage.start(ROOT / "results" / "usage.db", os.environ.get("STATS_PASSWORD"))
     threading.Thread(target=_reaper, daemon=True).start()

@@ -229,6 +229,16 @@ def test_two_users_random():
         assert runs[0] == runs[1]
 
 
+def test_small_leagues_can_name_an_xi():
+    """Every side ends with the home players it needs for an XI within the overseas limit (the CPL allows five)."""
+    pool = season_pool("cpl", "2025")
+    for seed in (5182, *range(12)):
+        a = Auction(season_pool("cpl", "2025"), seed=seed)
+        for t in a.teams:
+            home = sum(not a.lots[i].overseas for i in a.squad[t])
+            assert home >= 11 - pool["max_overseas"], (seed, t, home, len(a.squad[t]))
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):

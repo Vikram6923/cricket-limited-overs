@@ -8,9 +8,7 @@ from .runs import *  # noqa: F401,F403
 def _auction_reply(pool: bool = False):
     a = V().auction
     if a.done and a.user is not None and not getattr(a, "_saved", False) and not getattr(a, "career_id", None):     # retain from it next time
-        V().auction_last.parent.mkdir(parents=True, exist_ok=True)
-        V().auction_last.write_text(json.dumps({"label": a.label, "fmt": a.fmt, "squads": a.squad,
-                                            "prices": _board_prices(a.board())}), encoding="utf-8")
+        write_text(V().auction_last, json.dumps({"label": a.label, "fmt": a.fmt, "squads": a.squad, "prices": _board_prices(a.board())}))
         a._saved = True
     out = {"state": {**a.state(), "career": getattr(a, "career_id", None)}, "to_you": a.to_you()}
     if pool:
@@ -105,6 +103,7 @@ def api_auction_start():
                             for t, ids in prev.items() if t in pool["teams"]}
             prev = {}
         v.auction = Auction(pool, user=d.get("user") or None, prev=prev, seed=seed)
+        v.auction.opened = time.time()
     except (TypeError, ValueError) as e:
         return jsonify(error=str(e) or "Check the settings."), 400
     return _auction_reply(pool=True)
