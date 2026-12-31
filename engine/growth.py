@@ -264,6 +264,37 @@ def engine_player(rec: dict, fmt: str = "t20", age: int | None = None, form: dic
     return p
 
 
+# How much a career's own player bowls in a Test or a four-day match (engine/player_career.py; nobody else's overs come
+# from here). By his Test bowling value (engine/test_captain.py bowling_value: 0.80 at skill 50, 1.04 at 67, 1.43 at 90).
+# Up to the first he bowls what his type does, from the second on RED_MORE times that, never over a leading bowler's
+# overs. Real all-rounders: Green 0.78, 10 overs; Stokes 1.04, 21; Kallis 1.14, 19; Jadeja 1.16, 39. Leading bowlers:
+# Bumrah and Cummins 33. A man of MAIN_OVERS is one of the main bowlers, as in the ratings of real careers
+# (scripts/build_ratings.py: 90 balls a Test). The numbers are chosen from these, not fitted.
+RED_VALUE = (0.90, 1.35)
+RED_MORE = 2.1
+RED_MOST = {"pace": 33.0, "spin": 38.0}
+MAIN_OVERS = 15.0
+# The match engine gives a leading bowler half as much again as his usual overs. A batting all-rounder is to bowl about
+# his usual overs and no more, so his captain turns to him less often than to a full-time bowler (Player.bowl_pull).
+RED_PULL = {"bat_ar": 0.4}
+
+
+def red_ball(p: Player, kind: str) -> Player:
+    """The player of engine_player(rec, "test"), as much of a bowler as his bowling deserves: his usual overs, and
+    whether captains and selectors count him as a main bowler or a part-timer."""
+    from .test_captain import bowling_value
+    base = p.bowl_overs_per_match
+    if not p.rated_bowl or not base or not p.bowl_type:
+        return p
+    lo, hi = RED_VALUE
+    up = clamp((bowling_value(p) - lo) / (hi - lo), 0.0, 1.0)
+    p.bowl_overs_per_match = min(base * (1 + (RED_MORE - 1) * up), max(base, RED_MOST[p.bowl_type]))
+    if p.bowl_overs_per_match >= MAIN_OVERS:
+        p.bowl_role = f"spec_{p.bowl_type}"
+        p.bowl_pull = RED_PULL.get(kind, 1.0)
+    return p
+
+
 def _bat_shares(slot: int, phases: tuple) -> dict:
     if len(phases) == 1:
         return {phases[0]: 1.0}

@@ -107,6 +107,7 @@ class Player:
     own_look: dict | None = None               # a created player's look, kept with him (engine/look.py)
     seen_as: "Player | None" = None            # the man his selectors believe him to be (engine/player_career.py)
     climbs: tuple | None = None                # (format, baseline): bats higher than usual when better than those there (captain.climb)
+    bowl_pull: float = 1.0                     # how often a Test captain turns to him, against others of his kind and overs (a career's own all-rounder: engine/growth.py)
     unavailable: bool = False                  # of a squad, but injured or away: not in its XI (engine/match.py)
     face: str | None = None                    # what his made look is drawn from, with his nation: "7341@India"
     estimated_from: str | None = None          # no record in this format: rated from this one (engine/stand_in.py)

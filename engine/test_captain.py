@@ -194,9 +194,7 @@ class Bowling:
         self.loose = loose                     # a weaker captain (his own stream: self.rng is drawn as always)
         self.cands = [p for p in fielders if p is not keeper] or list(fielders)
         self.grp = {p: group(p) for p in self.cands}
-        c = t["choice"]
-        self.w0 = {p: max(p.bowl_overs_per_match, c["opm_floor"]) *
-                   c["opm"][bisect.bisect_right(c["opm_edges"], p.bowl_overs_per_match)] for p in self.cands}
+        self.w0 = {p: self._weight(p) for p in self.cands}
         self.ends: list = [None, None]         # per end: [bowler, overs, runs - expected, wickets - expected]
         self.prev: Player | None = None        # bowled the last over
         self.last: dict = {}                   # bowler -> the over he last bowled
@@ -208,11 +206,14 @@ class Bowling:
             self.cands.remove(old)
             self.ends = [None if e is not None and e[0] is old else e for e in self.ends]
         if new is not None and new not in self.cands:
-            c = self.t["choice"]
             self.cands.append(new)
             self.grp[new] = group(new)
-            self.w0[new] = (max(new.bowl_overs_per_match, c["opm_floor"]) *
-                            c["opm"][bisect.bisect_right(c["opm_edges"], new.bowl_overs_per_match)])
+            self.w0[new] = self._weight(new)
+
+    def _weight(self, p: Player) -> float:
+        c = self.t["choice"]
+        return (max(p.bowl_overs_per_match, c["opm_floor"]) *
+                c["opm"][bisect.bisect_right(c["opm_edges"], p.bowl_overs_per_match)] * p.bowl_pull)
 
     def new_day(self) -> None:
         """Overnight: both spells are over and everyone who has bowled is rested."""

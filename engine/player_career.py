@@ -383,7 +383,13 @@ class PlayerCareer:
                 k[side] = {m: b[m] / a[m] if a[m] else 1.0 for m in a}
             scale_indexes(p, k)
             p.caps, p.bat_conf, p.bowl_conf = thought.caps, thought.bat_conf, thought.bowl_conf
-        return p
+        return growth.red_ball(p, self.me["type"]) if pid == ME and fmt == "test" else p
+
+    @staticmethod
+    def _like_me(rec: dict, fmt: str = FMT):
+        """A man with these skills in a format, used as he would be (in_format)."""
+        p = growth.engine_player(rec, fmt)
+        return growth.red_ball(p, rec["type"]) if fmt == "test" else p
 
     def form_runs(self) -> float:
         """What his last matches are worth to him."""
@@ -591,13 +597,13 @@ class PlayerCareer:
     def _helps(self, fmt: str = FMT) -> dict:
         """The skill whose five points more would be worth most to his selectors."""
         me = self.me
-        now = self.value(growth.engine_player(me, fmt), fmt)
+        now = self.value(self._like_me(me, fmt), fmt)
         best = None
         for k in growth.BAT + growth.BOWL:
             if k in growth.BOWL and not growth.TYPES[me["type"]].get("bowls"):
                 continue
             up = {**me, "skills": {**me["skills"], k: min(growth.HI, me["skills"][k] + 5)}}
-            d = self.value(growth.engine_player(up, fmt), fmt) - now
+            d = self.value(self._like_me(up, fmt), fmt) - now
             if best is None or d > best[0]:
                 best = (d, k)
         return {"skill": growth.LABELS[best[1]], "runs": round(best[0], 1)}
@@ -799,7 +805,7 @@ class PlayerCareer:
         want, lo, hi = worth(self.in_format(ME, fmt, True)), 1.0, 99.0
         for _ in range(12):
             mid = (lo + hi) / 2
-            lo, hi = (mid, hi) if worth(growth.engine_player(self._ordinary(mid), fmt)) < want else (lo, mid)
+            lo, hi = (mid, hi) if worth(self._like_me(self._ordinary(mid), fmt)) < want else (lo, mid)
         marks = [(FORMAT.get(r["c"], FMT) == fmt, r["mark"]) for r in self.log[-RECORD_N:] if r["in"]]
         mine = [m for ok, m in marks if ok]
         if not mine or len(mine) == len(marks):
@@ -1688,7 +1694,7 @@ class PlayerCareer:
     def _level_value(self, lvl: float, fmt: str = FMT) -> float:
         d = lvl - growth.overall(self.me)
         up = {**self.me, "skills": {s: growth.clamp(v + d) for s, v in self.me["skills"].items()}}
-        return self.value(growth.engine_player(up, fmt), fmt)
+        return self.value(self._like_me(up, fmt), fmt)
 
     def _observed(self, res: dict) -> None:
         """What was seen of him in made-up or international cricket (the world's own seasons record it themselves)."""

@@ -186,6 +186,47 @@ def long_game() -> str:
     return f"long game: {m['ranji']} Ranji matches, {m['tests']} Tests, {c.totals['ranji']['runs']} runs"
 
 
+def red_ball(_=None) -> str:
+    """How much he bowls in Tests and four-day matches follows his bowling, and a good one is a main bowler. Only he, and
+    only there: T20s, one-dayers, other made-up men and a made player's ordinary matches are as they were."""
+    from engine import growth
+    from engine.test_captain import bowling_value, group
+
+    def at(kind, skill, fmt="test"):
+        c = make(kind)
+        for s in growth.BOWL:
+            c.me["skills"][s] = skill
+        return c, c.in_format(PC.ME, fmt)
+
+    rows = [at("bat_ar", s)[1] for s in (40, 50, 60, 70, 80, 90, 97)]
+    overs = [p.bowl_overs_per_match for p in rows]
+    assert overs == sorted(overs) and abs(overs[1] - 11) < 0.5 and 20 <= overs[-2] <= 25, overs
+    assert group(rows[1]) == "part" and group(rows[-2]) == rows[-2].bowl_type, [group(p) for p in rows]
+    assert rows[1].bowl_pull == 1 and rows[-2].bowl_pull == growth.RED_PULL["bat_ar"]
+    for kind in growth.TYPES:
+        c, best = at(kind, 90)
+        r = c.world.players[PC.ME]
+        plain = growth.engine_player(c.me, "test", c.world.age(PC.ME), r["form"])
+        if not growth.TYPES[kind].get("bowls"):
+            assert best.bowl_overs_per_match == plain.bowl_overs_per_match and best.bowl_role == plain.bowl_role, kind
+            continue
+        assert plain.bowl_overs_per_match < best.bowl_overs_per_match <= growth.RED_MOST[best.bowl_type], kind
+        assert bowling_value(best) == bowling_value(plain), kind                  # as good as he was, only used more
+        for fmt in ("t20", "odi"):
+            p, q = c.in_format(PC.ME, fmt), growth.engine_player(c.me, fmt)
+            assert (p.bowl_overs_per_match, p.bowl_role) == (q.bowl_overs_per_match, q.bowl_role), (kind, fmt)
+    c, _p = at("bat_ar", 90)
+    plain = growth.engine_player(c.me, "test")
+    assert round(plain.bowl_overs_per_match, 6) == 11 and group(plain) == "part"   # what ordinary matches use
+    twin = "x-twin"
+    c.world.players[twin] = {**c.world.players[PC.ME], "made": c.me}
+    p = c.in_format(twin, "test")
+    assert (p.bowl_overs_per_match, p.bowl_role, p.bowl_pull) == (plain.bowl_overs_per_match, plain.bowl_role, 1)
+    p = again(c).in_format(PC.ME, "test")                                          # nothing of it is in the save
+    assert p.bowl_overs_per_match == c.in_format(PC.ME, "test").bowl_overs_per_match
+    return "red ball: a batting all-rounder's overs " + ", ".join(f"{x:.0f}" for x in overs)
+
+
 def every_format(_=None) -> str:
     """A boy of 16 plays all three formats: local, then Under-19 and Under-23 where he is picked; the state picks each
     format by itself; his figures add up; the rest of the year is news; a career saved before all this goes on."""
@@ -513,7 +554,7 @@ def small_things() -> str:
 
 def main() -> None:
     with ProcessPoolExecutor(5) as ex:
-        jobs = [ex.submit(resume), ex.submit(web), ex.submit(one_day), ex.submit(long_game), ex.submit(every_format), ex.submit(selection), ex.submit(three_ways),
+        jobs = [ex.submit(resume), ex.submit(web), ex.submit(one_day), ex.submit(long_game), ex.submit(red_ball), ex.submit(every_format), ex.submit(selection), ex.submit(three_ways),
                 ex.submit(difficulty), ex.submit(place), ex.submit(small_things)]
         got = [ex.submit(seasons, t) for t in ((74, 1), (74, 2), (30, 3))]
         cost = [ex.submit(prices, k) for k in (0, 2)]

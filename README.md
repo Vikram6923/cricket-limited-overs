@@ -183,6 +183,9 @@ match offers the stadium and the pitch just before the toss. Modes:
   suburbs in South Africa, parishes and regions in the West Indies.
   He bats where his batting puts him: at first where a man of his kind usually does, and higher, up to No. 3, once the
   selectors clearly think him a better batter than somebody there (`climb` in `engine/captain.py`; a finisher stays down the order).
+  In Tests and first-class matches he bowls as much as his bowling deserves (`red_ball` in `engine/growth.py`): a batting
+  all-rounder about 11 overs a match when he is ordinary and 20 to 25 when he is among the best, by when he counts as a
+  main bowler and not a part-timer. Matches already played stay as they were.
   Below the state side he plays all three formats too: his local league in T20, a one-day cup and a two-day league (first
   innings of 80 overs at most; a draw goes to the side that led), then the state's Under-19 side (T20, one-day, four-day)
   and its Under-23 side (one-day, four-day). At the trials the state picks each format by itself, at the same bar, and his
