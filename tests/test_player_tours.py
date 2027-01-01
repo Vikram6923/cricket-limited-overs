@@ -365,12 +365,43 @@ def country(nation: str, first: str, side: str, later: str, man: str, new: str) 
     return f"country: {nation} from {first}, {side} became {c.state}"
 
 
+def teammates() -> str:
+    """The other internationals miss their states' matches too, on the days of their country's series and on no others."""
+    c = make("bat_ar", 5, start=30, ceiling=31, age=18, at_state=True, state="Sydney Sixers", nation="Australia")
+    c.life["count"], c.step = life.MOST, PC.STEPS.index("oneday")
+    to_matches(c)
+    cards = {}
+    c.play(cards, matches=4)
+    ev = c.event
+    assert ev["gone"] and all(a <= b and PC.ME not in ids for a, b, ids in ev["gone"]), ev["gone"]
+    missed = played = 0
+    for no, card in cards.items():
+        away, day = c.men_away(no), T.day_of("Australia", "oneday", (no - .5) / ev["total"])
+        assert away == {i for a, b, ids in ev["gone"] if a <= day <= b for i in ids}
+        xi = {p["id"] for ps in card["xi"].values() for p in ps}
+        assert not away & xi, (no, away & xi)
+        missed += len(away)
+        played += len(xi & {i for *_, ids in ev["gone"] for i in ids})
+    assert missed and played, (missed, played)
+    d = again(c)                               # kept with the career; a competition begun before this goes on as it was
+    assert d.event["gone"] == ev["gone"]
+    d.event.pop("gone")
+    assert d.men_away(1) == set() and d.card()["away"] == []
+    # a side left short keeps the least of them, and never more than it needs
+    sp = d._state_side("New South Wales", "odi")
+    sp["squad"] = [p for p in sp["squad"] if p.id != PC.ME][:13]
+    d.event["gone"] = [[0, 999, [p.id for p in sp["squad"][:5]]]]
+    d._send_away([sp], 1)
+    assert sum(not p.unavailable for p in sp["squad"]) == 11
+    return f"teammates: {missed} absences in {len(cards)} one-day matches, {played} places when they were home"
+
+
 def main() -> None:
     with ProcessPoolExecutor(4) as ex:
         for j in [ex.submit(sides_age, 1), ex.submit(sides_age, 2), *(ex.submit(past, s) for s in ("2020-21", "2021-22")), *(ex.submit(listed, y) for y in (2022, 2023, 2024, 2025)), ex.submit(early),
                   ex.submit(country, "West Indies", "2015-16", "Barbados Tridents", "Barbados Tridents", "JO Holder", "JNT Seales"),
                   ex.submit(country, "Pakistan", "2015-16", "Karachi Kings", "Karachi Kings", "Azhar Ali", "Shaheen Shah Afridi"),
-                  ex.submit(country, "England", "2015-16", "Durham", "Durham", "BA Stokes", "HC Brook"), *map(ex.submit, (first_india, calendar, choices, unfit, captain, old_save))]:
+                  ex.submit(country, "England", "2015-16", "Durham", "Durham", "BA Stokes", "HC Brook"), *map(ex.submit, (teammates, first_india, calendar, choices, unfit, captain, old_save))]:
             print(j.result())
     print("All checks passed.")
 

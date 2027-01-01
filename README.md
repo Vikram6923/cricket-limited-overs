@@ -188,13 +188,16 @@ match offers the stadium and the pitch just before the toss. Modes:
   main bowler and not a part-timer. Matches already played stay as they were.
   Below the state side he plays all three formats too: his local league in T20, a one-day cup and a two-day league (first
   innings of 80 overs at most; a draw goes to the side that led), then the state's Under-19 side (T20, one-day, four-day)
-  and its Under-23 side (one-day, four-day). At the trials the state picks each format by itself, at the same bar, and his
-  results in a format count for it: a man can be in the Ranji side and not in the T20 one. India looks at him
+  and its Under-23 side (one-day, four-day). At the trials the state picks each format by itself, and his
+  results in a format count for it: a man can be in the Ranji side and not in the T20 one. The bar is the same in each for a
+  batter or an all-rounder; a bowler is set against the side's bowlers as they are in that format, with bars that let him in
+  about as often as a batter of his level (`BOWL_HOME`). India looks at him
   in a format he plays for his state: a Ranji man can win a Test cap without a T20 side. The career page adds his figures up as T20, List A, first-class, and local and youth cricket.
   India's year is about as full as the real one: four tours, home and away, of Tests, ODIs and T20s against different
   countries (about 10 Tests, 17 ODIs and 18 T20s, besides the World Cups; `engine/tours.py`, whose dates are
   assumptions). His country comes first: he misses his state's matches on the days he is away with India, and plays them
-  when he is left out or free. He may rest from a series, and a man who is only cover may play at home instead. The
+  when he is left out or free. So do the other men of its squads, in every state: their places go to others on those days.
+  He may rest from a series, and a man who is only cover may play at home instead. The
   other countries' sides move on every year too: men age, retire and make room for new ones (`engine/nations.py`).
   He can also start in a season that is over, among the players, squads and national sides of then (Kohli was 27 in 2015): an
   Indian in any from 2015-16, the first with state squads in the data; others in any from 2015-16 that their league was played in
@@ -204,7 +207,9 @@ match offers the stadium and the pitch just before the toss. Modes:
   is played, not copied, and how good a man is comes from his whole career, so a star of 2025 may be picked before his time.
   An all-rounder is compared with the other all-rounders, with the batters on his batting alone and with the bowlers on
   his bowling alone (as if he bowled as much as they do), and any of the three can win him a place at the trials, on the
-  IPL auction's list or as India's cover; the screens show all three.
+  IPL auction's list or as India's cover; the screens show all three. Captains do the same: if his batting and bowling together
+  do not get him into the eleven, his batting alone may. A man of 18 or more who spends a season on the bench of his state (at
+  most one match in five, when he was fit and at home) is asked for by a side that would play him, if there is one.
   A career begun before the tours finishes its season as it was and has the tours from the next.
   A state man also plays the one-day trophy (16 states, his own among them), and India plays an ODI World Cup
   every fourth year, with a squad picked for one-day cricket. Most state players have no one-day
@@ -226,14 +231,18 @@ match offers the stadium and the pitch just before the toss. Modes:
   Ford Trophy and Plunket Shield, Quaid-e-Azam Trophy, 4-Day Series, National Cricket League, Super50 Cup and West Indies
   Championship; Sri Lanka's four-day league is made up). The counties and New Zealand's provinces are the same sides in
   every format; elsewhere the men of a franchise play for the side it belongs to (the Sixers' and the Thunder's for New
-  South Wales), an assumption, and a short squad is filled with made-up men. An English man plays the counties of his
-  division, as it was in 2026, once each. Money is in rupees everywhere.
+  South Wales), an assumption, and a short squad is filled with made-up men. Where two franchises share a side its extra men
+  go to the smaller ones, and an Australian plays for the state he really played for in the Sheffield Shield. An English man
+  plays the counties of his division, as it was in 2026, once each. Money is shown in his country's currency, at fixed rates
+  (`engine/currency.py`, assumed; US dollars in the West Indies).
+  Selectors count the matches a man has played by now, not his whole career in the data, so a start in 2017 does not hold
+  a young player back with experience the others had not got yet.
   In the field the catches that come to him are his to hold, in every match played as one man (`engine/fielding.py`): a
   ring closes on the hands and he presses as they meet; the level of the 3D view sets how close is close enough. The
   data knows no dropped catches, so he also gets a few chances the engine did not count: a man who holds 80% (an
   assumption) takes as many catches as the engine would have given him. "My catches" can be left to the computer.
-  Around the cricket there is a small life (`engine/life.py`): a few decisions each season out of 32, each with a
-  cost and an effect, none twice within two seasons; injuries; goals from the coach and one of your own; a friend and
+  Around the cricket there is a small life (`engine/life.py`): a few decisions each season out of 36, each with a
+  cost and an effect, none twice within two seasons but the offer to a man on the bench; injuries; goals from the coach and one of your own; a friend and
   a rival who are players of the same world; and money for a coach, a physio or a bat maker. The level and skills on
   the page are the ones he plays at: past his best they fall with the age curves of real careers, and the page says by
   how much; what a decision teaches him shrinks from 31 and is next to nothing from 35 (assumed). From 26 he can retire
@@ -1059,6 +1068,7 @@ engine/            match engine (library)
   tours.py         the international year of a career as one player: who tours whom, when, how many matches
   nations.py       the national sides of such a career: they age, retire and find new men each year
   life.py          the life around it: decisions, injuries, goals, people, money
+  currency.py      money in a career as one player, in his country's currency
   abroad.py        the leagues abroad in a career as one player: who signs him, for which side
   fielding.py      catches for a man who plays as one player: which come to him, and what a drop costs
   home_league.py   the world of a player who is not Indian: his country's league in place of the states

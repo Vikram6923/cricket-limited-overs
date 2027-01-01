@@ -6,7 +6,15 @@ const PCR = {id: '', s: null, opts: null, form: null, focus: 'all', effort: 'nor
 const PC_WHAT = {summer: ['Summer training', 'Three months before the first match. What do you work on?'],
   camp: ['Training camp', 'Six weeks until the season.'], spring: ['Spring nets', 'Two months to get ready.']};
 const nth = n => n + (n % 100 > 10 && n % 100 < 14 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th');
-const crore = v => v >= 100 ? `₹${(v / 100).toFixed(2)} cr` : `₹${Math.round(v)} lakh`;
+/* money, counted in lakh of rupees, in his country's currency: as engine/currency.py writes it */
+function pcCash(lakh, c = (PCR.s && PCR.s.currency) || {sign: '₹', rate: 1, indian: true}) {
+  const v = lakh * 1e5 / c.rate;
+  const three = x => { if (x <= 0) return 0; const k = 10 ** Math.max(0, String(Math.trunc(x)).length - 3); return x >= 100 ? Math.trunc(x / k + .5) * k : x >= 10 ? Math.trunc(x * 10 + .5) / 10 : Math.trunc(x * 100 + .5) / 100; };
+  if (c.indian && v >= 1e7) return `${c.sign}${(v / 1e7).toFixed(2)} crore`;
+  if (c.indian && v >= 1e5) return `${c.sign}${three(v / 1e5)} lakh`;
+  if (!c.indian && v >= 1e6) return `${c.sign}${(v / 1e6).toFixed(2)} million`;
+  return c.sign + Math.round(three(v)).toLocaleString('en-US');
+}
 
 /* what he did in a match, in words: "34 (21) · 2/27 (4 ov)" */
 function pcLine(r) {
@@ -224,7 +232,7 @@ function pcIndia() {
 function pcOver(el) {
   const o = PCR.s.over, list = (rows, f) => rows.length ? `<ol class="pc-best">${rows.map(r => `<li><b>${esc(f(r))}</b> <span class="muted">v ${esc(dn(r.opp))}, ${esc(PCR.s.comps[r.c])} ${esc(r.s)}</span></li>`).join('')}</ol>` : '<p class="muted">None.</p>';
   el.innerHTML = `<div class="kicker">Retired at ${o.age}, ${esc(o.season)}</div><h3 class="pc-words">${esc(o.words)}</h3>
-    <p><b>${o.rating}</b> out of 100 <span class="muted">· best level ${Math.round(o.peak || 0)} · ${o.cups} title${o.cups === 1 ? '' : 's'} · earned ${crore(o.earned)}</span></p>
+    <p><b>${o.rating}</b> out of 100 <span class="muted">· best level ${Math.round(o.peak || 0)} · ${o.cups} title${o.cups === 1 ? '' : 's'} · earned ${pcCash(o.earned)}</span></p>
     ${Object.keys(o.ranks).length ? `<div class="pc-ranks">${Object.entries(o.ranks).map(([k, [n, v]]) => `<div><b>${nth(n)}</b><span>${esc(k)}<br><span class="muted">${v} in all</span></span></div>`).join('')}</div>` : ''}
     <h4>Best innings</h4>${list(o.best_bat, r => r.bat.map(b => b[0] + (b[2] ? '' : '*') + ' (' + b[1] + ')').join(', '))}
     ${o.best_bowl.length ? `<h4>Best bowling</h4>${list(o.best_bowl, r => r.bowl.map(b => b[0] + '/' + b[1]).join(', '))}` : ''}
@@ -242,21 +250,21 @@ function pcLast(r) {
 /* auction night: his lot, bid by bid */
 function pcLot(r) {
   const box = $('pc-lot'), log = r.lot.log || [], say = $('pc-say'), go = $('pc-go');
-  const line = b => `<div class="pc-bid">${badge(b.team)} <span>${esc(dn(b.team))}</span> <b>${crore(b.price)}</b></div>`;
+  const line = b => `<div class="pc-bid">${badge(b.team)} <span>${esc(dn(b.team))}</span> <b>${pcCash(b.price)}</b></div>`;
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
   let i = 0;
   const secret = on => $('v-pc').classList.toggle('bidding', on);      // the rest of the page knows who bought him
-  const all = () => { clearInterval(pcLot.t); secret(false); box.innerHTML = `<div class="kicker">Base price ${crore(r.lot.base)}</div>${log.slice(-6).map(line).join('')}`; say.style.visibility = ''; go.disabled = false; };
+  const all = () => { clearInterval(pcLot.t); secret(false); box.innerHTML = `<div class="kicker">Base price ${pcCash(r.lot.base)}</div>${log.slice(-6).map(line).join('')}`; say.style.visibility = ''; go.disabled = false; };
   clearInterval(pcLot.t);
   if (!log.length || still) return all();
   say.style.visibility = 'hidden'; secret(true);
-  box.innerHTML = `<div class="kicker">Base price ${crore(r.lot.base)}</div><p>Your name is called…</p>`;
+  box.innerHTML = `<div class="kicker">Base price ${pcCash(r.lot.base)}</div><p>Your name is called…</p>`;
   box.onclick = all;
   pcLot.t = setInterval(() => {
     if (!box.isConnected) { secret(false); return clearInterval(pcLot.t); }
     if (i >= log.length) return all();
     i++;
-    box.innerHTML = `<div class="kicker">Base price ${crore(r.lot.base)}</div>${log.slice(Math.max(0, i - 6), i).map(line).join('')}`;
+    box.innerHTML = `<div class="kicker">Base price ${pcCash(r.lot.base)}</div>${log.slice(Math.max(0, i - 6), i).map(line).join('')}`;
   }, Math.max(80, Math.min(900, 9000 / log.length)));
 }
 function pcReview(r) {
@@ -279,6 +287,7 @@ function pcSide() {
     <div class="pc-rank"><b>${nth(c.rank)}</b><span>of ${c.of} ${esc(c.group)}<br><span class="muted">${c.picked} of them play</span></span>
       <span class="pc-tag ${c.in ? 'ok' : ''}">${c.squad ? c.in ? 'In the XI' : 'On the bench' : c.in ? 'Good enough for the XI' : 'Not in the side'}</span></div>
     ${pcWays(c) ? `<div class="small muted">${pcWays(c)}</div>` : ''}${c.ahead.length ? `<div class="small">${pcAhead(c.ahead)}</div>` : ''}
+    ${(c.away || []).length ? `<div class="small muted">Away with ${esc(s.nation || 'their country')} for the next match: ${c.away.map(esc).join(', ')}.</div>` : ''}
     <div class="small muted">What would help most: ${esc(c.help.skill.toLowerCase())}.</div>
     <div class="pc-bar"><span>Captain's trust</span><i class="mk-bar"><i style="width:${s.trust}%"></i></i><b>${s.trust}</b></div>
     <div class="pc-form"><span class="small">Last matches</span>${s.form.length ? s.form.map(r => `<i class="${pcHow(r)}" title="${esc(pcLine(r))} v ${esc(r.opp)}"></i>`).join('') : '<span class="muted small">none yet</span>'}</div>` : '';
@@ -290,7 +299,7 @@ function pcSide() {
   $('pc-life').style.display = s.over ? 'none' : '';
   $('pc-life').innerHTML = `${L.goals.length ? `<h3>Goals</h3><ul class="pc-goals">${L.goals.map(g => `<li class="${g.ok ? 'ok' : ''}">${esc(g.text)} <span class="muted">(${g.ok ? "reached" : g.value + " of " + g.n}${g.by === 'coach' ? ", the coach's" : ''})</span></li>`).join('')}</ul>` : ''}
     <h3>People</h3><ul class="pc-people">${L.people.map(p => `<li><span class="muted">${p.who}</span> ${esc(p.name)}${p.where ? ` <span class="muted small">${esc(dn(p.where))}</span>` : ''}</li>`).join('')}</ul>
-    <h3>Money: ${crore(L.money)}</h3>${L.staff.map(x => `<div class="pc-staff"><span><b>${esc(x.label)}</b><small>${esc(x.what)} ${crore(x.price)} a year.</small></span>
+    <h3>Money: ${pcCash(L.money)}</h3>${L.staff.map(x => `<div class="pc-staff"><span><b>${esc(x.label)}</b><small>${esc(x.what)} ${pcCash(x.price)} a year.</small></span>
       <button class="btn sec sm" data-w="${x.id}" ${x.can ? '' : 'disabled'}>${x.on ? 'Let go' : 'Take on'}</button></div>`).join('')}`;
   $('pc-life').querySelectorAll('[data-w]').forEach(b => b.onclick = async () => {
     try { pcShow(await api('/api/pc/staff', {id: PCR.id, who: b.dataset.w})); } catch (e) { toast(e.message, true); }

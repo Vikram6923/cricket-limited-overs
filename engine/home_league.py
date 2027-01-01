@@ -9,6 +9,7 @@ not played, and few men change sides. A side that was sold or renamed takes its 
 from __future__ import annotations
 
 import random
+from functools import lru_cache
 
 from . import history, pathway
 from .career import _debutants, _seasons, profile
@@ -42,6 +43,7 @@ LONGER = {"Australia": ("One-Day Cup", "Sheffield Shield", "final", "ssh"), "Ban
           "England": ("One-Day Cup", "County Championship", "none", "cch"), "New Zealand": ("Ford Trophy", "Plunket Shield", "none", "pks"),
           "Pakistan": ("One-Day Cup", "Quaid-e-Azam Trophy", "final", "test"), "South Africa": ("One-Day Cup", "4-Day Series", "final", "test"),
           "Sri Lanka": ("One-Day Cup", "Four-Day League", "final", "test"), "West Indies": ("Super50 Cup", "West Indies Championship", "none", "test")}
+SHIELD, SPARE = 3, 2              # long_sides
 LONG_SQUAD = 14                  # the least a side has for them: made-up men fill it
 NO_IPL = ("Pakistan",)           # its players are not in the IPL
 MOST = 8                         # a league does not grow past this in a career: in life sides are closed too
@@ -52,6 +54,50 @@ GROUPS_FROM = 11                 # a league this big plays in two groups, once e
 def plays_for(nation: str, side: str) -> str:
     """The one-day and first-class side of a T20 side's men."""
     return PLAYS_FOR.get(nation, {}).get(place(side), place(side))
+
+
+def long_sides(nation: str, year: int, men: dict[str, str], was: dict[str, str], rng: random.Random) -> dict[str, str]:
+    """man -> his one-day and first-class side, where two T20 sides share one (Sydney's two are New South Wales). In life their
+    men come from all over: a man plays for the side he really did (Australia: the Sheffield Shield's squads, the season nearest to
+    this one, within SHIELD years), or the one he had (was). Of the others, so many move from a side with too many men to the
+    smallest that none has more than SPARE over its share. men: man -> his T20 side; only those of the game's own sides."""
+    home = {p: plays_for(nation, t) for p, t in men.items()}
+    names = sorted(set(home.values()))
+    if len(names) == len(set(men.values())):
+        return {}
+    real = _shield(LONGER[nation][3]) if nation == "Australia" else {}
+    out, loose = {}, []
+    for p in sorted(men):
+        near = min(real.get(p, ()), key=lambda x: (abs(x[0] - year), x[0]), default=None)
+        if near and abs(near[0] - year) <= SHIELD and near[1] in names:
+            out[p] = near[1]
+        elif was.get(p) in names:
+            out[p] = was[p]
+        else:
+            out[p] = home[p]
+            loose.append(p)
+    size = {n: sum(s == n for s in out.values()) for n in names}
+    most = -(-len(out) // len(names)) + SPARE
+    rng.shuffle(loose)
+    for p in loose:
+        to = min(names, key=lambda n: (size[n], n))
+        if size[out[p]] > most and size[to] < most:
+            size[out[p]] -= 1
+            size[to] += 1
+            out[p] = to
+    return out
+
+
+@lru_cache(maxsize=None)
+def _shield(comp: str) -> dict:
+    """man -> [(year, side)] in a first-class competition of the data."""
+    from .first_class import competitions
+    out: dict = {}
+    for s in competitions()[comp]["seasons"]:
+        for t in s["teams"]:
+            for p in t["players"]:
+                out.setdefault(p, []).append((s["year"], t["name"]))
+    return out
 
 
 def league_season(league: str, year: int) -> dict | None:

@@ -22,11 +22,11 @@ import random
 import zlib
 from statistics import median
 
-from . import abroad, growth, home_league, life, local_sides, nations, pathway, test_selection, test_value, tours
+from . import abroad, currency, growth, home_league, life, local_sides, nations, pathway, test_selection, test_value, tours
 from .captain import WICKET_VALUE
 from .career import FMT
 from .control import Controller
-from .data import baseline, player as rated_player, scale_indexes
+from .data import baseline, period_usage, player as rated_player, scale_indexes, year_records
 from .ipl_link import RENAMES
 from .one_player import OneMan, his_match
 from .selection import choose, value_parts
@@ -71,6 +71,11 @@ COMP_LABEL = {"district": "District League", "u19": "State Under-19 T20 Cup", "u
 STANDARD = {**dict.fromkeys(LOCAL, 27), **dict.fromkeys(YOUTH[:3], 37), **dict.fromkeys(YOUTH[3:], pathway.U23_STATE[0]), "state": 48, "oneday": 48, "ranji": 48, "u19wc": 50, "odis": 76, "odiwc": 77, "tests": 76, "series": 76, "worldcup": 77, "ipl": 69, "abroad": 67}
 TRAIN = ("summer", "camp", "spring")
 HOME_ENTRY = 0.25            # STATE_ENTRY in a country whose league has a few sides, each full of good men
+# a bowler's, by format, against the side's bowlers as they are in that format: at home elsewhere, and in an Indian state. Set so that a
+# bowler gets in about as often as a batter of his level: the made skills put a T20 bowler lower among real men than a batter, and most
+# men's first-class bowling is an estimate, and a low one. BOWL_STAY: to keep his place, where the weakest is too low a bar.
+BOWL_HOME, BOWL_STATE = {"t20": 0.0, "odi": 0.0, "test": 0.65}, {"t20": 0.5, "odi": 0.5, "test": 0.65}
+BOWL_STAY = {"test": 0.4}
 START_AGE = 16
 STOP_AGE, LAST_AGE = 26, 41  # he may retire from this age; nobody plays on after this one
 FRIEND_UP = 41               # the friend goes to the state side at this level
@@ -85,7 +90,10 @@ INDIA_AGE, PACE_BOWLERS = 37, 3  # the oldest man India picks; the fast bowlers 
 STATE_ENTRY = 0.5            # to get into a squad he must be thought better than this share of its men of his kind
 HOME_NAMES = 4               # men of a foreign league who enter the IPL auction each year
 SHORTLIST, NOTICED = 0.35, 60 # see shortlisted()
+ASKING = 8                   # states a year that would ask for a man who sits on the bench of his own
 LOOKING = 2                  # states a year that would take a man from outside who has no place at home
+NEW_TRUST = 55.0              # the most a new captain trusts him
+BENCH, BENCH_MIN, BENCH_AGE = 0.2, 8, 18      # a season on the bench: at most this share of so many matches, for a man of this age
 MOVE_ENTRY = 0.9             # and he must be better than this share of its men of his kind: it has its own youngsters
 ONE_DAY = (2, 8)            # the one-day trophy: groups, and states in each
 SIDE_OF = {"state": "state", "oneday": "state", "ranji": "state", "tests": "india", "ipl": "ipl", "odis": "india", "odiwc": "india", "series": "india", "worldcup": "india"}
@@ -97,6 +105,7 @@ LONG_MARK = 0.3              # a match over days is worth this much of its runs,
 PLAN_RATES = {"t20": (1.3, 0.9, 1.3, 1.8, 12), "odi": (1.1, 0.75, 0.9, 1.2, 20), "test": (0.7, 0.45, 0.45, 0.7, 40)}
 LEAD = {"state": (21, 18, 68), "ipl": (24, 35, 72), "india": (25, 60, 75)}     # captain: from this age, matches, trust
 LEAD_BEST, LEAD_LOST = 6, 38 # he must be thought one of the best six of the squad; below this trust he loses it
+SEASON, DATA_END = nations.EXPERIENCE, 2026      # matches_of
 CHANCE = 3                   # matches in a row a man given his chance gets
 FORM_N, FORM_MAX = 8, 1.5    # his last matches; the most they are worth, in runs a match
 RECORD_N, RECORD, RECORD_MAX = 60, 0.8, 5.0   # his results by format: the matches looked at, levels for a run a match, the most
@@ -207,6 +216,7 @@ class PlayerCareer:
             self._nations = nations.Nations.from_json(world.nations)
         self.say(f"{self.name}, {age}, joins {self.club}{'' if self.club == self.state else f' in {self.state}'}.")
         life.start(self)
+        self._long_sides()
         if at_state:                           # a later career may start with the state side
             self.world.squads[self.state][ME] = 0
             self.owe = CHANCE
@@ -331,7 +341,14 @@ class PlayerCareer:
         """The men a side has for a format, without him."""
         if fmt == FMT or not self.foreign:
             return [p for p in self.world.squads[side] if p != ME]
-        return [p for s in self.world.franchises if home_league.plays_for(self.nation, s) == side for p in self.locals(s) if p != ME]
+        own = self.flags.get("sides") or {}
+        return [p for s in self.world.franchises for p in self.locals(s) if p != ME and own.get(p, home_league.plays_for(self.nation, s)) == side]
+
+    def _long_sides(self) -> None:
+        """Who plays one-day and longer cricket for whom, this year (home_league.long_sides)."""
+        if self.foreign:
+            men = {p: s for s in self.world.franchises for p in self.locals(s) if p != ME}
+            self.flags["sides"] = home_league.long_sides(self.nation, self.year, men, self.flags.get("sides") or {}, self._rng("sides", self.year))
 
     def squad_of(self, side: str, fmt: str) -> list[str]:
         """A side's men for a format, with or without him."""
@@ -359,9 +376,9 @@ class PlayerCareer:
         """What his batting and his bowling are worth of it."""
         return test_value.value_parts(p, self._base(fmt)) if fmt == "test" else value_parts(p, fmt, self._base(fmt))
 
-    def pick(self, men: list, fmt: str = FMT) -> list | None:
-        """The XI a captain would pick from them."""
-        return test_selection.choose(men, self._base(fmt)) if fmt == "test" else choose(men, fmt, self._base(fmt))
+    def pick(self, men: list, fmt: str = FMT, most: int | None = None) -> list | None:
+        """The XI a captain would pick from them, with no more overseas men than this."""
+        return test_selection.choose(men, self._base(fmt)) if fmt == "test" else choose(men, fmt, self._base(fmt), max_overseas=most)
 
     def in_format(self, pid: str, fmt: str = "odi", seen: bool = False, today: bool = False):
         """A man of the world in a one-day match or a Test, as good as he is or (seen) as his selectors think. His record in it,
@@ -382,14 +399,25 @@ class PlayerCareer:
                 a, b = level(real, side), level(thought, side)
                 k[side] = {m: b[m] / a[m] if a[m] else 1.0 for m in a}
             scale_indexes(p, k)
-            p.caps, p.bat_conf, p.bowl_conf = thought.caps, thought.bat_conf, thought.bowl_conf
+            p.caps, p.bat_conf, p.bowl_conf = thought.caps if pid == ME else self.matches_of(pid), thought.bat_conf, thought.bowl_conf
+            p.or_bat = pid == ME and self.all_round
         return growth.red_ball(p, self.me["type"]) if pid == ME and fmt == "test" else p
+
+    @property
+    def all_round(self) -> bool:
+        """Is he a batter who bowls? He may be picked on his batting alone (engine/selection.py), as he may be in a squad (ways)."""
+        t = growth.TYPES[self.me["type"]]
+        return "bat" in t["main"] and "bowl" in t["main"]
 
     @staticmethod
     def _like_me(rec: dict, fmt: str = FMT):
         """A man with these skills in a format, used as he would be (in_format)."""
         p = growth.engine_player(rec, fmt)
         return growth.red_ball(p, rec["type"]) if fmt == "test" else p
+
+    def cash(self, lakh: float) -> str:
+        """Money in his country's currency."""
+        return currency.cash(lakh, self.nation)
 
     def form_runs(self) -> float:
         """What his last matches are worth to him."""
@@ -487,8 +515,11 @@ class PlayerCareer:
                 add(self.in_format(x, fmt, True) if isinstance(x, str) else x)
                 continue
             p = (self.judged() if x == ME else self.world.seen_player(x)) if isinstance(x, str) else x
+            if isinstance(x, str) and x != ME:
+                p.caps = self.matches_of(x)
             if p.id == ME and not isinstance(x, str):
                 p = self.judged()
+            p.or_bat = p.id == ME and self.all_round
             add(p)
         return sorted(out, key=lambda r: -r["value"])
 
@@ -515,29 +546,36 @@ class PlayerCareer:
         return out
 
     @staticmethod
-    def _margin(way: dict, already: bool = False, entry: float | None = None) -> tuple[float, dict | None]:
+    def _margin(way: dict, already: bool = False, entry: float | None = None, stay: float = 0.0) -> tuple[float, dict | None]:
         """By how much he is better than the man he has to be better than, in one queue, and that man."""
         v = [r for i, r in enumerate(way["men"]) if i != way["at"]][::-1]
         if not v:
             return way["value"] + 7, None
-        bar = v[0] if already else v[int(len(v) * (STATE_ENTRY if entry is None else entry))]
+        bar = v[int(len(v) * (stay if already else STATE_ENTRY if entry is None else entry))]
         return way["value"] - bar["value"] + (0.3 if already else 0), bar
 
     @classmethod
-    def best_way(cls, rows: list[dict], mine: dict, already: bool = False, entry: float | None = None, held: str | None = None) -> tuple[dict, bool]:
+    def best_way(cls, rows: list[dict], mine: dict, already: bool = False, entry: float | None = None, held: str | None = None,
+                 stay: float = 0.0) -> tuple[dict, bool]:
         """The queue in which he is nearest to a place, or furthest past it, and whether he is worth one: better than the
         squad's weakest men of the kind (to stay: about as good; that is for the queue of his kind, and the one he was
-        picked from, held). The queue gets the man he has to be better than, bar."""
+        picked from, held; stay: better than more of them than that). The queue gets the man he has to be better than, bar."""
         ways = cls.ways(rows, mine)
         for w in ways:
             w["stays"] = already and w["group"] in (mine["group"], held)
-            w["margin"], w["bar"] = cls._margin(w, w["stays"], entry)
+            w["margin"], w["bar"] = cls._margin(w, w["stays"], entry, stay)
         way = max(ways, key=lambda w: (w["margin"] >= -1e-9 if w["stays"] else w["margin"] > 0, w["margin"]))
         return way, way["margin"] >= -1e-9 if way["stays"] else way["margin"] > 0
 
     @classmethod
     def good_enough(cls, rows: list[dict], mine: dict, already: bool = False, entry: float | None = None) -> bool:
         return cls.best_way(rows, mine, already, entry)[1]
+
+    def _entry(self, mine: dict, fmt: str) -> dict:
+        """What his state's squad in a format asks of him, for best_way."""
+        if mine["group"] == "bowl":
+            return {"entry": (BOWL_HOME if self.foreign else BOWL_STATE)[fmt], "stay": BOWL_STAY.get(fmt, 0.0)}
+        return {"entry": HOME_ENTRY if self.foreign else None}
 
     @staticmethod
     def _places(ways: list[dict], main: dict) -> dict:
@@ -553,19 +591,25 @@ class PlayerCareer:
         if not squad:
             return None
         hopes = fmt != FMT and where == self.home(fmt) and self.place(fmt) != "state"
-        rows = self.trial_rows(fmt) if hopes else self.rows(squad, fmt)
+        ev, away = self.event, set()
+        if not hopes and where == self.home(fmt) and ev and ev.get("next") and ev["comp"] == {FMT: "state", "odi": "oneday", "test": "ranji"}[fmt]:
+            away = self.men_away(ev["next"]["match_no"]) & set(squad)       # with their country on the day of his next match
+            away = away if len(squad) - len(away) >= 11 else set()
+        rows = self.trial_rows(fmt) if hopes else self.rows([x for x in squad if not isinstance(x, str) or x not in away], fmt)
         mine = next(r for r in rows if r["id"] == ME)
-        if fmt != FMT and not hopes and not abroad.deal(self):       # as the captain will pick them
+        other = hopes and not self.is_bowler()       # trial_rows: in T20 terms
+        if fmt != FMT and not other and not abroad.deal(self):       # as the captain will pick them
             for r in rows:
                 if r["id"] in self.world.players or r["id"] == ME:
                     r["p"].caps = self.experience(r["id"], fmt)
-        xi = self.pick([r["p"] for r in rows], FMT if hopes else fmt) or []
+        men = [r["p"] for r in rows]
+        xi = self.pick(men, FMT if other else fmt, self._limit(where, men) if fmt == FMT else None) or []
         ids = {p.id for p in xi}
         ways = self.ways(rows, mine)
         main = min(ways, key=lambda w: w["at"])
         return {"side": where, "fmt": FORMAT_WORDS[fmt], **self._places(ways, main),
                 "picked": sum(r["id"] in ids for r in main["men"]), "in": ME in ids, "squad": self._in_side(where, fmt), **self._queue(main),
-                "help": self._helps(fmt), "seen": self.seen_balls()}
+                "help": self._helps(fmt), "seen": self.seen_balls(), "away": sorted(self.world.players[i]["name"] for i in away)}
 
     def seen_balls(self) -> dict:
         ref = self.seen().ref
@@ -749,9 +793,8 @@ class PlayerCareer:
         new = self.flags.pop("signed", None) == self.state
         rows = self.rows(list(dict.fromkeys([*self.locals(self.state), ME])))
         mine = next(r for r in rows if r["id"] == ME)
-        entry = HOME_ENTRY if self.foreign else None
         held = self.flags.setdefault("queue", {})          # format -> the queue his state picked him from
-        way, ok = self.best_way(rows, mine, was, entry, held.get(FMT))
+        way, ok = self.best_way(rows, mine, was, held=held.get(FMT), **self._entry(mine, FMT))
         held[FMT] = way["group"] if ok else None
         ok = was and new or ok
         if ok and not was:
@@ -821,8 +864,14 @@ class PlayerCareer:
     def trial_rows(self, fmt: str) -> list[dict]:
         """The state's men and him, for its side in a format. Few of them have a record in it, and the estimates put the
         bowlers low, so a man of the same level would find these sides much easier to get into. The bar is the T20
-        side's for all of them: he counts as the T20 player of the level he has in this format."""
-        rows = self.rows([*(self.men_of(self.home(fmt), fmt) if self.foreign else [p for p in self.locals(self.state) if p != ME]), ME])
+        side's for all of them: he counts as the T20 player of the level he has in this format. But a bowler is set against the
+        side's bowlers as they are in the format itself, with a bar of its own (BOWL_HOME)."""
+        ids = [*(self.men_of(self.home(fmt), fmt) if self.foreign else [p for p in self.locals(self.state) if p != ME]), ME]
+        if self.is_bowler():
+            rows = self.rows(ids, fmt)
+            next(r for r in rows if r["id"] == ME)["group"] = "bowl"
+            return rows
+        rows = self.rows(ids)
         mine = next(r for r in rows if r["id"] == ME)
         as_good = lambda side=None: growth.engine_player(self._ordinary(self.level_in(fmt, side)))
         mine["value"] = round(self.value(as_good()), 2)
@@ -830,14 +879,17 @@ class PlayerCareer:
             mine["parts"] = tuple(self.parts(as_good(side))[side] for side in (0, 1))
         return sorted(rows, key=lambda r: -r["value"])
 
+    def is_bowler(self) -> bool:
+        """Do the selectors see a bowler in him, not an all-rounder?"""
+        return self.rows([ME])[0]["group"] == "bowl"
+
     def _trial(self, fmt: str, new: bool = False) -> dict:
         """The trials of the one-day or the four-day side: the state's, then those of his age. A man can be wanted in one format and not in another."""
         was, place = self.place(fmt), None
         rows = self.trial_rows(fmt)
         mine = next(r for r in rows if r["id"] == ME)
-        entry = HOME_ENTRY if self.foreign else None
         held = self.flags.setdefault("queue", {})
-        way, ok = self.best_way(rows, mine, was == "state", entry, held.get(fmt))
+        way, ok = self.best_way(rows, mine, was == "state", held=held.get(fmt), **self._entry(mine, fmt))
         held[fmt] = way["group"] if ok else None
         if new and was == "state" or ok:
             place = "state"
@@ -891,12 +943,12 @@ class PlayerCareer:
         out = {"title": f"IPL {c.season_label} auction", "lot": lot, "team": now, "price": paid, "before": before, "was_price": price,
                "kind": c.auction_kind, "news": self.flags["ipl_news"]}
         if now and lot and lot.get("leader"):
-            out["text"] = f"Sold to {now} for {money(paid)}."
-            self.mark("ipl", f"Bought by {now} for {money(paid)} at the IPL auction.")
+            out["text"] = f"Sold to {now} for {self.cash(paid)}."
+            self.mark("ipl", f"Bought by {now} for {self.cash(paid)} at the IPL auction.")
             if before and before != now:
-                self.say(f"{before} let you go; {now} paid {money(paid)}.", True)
+                self.say(f"{before} let you go; {now} paid {self.cash(paid)}.", True)
         elif now:
-            out["text"] = f"{now} keep you at {money(paid)}."
+            out["text"] = f"{now} keep you at {self.cash(paid)}."
         elif self.abroad:
             out["text"] = "The auction goes on without you: you have left Indian cricket."
         elif ME not in put and self.eligible():
@@ -949,6 +1001,8 @@ class PlayerCareer:
                 leg["looked"] = self.looked_at(fmt)
                 was = (self.flags.get("capped") or {}).get(fmt)
                 leg["in"] = leg["looked"] and self._name_squad(fmt, f"to play {got[t]['opp']}", leg["n"], step, ahead, quiet=t != "tour1")
+                if leg["looked"]:
+                    leg["men"] = [i for i in self.picked[self._india_key(fmt)] if i != ME]
                 ahead += leg["n"]
                 leg["dropped"] = bool(was and leg["looked"] and not leg["in"])
                 if leg["looked"]:              # why, as it is today: something may happen before he reads it
@@ -1024,6 +1078,51 @@ class PlayerCareer:
             said.append(k)
             self.say(f"{self.home(FORMAT.get(k, FMT))} play the {self.labels[k]} without him: he is with {self.nation}.")
         return True
+
+    def _internationals(self, k: str) -> list[list]:
+        """Who is with his country while a competition at home is played, he apart: [from day, to day, [ids]] for each series, and
+        for the days between two of a tour the men in both. The squads of tours not named yet are what they would be today."""
+        spans = tours.DOMESTIC.get(self.nation, {}).get(k)
+        if not self.touring or not spans:
+            return []
+        named, best, out = self.picked.get("tours") or {}, {}, []
+        for t, d in self.plan().items():
+            last = None
+            for x in (named.get(t) or d)["legs"]:
+                if x["to"] < spans[0][0] or x["from"] > spans[-1][1]:
+                    last = None
+                    continue
+                ids = x.get("men")
+                if ids is None:
+                    if x["fmt"] not in best:
+                        best[x["fmt"]] = [r["id"] for r in self.india(x["fmt"]) if r["id"] != ME]
+                    ids = best[x["fmt"]]
+                if last:
+                    out.append([last[0], x["from"], [i for i in ids if i in last[1]]])
+                out.append([x["from"], x["to"], ids])
+                last = (x["to"], ids)
+        return out
+
+    def men_away(self, no: int) -> set[str]:
+        """The men of all sides, he apart, who miss this match of a competition at home for their country."""
+        ev = self.event
+        if not ev or not ev.get("gone"):
+            return set()
+        day = tours.day_of(self.nation, ev["comp"], (no - 0.5) / max(1, ev["total"]))
+        return {i for a, b, ids in ev["gone"] if a <= day <= b for i in ids}
+
+    def _send_away(self, sides: list[dict], no: int) -> None:
+        """Marks them in the two squads of a match. A side left with fewer than eleven keeps the least of them."""
+        gone, fmt = self.men_away(no), FORMAT.get(self.event["comp"], FMT)
+        for sp in sides:
+            out = [p for p in sp["squad"] if p.id in gone]
+            for p in sp["squad"]:
+                if p.id != ME:
+                    p.unavailable = p.id in gone
+            left = sum(not p.unavailable for p in sp["squad"])
+            if left < 11:
+                for p in sorted(out, key=lambda p: self.value(p.seen_as or p, fmt))[:11 - left]:
+                    p.unavailable = False
 
     def busy(self, window: str) -> bool:
         """Is he with his country for a good part of the days of the leagues abroad?"""
@@ -1249,8 +1348,37 @@ class PlayerCareer:
             n = sum(self.totals.get(k, {}).get("m", 0) for k in FOR_INDIA if FORMAT.get(k) == fmt)
         else:
             rec = self.world.players[pid]
-            n = 0 if rec.get("made") else rated_player(fmt, rec["src"]).caps
+            n = 0 if rec.get("made") or rec.get("made_up") else self.matches_of(pid, fmt)
         return max(growth.SCHOOL, n)
+
+    def matches_of(self, pid: str, fmt: str = FMT) -> int:
+        """The matches a man of the world has played by now in a format (T20: internationals and leagues), as a selector counts his
+        experience: the selection models are fitted on matches before the day, and a man's record in the data is his whole career.
+        After the data, and for a man who never was in it, SEASON a year (in one-day matches and Tests: while his country picks him)."""
+        r, y = self.world.players[pid], self.year
+        if r.get("made") or r.get("made_up"):
+            return growth.SCHOOL + (SEASON[fmt] * max(0, y - r.get("joined", y)) if fmt == FMT else 0)
+        rows = year_records(fmt).get(r["src"])
+        if not rows:                           # his record is a career's total (Afghanistan's men, in internationals)
+            return rated_player(fmt, r["src"]).caps
+        n, last = period_usage(fmt, r["src"], 0, y)[0], max(int(x) for d in rows for x in d)
+        return n + (SEASON[fmt] * max(0, y - DATA_END) if fmt == FMT or last >= DATA_END - 1 else 0)
+
+    def _limit(self, where: str, men: list) -> int | None:
+        """The most overseas men a T20 side may play, each of these men marked as one or not."""
+        d = abroad.deal(self)
+        if d and where == d["team"]:
+            t = next(t for t in abroad.sides()[d["league"]] if abroad._name(t, d) == d["team"])
+            out, most = {*t["overseas"], ME}, t["max_overseas"]
+        elif where == self.team():
+            out, most = {p.id for p in men if self.world.players[p.id]["overseas"]}, self.ipl.max_overseas
+        elif self.foreign and where in self.world.franchises:
+            out, most = set(self.world.away), self.world.max_overseas
+        else:
+            return None
+        for p in men:
+            p.overseas = p.id in out
+        return most
 
     def _format_man(self, pid: str, fmt: str):
         """He or another man of the world, for a one-day match or a Test: as good as he is, picked on what is thought of him."""
@@ -1324,6 +1452,8 @@ class PlayerCareer:
             rng.shuffle(teams)
             n = len(teams)                    # with ten sides the one-day cup is a league, as the real one was; the other has two groups
             ev.update(team=self.nation, teams=teams, total=n * (n - 1) // 2 + 3 if k == "odiwc" and self.touring else n * (n // 2 - 1) // 2 + 3, label=f"{COMP_LABEL[k]} {self.year + 1}")
+        if k in ("state", "oneday", "ranji"):
+            ev["gone"] = self._internationals(k)
         self.event = ev
 
     def _one_day_teams(self, k: str = "oneday", n: int = ONE_DAY[0] * ONE_DAY[1]) -> list[str]:
@@ -1364,7 +1494,11 @@ class PlayerCareer:
             return {"name": n, "squad": [self._format_man(pid, fmt) for pid in self.picked[f"india_{fmt}"]] if n == self.nation else
                     [rated_player(fmt, pid) for pid in (pathway.odi_squads() if fmt == "odi" else pathway.test_squads())[n]]}
         if n == self.nation:
-            return {"name": n, "squad": [self._me() if pid == ME else self.world.match_player(pid) for pid in self.picked["india"]]}
+            men = [self._me() if pid == ME else self.world.match_player(pid) for pid in self.picked["india"]]
+            for p in men:
+                if p.id != ME:
+                    p.caps = self.matches_of(p.id)
+            return {"name": n, "squad": men}
         return {"name": n, "squad": [rated_player(FMT, pid) for pid in pathway.t20_squads()[n]]}
 
     def _args(self) -> tuple:
@@ -1407,6 +1541,8 @@ class PlayerCareer:
                 for p in sp["squad"]:
                     if p.id == ME:
                         self._mark(p)
+                    else:
+                        p.caps = self.matches_of(p.id)
             return play_tournament, args
         specs = [self._nation(t, fmt) for t in ev["teams"]]
         if k in SERIES:                        # one-day matches and T20s go round the host's Test grounds; a Test series finds its own
@@ -1457,7 +1593,11 @@ class PlayerCareer:
             if on_match:
                 on_match(card)
 
+        sides = [*(args.get("teams") or ()), *((args.get("plate") or {}).get("teams") or ())]
+
         def before(m):
+            if ev.get("gone"):
+                self._send_away([sp for sp in sides if sp["name"] in m["teams"]], m["match_no"])
             if ev["team"] in m["teams"]:
                 away = self.is_away(m["match_no"])
                 if away != self._away:
@@ -1579,6 +1719,7 @@ class PlayerCareer:
             p.seen_as = self.in_format(ME, fmt, True, today=True) if fmt else self.for_match()
             if fmt and self.event["comp"] in AT_HOME:
                 p.seen_as.caps = self.experience(ME, fmt)
+            p.seen_as.or_bat = self.all_round
             p.overseas = p.seen_as.overseas = bool(self.event) and self.event["comp"] in (("abroad", "ipl") if self.foreign else ("abroad",))
 
     def _followed(self, told: list[dict], m: dict) -> int:
@@ -1666,6 +1807,8 @@ class PlayerCareer:
             par = sum(self._mark_scale(k))
             if len(mine) >= 4 and avg > par:   # he plays above himself: there is more in him than was thought
                 self.me["ceiling"] = round(growth.clamp(self.me["ceiling"] + min(1.2, 0.12 * (avg - par)) * self.share(k) * (TOUR_CEILING if ev.get("leg") else 1), 0, 97), 2)
+        if SIDE_OF.get(k) == "state" and self.place(FORMAT.get(k, FMT)) == "state":      # fit, at home, and left out
+            line["bench"] = sum(not (r["in"] or r.get("hurt") or r.get("away")) for r in ev["mine"])
         self.history.append(line)
         self._next()
         self.todo()
@@ -1719,7 +1862,7 @@ class PlayerCareer:
                 "text": "Nobody has a place for you any more. It is time to stop." if self.must_stop() else "The season is over."}
 
     def _new_year(self) -> None:
-        w = self.world
+        w, season = self.world, self.world.season_label
         if "india" in self.life["leads"] and self.touring and not self.life["injury"] and not any(ME in (self.picked.get(self._india_key(f)) or []) for f in FORMATS):
             self.lose_lead("india", "he is not in any of its squads")
         for pid, r in w.players.items():       # he, and the men who came up from his district
@@ -1739,7 +1882,8 @@ class PlayerCareer:
                                                      28, 17, self.year, f"df-{self.year}", self.nation))
         self._joined(left)
         self.picked, self.u19, self.work = {}, False, min(self.work, 0.2)
-        life.new_year(self)
+        self._long_sides()
+        life.new_year(self, season)
         queues = {f: self.india_queue(f) for f in FORMATS if self.looked_at(f)}
         self.flags["india_was"] = {f: [q["kind"], q["rank"]] for f, q in queues.items()}       # to say if he has moved up
 
@@ -1770,12 +1914,62 @@ class PlayerCareer:
         got = [(v, s) for s, v, ok in self._states() if ok and v > mine + 0.8 and s != self.state]
         return min(got)[1] if got else None
 
-    def move(self, to: str) -> None:
+    def benched(self) -> tuple[int, int]:
+        """What he played for his state in the season that is over, and the matches he could have played."""
+        rows = [h for h in self.history if h["season"] == self.life.get("last") and SIDE_OF.get(h["comp"]) == "state"]
+        m = sum(h["m"] for h in rows)
+        return m, m + sum(h.get("bench", h["of"] - h["m"]) for h in rows)
+
+    def on_bench(self) -> bool:
+        """Did he spend that season on the bench of his state, in whose squad he still is?"""
+        m, n = self.benched()
+        return not self.abroad and self.age >= BENCH_AGE and n >= BENCH_MIN and m <= BENCH * n and self.any_state() and "state" not in self.life["leads"]
+
+    def _side_with_me(self, franchise: str, fmt: str) -> list:
+        """All the men of a side, and he, as its captain would see them for a match at home."""
+        side = home_league.plays_for(self.nation, franchise) if self.foreign and fmt != FMT else franchise
+        men = [r["p"] for r in self.rows([*self.men_of(side, fmt), ME], fmt)]
+        for p in men:
+            if fmt != FMT:
+                p.caps = self.experience(p.id, fmt)
+        return men
+
+    def _would_play(self, franchise: str) -> list[str]:
+        """The formats in which he would be in this side's best XI, with everybody there and a newcomer's trust."""
+        out, was = [], self.trust
+        self.trust = min(was, NEW_TRUST)
+        try:
+            for fmt in FORMATS:
+                men = self._side_with_me(franchise, fmt)
+                xi = self.pick(men, fmt, self._limit(franchise, men) if fmt == FMT else None)
+                if any(p.id == ME for p in xi or ()):
+                    out.append(fmt)
+        finally:
+            self.trust = was
+        return out
+
+    def taker(self) -> tuple[str, list[str]] | None:
+        """The side that would play him in most formats, and in more than his own does; of those, the strongest: (side, formats).
+        In a country of many sides only some have room for a man from outside (ASKING)."""
+        key = (self.year, self.step, self.state)
+        if getattr(self, "_tk_key", None) != key:
+            here, best = len(self._would_play(self.state)), None
+            others = sorted(s for s in self.world.franchises if s != self.state)
+            ask = self._rng("asking", self.year).sample(others, min(ASKING, len(others)))
+            for s, v, _ in self._states():
+                got = self._would_play(s) if s in ask else []
+                if len(got) > here and (best is None or (len(got), v) > best[0]):
+                    best = (len(got), v), s, got
+            self._tk_key, self._tk = key, best and best[1:]
+        return self._tk
+
+    def move(self, to: str, signed: bool = False) -> None:
+        """He goes to another state. signed: they want him in their squad, whatever he is now."""
         was, w = self.state, self.world
         self.flags.pop("place", None)          # the new side has its own trials
         inn = w.squads[was].pop(ME, None) is not None
         self.state = to
-        if inn or next(ok for s, _, ok in self._states() if s == to):
+        if inn or signed or next(ok for s, _, ok in self._states() if s == to):
             w.squads[to][ME] = 0
             self.owe = CHANCE
             self.flags["signed"] = to          # they asked for him: he keeps his place at his first trials there
@@ -1786,9 +1980,9 @@ class PlayerCareer:
         for i, m in enumerate(m for men in self.clubs.values() for m in men):
             m["id"] = f"dm{self.year}-{i:03d}"
         self.club = self._rng("club", to, self.year).choice(list(self.clubs))
-        self.life["rival"], self.life["stuck"], self.life["captain"] = None, 0, self._rng("captain", to).choice(life.CAPTAINS)
+        self.life["rival"], self.life["stuck"], self.life["captain"] = None, 0, life.made_up(self, self._rng("captain", to), life.CAPTAINS)
         life.pick_people(self)
-        self.trust = min(self.trust, 55.0)
+        self.trust = min(self.trust, NEW_TRUST)
         self.say(f"Moves from {was} to {to}.", True)
 
     def scouted(self, balls: int) -> None:
@@ -1898,7 +2092,7 @@ class PlayerCareer:
                 "todo": t, "card": self.card() if not self.over else None, "india": self.india_card(), "trust": round(self.trust), "form": self.log[-FORM_N:],
                 "form_runs": round(self.form_runs(), 1), "news": self.news[-40:][::-1], "totals": real, "seasons":
                 {k: v for k, v in self.totals.items() if "|" in k}, "log": [r for r in self.log if int(r["s"][:4]) >= self.year - 1][::-1], "history": self.history[::-1], "books": self.books(),
-                "life": self._life(), "comps": self.labels, "nation": self.nation, "pace": self.pace,
+                "life": self._life(), "comps": self.labels, "nation": self.nation, "currency": currency.spec(self.nation), "pace": self.pace,
                 "difficulty": me.get("difficulty", "real"), "over": self.over, "abroad": self.abroad,
                 "steps": self.steps(),
                 "training": {"focus": [{"id": k, "label": v} for k, v in growth.FOCUS_LABEL.items()
@@ -1964,5 +2158,3 @@ def pathway_nth(n: int) -> str:
     return f"{n}{'th' if 10 <= n % 100 <= 13 else {1: 'st', 2: 'nd', 3: 'rd'}.get(n % 10, 'th')}"
 
 
-def money(lakh: int | float) -> str:
-    return f"Rs {lakh / 100:.2f} crore" if lakh >= 100 else f"Rs {lakh:.0f} lakh"

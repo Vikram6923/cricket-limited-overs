@@ -2,7 +2,8 @@
 the people it pays, a goal or two for the season, a rival, a friend, and a handful of decisions a year (EVENTS).
 
 Every decision has a cost and a real effect: on trust, on how he grows, on the risk of injury, on what the selectors
-have seen of him, on where he plays, on money. None comes back within GAP seasons. The rival and the friend are men of
+have seen of him, on where he plays, on money. None comes back within GAP seasons, except the offer to a man on the
+bench (sure), which is made every year he is on it. The rival and the friend are men of
 the simulated world, with careers of their own; nothing is ever quoted from them or said of their private lives (they
 may be real). The coach and the captain are made up. All sizes here are ASSUMED.
 
@@ -34,10 +35,19 @@ CAPTAINS = ("Vikas Dhawan", "Rohit Nambiar", "Karthik Rao", "Imran Qureshi", "Sa
 
 def start(c) -> None:
     rng = c._rng("life")
-    c.life = {"coach": rng.choice(COACHES), "captain": rng.choice(CAPTAINS), "money": 0.5, "staff": [], "leads": [], "lead_team": None, "injury": None, "goals": [],
+    c.life = {"coach": made_up(c, rng, COACHES), "captain": made_up(c, rng, CAPTAINS), "money": 0.5, "staff": [], "leads": [], "lead_team": None, "injury": None, "goals": [],
               "seen": {}, "count": 0, "event": None, "said": None, "risk": 1.0, "boost": 1.0, "rival": None, "friend": None,
               "stuck": 0, "earned": 0.5, "offers": []}
     pick_people(c)
+
+
+def made_up(c, rng, indians: tuple) -> str:
+    """A coach's or a captain's name: one of these, or for a man of another country one made from its players' names."""
+    from . import pathway
+    from .data import ratings
+    if not c.foreign:
+        return rng.choice(indians)
+    return pathway.name(rng, pathway.nation_names(c.nation), {r["name"] for r in ratings("t20")["players"].values()})
 
 
 def pick_people(c) -> None:
@@ -74,8 +84,9 @@ def new_step(c, step: str) -> None:
     away = (step == "state" and not c.in_state()) or (step == "ipl" and not c.team())       # played without him
     if not away and L["injury"] is None and c.rec.get("retired") is None and L["count"] < MOST:
         rng = c._rng("event", c.year, step)
-        if rng.random() < CHANCE:
-            fits = [e for e in EVENTS if (not e.get("when") or step in e["when"]) and c.year - L["seen"].get(e["id"], -99) >= GAP and e["if"](c)]
+        sure = [e for e in EVENTS if e.get("sure") and step in e["when"] and c.year - L["seen"].get(e["id"], -99) >= 1 and e["if"](c)]
+        if rng.random() < CHANCE or sure:
+            fits = sure or [e for e in EVENTS if (not e.get("when") or step in e["when"]) and c.year - L["seen"].get(e["id"], -99) >= GAP and e["if"](c)]
             if fits:
                 top = max(e.get("first", 0) for e in fits)
                 e = rng.choice([e for e in fits if e.get("first", 0) == top])
@@ -146,7 +157,7 @@ def _leaves(c, who: str) -> None:
         apply(c, {"skill": {"power": -BATS}})
 
 
-def new_year(c) -> None:
+def new_year(c, season: str | None = None) -> None:
     L = c.life
     for who in list(L["staff"]):
         if L["money"] < STAFF[who][1]:
@@ -156,6 +167,7 @@ def new_year(c) -> None:
             L["money"] = round(L["money"] - STAFF[who][1], 2)
     L.update(count=0, risk=1.0, boost=1.0, goals=[], said=None)
     c._leads_check()
+    L["last"] = season                         # the season that is over (on_bench)
     L["stuck"] = 0 if c.any_state() or c.team() else L["stuck"] + 1
     pick_people(c)
 
@@ -308,6 +320,8 @@ def apply(c, fx: dict) -> None:
             c.scouted(v)
         elif k == "move":
             c.move(v)
+        elif k == "join":
+            c.move(v, signed=True)
         elif k == "lead":
             L["leads"].append(v)
             if v == "ipl":
@@ -315,6 +329,12 @@ def apply(c, fx: dict) -> None:
             c.mark(f"lead_{v}", f"Captain of {c.side_name(v)}.")
         else:
             raise KeyError(k)
+
+
+def _sides(fmts: list[str]) -> str:
+    """"T20 and one-day sides": the formats he would play in."""
+    words = [{"t20": "T20", "odi": "one-day", "test": "four-day"}[f] for f in fmts]
+    return (", ".join(words[:-1]) + " and " + words[-1] if len(words) > 1 else words[0]) + (" sides" if len(words) > 1 else " side")
 
 
 def _bats(c):
@@ -371,7 +391,7 @@ EVENTS = [
                             ("Say you are better as you are", "You keep your own game", {"trust": -5, "form": 4.0}, "He nods, and says nothing.")]),
     dict(id="league_offer", title="A league in the off-season", when=("summer", "end", "trials"), **{"if": lambda c: c.age >= 19 and c.in_state()},
          text=lambda c: "A private league offers you a month of matches for good money.",
-         options=lambda c: [("Play it", "Money and practice; a tired body", {"money": 4.0, "work": .12, "risk": 1.3}, "Four lakh, and a month of cricket in the heat."),
+         options=lambda c: [("Play it", "Money and practice; a tired body", {"money": 4.0, "work": .12, "risk": 1.3}, f"{c.cash(4)}, and a month of cricket in the heat."),
                             ("Rest", "Fresh for the season", {"risk": .7}, "You rest properly for once.")]),
     dict(id="scout", title="Somebody is watching", when=("district", "district_od", "district_long", "state", "u19", "u19_od", "u19_long", "u23_od", "u23_long"), **{"if": lambda c: not c.team()},
          text=lambda c: "A scout has written down your name and asks whether you would come to a trial on your free day.",
@@ -384,7 +404,7 @@ EVENTS = [
     dict(id="diet", title="What you eat", when=TRAINING, **{"if": ALWAYS},
          text=lambda c: "The trainer hands you a list of what to eat, and a longer one of what not to.",
          options=lambda c: [("Follow it", "Fitness; it costs a little", {"skill": {"fitness": 3.5}, "money": -.2}, "Dull, but you are running quicker twos."),
-                            ("Eat as you like", "Save the money, enjoy it", {"form": 2.0, "skill": {"fitness": -1.0}}, "The biryani stays.")]),
+                            ("Eat as you like", "Save the money, enjoy it", {"form": 2.0, "skill": {"fitness": -1.0}}, "The biryani stays." if c.nation in ("India", "Pakistan", "Bangladesh") else "The second helpings stay.")]),
     dict(id="new_shot", title="Something new", when=TRAINING, **{"if": ALWAYS},
          text=lambda c: "You have been trying out " + ("the scoop in the nets." if _bats(c) else "a slower ball in the nets."),
          options=lambda c: [("Work on it", "One skill up, the rest wait", {"skill": {"bat_death": 1.6} if _bats(c) else {"bowl_death": 1.6}, "boost": .95}, "It starts to come out right more often than not."),
@@ -395,7 +415,7 @@ EVENTS = [
                             ("Send your excuses", "You need the rest", {"risk": .9}, "You sleep until ten.")]),
     dict(id="sponsor", title="A bat sponsor", when=QUIET, **{"if": lambda c: bool(c.team())},
          text=lambda c: "A company offers money to put its sticker on your bat. The bats are not the ones you are used to.",
-         options=lambda c: [("Take the money", "₹25 lakh; the bats take getting used to", {"money": 25.0, "form": -4.0}, "The money is in the bank. The bats are heavier than they look."),
+         options=lambda c: [("Take the money", f"{c.cash(25)}; the bats take getting used to", {"money": 25.0, "form": -4.0}, "The money is in the bank. The bats are heavier than they look."),
                             ("Keep your own bats", "You know them", {"form": 3.0}, "Your bat maker is pleased.")]),
     dict(id="captain_row", title="A word with the captain", when=BEFORE, **{"if": lambda c: c.trust < 42 and not c.leads_side()},
          text=lambda c: f"{c.life['captain']} thinks you do not listen. The two of you have not really spoken for a week.",
@@ -413,6 +433,10 @@ EVENTS = [
          text=lambda c: f"{c.life['stuck']} seasons, and no place in the {c.state} squad. {c.weaker()} would take you: their side is weaker, and they need {'a batter' if _bats(c) else 'a bowler'}.",
          options=lambda c: [(f"Move to {c.weaker()}", "A better chance of a place, new people", {"move": c.weaker(), "trust": -4}, "A new room, a new dressing room, a new start."),
                             (f"Stay in {c.state}", "They know how much you want it", {"trust": 6, "work": .10}, "You stay, and train harder.")]),
+    dict(id="bench_move", title="A side that would play you", sure=True, when=("summer", "trials"), **{"if": lambda c: c.on_bench() and bool(c.taker())},
+         text=lambda c: f"You played {c.benched()[0]} of {c.benched()[1]} matches for your side last season. {c.taker()[0]} ask for you: as things stand you would be in their {_sides(c.taker()[1])}.",
+         options=lambda c: [(f"Move to {c.taker()[0]}", "Matches, new people, and trust to win again", {"join": c.taker()[0]}, "They want you to play, not to carry the drinks."),
+                            (f"Stay with {c.state}", "You fight for your place", {"trust": 6, "work": .10}, "You stay, and train harder.")]),
     dict(id="big_move", title="An offer from a stronger side", when=("summer", "end"), **{"if": lambda c: c.in_state() and c.age >= 22 and bool(c.stronger())},
          text=lambda c: f"{c.stronger()} ask you to play for them. A better side, more people watching, and more men for your place.",
          options=lambda c: [(f"Join {c.stronger()}", "Stronger cricket; you must win your place again", {"move": c.stronger(), "work": .15, "money": 5.0}, "You leave as a known man and arrive as one of many."),
@@ -468,7 +492,7 @@ EVENTS = [
                             ("Prepare as always", "Your own game", {"form": 2.5}, "A pitch is a pitch.")]),
     dict(id="kit", title="New shoes", when=("summer", "camp", "spring"), **{"if": lambda c: c.life["money"] >= .5},
          text=lambda c: "Your shoes have had it. The good ones cost more than your first bat.",
-         options=lambda c: [("Buy the good ones", "₹20,000; kinder to the feet", {"money": -.2, "risk": .8}, "Your ankles say thank you."),
+         options=lambda c: [("Buy the good ones", f"{c.cash(.2)}; kinder to the feet", {"money": -.2, "risk": .8}, "Your ankles say thank you."),
                             ("Make them last", "Save the money", {"risk": 1.15}, "Tape does wonders.")]),
     dict(id="second_string", title="The other half of your game", when=TRAINING, **{"if": lambda c: bool(growth.TYPES[c.me["type"]].get("bowls"))},
          text=lambda c: "In this format everybody wants men who do two things.",

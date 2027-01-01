@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import json
 import threading
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import lru_cache
 from pathlib import Path
 
@@ -106,6 +106,7 @@ class Player:
     shown: dict = field(default_factory=dict)  # side -> metric -> factor on the rates a captain is shown (belief)
     own_look: dict | None = None               # a created player's look, kept with him (engine/look.py)
     seen_as: "Player | None" = None            # the man his selectors believe him to be (engine/player_career.py)
+    or_bat: bool = False                       # left out as batter and bowler, he may still be picked on his batting alone (batter_only)
     climbs: tuple | None = None                # (format, baseline): bats higher than usual when better than those there (captain.climb)
     bowl_pull: float = 1.0                     # how often a Test captain turns to him, against others of his kind and overs (a career's own all-rounder: engine/growth.py)
     unavailable: bool = False                  # of a squad, but injured or away: not in its XI (engine/match.py)
@@ -117,6 +118,11 @@ class Player:
 
     def __eq__(self, other):
         return isinstance(other, Player) and other.id == self.id
+
+
+def batter_only(p: Player) -> Player:
+    """An all-rounder as a captain sees him who wants him for his batting: what he bowls counts neither for nor against him."""
+    return replace(p, bowl_overs_per_match=0.0, sel_opm=0.0, bowl_role="part_unk", rated_bowl=False, or_bat=False)
 
 
 @lru_cache(maxsize=None)
