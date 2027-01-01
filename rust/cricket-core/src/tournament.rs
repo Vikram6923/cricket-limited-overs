@@ -15,6 +15,7 @@ use crate::control::{Desk, Run};
 use crate::data::{Data, Fmt};
 use crate::r#match::{Match, MatchSpec};
 use crate::py;
+use crate::scorebook::{all_out, impact_of};
 use crate::test_series::{self, test_stats};
 use crate::test_tournament::{self, Tests, test_table};
 use indexmap::IndexMap;
@@ -125,6 +126,8 @@ pub struct Runner<'d> {
     home: IndexMap<String, String>,
     ko_venues: Vec<String>,
     pub(crate) skill: Option<Value>,
+    /// a prepared pitch for every match
+    pitch: Option<Value>,
     pub(crate) desk: Desk,
     pub cards: Vec<Value>,
     /// what Tests need besides
@@ -182,6 +185,11 @@ impl<'d> Runner<'d> {
             home,
             ko_venues: strings(args.get("knockout_venues")),
             skill: args.get("skill").filter(|s| truthy(Some(s))).cloned(),
+            pitch: [args.get("pitch"), args["match_kw"].get("pitch")]
+                .into_iter()
+                .find(|p| truthy(*p))
+                .flatten()
+                .cloned(),
             desk,
             cards: Vec::new(),
             tests: (fmt == Fmt::Test).then(|| Tests::new(data, obj(&args["match_kw"]))),
@@ -215,6 +223,9 @@ impl<'d> Runner<'d> {
                               "year": self.year, "venue": venue, "seed": seed, "rain_on": self.rain});
         if let Some(s) = &self.skill {
             spec["skill"] = s.clone();
+        }
+        if let Some(p) = &self.pitch {
+            spec["pitch"] = p.clone();
         }
         let spec: MatchSpec = serde_json::from_value(spec).map_err(|e| e.to_string())?;
         Ok(Match::at_desk(self.data, &spec, self.desk.clone())?.play_on().await)
@@ -517,6 +528,36 @@ fn ko_need(knockout: &str) -> Option<usize> {
         "pre_qf" => 10,
         _ => return None,
     })
+}
+
+/// The fewest qualifiers each can be played with.
+fn ko_fewest(knockout: &str) -> usize {
+    match knockout {
+        "pre_qf" => 9,
+        "super_league" | "super_league_semis" => 4,
+        k => ko_need(k).unwrap_or(0),
+    }
+}
+
+/// `_check_enough`: before a match is played: do enough teams go through for the knockout?
+fn check_enough(lists: &[Vec<String>], knockout: &str, advance: Option<&Value>, extra: usize) -> Result<(), String> {
+    if lists.iter().any(|g| g.len() < 2) {
+        return Err("a league or group needs at least 2 teams".into());
+    }
+    let Some(need) = ko_need(knockout) else { return Ok(()) };
+    if knockout == "ipl" && lists.len() != 1 {
+        return Err("IPL-style playoffs need a single league".into());
+    }
+    let per = per_group(advance, need, lists.len())?;
+    let got = per.iter().zip(lists).map(|(k, g)| *k.min(&g.len())).sum::<usize>() + extra;
+    let fewest = ko_fewest(knockout);
+    if got < fewest {
+        let n: usize = lists.iter().map(Vec::len).sum();
+        return Err(format!(
+            "{n} teams are too few for this knockout: {got} would go through and it needs {fewest}"
+        ));
+    }
+    Ok(())
 }
 
 /// `_group_lists`: the league's groups.
@@ -1090,13 +1131,19 @@ async fn tournament(data: &Data, args: &Value, desk: Desk) -> Result<Value, Stri
     let names: Vec<String> = specs.iter().map(name).collect();
     let lists = group_lists(&names, args.get("groups"))?;
     let labs = labels(lists.len(), "");
+    let advance = args.get("advance").filter(|v| !v.is_null());
+    let extra = plate.and_then(|p| p.get("advance")).and_then(Value::as_u64);
+    check_enough(&lists, knockout, advance, extra.unwrap_or(0) as usize)?;
+    if let Some(p) = plate {
+        let p_names: Vec<String> = plate_specs.iter().map(name).collect();
+        check_enough(&group_lists(&p_names, p.get("groups"))?, plate_ko, None, 0)?;
+    }
     let rounds = args.get("rounds").and_then(Value::as_i64).unwrap_or(1);
     let win_points = if fmt == Fmt::Test {
         test_tournament::WIN_POINTS
     } else {
         args.get("win_points").and_then(Value::as_i64).unwrap_or(2)
     };
-    let advance = args.get("advance").filter(|v| !v.is_null());
     round_robin(&mut run, &by_name, &labs, &lists, rounds, |l| group_stage(l, false)).await?;
     let tabs = make_tables(run.fmt, &run.cards, &labs, &lists, win_points);
     let mut ko = Vec::new();
@@ -1501,7 +1548,7 @@ pub fn records(cards: &[Value], n: usize) -> Value {
             inns.push(with_tag(
                 &tag,
                 json!({"team": i["team"], "vs": i["bowling_team"], "runs": i["runs"],
-                "wickets": i["wickets"], "overs": i["overs"], "all_out": int(&i["wickets"]) >= 10}),
+                "wickets": i["wickets"], "overs": i["overs"], "all_out": all_out(i)}),
             ));
             for b in i["batting"].as_array().into_iter().flatten() {
                 if truthy(b.get("batted")) {
@@ -1570,6 +1617,25 @@ pub fn records(cards: &[Value], n: usize) -> Value {
         "narrowest_chases": top(&wkt_wins, n, |x| (g(x, "balls_left"), g(x, "margin"))),
         "super_overs": supers,
     })
+}
+
+/// `turnout`: (player, team) -> the matches he played, how many of those his side won, and his player of the match awards.
+pub fn turnout(cards: &[Value]) -> IndexMap<(String, String), [i64; 3]> {
+    let mut out: IndexMap<(String, String), [i64; 3]> = IndexMap::new();
+    for c in cards {
+        let (pom, winner) = (&c["player_of_match"], &c["result"]["winner"]);
+        for (team, men) in match_players(c) {
+            let ids: HashSet<String> = men.into_iter().map(|m| m.0).collect();
+            for id in ids {
+                let best = pom["id"] == id.as_str() && pom["team"] == team.as_str();
+                let r = out.entry((id, team.clone())).or_default();
+                r[0] += 1;
+                r[1] += i64::from(*winner == team.as_str());
+                r[2] += i64::from(best);
+            }
+        }
+    }
+    out
 }
 
 /// (impact, balanced points, the row)
@@ -1643,20 +1709,16 @@ pub fn mvp(
         p.field = Num::I(5 * p.catches);
     }
     for c in cards {
-        let mut teams: IndexMap<String, String> = IndexMap::new();
         for (t, xi) in match_players(c) {
             for (pid, _) in xi {
-                teams.insert(pid, t.clone());
-            }
-        }
-        for (pid, v) in c.get("impact").and_then(Value::as_object).into_iter().flatten() {
-            if let Some(t) = teams.get(pid)
-                && let Some(p) = people.get_mut(&(pid.clone(), t.clone()))
-            {
-                p.impact += v.as_f64().unwrap_or(0.0);
+                let impact = impact_of(c, &pid, &t).unwrap_or(0.0);
+                if let Some(p) = people.get_mut(&(pid, t.clone())) {
+                    p.impact += impact;
+                }
             }
         }
     }
+    let went = turnout(cards);
     let rows: Vec<Ranked> = people
         .into_values()
         .map(|p| {
@@ -1664,10 +1726,11 @@ pub fn mvp(
             let sum = p.bat.f() + p.bowl.f() + p.field.f() + win as f64 + p.sr + p.econ;
             let balanced = py::round(sum, 1);
             let impact = py::round(p.impact, 3);
+            let [matches, wins, pom] = went.get(&(p.id.clone(), p.team.clone())).copied().unwrap_or_default();
             let m = json!({"id": p.id, "name": p.name, "team": p.team, "runs": p.runs, "wickets": p.wickets,
                 "catches": p.catches, "bat_pts": p.bat.json(), "bowl_pts": p.bowl.json(),
                 "field_pts": p.field.json(), "sr_bonus": py::round(p.sr, 1), "econ_bonus": py::round(p.econ, 1),
-                "impact": impact, "win_pts": win, "balanced": balanced});
+                "impact": impact, "matches": matches, "wins": wins, "pom": pom, "win_pts": win, "balanced": balanced});
             (impact, balanced, obj(&m))
         })
         .collect();

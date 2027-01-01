@@ -86,6 +86,39 @@ pub fn batting_order(pool: &[Player], players: &[Pid]) -> Vec<Pid> {
             slot_position(&pool[*p])
         }
     });
+    climb(pool, order, |p, base| crate::impact::per_ball(p, p.fmt, base, true))
+}
+
+/// How much better a batter must be thought to take another's place in the order: runs a ball, in a Test runs a match
+/// (`CLEARLY`).
+fn clearly(fmt: Fmt) -> f64 {
+    match fmt {
+        Fmt::T20 => 0.03,
+        Fmt::Odi => 0.02,
+        Fmt::Test => 2.0,
+    }
+}
+
+/// `climb`: the order with a man who `climbs` (a career's own player) in the highest place, from No. 3 down, held by
+/// somebody he is clearly thought a better batter than.
+pub(crate) fn climb(
+    pool: &[Player],
+    mut order: Vec<Pid>,
+    worth: impl Fn(&Player, &[BaselineRates]) -> f64,
+) -> Vec<Pid> {
+    for p in order.clone() {
+        let Some(base) = &pool[p].climbs else { continue };
+        let worth = |x: Pid| worth(pool[x].believed(), base);
+        let at = order
+            .iter()
+            .position(|x| pool[*x].id == pool[p].id)
+            .expect("in the order");
+        let need = worth(p) - clearly(pool[p].fmt);
+        if let Some(to) = (2..at).find(|i| worth(order[*i]) < need) {
+            order.remove(at);
+            order.insert(to, p);
+        }
+    }
     order
 }
 

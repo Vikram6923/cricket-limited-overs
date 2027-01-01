@@ -1,6 +1,8 @@
 //! What the pages offer (server/core.py, `api_meta`): competitions, venues, seasons, players.
 
 use crate::{Answer, App, FMTS, Fail, Host, MODES, Query, len, names, refuse};
+use cricket_core::boundaries;
+use cricket_core::conditions::{SURFACES, venue_host};
 use cricket_core::data::{Data, Fmt};
 use cricket_core::first_class;
 use cricket_core::leagues::{FIRST_CLASS, LEAGUES};
@@ -138,15 +140,37 @@ impl<H: Host> App<H> {
             .collect();
         rows.sort_by_key(|v| -v.matches);
         rows.iter()
-            .map(|v| json!({"name": v.name, "matches": v.matches, "runs": v.runs}))
+            .map(|v| {
+                let country = venue_host(self.data, Some(&v.name));
+                json!({"name": v.name, "country": country, "matches": v.matches, "runs": v.runs})
+            })
             .collect()
+    }
+
+    /// `stadiums`: one quick pick for each host, else the format's busiest ground there.
+    fn stadiums(&self, fmt: Fmt) -> Value {
+        let mut picks = Map::new();
+        picks.insert("England".into(), "Lord's".into());
+        picks.insert("Australia".into(), "Melbourne Cricket Ground".into());
+        for f in [fmt, Fmt::T20, Fmt::Odi, Fmt::Test] {
+            for row in self.venues(f).as_array().into_iter().flatten() {
+                if let Some(c) = row["country"].as_str() {
+                    picks.entry(c).or_insert_with(|| row["name"].clone());
+                }
+            }
+        }
+        picks
+            .entry("Afghanistan")
+            .or_insert("Kabul International Cricket Stadium".into());
+        picks.into()
     }
 
     /// GET /api/meta. "modes": the modes there are without a server (the server sends no such list: it has all).
     pub(crate) fn meta(&mut self, quick: bool) -> Answer<Value> {
         let (mut formats, mut years) = (json!({}), json!({}));
         for f in FMTS {
-            formats[f.name()] = json!({"competitions": self.competitions(f), "venues": self.venues(f)});
+            formats[f.name()] = json!({"competitions": self.competitions(f), "venues": self.venues(f),
+                                       "stadiums": self.stadiums(f)});
             let (lo, hi) = self.years(f)?;
             years[f.name()] = json!([lo, hi]);
         }
@@ -156,11 +180,13 @@ impl<H: Host> App<H> {
             .iter()
             .map(|l| json!({"id": l.code, "label": l.label, "long": l.long, "badge": l.badge}))
             .collect();
-        // nations with Test grounds (a series' host)
+        let surfaces: Map<String, Value> = SURFACES.iter().map(|s| (s.0.into(), s.4.into())).collect();
         let has_results = !self.host.keys("last/summary.json").is_empty();
         let saved = self.saved_runs()?;
         Ok(json!({
+            "boundaries": boundaries::all(),
             "formats": formats,
+            "surfaces": surfaces,
             "knockouts": KNOCKOUTS.map(|(k, v)| json!({"id": k, "label": v})),
             "draft_teams": DRAFT_TEAMS,
             "league_info": info,
@@ -328,7 +354,7 @@ fn cup_list(data: &Data) -> Answer<Value> {
                 .collect();
             list.push(json!({"season": s["season"], "year": s["year"], "squads": s["squads"],
                 "knockout": f["knockout"], "groups": groups, "plate": plate.len(), "matches": cup_matches(s)?,
-                "real": s["real"], "teams": sides}));
+                "real": s["real"], "note": s["note"], "teams": sides}));
         }
         let careers = if k == state_career::COMP {
             state_career::start_seasons(data)

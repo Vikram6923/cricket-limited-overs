@@ -133,7 +133,7 @@ fn find_squads(data: &Data, fmt: Fmt) -> Squads {
                 if !men.iter().any(|p| p.keeper) {
                     men.extend(ids.iter().map(player).find(|p| p.keeper));
                 }
-                let mut xi: Vec<String> = selection::pick(data, &men, fmt, &base)
+                let mut xi: Vec<String> = selection::pick(data, &men, fmt, &base, None)
                     .unwrap_or_else(|| (0..men.len().min(11)).collect())
                     .into_iter()
                     .map(|i| men[i].id.clone())

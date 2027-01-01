@@ -113,7 +113,6 @@ const SIDES: &[(&str, &[(&str, &str)])] = &[
         ("Sussex", "Eastbourne, Bognor Regis, Three Bridges, Horsham, Brighton and Hove, Bexhill, East Grinstead, Preston Nomads"),
         ("Worcestershire", "Barnards Green, Bromsgrove, Redditch, Kidderminster, Pershore, Ombersley, Astwood Bank, Stourbridge"),
         ("Yorkshire", "Harrogate, York, Scarborough, Barnsley, Doncaster Town, Sheffield Collegiate, Pudsey St Lawrence, Cleckheaton"),
-        ("Warwickshire", "Moseley, Harborne, Berkswell, Leamington Spa, Kenilworth Wardens, Knowle and Dorridge, Aston Manor, Attock"),
     ]),
     ("New Zealand", &[
         ("Auckland", "Takapuna, Suburbs New Lynn, North Shore, Parnell, Howick Pakuranga, Birkenhead City, Ellerslie, Cornwall"),
@@ -149,6 +148,9 @@ const SIDES: &[(&str, &[(&str, &str)])] = &[
         ("Kandy Royals", "Kandy, Matale, Nuwara Eliya, Kegalle, Badulla, Kurunegala, Ratnapura, Monaragala"),
     ]),
     ("Bangladesh", &[
+        ("Fortune Barishal", "Barishal, Bhola, Patuakhali, Pirojpur, Jhalokati, Barguna, Bakerganj, Banaripara"),
+        ("Khulna Tigers", "Khulna, Jashore, Kushtia, Satkhira, Bagerhat, Jhenaidah, Magura, Narail"),
+        ("Cumilla Warriors", "Laksam, Chandina, Daudkandi, Debidwar, Muradnagar, Burichong, Homna, Barura"),
         ("Chattogram Royals", "Chittagong, Cox's Bazar, Rangamati, Khagrachhari, Bandarban, Cumilla, Brahmanbaria, Chandpur"),
         ("Dhaka Capitals", "Dhaka, Gazipur, Narayanganj, Narsingdi, Manikganj, Munshiganj, Tangail, Faridpur"),
         ("Noakhali Express", "Begumganj, Chatkhil, Hatiya, Senbagh, Sonaimuri, Subarnachar, Kabirhat, Lakshmipur"),
@@ -167,19 +169,60 @@ const SIDES: &[(&str, &[(&str, &str)])] = &[
     ]),
 ];
 
+/// Sides whose owner and name changed are known by their place, here and in home_league.rs (`PLACES`): (a word of the
+/// name, the place).
+const PLACES: [(&str, &str); 25] = [
+    ("Antigua", "Antigua"),
+    ("Barbados", "Barbados"),
+    ("Guyana", "Guyana"),
+    ("Jamaica", "Jamaica"),
+    ("St Kitts", "St Kitts"),
+    ("St Lucia", "St Lucia"),
+    ("Trin", "Trinidad"),
+    ("Barishal", "Barishal"),
+    ("Barisal", "Barishal"),
+    ("Chittagong", "Chattogram"),
+    ("Chattogram", "Chattogram"),
+    ("Comilla", "Cumilla"),
+    ("Cumilla", "Cumilla"),
+    ("Dhaka", "Dhaka"),
+    ("Khulna", "Khulna"),
+    ("Noakhali", "Noakhali"),
+    ("Rajshahi", "Rajshahi"),
+    ("Rangpur", "Rangpur"),
+    ("Sylhet", "Sylhet"),
+    ("Colombo", "Colombo"),
+    ("Dambulla", "Dambulla"),
+    ("Galle", "Galle"),
+    ("Jaffna", "Jaffna"),
+    ("Kandy", "Kandy"),
+    ("Birmingham Bears", "Warwickshire"),
+];
+
+/// `place`: what a side is known by whatever it is called this year.
+pub(crate) fn place(side: &str) -> &str {
+    PLACES.iter().find(|x| side.contains(x.0)).map_or(side, |x| x.1)
+}
+
+/// The entry of a side, or of the last one of its place.
+fn by_place<T: Copy>(table: &[(&str, T)], side: &str) -> Option<T> {
+    let near = || table.iter().rfind(|x| place(x.0) == place(side)).map(|x| x.1);
+    of(table, side).or_else(near)
+}
+
 fn of<T: Copy>(table: &[(&str, T)], key: &str) -> Option<T> {
     table.iter().find(|x| x.0 == key).map(|x| x.1)
 }
 
 /// `clubs`: the eight sides of the league he starts in.
 pub fn clubs(nation: &str, side: &str) -> Vec<&'static str> {
-    let names = of(SIDES, nation).and_then(|sides| of(sides, side));
+    let names = of(SIDES, nation).and_then(|sides| by_place(sides, side));
     names.map_or_else(|| OTHER.to_vec(), |n| n.split(", ").collect())
 }
 
 /// `league`: what their league is called.
 pub fn league(nation: &str, side: &str) -> &'static str {
-    of(LEAGUES_OF, side)
+    by_place(LEAGUES_OF, side)
         .or_else(|| of(LEAGUES, nation))
         .unwrap_or("District League")
 }
@@ -201,12 +244,21 @@ mod tests {
                 n += 1;
             }
         }
-        assert_eq!(n, 103);
+        assert_eq!(n, 105);
         assert_eq!(clubs("Pakistan", "A new side"), OTHER);
         assert_eq!(
             (league("Goa", "Goa"), league("Peru", "Lima")),
             ("Taluka League", "District League")
         );
-        assert_eq!(clubs("England", "Warwickshire"), clubs("England", "Birmingham Bears"));
+        for (nation, old, new) in [
+            ("England", "Warwickshire", "Birmingham Bears"),
+            ("West Indies", "St Lucia Zouks", "St Lucia Kings"),
+            ("Bangladesh", "Comilla Victorians", "Cumilla Warriors"),
+            ("Bangladesh", "Barisal Bulls", "Fortune Barishal"),
+        ] {
+            assert_eq!(clubs(nation, old), clubs(nation, new));
+            assert_ne!(clubs(nation, old), OTHER);
+        }
+        assert_eq!(league("West Indies", "St Lucia Zouks"), "District League");
     }
 }

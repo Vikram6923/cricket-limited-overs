@@ -70,6 +70,11 @@ compile_error!("cricket-core needs a maths library: the `libm` feature (default)
 
 pub use imp::{cos, erf, exp, log, log1p, pow, sin};
 
+/// `math.radians`.
+pub fn radians(x: f64) -> f64 {
+    x * (std::f64::consts::PI / 180.0)
+}
+
 /// `math.sqrt`: correctly rounded on every target.
 pub fn sqrt(x: f64) -> f64 {
     x.sqrt()

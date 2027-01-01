@@ -208,7 +208,9 @@ def ground(c: dict | None, u1: float, u2: float) -> dict:
     """The match's pitch and outfield from the engine's conditions (venue and day's factors, spin's edge), read
     the way engine/conditions.py words them in the match report; drawn from u1 without them."""
     kind = "good"
-    if c and c.get("pitch_runs") is not None:
+    if c and c.get("pitch_kind") in PITCHES:
+        kind = c["pitch_kind"]
+    elif c and c.get("pitch_runs") is not None:
         cr = (c.get("venue_runs") if c.get("venue_runs") is not None else 1) * c["pitch_runs"]
         cw = ((c.get("venue_wkt") if c.get("venue_wkt") is not None else 1)
               * (c.get("pitch_wkt") if c.get("pitch_wkt") is not None else 1))
@@ -269,11 +271,36 @@ def run_time(d: float, f: dict) -> float:
     return (lo + hi) / 2
 
 
-def in_field(p) -> bool:
-    return math.hypot(p[0], p[2] - CENTRE_Z) < ROPE - 0.3
+class Oval:
+    """Axes aligned with the pitch. Offset the ellipse, keeping the wickets fixed."""
+
+    def __init__(self, left=ROPE, right=ROPE, straight=ROPE):
+        self.dims = (left, right, straight)
+        self.cx = (right - left) / 2
+        self.rx = (right + left) / 2
+        # The straight line runs through x=0, not the centre of the ellipse.
+        self.rz = straight / math.sqrt(1 - (self.cx / self.rx)**2)
+
+    def to_rope(self, p, angle, hand=1):
+        a = math.radians(angle)
+        x, z = (p[0] - self.cx) / self.rx, (p[2] - CENTRE_Z) / self.rz
+        u, v = math.sin(a) * hand / self.rx, -math.cos(a) / self.rz
+        b, d = x*u + z*v, u*u + v*v
+        return (math.sqrt(max(0, b*b + d*(1 - x*x - z*z))) - b) / d
+
+    def inside(self, p, inset=0):
+        return ((p[0] - self.cx) / (self.rx - inset))**2 + ((p[2] - CENTRE_Z) / (self.rz - inset))**2 < 1
 
 
-def intercept(path: list[dict], f: dict, h: float = 1.0, step: int = 5, tMax: float = math.inf) -> dict | None:
+STANDARD = Oval()
+
+
+def in_field(p, oval=STANDARD) -> bool:
+    return oval.inside(p, 0.3)  # fielder clearance, not the scoring line
+
+
+def intercept(path: list[dict], f: dict, h: float = 1.0, step: int = 5, tMax: float = math.inf,
+              oval=STANDARD) -> dict | None:
     """Where a fielder f (x, z, react, vmax, tau, reach, dive) first gets to a ball on `path` (see the JS copy)."""
     reach = f.get("reach", 0.8)
     dv = f.get("dive", 2.0)
@@ -283,7 +310,7 @@ def intercept(path: list[dict], f: dict, h: float = 1.0, step: int = 5, tMax: fl
         if s["t"] > tMax:
             last = None
             break
-        if not in_field(s["p"]):
+        if not in_field(s["p"], oval):
             last = None
             break
         last = s
@@ -297,7 +324,7 @@ def intercept(path: list[dict], f: dict, h: float = 1.0, step: int = 5, tMax: fl
             stand = {"t": s["t"], "i": i, "p": s["p"], "v": s["v"], "d": d}
             break
     end = path[-1]
-    if not stand and last and end["ev"] == "stop" and in_field(end["p"]) and end["t"] <= tMax:
+    if not stand and last and end["ev"] == "stop" and in_field(end["p"], oval) and end["t"] <= tMax:
         d = math.hypot(end["p"][0] - f["x"], end["p"][2] - f["z"])
         stand = {"t": max(end["t"], run_time(d - reach, f)), "i": len(path) - 1, "p": end["p"], "v": end["v"], "d": d}
     if dive and (not stand or dive["t"] < stand["t"] - 0.25):

@@ -1164,6 +1164,12 @@ pub struct Player {
     pub own_look: Option<Value>,
     /// the man his selectors believe him to be (player_career.rs)
     pub seen_as: Option<Box<Player>>,
+    /// left out as batter and bowler, he may still be picked on his batting alone (`batter_only`)
+    pub or_bat: bool,
+    /// bats higher than usual when better than those there, judged on these rates (`captain::climb`)
+    pub climbs: Option<Arc<Vec<BaselineRates>>>,
+    /// how often a Test captain turns to him, against others of his kind and overs (growth.rs)
+    pub bowl_pull: f64,
     /// of a squad, but injured or away: not in its XI (match.rs)
     pub unavailable: bool,
     /// what his made look is drawn from, with his nation: "7341@India"
@@ -1176,6 +1182,19 @@ impl Player {
     /// Him as his selectors see him (`p.seen_as or p`).
     pub fn believed(&self) -> &Player {
         self.seen_as.as_deref().unwrap_or(self)
+    }
+
+    /// `batter_only`: an all-rounder as a captain sees him who wants him for his batting: what he bowls counts neither for
+    /// nor against him.
+    pub(crate) fn batter_only(&self) -> Player {
+        Player {
+            bowl_overs_per_match: 0.0,
+            sel_opm: Some(0.0),
+            bowl_role: "part_unk".into(),
+            rated_bowl: false,
+            or_bat: false,
+            ..self.clone()
+        }
     }
 
     /// The dataclass defaults.
@@ -1216,6 +1235,9 @@ impl Player {
             shown: IndexMap::new(),
             own_look: None,
             seen_as: None,
+            or_bat: false,
+            climbs: None,
+            bowl_pull: 1.0,
             unavailable: false,
             face: None,
             estimated_from: None,
@@ -1298,6 +1320,10 @@ impl Player {
             ("shown", Value::Object(shown)),
             ("own_look", self.own_look.clone().into()),
             ("seen_as", self.seen_as.as_ref().map(|p| p.to_value()).into()),
+            ("or_bat", self.or_bat.into()),
+            // (Python has the rates as well: a career's own player is never written out)
+            ("climbs", self.climbs.as_ref().map(|_| self.fmt.name()).into()),
+            ("bowl_pull", self.bowl_pull.into()),
             ("unavailable", self.unavailable.into()),
             ("face", self.face.clone().into()),
             ("estimated_from", self.estimated_from.clone().into()),

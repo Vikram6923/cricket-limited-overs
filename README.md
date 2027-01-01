@@ -92,8 +92,10 @@ Each setup screen shows at most four choices (the teams, how many matches as 1 /
 format as named presets, and which side you captain); the format, *Era & grounds*, venues, rain, the replay code
 and the decisions you make yourself are under **More options**, which remembers whether you left it open. The
 format and *Era & grounds* follow the teams you pick (two ODI sides play ODI conditions, two IPL franchises IPL
-conditions in their own year) until you change them yourself; venues are a tick list you can search, so they work
-on a phone too. Modes:
+conditions in their own year) until you change them yourself; venues are a tick list you can search by ground or
+country, so they work on a phone too. *Pitch* sets the surface for every match (good, flat, hard, green, dry or slow);
+left on Automatic it follows the ground and the day. The prepared surfaces are set by hand, not fitted from data. A quick
+match offers the stadium and the pitch just before the toss. Modes:
 
 - **Match / Series:** two saved teams play one match or a series of up to 7.
 - **Two players:** you against a friend on another device on the same Wi-Fi (the host runs `python web_ui.py --lan`).
@@ -136,8 +138,10 @@ on a phone too. Modes:
   its conditions are those of 2026.
 - **Mushtaq Ali Trophy** (Seasons & careers): India's domestic T20 with its 38 state sides. A real season's groups
   and format, 4 points a win, then that season's knockouts (Super League, quarter-finals or preliminary
-  quarter-finals) and, from 2020-21, the Plate with promotion and relegation. Real squads for 2015-16, 2017-18
-  to 2021-22 and 2026-27; 2025-26 uses each player's latest state in the data. Captain any state or just watch. To run one
+  quarter-finals) and, in most seasons from 2020-21, the Plate with promotion and relegation. Every season from 2015-16:
+  squads from the matches for 2015-16, 2017-18 to 2021-22 and 2026-27; from Wikipedia's lists of the time and what matches the
+  data has for 2016-17 and 2022-23 to 2024-25 (a man who never played in a match of the data is left out, and small states are
+  filled up from the seasons around); 2025-26 uses each player's latest state in the data. Captain any state or just watch. To run one
   state for years, start a Career and pick the Mushtaq Ali Trophy (below).
 - **First-class season** (Seasons & careers): four-day cricket at home. England's County Championship (2014-2019,
   2022-2026: two divisions, sides going up and down), Australia's Sheffield Shield (2017-18 to 2025-26: a
@@ -177,24 +181,35 @@ on a phone too. Modes:
   The local league has eight sides with real names (`engine/local_sides.py`): districts of his state in India, club
   sides in Australia, England and New Zealand's cities, districts in Pakistan, Sri Lanka and Bangladesh, towns and
   suburbs in South Africa, parishes and regions in the West Indies.
+  He bats where his batting puts him: at first where a man of his kind usually does, and higher, up to No. 3, once the
+  selectors clearly think him a better batter than somebody there (`climb` in `engine/captain.py`; a finisher stays down the order).
+  In Tests and first-class matches he bowls as much as his bowling deserves (`red_ball` in `engine/growth.py`): a batting
+  all-rounder about 11 overs a match when he is ordinary and 20 to 25 when he is among the best, by when he counts as a
+  main bowler and not a part-timer. Matches already played stay as they were.
   Below the state side he plays all three formats too: his local league in T20, a one-day cup and a two-day league (first
   innings of 80 overs at most; a draw goes to the side that led), then the state's Under-19 side (T20, one-day, four-day)
-  and its Under-23 side (one-day, four-day). At the trials the state picks each format by itself, at the same bar, and his
-  results in a format count for it: a man can be in the Ranji side and not in the T20 one. India looks at him
+  and its Under-23 side (one-day, four-day). At the trials the state picks each format by itself, and his
+  results in a format count for it: a man can be in the Ranji side and not in the T20 one. The bar is the same in each for a
+  batter or an all-rounder; a bowler is set against the side's bowlers as they are in that format, with bars that let him in
+  about as often as a batter of his level (`BOWL_HOME`). India looks at him
   in a format he plays for his state: a Ranji man can win a Test cap without a T20 side. The career page adds his figures up as T20, List A, first-class, and local and youth cricket.
   India's year is about as full as the real one: four tours, home and away, of Tests, ODIs and T20s against different
   countries (about 10 Tests, 17 ODIs and 18 T20s, besides the World Cups; `engine/tours.py`, whose dates are
   assumptions). His country comes first: he misses his state's matches on the days he is away with India, and plays them
-  when he is left out or free. He may rest from a series, and a man who is only cover may play at home instead. The
+  when he is left out or free. So do the other men of its squads, in every state: their places go to others on those days.
+  He may rest from a series, and a man who is only cover may play at home instead. The
   other countries' sides move on every year too: men age, retire and make room for new ones (`engine/nations.py`).
-  An Indian can also start in any season from 2020-21, among the players, squads and national sides of that season (Kohli and
-  Rohit were 32 and 33 in 2020). The men who really came to the IPL and to other countries' sides later come in their own
-  year, until the data ends in 2026; new state players of 2022 to 2024 are made up. What happens is played, not copied,
-  and how good a man is comes from his whole career, so a star of 2025 may be picked before his time. The data has no
-  state squads for 2022-23 to 2024-25: a start in one of those has squads put together from the real ones before and after.
+  He can also start in a season that is over, among the players, squads and national sides of then (Kohli was 27 in 2015): an
+  Indian in any from 2015-16, the first with state squads in the data; others in any from 2015-16 that their league was played in
+  (New Zealand from 2017-18, Sri Lanka from 2019-20, South Africa from 2022-23). The men who really came to his states or
+  league, to the IPL and to other countries' sides later come in their own year, until the data ends in 2026; sides change their
+  names, join and (in the IPL) go when they really did, and Indian seasons without a Plate are played without one. What happens
+  is played, not copied, and how good a man is comes from his whole career, so a star of 2025 may be picked before his time.
   An all-rounder is compared with the other all-rounders, with the batters on his batting alone and with the bowlers on
   his bowling alone (as if he bowled as much as they do), and any of the three can win him a place at the trials, on the
-  IPL auction's list or as India's cover; the screens show all three.
+  IPL auction's list or as India's cover; the screens show all three. Captains do the same: if his batting and bowling together
+  do not get him into the eleven, his batting alone may. A man of 18 or more who spends a season on the bench of his state (at
+  most one match in five, when he was fit and at home) is asked for by a side that would play him, if there is one.
   A career begun before the tours finishes its season as it was and has the tours from the next.
   A state man also plays the one-day trophy (16 states, his own among them), and India plays an ODI World Cup
   every fourth year, with a squad picked for one-day cricket. Most state players have no one-day
@@ -216,20 +231,27 @@ on a phone too. Modes:
   Ford Trophy and Plunket Shield, Quaid-e-Azam Trophy, 4-Day Series, National Cricket League, Super50 Cup and West Indies
   Championship; Sri Lanka's four-day league is made up). The counties and New Zealand's provinces are the same sides in
   every format; elsewhere the men of a franchise play for the side it belongs to (the Sixers' and the Thunder's for New
-  South Wales), an assumption, and a short squad is filled with made-up men. An English man plays the counties of his
-  division, as it was in 2026, once each. Money is in rupees everywhere.
+  South Wales), an assumption, and a short squad is filled with made-up men. Where two franchises share a side its extra men
+  go to the smaller ones, and an Australian plays for the state he really played for in the Sheffield Shield. An English man
+  plays the counties of his division, as it was in 2026, once each. Money is shown in his country's currency, at fixed rates
+  (`engine/currency.py`, assumed; US dollars in the West Indies).
+  Selectors count the matches a man has played by now, not his whole career in the data, so a start in 2017 does not hold
+  a young player back with experience the others had not got yet.
   In the field the catches that come to him are his to hold, in every match played as one man (`engine/fielding.py`): a
   ring closes on the hands and he presses as they meet; the level of the 3D view sets how close is close enough. The
   data knows no dropped catches, so he also gets a few chances the engine did not count: a man who holds 80% (an
   assumption) takes as many catches as the engine would have given him. "My catches" can be left to the computer.
-  Around the cricket there is a small life (`engine/life.py`): a few decisions each season out of 32, each with a
-  cost and an effect, none twice within two seasons; injuries; goals from the coach and one of your own; a friend and
+  Around the cricket there is a small life (`engine/life.py`): a few decisions each season out of 36, each with a
+  cost and an effect, none twice within two seasons but the offer to a man on the bench; injuries; goals from the coach and one of your own; a friend and
   a rival who are players of the same world; and money for a coach, a physio or a bat maker. The level and skills on
   the page are the ones he plays at: past his best they fall with the age curves of real careers, and the page says by
   how much; what a decision teaches him shrinks from 31 and is next to nothing from 35 (assumed). From 26 he can retire
   (at the latest at 41, or when nobody has a place for him): one page then rates the career and shows its place in the
   records, and another player can start in the same world the year after. `tests/test_life.py` checks all this.
   The plan is in [`docs/player_career_plan.md`](docs/player_career_plan.md).
+  *Best players* on his page keeps the player of the series, the top five and his own place for every competition of three
+  matches or more, and sets any two players side by side. The scorecards of his own matches stay for the season being
+  played and the one before it.
 - **Captain a team (every mode except Team Builder):** pick one side and make its calls in its matches while the computer
   plays everything else: the toss, the XI in batting order with the keeper (and the 5 Impact substitutes), the
   bowler for every over, the next batter at every wicket, and when to use the Impact Player. Each screen shows a
@@ -409,7 +431,9 @@ on a phone too. Modes:
   - **Umpire reviews (DRS)** in the 3D view, against the computer: when an lbw or caught-behind decision goes against
     you, review it or accept it before the ball is scored. Ball tracking or a simulated edge trace then shows the
     answer. You have two reviews an innings (three in a Test) and keep one that overturns the decision or comes back
-    as umpire's call; the score bar shows how many are left.
+    as umpire's call; the score bar shows how many are left. The ball is played out, appeal and umpire's call included,
+    before you are asked, and you can watch it again side on or end on, freeze it, and see where it pitched or whether
+    there was a faint sound near the bat (the pad can make one too).
   - **Celebrations** in the 3D view: the picture cuts to the players for a fifty (bat raised, a glove touch), a hundred (helmet
     off, bat and helmet raised to the stands, his partner's pat on the shoulder), a 50 or 100 partnership (gloves, then
     both bats up), five wickets (the ball held up to both sides, the others clapping), a hat-trick and the win. During
@@ -417,6 +441,24 @@ on a phone too. Modes:
     beaten to the rope shows it; after a four or six the non-striker raises a glove, and the boundary boards show FOUR,
     SIX or WICKET as the crowd rises from the side the ball went. A tap moves on; a switch turns the shots off. See
     [docs/celebrations.md](docs/celebrations.md). A rain break brings a shower over the ground before play goes on.
+  - **Stadiums**: each country has its own style of stand, roof, colours and mowing pattern, and 18 grounds have a
+    layout of their own (some smaller New Zealand grounds share one), among them Lord's, the MCG, the SCG, Adelaide, Newlands, Galle, Dharamsala, Hagley Oval and Ahmedabad:
+    grass banks, trees, hills, pavilions and a scoreboard that shows the score. They are drawn for the game, not
+    measured from the real grounds. A match with no named ground is played at the made-up Meridian Park.
+  - **Around the ground**: hills, streets, a skyline, water or parkland to suit each of those layouts, with team
+    benches, photographers and ground staff behind the boards. *Ground view* in the ? panel looks round it between balls.
+  - **Breaks in play** in the 3D view: the players walk off for lunch, tea and stumps, the umpires check the light, a
+    hurt player is helped off, an Impact Player comes on, the new ball is handed over, and between innings the
+    pitch is rolled and the crease painted again. Each lasts a few seconds; tap to skip it.
+  - **Rain** in the 3D view: the sky darkens over the last three overs before it, a few drops fall in the last, and
+    umbrellas go up in the open stands. When play stops the players hurry off and the ground staff run a sheet out
+    over the pitch, with the rain splashing on the wet ground and on the camera's lens.
+  - **Light and weather**: the sun moves, the shadows turn and the floodlights come on as the match goes on (or choose
+    daylight or night in the ? panel). One wind moves the clouds and the flags; after rain the outfield is damp, and
+    the ball rolls less far across it, until it dries. The pitch and the ball wear as the overs pass.
+  - **Boundary sizes**: nearly 100 grounds have ropes of their own, most of them estimates from published ground guides
+    (`engine/boundaries.py`). On a ball you bat or bowl yourself the distance in the direction of the hit can turn a
+    four into a six, a six into a four or a catch, or the other way. Simulated balls are not changed by it.
   - **The ground**: a painted wall with its rail and gates under the stands, boundary boards that stay readable
     under lights, and sun shadows for every player by day, on phones' Fast graphics too. At night the crowd shows under the lights. See [docs/bowling_plan.md](docs/bowling_plan.md).
   - **Running and fielding** in the 3D view: feet stay planted as batters brake and turn at the crease and as the keeper
@@ -506,8 +548,9 @@ rain notes, run worm, Manhattan, win-probability and partnership charts, a wagon
 bowler with its average and top speed, a beehive (where each ball passed the stumps, how high) by batter and
 each bowler's pace (in a match you captain, the balls you watched as you saw them: played in 3D or drawn by the
 highlights, the last balls of a match too),
-scorecard and innings log), sortable batting and bowling tables, *Best players* (points: official and balanced) and,
-after a draft or an auction, the squads (with prices). Saved teams go in `data/teams.json` (not in git).
+scorecard and innings log), sortable batting and bowling tables, *Best players* (points: official and balanced, and
+any two players side by side: who won more matches for his side, batting, bowling, and the points a man owes to wins he
+did not play in) and, after a draft or an auction, the squads (with prices). Saved teams go in `data/teams.json` (not in git).
 
 ### Hosting it for friends
 
@@ -517,8 +560,8 @@ visitor (a cookie): its own simulation, draft, auction, saved teams, saved runs 
 send to the other player. Without `--public` nothing changes: one user, the folders above.
 
 - **Password:** set `SITE_PASSWORD` and the browser asks for it once (any user name). Use one on the open internet.
-- **Load:** at most `MAX_JOBS` simulations run at once (default 6); the next person is asked to try again in a
-  minute. It is one Python process, so they share one CPU core: a full IPL season takes about 8 s alone, longer
+- **Load:** at most `MAX_JOBS` simulations run at once (default 6), one for each visitor, rooms included; the next
+  person is asked to try again in a minute. A tournament, draft or auction league may have up to 500 matches. It is one Python process, so they share one CPU core: a full IPL season takes about 8 s alone, longer
   when others are running. Memory: about 300 MB.
 - **Housekeeping:** a run nobody has looked at for 15 minutes is stopped, idle rooms close after 3 hours, and a
   visitor's folder is deleted 30 days after their last visit. Each visitor keeps up to 100 teams, 30 saved runs and
@@ -917,11 +960,13 @@ python scripts/build_ratings.py        # player ratings -> data/ratings_{odi,t20
                                        #   batting positions -> data/engine/positions_{odi,t20,test}.json
 python scripts/build_league_presets.py # every season of 11 leagues (+ home grounds) -> data/league_seasons.json
 python scripts/build_home_grounds.py   # national sides' home grounds -> data/home_grounds.json
+python scripts/fetch_state_squads.py   # state squads of 2016-17 and 2022-23 to 2024-25 from old versions of Wikipedia's pages (~8 min first time)
 python scripts/build_domestic_presets.py # Mushtaq Ali Trophy seasons -> data/domestic_seasons.json
 python scripts/build_first_class_presets.py # County Championship, Sheffield and Plunket Shield seasons -> data/first_class_seasons.json
 python scripts/build_surfaces.py       # the 3D view's real sky and the relief on the pitch, grass, pads and bat -> webui/b3tex/ (Poly Haven's CC0 assets; needs Node)
 blender -b --factory-startup --python scripts/build_gear.py  # the 3D view's helmet, cap, umpire's hat, bat, pads, stumps and bails -> webui/b3gear.bin (modelled from numbers; Blender 5.x, the portable zip will do)
 python scripts/build_body.py           # the 3D view's people -> webui/b3model.bin + webui/b3tex/ (MakeHuman's CC0 assets, downloaded by hand into data/raw/makehuman/)
+python scripts/build_stadium_textures.py # the 3D view's trees and spectators -> webui/b3tex/canopy.webp and supporters.webp (drawn by the script; needs NumPy, OpenCV and Pillow)
 python scripts/fit_heads.py            # five players' head shapes from real head scans -> webui/b3heads.bin (HSRD-100 scans, downloaded by hand into data/raw/heads/; needs NumPy and SciPy)
 python scripts/fetch_mocap.py          # free motion capture for fielding and running (65 CMU clips, ~25 MB) -> data/raw/mocap/cmu/
 blender -b --factory-startup --python scripts/fbx_to_bvh.py  # the bowling pack's FBX -> data/raw/mocap/unity_bowling/bvh/ (only with the pack: see Credits)
@@ -983,6 +1028,9 @@ python tests/test_usage.py             # the hosted site's usage counts: who is 
 python tests/test_live_play.py         # the live 3D screen without a GPU: ball numbering, timing taps, quality steps, quick start
 python tests/test_arms.py              # 3D poses: no arm inside the chest or the shoulders, in strokes, stances and fielding
 python tests/test_season_book.py       # the players' numbers so far in a series, season or career
+python tests/test_boundaries.py        # boundary sizes: the engine and the page agree on every hit
+python tests/test_daylight.py          # the light, the wear and the drying ground follow the match (needs Node)
+python tests/test_grounds.py           # every ground has its country, a chosen pitch reaches the match and the 3D view
 python tests/test_drs.py               # reviews: when one is offered, how many are kept, and never another ball of the match changed
 python tests/test_test_balls.py        # a Test played ball by ball by the person
 python tests/test_animation.py         # 3D poses: the bat meets the ball, the bowler's release, fielders' runs and pickups, running between the wickets
@@ -1009,8 +1057,9 @@ tournaments, the World Test Championship and captaining them (phase 7); and firs
 careers in leagues, state cricket and Tests (phase 8). It matches the engine of the `main` commit named in
 `rust/SYNCED_WITH`: also Tests ball by ball, a declaration after any ball, super overs fitted to real ones,
 every shot's result worked out while the bowler runs in, umpire reviews, and playing as one player: in a match, with a
-player of your own, and for a career, with a full international year and a start in a past season. To build it you need Rust
-(https://rustup.rs) and, on Windows, the Visual Studio Build Tools' C++ workload:
+player of your own, and for a career, with a full international year and a start in any season from 2015-16, in nine
+countries; and a match's own pitch, and boundaries of each ground's own for what is batted or bowled by hand. To build it
+you need Rust (https://rustup.rs) and, on Windows, the Visual Studio Build Tools' C++ workload:
 
 ```
 cd rust
@@ -1094,7 +1143,8 @@ engine/            match engine (library)
   situation.py     settling in, intent, par, matchups, win probability
   ballphys.py      the 3D view's ball physics in Python, a twin of webui/ballphys.js, for tests
   drs.py           umpire reviews on balls the person plays in 3D
-  conditions.py    venue factor, pitch of the day
+  boundaries.py    how far the ropes are at each ground, and what that does to a ball played by hand
+  conditions.py    venue factor, pitch of the day, prepared pitches, each ground's country
   periods.py       ratings for a year range
   selection.py     XI selection learned from real XIs
   impact.py        IPL Impact Player decisions
@@ -1111,6 +1161,7 @@ engine/            match engine (library)
   tours.py         the international year of a career as one player: who tours whom, when, how many matches
   nations.py       the national sides of such a career: they age, retire and find new men each year
   life.py          the life around it: decisions, injuries, goals, people, money
+  currency.py      money in a career as one player, in his country's currency
   abroad.py        the leagues abroad in a career as one player: who signs him, for which side
   fielding.py      catches for a man who plays as one player: which come to him, and what a drop costs
   home_league.py   the world of a player who is not Indian: his country's league in place of the states

@@ -37,7 +37,7 @@ from __future__ import annotations
 
 import bisect
 
-from . import test_captain
+from . import conditions, rain, test_captain
 from .data import Player
 from .match import Match
 from .scorebook import over_balls, take_seen, unseen_balls
@@ -136,8 +136,7 @@ class Desk(BallDesk, ManDesk):
                 "format": "test", "overs": None, "days": m.days, "timeless": m.timeless, "day_night": m.day_night, "day_overs": m.clock.day_overs, "rain": [],
                 "host": m.host, "opponent": (b if team is a else a).name,
                 # the numbers behind the pitch report, for the 3D view (engine/match.py: pre_state)
-                "ground": {k: m.conditions[k] for k in ("venue_known", "venue_runs", "venue_wkt", "pitch_runs",
-                                                        "pitch_wkt", "spin_edge")}}
+                "ground": conditions.live_ground(m.conditions)}
 
     def chances(self, inn, left: float) -> list | None:
         """[the batting side wins, a draw, the bowling side wins] as things stand, or None without the table."""
@@ -146,13 +145,62 @@ class Desk(BallDesk, ManDesk):
         pw, pd = self.m.wdl.probs(inn.number, inn.wkts, inn.x(), left)
         return [round(pw, 3), round(pd, 3), round(max(1.0 - pw - pd, 0.0), 3)]
 
+    def interval(self, inn):
+        """The stoppage immediately before this ball, including across an innings change.
+
+        The clock can cross several session boundaries in a single stoppage.
+        Prefer the cause to the resulting lunch/tea/stumps entry. Read only
+        recorded events, so this cannot give away tomorrow's weather.
+        """
+        priority = {"weather": 5, "retired_hurt": 4, "injury": 3, "replacement": 3,
+                    "break": 2, "new_ball": 1}
+        best = None
+        innings = [inn]
+        if not inn.legal and inn.number > 1:
+            innings.append(self.m.innings[inn.number - 2])
+        for source in innings:
+            at = source.ball_str()
+            for e in reversed(source.events):
+                if e["over"] != at:
+                    break
+                if priority.get(e["kind"], 0) <= (priority[best["kind"]] if best else 0):
+                    continue
+                best = e
+                team = source.bat.name
+        if best is None:
+            return None
+        kind = best["kind"]
+        day = best["day"]
+        detail = best["text"]
+        if kind == "weather":
+            why = self.m.weather[day]["why"]
+            if "rain" in why and day == self.m.clock.day:
+                return None  # already shown by the live rain sequence
+            kind = "washout" if "rain" in why else "light"
+            n = best["overs"]
+            detail = f"{why.capitalize()} · {n} over{'' if n == 1 else 's'} lost"
+        elif kind == "break":
+            kind = best["interval"]
+            detail = f"{team} {best['score']}"
+        return {"kind": kind, "day": day, "detail": detail}
+
     def live(self, inn) -> dict:
         m, c = self.m, self.m.clock
         st = self.pre_state(inn.bat)
+        interval = self.interval(inn)
+        if interval:
+            st["interval"] = interval
+        weather = m.weather.get(c.day)
+        if weather and not weather.get("done"):
+            build = rain.cloud_build((weather["start"] - c.used) * 6 - inn.legal % 6)
+            if build:
+                st["cloud_build" if "rain" in weather["why"] else "fading_light"] = build
         n = len(inn.overs)
         need = inn.target - inn.runs if inn.target is not None else None
         st.update({
             "innings": inn.number, "label": inn.label, "batting": inn.bat.name, "bowling": inn.bowl.name,
+            "pitch_balls": sum(i.legal for i in m.innings),
+            "shower_at": m.shower_at[1] if m.shower_at and m.shower_at[0] == c.day else None,
             "runs": inn.runs, "wkts": inn.wkts, "overs_done": inn.over_str(), "max_overs": None,
             "target": inn.target, "need": need, "balls_left": None, "win_prob": None,
             "crr": round(6 * inn.runs / inn.legal, 2) if inn.legal else None,

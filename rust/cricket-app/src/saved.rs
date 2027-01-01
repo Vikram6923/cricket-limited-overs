@@ -106,6 +106,14 @@ impl<H: Host> App<H> {
         if self.host.keys("last/summary.json").is_empty() {
             return refuse("No results to save.");
         }
+        if let Some(id) = p.get("run_id") {
+            let now = self.kept_json("last/summary.json")?.unwrap_or(Value::Null);
+            if *id != now["run_id"] {
+                let why = "A newer run has taken the place of these results (in another tab?), so they can no longer be \
+                           saved. Open Results again to see it.";
+                return Err(Fail::Http(409, why.into()));
+            }
+        }
         let name: String = words(p, "name")
             .chars()
             .filter(|c| c.is_alphanumeric() || " -_.,()'&+".contains(*c))

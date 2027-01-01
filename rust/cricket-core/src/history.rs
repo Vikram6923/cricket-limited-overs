@@ -80,10 +80,13 @@ struct TestCareer {
     pre: Option<Span>,
 }
 
+/// year -> team -> matches
+pub(crate) type IntlBy = IndexMap<i64, IndexMap<String, f64>>;
+
 /// `_intl_years(fmt)`: player -> year -> team -> matches, international matches only (in Python's dict order).
 pub struct IntlYears {
     fmt: Fmt,
-    pub(crate) by: IndexMap<String, IndexMap<i64, IndexMap<String, f64>>>,
+    pub(crate) by: IndexMap<String, IntlBy>,
 }
 
 fn years(first: i64, last: i64) -> Vec<i64> {
@@ -94,7 +97,7 @@ impl IntlYears {
     pub fn new(data: &Data, fmt: Fmt) -> Result<Self, String> {
         let file = format!("raw_stats/{}", fmt.raw_stats()[0]);
         let raw: IndexMap<String, Raw> = data.parse(&file).map_err(|e| e.to_string())?;
-        let mut by: IndexMap<String, IndexMap<i64, IndexMap<String, f64>>> = IndexMap::new();
+        let mut by: IndexMap<String, IntlBy> = IndexMap::new();
         for (pid, r) in raw {
             let mut ys = IndexMap::new();
             for (y, rec) in r.by_year.into_iter().flatten() {

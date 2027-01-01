@@ -234,6 +234,16 @@ pub struct Resumed {
     pub cards: Option<IndexMap<i64, Value>>,
     /// the players its squads name by their place here ({"nth", "id"})
     pub men: Vec<Player>,
+    /// those of them (by place) who are with their country on the day of the next match: not in its XIs
+    pub out: Mutex<BTreeSet<usize>>,
+}
+
+impl Resumed {
+    /// Is this man injured or away?
+    pub(crate) fn is_out(&self, nth: usize) -> bool {
+        let away = self.out.lock().unwrap_or_else(|e| e.into_inner());
+        away.contains(&nth) || self.men.get(nth).is_some_and(|p| p.unavailable)
+    }
 }
 
 /// Where the match and the people meet: the controllers of the sides that people captain, the open questions and
@@ -307,6 +317,13 @@ impl Desk {
         let mut d = self.lock();
         if let Some(m) = d.controllers.get_mut(team).and_then(|c| c.man.as_mut()) {
             (m.sure, m.leads) = (sure, leads);
+        }
+    }
+
+    /// The men of a career's squads who miss the next match (`Resumed::out`).
+    pub(crate) fn send_away(&self, out: BTreeSet<usize>) {
+        if let Some(c) = self.players() {
+            *c.out.lock().unwrap_or_else(|e| e.into_inner()) = out;
         }
     }
 

@@ -15,13 +15,33 @@ from .data import DATA, FORMATS, PHASES, Player, phases_for
 ROLE_ORDER = {"top": 2.0, "middle": 4.5, "lower": 6.5, "tail": 9.5}
 WICKET_VALUE = {"t20": 9.0, "odi": 22.0}   # rough runs-equivalent of a wicket, for ranking bowlers (T1 refits)
 
+# How much better a batter must be thought to take another's place in the order: runs a ball, in a Test runs a match. Not
+# fitted: enough that one good match does not move him.
+CLEARLY = {"t20": 0.03, "odi": 0.02, "test": 2.0}
+
 
 def batting_order(players: list[Player]) -> list[Player]:
     """By usual batting position. More than two openers: the two best keep the top slots, the others drop into
     the middle order (an opener is usually a better No. 4 than a lower-order player)."""
     openers = sorted((p for p in players if p.opener_share >= 0.5), key=batting_value, reverse=True)
     demoted = {p.id for p in openers[2:]}
-    return sorted(players, key=lambda p: 4.0 if p.id in demoted else slot_position(p))
+    return climb(sorted(players, key=lambda p: 4.0 if p.id in demoted else slot_position(p)))
+
+
+def climb(order: list[Player], bat_value=None) -> list[Player]:
+    """The order with a man who `climbs` (a career's own player) in the highest place, from No. 3 down, held by somebody he is
+    clearly thought a better batter than. The openers open. Judged as selectors judge batting, on what they believe."""
+    from .impact import per_ball
+    for p in [p for p in order if p.climbs]:
+        fmt, base = p.climbs
+
+        def worth(x: Player) -> float:
+            x = x.seen_as or x
+            return bat_value(x, base) if bat_value else per_ball(x, fmt, base, "bat")
+        at, need = order.index(p), worth(p) - CLEARLY[fmt]
+        to = next((i for i in range(2, at) if worth(order[i]) < need), at)
+        order = [*order[:to], p, *order[to:at], *order[at + 1:]]
+    return order
 
 
 def slot_position(p: Player) -> float:

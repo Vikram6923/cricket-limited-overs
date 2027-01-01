@@ -1293,3 +1293,64 @@ answer (`-check` in `App.swift`, in the debug build only). It leaves a picture a
 **The Android app** was built again from this version: 25.7 MB, with the site's 180 files byte for byte. On the simulated phone (Android 17) it
 opened, its engine answered, and a T20 was simulated to its result, with no crash; the laptop was short of memory, so its times say
 nothing. The 3D view was not tried there, and neither app has been on a real phone.
+
+### `main` merged a seventh time: pitches, grounds, careers from 2015-16, fairer selection (2027-01-02)
+
+Six commits of `main` (9882882 to 5181271), no conflicts:
+
+1. A player's career puts him as high in the order as his batting deserves, and gives him the overs his bowling deserves in Tests and
+   first-class matches.
+2. Careers can start in any season from 2015-16, in the other eight countries too; seasons without a Plate; sides that join, go and change
+   their names; three more Mushtaq Ali Trophy seasons with real squads.
+3. A match can be given its pitch. Nearly 100 grounds have boundaries of their own, which can change a ball batted or bowled by hand and never a
+   simulated one.
+4. How near the rain is, for the 3D view. It draws no random number.
+5. Fairer selection in a career: internationals away from their sides, all-rounders picked for their batting, bowlers judged in each format, the
+   limit on overseas men, a man on the bench asked for by another side. Money in the currency of his country.
+6. The best players of each competition of a career are kept. An auction or a draft left half way can be opened again.
+7. Corrections: the Impact Player keeps the person's order and the overseas limit, no ball after rain has cut the target below the score, a man in
+   both teams, partnerships of a super over, a Test innings all out with a man retired hurt, the ball that was reviewed, too few teams for a
+   knockout said before the first match, a run of 2,000 matches at most, "Save this run" saves the one on the screen, and Stop in the IPL alongside a state's season.
+
+| `engine/`, `server/` | What is new | `rust/` |
+|---|---|---|
+| `boundaries.py` (new), `ballmodel.py`, `ballphys.py`, `conditions.py`, `rain.py` | each ground's boundaries, prepared pitches, hosts of the venues, how near the rain is | `boundaries.rs` (new), `ballmodel.rs`, `ready.rs`, `conditions.rs`, `rain.rs` |
+| `currency.py` (new) | money in words | `currency.rs` (new) |
+| `match.py`, `test_match.py`, `drs.py`, `impact.py`, `captain.py`, `selection.py`, `test_*.py`, `render.py`, `scorebook.py`, `tournament.py` | the corrections, places in the order, an all-rounder's batting alone | the same names, with `decisions.rs` and `situation.rs` |
+| `growth.py`, `data.py` | overs by his bowling | `growth.rs`, `data.rs` |
+| `state_career.py`, `home_league.py`, `ipl_link.py`, `auction.py`, `abroad.py`, `local_sides.py` | seasons from 2015-16 | the same names |
+| `player_career.py`, `life.py` | selection, the bench, the men away | `player_career.rs`, `life.rs`, `control.rs` |
+| `server/core.py`, `runs.py`, `saved.py`, `draft.py`, `auction.py`, `player_career.py` | what the pages are told | `cricket-app/src/`: `lib.rs`, `catalogue.rs`, `runs.rs`, `saved.rs`, `teams.rs`, `squads.rs`, `playercareers.rs` |
+
+- **Not needed by Rust:** `server/rooms.py` and the limits of a public site (two players and many visitors need a server), `build_domestic_presets.py`,
+  `build_stadium_textures.py`, `fetch_state_squads.py`. The 3D work is in `webui/`, which the site copies as it is.
+- The engine's version is 0.1.8: a match, a draft or an auction kept half way by 0.1.7 is dropped. Careers are kept.
+- The site has one more data file, `venue_hosts.json`.
+- The fault of the Python engine that the merge before copied (the ball that was reviewed) is mended in both.
+- **A fault of the Python engine, copied:** squads over the limit drop their least valuable men by the scoring rates of the Mushtaq Ali Trophy in
+  every country (`engine/state_career.py` `_trim` uses `COMP`, not the career's own league). Rust used the league's own rates until now; that showed
+  in 2 of 12 careers abroad as another man dropped, and is why such careers are compared with many seeds.
+- `scripts/rust_manage.py` has four new cases (past seasons abroad, a season on the bench), `scripts/rust_app.py` one (`surfaces`) and the new calls.
+
+**Checklist of section 6:**
+
+1. Every changed runtime function is ported (table above), or named as not needed.
+2. No engine table changed in form.
+3. Golden matches in Python: ok (63 and 26 Tests). `limited_overs.json` is `main`'s: one case, `ipl_impact`, changed on purpose.
+4. Golden matches in Rust: ok (63 and 26 Tests).
+5. Traces, ball by ball: 81 of 81 single matches identical.
+6. `rust/SYNCED_WITH` = 518127155b886f0ceb6151e2c2f1ce2669c45b5c.
+
+**Other checks**, *measured*: `rust_manage.py` 34 of 34 drafts, auctions and careers with a team, and 82 careers as one player: every case with two
+seeds, those abroad with up to fourteen; `rust_app.py` 34 of 34 cases (8,094 calls); `rust_captain.py` 130 of 130 runs of 76 cases (19,598
+questions, 55 of them reviews); `rust_tests.py` 56 of 56 Tests (98,275 balls); `rust_players.py`: every player identical; the Rust tests (new: a start in the first season of every
+country, a prepared pitch, results saved only while they are the last, teams kept from the first of one's own, a draft that waits, the best
+players of a career, Stop in the IPL alongside). One difference was found, the one above, and everything it can
+reach was compared again after it. Three Rust tests held what `main` has changed and were corrected.
+
+Python suite: 73 of 73.
+
+**The site:** 58 MB (189 files), its data 35.3 MB (7.5 MB gzipped), the engine 6.57 MB (2.05 MB gzipped). In the built-in browser: a series
+on a dry pitch; a career begun in the West Indies in 2018-19, with the sides' names of then, played on into 2019-20 and there again after a
+reload, its best players and its wages in US dollars; and a captained T20 in the 3D view at the Wankhede, one ball faced by hand and an over
+simulated. Not seen there: rain and the breaks in 3D. The Android and iPhone apps were not built again.

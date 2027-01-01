@@ -168,6 +168,6 @@ fn refusals() {
     assert!(
         play_tournament(&data, &args)
             .unwrap_err()
-            .contains("too few qualifiers")
+            .contains("2 teams are too few for this knockout")
     );
 }

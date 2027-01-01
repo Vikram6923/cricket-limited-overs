@@ -270,7 +270,10 @@ def player_case(r: random.Random, steps: int, level: float | None = None, age: i
         extra = {"start": level, "ceiling": min(97.0, level + r.randrange(2, 12))} if level else {}
         me = growth.create("Arjun Test", kind, hand=r.choice(["right", "left"]), seed=r.randrange(1 << 30), nation=nation,
                            face=r.randrange(1000), strength=r.choice([None, *growth.STRENGTHS]), difficulty=hard, **extra)
-        sides = home_league.sides(nation) if nation != "India" else sorted(PC.StateCareer(max(PC.start_seasons()), ipl=True).franchises)
+        began = PC.starts(nation)
+        first = season if season in began else began[0]
+        sides = home_league.sides(nation, int(first[:4])) if nation != "India" else sorted(PC._presets()[first]["teams"], key=lambda t: t["name"])
+        sides = [t if isinstance(t, str) else t["name"] for t in sides]
         n = {"me": plain(me), "state": r.choice(sides), "season": None if world else season, "seed": r.randrange(1 << 30), "age": age,
              "pace": r.choice(list(PC.PACE)), "at_state": level is not None, "nation": nation}
         return n, PC.PlayerCareer(me, n["state"], seed=n["seed"], pace=n["pace"], age=age, at_state=n["at_state"],
@@ -340,6 +343,12 @@ def player_case(r: random.Random, steps: int, level: float | None = None, age: i
     return a, out
 
 
+def abroad_past(r: random.Random, steps: int, level: float | None = None, age: int = 16) -> tuple[dict, list]:
+    """In another country, from a season of its league that is over."""
+    nation = r.choice(list(home_league.HOME))
+    return player_case(r, steps, level, age, nation, season=r.choice(PC.starts(nation)[1:] or [None]))
+
+
 # ------------------------------------------------------------------------------------------------ comparing
 
 CASES = {
@@ -381,6 +390,10 @@ CASES = {
     "player_abroad_star": lambda r: player_case(r, 60, 85, 25, r.choice(list(home_league.HOME))),
     "player_past": lambda r: player_case(r, 60, 70, 20, season=r.choice(PC.PAST)),
     "player_past_16": lambda r: player_case(r, 45, season=r.choice(PC.PAST), hard=r.choice(["easy", "star"])),
+    "player_past_bench": lambda r: player_case(r, 70, 40, 19, season=r.choice(PC.PAST)),
+    "player_abroad_past": lambda r: abroad_past(r, 60),
+    "player_abroad_past_star": lambda r: abroad_past(r, 70, 80, 24),
+    "player_abroad_bench": lambda r: abroad_past(r, 70, 44, 20),
     "player_tours": lambda r: player_case(r, 80, 90, 24),
     "auction_three": lambda r: auction_case(r, r.choice(["t20", "odi", "test"]), 3, "wish"),
 }

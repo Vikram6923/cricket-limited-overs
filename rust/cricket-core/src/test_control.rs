@@ -4,12 +4,14 @@
 
 use crate::ballmodel::HandBall;
 use crate::captain::Pid;
+use crate::conditions;
 use crate::control::{Desk, Question};
 use crate::data::{Data, Fmt};
 use crate::decisions::{id_of, text_or};
 use crate::r#match::truthy;
 use crate::one_player;
 use crate::py;
+use crate::rain;
 use crate::ready::Scene;
 use crate::scorebook::{BatInns, seen_items};
 use crate::situation::{Mult, MultKey, NORMAL_BARS, Shot, py_int};
@@ -253,13 +255,55 @@ impl<'d> TestMatch<'d> {
     // -------------------------------------------------------------------------------------- what the person sees
 
     fn pre_state(&self, team: usize) -> Value {
-        let c = &self.conditions;
         json!({"match": format!("{} v {}", self.teams[0].name, self.teams[1].name), "venue": self.venue,
                "pitch": self.conditions["report"], "format": "test", "overs": null, "days": self.clock.days,
                "timeless": self.timeless, "day_night": self.day_night, "day_overs": self.clock.day_overs, "rain": [],
                "host": self.host, "opponent": self.teams[1 - team].name,
-               "ground": {"venue_known": c["venue_known"], "venue_runs": c["venue_runs"], "venue_wkt": c["venue_wkt"],
-                          "pitch_runs": c["pitch_runs"], "pitch_wkt": c["pitch_wkt"], "spin_edge": c["spin_edge"]}})
+               "ground": conditions::live_ground(self.data, &self.conditions)})
+    }
+
+    /// `interval`: the stoppage immediately before this ball, also across an innings change; None: none. The clock can
+    /// cross several session boundaries in one stoppage: the cause goes before the lunch, tea or stumps it led to. Only
+    /// what has happened is read, so this cannot give away tomorrow's weather.
+    fn interval(&self, inn: &TestInnings) -> Option<Value> {
+        let rank = |e: &Value| match e["kind"].as_str().unwrap_or("") {
+            "weather" => 5,
+            "retired_hurt" => 4,
+            "injury" | "replacement" => 3,
+            "break" => 2,
+            "new_ball" => 1,
+            _ => 0,
+        };
+        let mut best: Option<(&Value, usize)> = None; // the event, and the batting side then
+        let before = (inn.legal == 0 && inn.number > 1).then(|| &self.innings[inn.number as usize - 2]);
+        for source in [Some(inn), before].into_iter().flatten() {
+            let at = source.ball_str();
+            for e in source.events.iter().rev().take_while(|e| e["over"] == at.as_str()) {
+                if rank(e) > best.map_or(0, |b| rank(b.0)) {
+                    best = Some((e, source.bat));
+                }
+            }
+        }
+        let (e, team) = best?;
+        let day = e["day"].as_i64().unwrap_or(0);
+        let text = |v: &Value| v.as_str().unwrap_or("").to_string();
+        let (mut kind, mut detail) = (text(&e["kind"]), text(&e["text"]));
+        if kind == "weather" {
+            let why = self.weather[&day].why;
+            let rain = why.contains("rain");
+            if rain && day == self.clock.day {
+                return None; // already shown by the live rain sequence
+            }
+            kind = if rain { "washout" } else { "light" }.into();
+            let n = e["overs"].as_i64().unwrap_or(0);
+            let (first, rest) = why.split_at(1);
+            let s = if n == 1 { "" } else { "s" };
+            detail = format!("{}{rest} · {n} over{s} lost", first.to_uppercase());
+        } else if kind == "break" {
+            kind = text(&e["interval"]);
+            detail = format!("{} {}", self.teams[team].name, text(&e["score"]));
+        }
+        Some(json!({"kind": kind, "day": day, "detail": detail}))
     }
 
     /// `Desk.chances`: [the batting side wins, a draw, the bowling side wins], or null without the table.
@@ -325,7 +369,9 @@ impl<'d> TestMatch<'d> {
             .collect();
         let more = json!({
             "innings": inn.number, "label": inn.label, "batting": self.teams[inn.bat].name,
-            "bowling": self.teams[inn.bowl].name, "runs": inn.runs, "wkts": inn.wkts, "overs_done": inn.over_str(),
+            "bowling": self.teams[inn.bowl].name, 
+            "pitch_balls": inn.legal + self.innings.iter().map(|i| i.legal).sum::<i64>(),
+            "shower_at": self.shower_at.filter(|s| s.0 == c.day).map(|s| s.1), "runs": inn.runs, "wkts": inn.wkts, "overs_done": inn.over_str(),
             "max_overs": null, "target": inn.target, "need": need, "balls_left": null, "win_prob": null,
             "crr": (inn.legal != 0).then(|| py::round((6 * inn.runs) as f64 / inn.legal as f64, 2)),
             "rrr": need.filter(|_| left > 0).map(|n| py::round(n as f64 / left as f64, 2)),
@@ -337,6 +383,20 @@ impl<'d> TestMatch<'d> {
             "partnership": inn.partnership(&self.pool), "over_runs": inn.over_runs(),
             "over_balls": crate::scorebook::over_balls(&inn.ball_log), "recent": recent, "events": events, "day_log": days});
         let mut st = self.pre_state(inn.bat);
+        if let Some(i) = self.interval(inn) {
+            st["interval"] = i;
+        }
+        if let Some(w) = self.weather.get(&c.day).filter(|w| !w.done) {
+            let build = rain::cloud_build((w.start - c.used) * 6 - py::modulo(inn.legal, 6));
+            if build != 0.0 {
+                let k = if w.why.contains("rain") {
+                    "cloud_build"
+                } else {
+                    "fading_light"
+                };
+                st[k] = build.into();
+            }
+        }
         if let (Value::Object(st), Value::Object(more)) = (&mut st, more) {
             st.extend(more);
         }

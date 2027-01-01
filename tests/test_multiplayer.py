@@ -286,6 +286,9 @@ def test_server_room_series():
             sr = sts[0]["series"]
             assert sr == sts[1]["series"] and sr["of"] == 3 and sum(sr["wins"]) <= sr["finished"]
             pauses.append(sr)
+        elif any(q and q["kind"] == "result" for q in mine):      # asked for one after the other: the second is about to see it
+            time.sleep(0.005)
+            continue
         for tok, q in zip((host, guest), mine):
             if q:
                 post("/api/mp/decide", {"token": tok, "id": q["id"], "choice": None})

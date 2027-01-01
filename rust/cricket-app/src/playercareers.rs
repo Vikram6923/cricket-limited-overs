@@ -1,18 +1,23 @@
 //! A career as one player (server/player_career.py). It is kept as "careers/<id>/player.json", its line in the list
 //! as "careers/<id>/player/meta.json", and the matches of the competition being played one by one under
-//! "careers/<id>/cards/<year>-<competition>/", as each ends, so that nothing played is ever lost.
+//! "careers/<id>/cards/<year>-<competition>/", as each ends, so that nothing played is ever lost. When a competition is
+//! over, the figures of its best players stay under "careers/<id>/awards/", and his own matches under cards/ until the
+//! season after it is over too.
 
 use crate::careers::{folder, safe, unknown};
 use crate::mine::{created_record, look_of, new};
 use crate::runs::{ANSWERS, Game, Job, LIFE, RUNNING, engine};
-use crate::{Answer, App, Fail, Host, Query, int, refuse, text, truthy};
+use crate::{Answer, App, Fail, Host, Query, UNREADABLE, int, refuse, text, truthy};
 use cricket_core::data::Data;
 use cricket_core::growth::{self, New};
 use cricket_core::home_league;
 use cricket_core::leagues::LEAGUES;
 use cricket_core::player_career::{Cards, PlayerCareer, Playing, START_AGE, StartPlayer, starts};
-use cricket_core::state_career::{ME, has_season, start_seasons};
+use cricket_core::state_career::ME;
+use cricket_core::test_series::test_stats;
+use cricket_core::tournament::{tournament_stats, wins};
 use serde_json::{Value, json};
+use std::collections::HashSet;
 
 /// his level when he skips the early years
 const LATER_START: f64 = 42.0;
@@ -58,13 +63,55 @@ fn save<H: Host>(host: &mut H, data: &Data, id: &str, c: &PlayerCareer) {
 /// `_cards_dir`: where the cards of the open competition are kept.
 fn cards_dir(id: &str, c: &PlayerCareer) -> String {
     let e = c.event.as_ref().expect("a competition");
-    let league = e.league.as_deref().unwrap_or("");
-    format!(
-        "{}cards/{}-{league}{}/",
-        folder(id),
-        c.year(),
-        e.leg.as_deref().unwrap_or(&e.comp)
+    format!("{}cards/{}-{}/", folder(id), c.year(), e.key())
+}
+
+/// Of each ranking, whose figures are kept.
+const BEST_N: i64 = 25;
+
+/// `best_players`: the best players of a competition that is over, by both rankings, and him: what the comparison needs.
+/// None after fewer than three matches.
+fn best_players(cards: &[Value]) -> Option<Value> {
+    if cards.len() < 3 {
+        return None;
+    }
+    let st = if cards[0]["format"] == "test" {
+        test_stats(cards)
+    } else {
+        tournament_stats(cards, &wins(cards))
+    };
+    let of = |r: &Value| (r["id"].to_string(), r["team"].to_string());
+    let rows = |v: &Value| v.as_array().cloned().unwrap_or_default();
+    let mut mvp = st["mvp"].clone();
+    let mut keep = HashSet::new();
+    for r in ["official", "balanced"].iter().flat_map(|k| rows(&mvp[k])) {
+        if r["rank"].as_i64().is_some_and(|n| n <= BEST_N) || r["id"] == ME {
+            keep.insert(of(&r));
+        }
+    }
+    let some = |v: &Value| -> Value { rows(v).into_iter().filter(|r| keep.contains(&of(r))).collect() };
+    for k in ["official", "balanced"] {
+        mvp[k] = some(&mvp[k]);
+    }
+    Some(
+        json!({"format": cards[0]["format"], "matches": cards.len(), "batting": some(&st["batting"]),
+                "bowling": some(&st["bowling"]), "mvp": mvp}),
     )
+}
+
+/// `_keep_awards`: the best players of the competition whose matches are kept in `dir`: the n-th he has been through.
+fn keep_awards<H: Host>(host: &mut H, id: &str, dir: &str, cards: &[Value], n: usize) {
+    if let Some(got) = best_players(cards) {
+        let name = dir.trim_end_matches('/').rsplit('/').next().unwrap_or("");
+        host.put(&format!("{}awards/{n:04}-{name}.json", folder(id)), got.to_string());
+    }
+}
+
+/// A competition's cards in the order of its matches.
+fn in_order(cards: &Cards) -> Vec<Value> {
+    let mut all: Vec<(&i64, &Value)> = cards.iter().collect();
+    all.sort_by_key(|x| x.0);
+    all.into_iter().map(|x| x.1.clone()).collect()
 }
 
 fn keep<H: Host>(host: &mut H, dir: &str, card: &Value) {
@@ -144,6 +191,65 @@ impl<H: Host> App<H> {
         Ok(self.cards.take().map(|c| c.1).unwrap_or_default())
     }
 
+    /// The folders of the competitions whose matches are kept: (folder, year, competition).
+    fn kept_comps(&self, id: &str) -> Vec<(String, String, String)> {
+        let all = format!("{}cards/", folder(id));
+        let mut out = Vec::new();
+        for k in self.host.keys(&all) {
+            let Some((name, _)) = k[all.len()..].split_once('/') else {
+                continue;
+            };
+            let (year, comp) = name.split_once('-').unwrap_or((name, ""));
+            let one = (format!("{all}{name}/"), year.to_string(), comp.to_string());
+            if out.last() != Some(&one) {
+                out.push(one);
+            }
+        }
+        out
+    }
+
+    /// `_last_awards`: the competition he has just been through, where its best players were not kept (a career of an
+    /// older version): worked out from its matches, which stay until the next one is played.
+    fn last_awards(&mut self, id: &str, c: &PlayerCareer) -> Answer<()> {
+        let Some(last) = c.history().last() else { return Ok(()) };
+        let now = c.event.as_ref().map(|_| cards_dir(id, c));
+        let season = last["season"].as_str().unwrap_or("");
+        let done = self.host.keys(&format!("{}awards/", folder(id)));
+        for (dir, year, comp) in self.kept_comps(id) {
+            let key = last.get("key").filter(|k| !k.is_null());
+            let other = key.is_some_and(|k| *k != comp.as_str()) || !season.starts_with(&year);
+            if now.as_ref() == Some(&dir) || other || done.iter().any(|k| k.ends_with(&format!("-{year}-{comp}.json")))
+            {
+                continue;
+            }
+            let mut cards = Vec::new();
+            for k in self.host.keys(&dir) {
+                cards.extend(self.kept_json(&k)?);
+            }
+            keep_awards(&mut self.host, id, &dir, &cards, c.history().len());
+        }
+        Ok(())
+    }
+
+    /// `_tidy`: of the competitions that are over, the scorecards of his own matches stay for this season and the last
+    /// one. The rest go: nothing opens them, and the best players are kept.
+    fn tidy(&mut self, id: &str, c: &PlayerCareer, now: &str) {
+        for (dir, year, comp) in self.kept_comps(id).into_iter().filter(|x| x.0 != now) {
+            let year = year.parse().unwrap_or(0);
+            let his = c.his_matches(year, &comp);
+            if year < c.year() - 1 || his.is_empty() {
+                self.host.remove(&dir);
+                continue;
+            }
+            for k in self.host.keys(&dir) {
+                let no = k[dir.len()..].strip_suffix(".json").and_then(|n| n.parse().ok());
+                if !no.is_some_and(|n| his.contains(&n)) {
+                    self.host.remove(&k);
+                }
+            }
+        }
+    }
+
     /// `_to_first`: a competition of his has just begun: what comes before his first match is played, so that the
     /// match can be shown.
     fn play_ahead(&mut self, id: &str, c: &mut PlayerCareer) -> Answer<()> {
@@ -172,37 +278,47 @@ impl<H: Host> App<H> {
     }
 
     /// GET /api/pc: the careers there are, and what a new one can be.
-    pub(crate) fn pc_all(&self) -> Answer<Value> {
+    pub(crate) fn pc_all(&self, q: &Query) -> Answer<Value> {
         let got = self.players_list()?;
-        let newest = start_seasons(self.data).into_iter().max();
-        let all = self.data.cup_data()["sma"]["seasons"].as_array().into_iter().flatten();
-        let season = all.clone().find(|s| s["season"].as_str() == newest.as_deref());
-        let teams = season.map_or(&Value::Null, |s| &s["teams"]);
-        let mut states = crate::names(teams);
-        states.sort_unstable();
-        let mut nations = vec![json!({"id": "India", "league": "Mushtaq Ali Trophy", "sides": states})];
+        let world = match q.get("world").filter(|w| !w.is_empty()) {
+            Some(id) => match self.load_player(id)? {
+                Some(c) => c.world.franchises().into(),
+                None => return unknown(),
+            },
+            None => Value::Null,
+        };
+        let presets = self.data.cup_data()["sma"]["seasons"].as_array();
+        let seasons = |n: &str| -> Vec<Value> {
+            let one = |(i, x): (usize, &String)| {
+                let label = if i == 0 {
+                    format!("{x}, today's players")
+                } else {
+                    x.clone()
+                };
+                let (mut listed, mut sides) = (false, Vec::new());
+                if n == "India" {
+                    if let Some(s) = presets.into_iter().flatten().find(|s| s["season"] == x.as_str()) {
+                        listed = s["squads"] == "listed";
+                        sides.extend(crate::names(&s["teams"]).into_iter().map(String::from));
+                        sides.sort_unstable();
+                    }
+                } else {
+                    sides = home_league::sides(self.data, n, x[..4].parse().unwrap_or(0));
+                }
+                json!({"id": x, "label": label, "listed": listed, "sides": sides})
+            };
+            starts(self.data, n).iter().enumerate().map(one).collect()
+        };
+        let mut nations = vec![json!({"id": "India", "league": "Mushtaq Ali Trophy", "seasons": seasons("India")})];
         for (n, code) in home_league::HOME {
             let label = LEAGUES.iter().find(|l| l.code == code).map(|l| l.label);
-            nations.push(
-                json!({"id": n, "league": label, "sides": home_league::sides(self.data, code),
-                                "ipl": n != home_league::NO_IPL}),
-            );
+            nations.push(json!({"id": n, "league": label, "seasons": seasons(n), "ipl": n != home_league::NO_IPL}));
         }
-        let began = starts(self.data);
-        let season = |(i, x): (usize, &String)| {
-            let label = if i == 0 {
-                format!("{x}, today's players")
-            } else {
-                x.clone()
-            };
-            json!({"id": x, "label": label, "between": !has_season(self.data, x)})
-        };
-        let seasons: Vec<Value> = began.iter().enumerate().map(season).collect();
         let up = |k: &str| growth::start_level(k).unwrap_or(growth::START) - growth::START;
         let hard = DIFFICULTIES.map(|(k, label, words)| json!({"id": k, "label": label, "text": words, "up": up(k)}));
         Ok(
             json!({"skip": got.iter().any(|h| h["reached_state"] == true), "careers": got, "nations": nations,
-                 "seasons": seasons, "difficulties": hard,
+                 "world_sides": world, "difficulties": hard,
                  "paces": [{"id": "fast", "label": "Quickly"},
                            {"id": "normal", "label": "Normally"},
                            {"id": "slow", "label": "Slowly"}]}),
@@ -239,12 +355,15 @@ impl<H: Host> App<H> {
             more.start = Some(LATER_START + level - growth::START);
         }
         let me = created_record(d, more)?;
+        if known != nation && world.is_none() {
+            return refuse(UNREADABLE);
+        }
         let look = look_of(d)?;
         let start = StartPlayer {
             me,
             state: text(d, "state").unwrap_or("").into(),
             season: text(d, "season")
-                .filter(|x| world.is_none() && *x != starts(self.data)[0])
+                .filter(|x| world.is_none() && *x != starts(self.data, nation)[0])
                 .map(String::from),
             seed,
             pace: text(d, "pace").unwrap_or("normal").into(),
@@ -340,6 +459,38 @@ impl<H: Host> App<H> {
         Err(Fail::Http(404, "That scorecard is not kept any more.".into()))
     }
 
+    /// GET /api/pc/awards?id=&n=: the best players of one competition he has been through (n), or the list of those that
+    /// are kept, newest first.
+    pub(crate) fn pc_awards(&mut self, q: &Query) -> Answer<Value> {
+        let id = q.get("id").unwrap_or("");
+        let dir = format!("{}awards/", folder(id));
+        if let Some(n) = q.get("n").filter(|n| !n.is_empty()) {
+            let n: Option<usize> = n.parse().ok();
+            let key = n.and_then(|n| self.host.keys(&format!("{dir}{n:04}-")).into_iter().next());
+            return match key {
+                Some(k) => Ok(self.kept_json(&k)?.unwrap_or(Value::Null)),
+                None => Err(Fail::Http(
+                    404,
+                    "The best players of that competition are not kept.".into(),
+                )),
+            };
+        }
+        let Some(c) = self.load_player(id)? else {
+            return unknown();
+        };
+        if self.season_on(id).is_ok() {
+            self.last_awards(id, &c)?;
+        }
+        let mut rows = Vec::new();
+        for k in self.host.keys(&dir).iter().rev() {
+            let n: usize = k[dir.len()..].get(..4).and_then(|n| n.parse().ok()).unwrap_or(0);
+            if let Some(h) = n.checked_sub(1).and_then(|i| c.history().get(i)) {
+                rows.push(json!({"n": n, "label": h["label"], "season": h["season"], "comp": h["comp"], "m": h["m"]}));
+            }
+        }
+        Ok(json!({"awards": rows}))
+    }
+
     /// POST /api/pc/play: "how": "play" (his next match, his balls asked), "sim" (his next match) or "rest" (the
     /// competition).
     pub(crate) fn pc_play(&mut self, d: &Value) -> Answer<Value> {
@@ -390,17 +541,9 @@ impl<H: Host> App<H> {
             return Ok(false);
         }
         let dir = cards_dir(&id, &c);
+        self.last_awards(&id, &c)?;
+        self.tidy(&id, &c, &dir);
         let cards = self.load_cards(&dir)?;
-        // an earlier competition's matches: over and counted
-        let all = format!("{}cards/", folder(&id));
-        let mut old: Vec<String> = self.host.keys(&all);
-        old.retain(|k| !k.starts_with(&dir));
-        for k in &mut old {
-            let end = k[all.len()..].find('/').map_or(k.len(), |i| all.len() + i + 1);
-            k.truncate(end);
-        }
-        old.dedup();
-        old.iter().for_each(|d| self.host.remove(d));
         let a = &record["args"];
         let control = Some(a["control"].clone()).filter(|c| !c.is_null());
         let playing = c
@@ -434,6 +577,10 @@ impl<H: Host> App<H> {
         let words = |f| match f {
             Fail::Http(_, e) | Fail::Need(e) => e,
         };
+        if !x.ahead && x.career.event.is_none() {
+            let n = x.career.history().len();
+            keep_awards(&mut self.host, &x.id, &x.dir, &in_order(&x.playing.cards), n);
+        }
         if !x.ahead && at_the_start(self.data, &mut x.career).map_err(words)? {
             x.dir = cards_dir(&x.id, &x.career);
             let cards = self.load_cards(&x.dir).map_err(words)?;

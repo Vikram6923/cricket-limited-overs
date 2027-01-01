@@ -68,12 +68,12 @@
  },
  "ipl_impact": {
   "results": [
-   "Delhi Capitals 2024 won by 8 runs | 203/4, 195/3",
-   "Kolkata Knight Riders 2024 won by 7 wickets (10 balls left) | 210/9, 211/3",
+   "Delhi Capitals 2024 won by 6 runs | 166/5, 160/6",
+   "Kolkata Knight Riders 2024 won by 7 wickets (5 balls left) | 220/8, 221/3",
    "Lucknow Super Giants 2024 won by 6 wickets (0 balls left) | 187/6, 191/4",
-   "Rajasthan Royals 2024 won by 72 runs | 207/3, 135/10"
+   "Rajasthan Royals 2024 won by 74 runs | 207/3, 133/10"
   ],
-  "sha256": "6a957e9cf5327da2a519ef146b96ae437a6c6c9c2f2d894ff7a4bc8bf06e1aac"
+  "sha256": "35c6675ee465d935c704669b7257dcd4f06c676bc724817410053a43874068e2"
  },
  "ipl_2019_no_impact": {
   "results": [

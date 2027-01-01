@@ -3,6 +3,7 @@
 
 use cricket_core::data::{Data, Source};
 use cricket_core::growth::{New, ceiling_words, create, now, overall, overall_of};
+use cricket_core::home_league::{HOME, sides};
 use cricket_core::player_career::{Cards, PlayerCareer, START_AGE, StartPlayer, starts};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
@@ -149,18 +150,22 @@ fn files_of_versions_2_and_3_too() {
 
 #[test]
 fn a_career_can_start_in_a_past_season() {
-    let all = starts(data());
-    assert_eq!(all.last().map(String::as_str), Some("2020-21"));
+    let all = starts(data(), "India");
+    assert_eq!(all.last().map(String::as_str), Some("2015-16"));
     assert!(all.windows(2).all(|w| w[0] > w[1]), "the newest first");
     let start = |season: &str, nation: &str| {
-        let state = if nation == "India" { "Kerala" } else { "Surrey" };
+        let year = season.get(..4).and_then(|y| y.parse().ok()).unwrap_or(2025);
+        let state = match nation {
+            "India" => "Kerala".to_string(),
+            _ => sides(data(), nation, year).first().cloned().unwrap_or_default(),
+        };
         let mut a = first(made("opener"));
-        (a.season, a.nation, a.state) = (Some(season.into()), nation.into(), state.into());
+        (a.season, a.nation, a.state) = (Some(season.into()), nation.into(), state);
         PlayerCareer::new(data(), a)
     };
-    for (season, nation) in [("2019-20", "India"), ("2021-22", "England"), ("soon", "India")] {
+    for (season, nation) in [("1999-00", "India"), ("1999-00", "England"), ("soon", "India")] {
         let e = start(season, nation).err().expect("refused");
-        assert!(e.starts_with("A career can start in: "), "{e}");
+        assert!(e.contains(" can start in: "), "{e}");
     }
     for season in &all[1..] {
         let c = start(season, "India").unwrap();
@@ -168,6 +173,14 @@ fn a_career_can_start_in_a_past_season() {
         // the men who played for India then are there
         let of = |p: &str| c.world.players.values().any(|r| r.name == p);
         assert!(of("Rohit Sharma") || of("RG Sharma"), "{season}");
+    }
+    for (nation, _) in HOME {
+        let all = starts(data(), nation);
+        assert_eq!(all[0], "2025-26", "{nation}");
+        let first = all.last().unwrap();
+        let c = start(first, nation).unwrap();
+        assert_eq!(c.year().to_string(), first[..4], "{nation}");
+        assert!(c.world.franchises().len() >= 4, "{nation}");
     }
 }
 

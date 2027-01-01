@@ -11,7 +11,7 @@ use crate::mine::engine_player;
 use crate::playercareers::Stretch;
 use crate::{Answer as Reply, App, Fail, Host, int, int_or, len, names, refuse, text, truthy};
 use cricket_core::careers::AnyCareer;
-use cricket_core::conditions::venue_key;
+use cricket_core::conditions::{prepared_pitch, venue_key};
 use cricket_core::control::{Answer, KINDS, Question, Resumed, Run, Step, take_seen_card};
 use cricket_core::data::{Data, Fmt};
 use cricket_core::first_class;
@@ -35,6 +35,8 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 const SERIES_MAX: i64 = 10;
 /// Tests in a series, or in each series of a Championship, at most.
 const TESTS_MAX: i64 = 6;
+/// Matches in one run at most.
+const MATCHES_MAX: i64 = 2000;
 pub(crate) const RUNNING: &str = "running.json";
 /// The answers given in it so far.
 pub(crate) const ANSWERS: &str = "running_answers.json";
@@ -300,6 +302,23 @@ fn league_format(n: usize, rounds: i64, groups: i64, ko: &str) -> Reply<()> {
     Ok(())
 }
 
+/// The run has at most `MATCHES_MAX` matches.
+fn not_too_many(total: i64) -> Reply<()> {
+    if total <= MATCHES_MAX {
+        return Ok(());
+    }
+    let commas = |n: i64| {
+        let s = n.to_string();
+        let groups: Vec<&[u8]> = s.as_bytes().rchunks(3).rev().collect();
+        String::from_utf8_lossy(&groups.join(&b',')).into_owned()
+    };
+    refuse(format!(
+        "That would be {} matches; one run can have {}. Choose fewer teams or rounds.",
+        commas(total),
+        commas(MATCHES_MAX)
+    ))
+}
+
 /// `test_options` and `test_length_words`: the playing conditions a run of Tests asks for ("length", "day_night"), as
 /// the engine's arguments and in words for the run's title.
 fn test_options(p: &Value) -> Reply<(Map<String, Value>, String)> {
@@ -411,12 +430,13 @@ fn augment(res: &mut Value) {
     let n = |v: &Value| v.as_i64().unwrap_or(0);
     let (mut fifties, mut hundreds, mut fives) = (HashMap::new(), HashMap::new(), HashMap::new());
     let (mut hs, mut best): (HashMap<Key, Value>, HashMap<Key, Value>) = Default::default();
-    let mut pom: HashMap<String, i64> = HashMap::new();
+    let mut pom: HashMap<Key, i64> = HashMap::new();
     let mut winners = Vec::new();
     for c in res["matches"].as_array().into_iter().flatten() {
         winners.push((c["match_no"].clone(), c["result"]["winner"].clone()));
-        if let Some(p) = text(&c["player_of_match"], "id") {
-            *pom.entry(p.into()).or_default() += 1;
+        let man = &c["player_of_match"];
+        if text(man, "id").is_some() {
+            *pom.entry(key(man, &man["team"])).or_default() += 1;
         }
         for inn in c["innings"].as_array().into_iter().flatten() {
             for b in inn["batting"]
@@ -472,7 +492,7 @@ fn augment(res: &mut Value) {
         r["fifty_list"] = fifties.remove(&k).unwrap_or_default().into();
         r["hundred_list"] = hundreds.remove(&k).unwrap_or_default().into();
         r["hs_match"] = at(&hs, &k);
-        r["pom"] = pom.get(&k.0).copied().unwrap_or(0).into();
+        r["pom"] = pom.get(&k).copied().unwrap_or(0).into();
         let (c, s) = field.get(&k).cloned().unwrap_or((0.into(), 0.into()));
         (r["catches"], r["stumpings"]) = (c, s);
     }
@@ -535,7 +555,10 @@ impl<H: Host> App<H> {
         };
         let seed = self.seed_of(p)?;
         let test = fmt == Fmt::Test;
-        let (test_kw, test_words) = if test { test_options(p)? } else { Default::default() };
+        let (mut test_kw, test_words) = if test { test_options(p)? } else { Default::default() };
+        if let Some(pitch) = text(p, "surface").and_then(prepared_pitch) {
+            test_kw.insert("pitch".into(), pitch);
+        }
         let captained = |s: &Value| match text(p, "captain") {
             Some(c) if !names(&s["teams"]).contains(&c) => refuse("Choose a team from this season to captain."),
             c => Ok(c.map(String::from)),
@@ -582,9 +605,9 @@ impl<H: Host> App<H> {
                         "neutral" => "neutral".into(),
                         _ => Value::Null,
                     };
-                    for (k, v) in test_kw {
-                        args[k] = v;
-                    }
+                }
+                for (k, v) in test_kw {
+                    args[k] = v;
                 }
             }
             "league" => {
@@ -626,10 +649,9 @@ impl<H: Host> App<H> {
                     for s in &mut specs {
                         s["nation"] = home.into();
                     }
-                    let mut kw = test_kw;
-                    kw.insert("use_home".into(), false.into());
-                    args["match_kw"] = kw.into();
+                    test_kw.insert("use_home".into(), false.into());
                 }
+                args["match_kw"] = test_kw.into();
                 // an ODI or Test season: the same squads and fixtures, in that format's international conditions
                 args["comp"] = if fmt == Fmt::T20 { id.into() } else { Value::Null };
                 args["year"] = s["year"].clone();
@@ -680,6 +702,7 @@ impl<H: Host> App<H> {
                 league_format(teams.len(), rounds, groups, ko)?;
                 let g = (groups > 1).then_some(groups);
                 (call, total) = ("tournament", self.count(teams.len(), rounds, g, ko)?);
+                not_too_many(total)?;
                 title = format!(
                     "Fantasy draft league - {} teams, players from {}-{}{test_words}",
                     teams.len(),
@@ -719,6 +742,7 @@ impl<H: Host> App<H> {
                     args["match_kw"] = test_kw.into();
                 }
                 (call, total) = ("tournament", self.count(n, rounds, None, ko)?);
+                not_too_many(total)?;
                 args["teams"] = specs.into();
                 args["rounds"] = rounds.into();
                 args["knockout"] = ko.into();
@@ -753,6 +777,7 @@ impl<H: Host> App<H> {
                 league_format(entries.len(), rounds, groups, ko)?;
                 let g = (groups > 1).then_some(groups);
                 (call, total) = ("tournament", self.count(entries.len(), rounds, g, ko)?);
+                not_too_many(total)?;
                 title = format!("Tournament - {} teams{test_words}", entries.len());
                 sides = entries.iter().map(label).collect();
                 let specs = self.specs(p, &entries, fmt)?;
@@ -794,6 +819,7 @@ impl<H: Host> App<H> {
                     }
                 };
                 (call, total) = ("wtc", wtc_match_count(n, tests, home_series));
+                not_too_many(total)?;
                 title = format!("World Test Championship - {n} teams, {tests}-Test series{test_words}");
                 sides = entries.iter().map(label).collect();
                 let specs = self.specs(p, &entries, fmt)?;
@@ -900,7 +926,10 @@ impl<H: Host> App<H> {
             play.report_matches(true);
             if let Some((id, fmt)) = text(mine, "id").zip(text(mine, "fmt").and_then(Fmt::parse)) {
                 let men = vec![engine_player(self.data, mine, fmt, id)?];
-                play.resume(Resumed { cards: None, men });
+                play.resume(Resumed {
+                    men,
+                    ..Resumed::default()
+                });
             }
             Ok(play)
         });
@@ -1061,6 +1090,9 @@ impl<H: Host> App<H> {
         }
         res["title"] = job.title.clone().into();
         res["mode"] = job.record["mode"].clone();
+        // so that "Save this run" saves this one
+        let ms = (self.host.now() * 1000.0) as i64;
+        res["run_id"] = format!("{:012x}", (ms << 8 ^ self.host.new_seed()) & 0xffff_ffff_ffff).into();
         let mut cards = res["matches"].as_array().cloned().unwrap_or_default();
         for (key, seen) in &job.seen {
             for c in cards.iter_mut().filter(|c| match_key(c) == *key) {
@@ -1078,6 +1110,7 @@ impl<H: Host> App<H> {
         augment(&mut res);
         let (Some(mut c), Some(id)) = (job.career.take(), job.career_id().map(String::from)) else {
             self.keep("last/", res);
+            self.squads_played(job.record["mode"].as_str().unwrap_or(""));
             job.end("done", self.host.now());
             return Ok(());
         };
@@ -1134,16 +1167,18 @@ impl<H: Host> App<H> {
         self.host.put(&format!("{dir}summary.json"), res.to_string());
     }
 
-    /// GET /api/status
-    pub(crate) fn status(&self) -> Value {
+    /// GET /api/status: the run, and the auction or draft that waits.
+    pub(crate) fn status(&mut self) -> Reply<Value> {
         let job = self.job.as_ref().map(|j| j.to_value(self.host.now()));
-        job.unwrap_or_else(|| json!({"status": "idle"}))
+        let mut d = job.unwrap_or_else(|| json!({"status": "idle"}));
+        d["waiting"] = self.waiting()?;
+        Ok(d)
     }
 
     /// POST /api/stop
     pub(crate) fn stop(&mut self) -> Value {
-        // a career's season that is over goes on through the IPL alongside it: stopped there, it would be lost
-        if let Some(job) = self.job.as_mut().filter(|j| j.status == "running" && j.ipl.is_none()) {
+        // in the IPL alongside a career's season too: that season is then still to be played
+        if let Some(job) = self.job.as_mut().filter(|j| j.status == "running") {
             job.end("stopped", self.host.now());
             self.forget();
         }

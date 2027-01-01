@@ -32,8 +32,9 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from flask import Flask, Response, abort, g, jsonify, request, send_from_directory
+from werkzeug.exceptions import HTTPException
 
-from engine.conditions import venue_table
+from engine.conditions import venue_host, venue_table
 from engine.control import DEFAULT_KINDS, KINDS, Cancelled, WaitingController
 from engine.judge import AllBut, season_report
 from engine import history
@@ -245,6 +246,22 @@ def _foreign_request() -> str | None:
     return None if own else "This request came from another website."
 
 
+UNREADABLE = "Something in that request could not be read."
+SURROGATE = re.compile("[\ud800-\udfff]")        # half a character: it cannot be written to a file
+
+
+@app.errorhandler(TypeError)
+@app.errorhandler(AttributeError)
+@app.errorhandler(ValueError)
+@app.errorhandler(KeyError)
+def _unreadable(e):
+    """A request with the wrong kind of value in it (a list for a name): said in words. The server's log has the rest."""
+    if isinstance(e, HTTPException):
+        return e
+    traceback.print_exception(e)
+    return jsonify(error=UNREADABLE), 400
+
+
 @app.before_request
 def _before():
     if why := _foreign_request():
@@ -258,6 +275,10 @@ def _before():
             return Response("This page needs the owner's password (STATS_PASSWORD)." if stats else
                             "This cricket simulator needs the password you were given.", 401,
                             {"WWW-Authenticate": f'Basic realm="{realm}", charset="UTF-8"'})
+    if request.method == "POST" and request.path.startswith("/api/") and request.data:
+        d = request.get_json(force=True, silent=True)
+        if not isinstance(d, dict) or SURROGATE.search(json.dumps(d, ensure_ascii=False)):
+            return jsonify(error=UNREADABLE), 400
     if not app.config.get("MULTI"):
         g.visitor = LOCAL
         return None
@@ -343,8 +364,15 @@ def _running_jobs() -> list:
     return [j for j in dict.fromkeys(j for j in jobs if j) if j.status == "running"]
 
 
-def _capacity_error() -> str | None:
-    """--public: at most MAX_JOBS simulations at once (one process, so they share one CPU core)."""
+def _capacity_error(*people: Visitor, room: dict | None = None) -> str | None:
+    """--public: at most MAX_JOBS simulations at once (one process, so they share one CPU core), and one for each of
+    these people, the two-player rooms they play in included (room: the one that is starting)."""
+    if app.config.get("MULTI"):
+        for v in people:
+            if v and (v.busy() or any(r is not room and r.get("job") and r["job"].status == "running"
+                                      and any(s["visitor"] is v for s in r["seats"]) for r in ROOMS.values())):
+                return ("One of you has another simulation running. Finish or stop it first." if room else
+                        "You are playing in a two-player room. Finish that first.")
     cap = app.config.get("MAX_JOBS")
     if cap and len(_running_jobs()) >= cap:
         return f"The server is busy ({cap} simulations are running). Try again in a minute."
@@ -426,10 +454,21 @@ def load_teams(v: Visitor | None = None) -> list[dict]:
         return _read_teams(v.teams_file)
 
 
+def write_text(p: Path, text: str) -> None:
+    """Write a file in full beside the old one, then swap it in: a failure (a full disk, a character that cannot be
+    written, the program stopped) leaves the old file as it was."""
+    p.parent.mkdir(parents=True, exist_ok=True)
+    tmp = p.with_name(f".{p.name}-{secrets.token_hex(4)}.tmp")
+    try:
+        tmp.write_text(text, encoding="utf-8")
+        _retry(lambda: tmp.replace(p))
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
 def _read_teams(p: Path) -> list[dict]:
-    if not p.exists():
-        p.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(TEAMS_DEFAULT, p)
+    if not p.exists():                          # nothing of his own yet: no copy for every visitor of a public site
+        return json.loads(TEAMS_DEFAULT.read_text(encoding="utf-8"))
     teams = json.loads(p.read_text(encoding="utf-8"))
     defaults = default_teams()
     seen_p = p.with_name("teams_seen.json")
@@ -443,17 +482,18 @@ def _read_teams(p: Path) -> list[dict]:
     if new:                                     # after the last nation's side, before franchises and own teams
         at = max((i for i, t in enumerate(teams) if PRESET.search(t["name"])), default=len(teams) - 1) + 1
         teams[at:at] = new
-        p.write_text(json.dumps(teams, indent=1, ensure_ascii=False), encoding="utf-8")
+        write_text(p, json.dumps(teams, indent=1, ensure_ascii=False))
     if new or first or any(t["name"] not in seen for t in defaults):
-        seen_p.write_text(json.dumps(sorted(seen | {t["name"] for t in defaults}), indent=1, ensure_ascii=False),
-                          encoding="utf-8")
+        write_text(seen_p, json.dumps(sorted(seen | {t["name"] for t in defaults}), indent=1, ensure_ascii=False))
     return teams
 
 
 def save_teams(teams: list[dict]) -> None:
     p = V().teams_file
-    p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(json.dumps(teams, indent=1, ensure_ascii=False), encoding="utf-8")
+    seen_p = p.with_name("teams_seen.json")
+    if not p.exists() and not seen_p.exists():  # the first of his own: the default teams have all been offered
+        write_text(seen_p, json.dumps(sorted(t["name"] for t in default_teams()), indent=1, ensure_ascii=False))
+    write_text(p, json.dumps(teams, indent=1, ensure_ascii=False))
 
 
 @lru_cache(maxsize=None)
@@ -601,8 +641,21 @@ def competitions(fmt: str) -> list[dict]:
 @lru_cache(maxsize=None)
 def venues(fmt: str) -> list[dict]:
     v = venue_table(fmt).get("venues", {})
-    rows = [{"name": x["name"], "matches": x["matches"], "runs": x["runs"]} for x in v.values() if x["matches"] >= 5]
+    rows = [{"name": x["name"], "country": venue_host(x["name"]), "matches": x["matches"], "runs": x["runs"]}
+            for x in v.values() if x["matches"] >= 5]
     return sorted(rows, key=lambda r: -r["matches"])
+
+
+@lru_cache(maxsize=None)
+def stadiums(fmt: str) -> dict:
+    """One quick pick per host. Otherwise prefer this format's busiest ground."""
+    picks = {"England": "Lord's", "Australia": "Melbourne Cricket Ground"}
+    for f in (fmt, "t20", "odi", "test"):
+        for row in venues(f):
+            if row["country"]:
+                picks.setdefault(row["country"], row["name"])
+    picks.setdefault("Afghanistan", "Kabul International Cricket Stadium")
+    return picks
 
 
 def _role(r: dict) -> str:
@@ -705,6 +758,12 @@ def careers_list() -> list[dict]:
                             "titles": sum(h["champion"] == c["user"] for h in c["history"]) if c["user"] else None,
                             "updated": p.stat().st_mtime})
     return sorted(out, key=lambda r: -r["updated"])
+
+
+def career_count() -> int:
+    """Careers of every kind: seasons of a league (career.json) and as one player (player.json)."""
+    root = V().careers
+    return sum(1 for d in root.iterdir() if any((d / n).exists() for n in ("career.json", "player.json"))) if root.exists() else 0
 
 
 def career_running(cid: str | None, v: Visitor | None = None) -> bool:

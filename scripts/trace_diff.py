@@ -27,6 +27,8 @@ from tests.test_golden import _ipl, _presets, facts  # noqa: E402
 PORTED = ["t20i_xi", "flags_off", "t20i_squads_venue", "t20i_rain", "ipl_impact", "ipl_2019_no_impact",
           "classic_t20", "weaker_captains", "odi_xi", "odi_squads_venue", "odi_rain", "classic_odi", "classic_pre2002"]
 TIES = "super_over"                 # not a golden case: matches that end in super overs
+PITCH = "prepared_pitch"            # every prepared surface
+TWICE = "same_men"                  # India of two years: some men are in both teams
 
 
 def competitions() -> dict:
@@ -53,6 +55,14 @@ def specs(case: str) -> list[dict]:
     if case == TIES:
         return ([dict(specs("t20i_xi")[0], seed=s) for s in (1010, 1025, 1131, 1198, 1231, 1370, 1531, 1627, 1671)]
                 + [dict(specs("odi_xi")[0], seed=s) for s in (1106, 1163, 1752, 1995)])
+    if case == PITCH:
+        from engine.conditions import SURFACES, prepared_pitch
+        return [dict(specs(c)[0], seed=40 + i, pitch=prepared_pitch(k), venue=v)
+                for i, k in enumerate(SURFACES) for c, v in (("t20i_xi", "Eden Park, Auckland"), ("odi_xi", None))]
+    if case == TWICE:
+        from engine.history import historical_team
+        old, new = (dict(historical_team("odi", "India", *y), name=f"India {y[0]}") for y in ((2011, 2012), (2013, 2016)))
+        return [dict(team_a=old, team_b=new, fmt="odi", comp="odi_full", year=2013, seed=s) for s in (70, 71, 72)]
     sq = lambda n: {"name": n, "squad": P[n]}                 # noqa: E731
     if case == "t20i_squads_venue":
         pairs = [(ia, au), ("England T20 2024", "Pakistan T20 2024"), ("South Africa T20 2024", "New Zealand T20 2024"),
@@ -132,7 +142,7 @@ def main() -> None:
     ap.add_argument("--keep", type=Path)
     args = ap.parse_args()
     todo = []
-    for arg in args.cases or [*PORTED, TIES]:
+    for arg in args.cases or [*PORTED, TIES, PITCH, TWICE]:
         case, nums = parse(arg)
         ss = specs(case)
         for n in nums or range(1, len(ss) + 1):
@@ -176,6 +186,12 @@ def main() -> None:
             print(f"{name}: same balls, but the cards' facts differ in {keys}")
             for x in keys:
                 print(f"  Python {x}: {json.dumps(fp[x])[:400]}\n  Rust   {x}: {json.dumps(fr.get(x))[:400]}")
+            continue
+        whole = json.loads(json.dumps(card))
+        if whole != rs_cards[k]:
+            bad += 1
+            print(f"{name}: same balls and facts, but the cards differ in "
+                  f"{[x for x in {**whole, **rs_cards[k]} if whole.get(x) != rs_cards[k].get(x)]}")
             continue
         print(f"{name}: identical ({balls} balls, draws {draws}); {card['result']['text']}")
     print(f"{len(todo) - bad} of {len(todo)} matches identical")

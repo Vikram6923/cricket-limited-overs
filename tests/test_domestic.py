@@ -33,10 +33,24 @@ def test_every_season_is_complete():
         assert sorted(names) == sorted(in_groups) and len(set(names)) == len(names), s["season"]
         for t in s["teams"]:
             assert len(t["players"]) >= 11 and set(t["players"]) <= RATED, (s["season"], t["name"])
-        assert s["real"]["winner"] in names and s["real"]["runner_up"] in names, s["season"]
+        assert s["real"]["winner"] in names and s["real"]["runner_up"] in names if s["real"] else s["note"], s["season"]
         assert f["win_points"] == 4 and s["venues"]
         args = tournament_args(season("sma", s["season"]))
         assert len(args["teams"]) + len((args.get("plate") or {}).get("teams", [])) == len(names)
+
+
+def test_listed_seasons():
+    """2016-17 and 2022-23 to 2024-25: the squads of the lists, nobody in two states, the men of the matches in the data."""
+    got = {s["season"]: s for s in competitions()["sma"]["seasons"] if s["squads"] == "listed"}
+    assert set(got) == {"2016-17", "2022-23", "2023-24", "2024-25"}
+    names = {p: r["name"] for p, r in json.loads((ROOT / "data" / "ratings_t20.json").read_text(encoding="utf-8"))["players"].items()}
+    for k, s in got.items():
+        ids = [p for t in s["teams"] for p in t["players"]]
+        assert len(ids) == len(set(ids)) and all(len(t["players"]) >= 13 for t in s["teams"]), k
+        assert sum(t["topped_up"] for t in s["teams"]) <= (60 if k == "2016-17" else 5), k
+    side = lambda k, st: {names[p] for t in got[k]["teams"] if t["name"] == st for p in t["players"]}
+    assert "Punit Bisht" in side("2022-23", "Meghalaya") and "AM Rahane" in side("2022-23", "Mumbai") and "Tilak Varma" in side("2024-25", "Hyderabad")
+    assert match_total(got["2022-23"]) == 135
 
 
 def test_home_grounds_have_their_pitch():

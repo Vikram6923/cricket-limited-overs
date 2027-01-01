@@ -11,7 +11,7 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from engine import tournament
+from engine import simulate_match, tournament
 from engine.ballmodel import BallModel, Outcome, winning_delivery
 from engine.control import Cancelled, WaitingController
 from engine.match import Match
@@ -131,6 +131,63 @@ class Regressions(unittest.TestCase):
         best = sorted((rows[0] for rows in r["tables"].values()), key=lambda x: (-x["points"], -x["nrr"]))[:2]
         self.assertEqual({x["team"] for x in best}, {r["winner"], r["runner_up"]})
 
+    def test_too_few_teams_for_a_knockout_is_said_at_once(self):
+        from engine.fit.fit_aggression import squads
+        teams = [{**t, "name": f"T{k}"} for k, t in enumerate(list(squads().values())[:3])]
+        with patch.object(tournament, "_round_robin", side_effect=AssertionError("played")):
+            for kw in ({"knockout": "semis"}, {"knockout": "ipl"}, {"knockout": "qf"}, {"groups": 2, "knockout": "final"}):
+                with self.assertRaises(ValueError):
+                    tournament.play_tournament(teams, "t20", seed=1, **kw)
+
+    def presets(self, *names):
+        from server.core import default_teams
+        by = {t["name"]: t for t in default_teams()}
+        return [{"name": n, "players": [p["id"] for p in by[n]["players"]][:11]} for n in names]
+
+    def test_no_ball_after_rain_ends_a_chase(self):
+        """Rain cut the target below what the side already had, and one more ball was bowled (seeds 120 and 441)."""
+        from engine import match as M
+        late, roll = [], M.Innings.roll
+
+        def watched(inn, *a, **k):
+            if inn.target and inn.runs >= inn.target and not inn.super_over:
+                late.append((inn.runs, inn.target))
+            return roll(inn, *a, **k)
+        with patch.object(M.Innings, "roll", watched):
+            for seed in (120, 441):
+                c = simulate_match(*self.presets("Australia ODI 2023", "India ODI 2023"), fmt="odi", venue="Old Trafford", year=2025, seed=seed, rain_on=True)
+                self.assertTrue(c["rain"])
+                self.assertGreaterEqual(c["innings"][1]["runs"], c["innings"][1]["target"])
+        self.assertEqual(late, [])
+
+    def test_a_player_in_both_teams_has_two_matches(self):
+        a, = self.presets("India T20 2024")
+        c = simulate_match(a, {**a, "name": "Copy XI"}, fmt="t20", seed=0, year=2024)
+        who, by = c["player_of_match"], c["impact_teams"]
+        self.assertEqual(set(by), {a["name"], "Copy XI"})
+        self.assertAlmostEqual(who["impact"], by[who["team"]][who["id"]], places=2)
+        for pid, v in c["impact"].items():
+            self.assertAlmostEqual(v, sum(men.get(pid, 0) for men in by.values()), places=2)
+        res = tournament.play_series(a, {**a, "name": "Copy XI"}, n=1, fmt="t20", year=2024, seed=3)
+        rows = [r for r in res["mvp"]["balanced"] if r["id"] == who["id"]]
+        self.assertEqual({r["team"] for r in rows}, {a["name"], "Copy XI"})
+
+    def test_super_over_partnerships_add_up(self):
+        for seed in range(400):
+            c = simulate_match(*self.presets("Australia T20 2024", "India T20 2024"), fmt="t20", year=2024, seed=seed)
+            if c["super_overs"]:
+                for inn in c["super_overs"]:
+                    self.assertEqual(sum(p["runs"] for p in inn["partnerships"]), inn["runs"])
+                return
+        self.fail("no super over")
+
+    def test_all_out_with_a_man_retired_hurt(self):
+        from engine.scorebook import all_out
+        self.assertTrue(all_out({"wickets": 9, "ended": "all out"}))
+        self.assertTrue(all_out({"wickets": 10}))
+        self.assertFalse(all_out({"wickets": 9, "ended": "declared"}))
+        self.assertFalse(all_out({"wickets": 9}))
+
     def test_a_replaced_player_keeps_his_match(self):
         c = {"xi": {"A": [{"id": "new", "name": "New"}]}, "replacements": [{"team": "A", "out_id": "hurt", "out": "Hurt"}]}
         self.assertEqual({p["id"] for p in tournament.match_players(c)["A"]}, {"new", "hurt"})
@@ -156,6 +213,10 @@ class Regressions(unittest.TestCase):
     @unittest.skipUnless(shutil.which("node"), "requires Node")
     def test_table_sort_column_gone(self):
         subprocess.run(["node", "tests/table_sort.js"], cwd=ROOT, check=True, timeout=15)
+
+    @unittest.skipUnless(shutil.which("node"), "requires Node")
+    def test_compare_two_players(self):
+        subprocess.run(["node", "tests/compare.js"], cwd=ROOT, check=True, timeout=15)
 
     @unittest.skipUnless(shutil.which("node"), "requires Node")
     def test_kit_has_no_unlit_triangles(self):

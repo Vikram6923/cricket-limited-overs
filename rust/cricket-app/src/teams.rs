@@ -29,6 +29,12 @@ pub(crate) fn fmt_name(fmt: Fmt) -> &'static str {
     }
 }
 
+/// The longest name a team can be given.
+const TEAM_NAME_MAX: usize = 60;
+const TEAMS: &str = "teams.json";
+/// The default teams that have been offered.
+const SEEN: &str = "teams_seen.json";
+
 fn set_of(v: &Value) -> BTreeSet<String> {
     let list = v.as_array().into_iter().flatten();
     list.filter_map(|x| x.as_str().map(String::from)).collect()
@@ -39,14 +45,15 @@ fn find<'t>(teams: &'t Value, name: &str) -> Option<&'t Value> {
 }
 
 impl<H: Host> App<H> {
-    /// `load_teams`: the saved teams. They start as the default ones; defaults added to the program later are offered
-    /// once ("teams_seen.json").
+    /// `load_teams`: the saved teams, or the default ones until he has one of his own. Defaults added to the program
+    /// later are offered once.
     pub(crate) fn load_teams(&mut self) -> Answer<Value> {
         let defaults = self.file("teams_default.json");
-        let (kept, seen) = (self.kept_json("teams.json")?, self.kept_json("teams_seen.json")?);
+        let (kept, seen) = (self.kept_json(TEAMS)?, self.kept_json(SEEN)?);
+        let Some(mut teams) = kept.filter(Value::is_array) else {
+            return Ok(defaults);
+        };
         let first = seen.is_none();
-        let fresh = kept.is_none();
-        let mut teams = kept.filter(Value::is_array).unwrap_or_else(|| defaults.clone());
         let have: BTreeSet<String> = names(&teams).into_iter().map(String::from).collect();
         let mut seen = seen.map_or_else(|| have.clone(), |s| set_of(&s));
         let list = teams.as_array_mut().expect("a list of teams");
@@ -70,15 +77,28 @@ impl<H: Host> App<H> {
             let at = last.map_or(list.len(), |i| i + 1);
             list.splice(at..at, new);
         }
-        if added || fresh {
-            self.host.put("teams.json", teams.to_string());
+        if added {
+            self.host.put(TEAMS, teams.to_string());
         }
         let known = seen.len();
         seen.extend(names(&defaults).into_iter().map(String::from));
         if first || seen.len() > known {
-            self.host.put("teams_seen.json", json!(seen).to_string());
+            self.host.put(SEEN, json!(seen).to_string());
         }
         Ok(teams)
+    }
+
+    /// `save_teams`
+    fn save_teams(&mut self, teams: &Value) {
+        if self.host.keys(TEAMS).is_empty() && self.host.keys(SEEN).is_empty() {
+            // the first of his own: the default teams have all been offered
+            let all: BTreeSet<String> = names(&self.file("teams_default.json"))
+                .into_iter()
+                .map(String::from)
+                .collect();
+            self.host.put(SEEN, json!(all).to_string());
+        }
+        self.host.put(TEAMS, teams.to_string());
     }
 
     /// `with_estimates`: on each player with no record in a format, "est": the format his ratings there come from,
@@ -114,10 +134,14 @@ impl<H: Host> App<H> {
 
     /// POST /api/team
     pub(crate) fn team_save(&mut self, d: &Value) -> Answer<Value> {
-        let name = text(d, "name").unwrap_or("").trim().to_string();
+        let name = text(d, "name").unwrap_or("");
+        let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
         let ps = d["players"].as_array().cloned().unwrap_or_default();
         if name.is_empty() {
             return refuse("Give the team a name.");
+        }
+        if name.chars().count() > TEAM_NAME_MAX && d["replace"] != name.as_str() {
+            return refuse(format!("Give the team a name of at most {TEAM_NAME_MAX} characters."));
         }
         if !(11..=15).contains(&ps.len()) {
             return refuse("A team needs 11 to 15 players.");
@@ -128,7 +152,14 @@ impl<H: Host> App<H> {
         }
         let mut teams = self.load_teams()?;
         let list = teams.as_array_mut().expect("a list of teams");
-        let players: Vec<Value> = ps.iter().map(|p| json!({"id": p["id"], "name": p["name"]})).collect();
+        let cut = |v: &Value| -> String {
+            let all = v.as_str().map_or_else(|| v.to_string(), String::from);
+            all.chars().take(80).collect()
+        };
+        let players: Vec<Value> = ps
+            .iter()
+            .map(|p| json!({"id": cut(&p["id"]), "name": cut(&p["name"])}))
+            .collect();
         let mut team = json!({"name": name, "players": players});
         if let Some(original) = text(d, "replace") {
             let Some(old) = list.iter().find(|t| t["name"] == original) else {
@@ -150,7 +181,7 @@ impl<H: Host> App<H> {
             return refuse(format!("There is already a team called {}.", repr(&name)));
         }
         list.push(team);
-        self.host.put("teams.json", teams.to_string());
+        self.save_teams(&teams);
         Ok(json!({"teams": teams}))
     }
 
@@ -159,7 +190,7 @@ impl<H: Host> App<H> {
         let mut teams = self.load_teams()?;
         let list = teams.as_array_mut().expect("a list of teams");
         list.retain(|t| t["name"] != d["name"]);
-        self.host.put("teams.json", teams.to_string());
+        self.save_teams(&teams);
         Ok(json!({"teams": teams}))
     }
 

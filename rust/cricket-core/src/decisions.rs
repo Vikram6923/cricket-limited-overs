@@ -3,6 +3,7 @@
 
 use crate::ballmodel::{Hand, HandBall, Outcome};
 use crate::captain::{self, Pid, Quota};
+use crate::conditions;
 use crate::control::{Desk, Question};
 use crate::data::{BaselineRates, phase_at};
 use crate::drs;
@@ -16,7 +17,7 @@ use crate::py;
 use crate::pymath;
 use crate::rain;
 use crate::ready::Scene;
-use crate::scorebook::{BatInns, seen_items};
+use crate::scorebook::{BatInns, Scorebook, seen_items};
 use crate::situation::{NORMAL_BARS, Shot, ball_of, py_float, py_int};
 use crate::stand_in::estimate_info;
 use indexmap::IndexMap;
@@ -126,9 +127,11 @@ impl Innings {
     /// `ready_balls`: the coming ball for every shot, for the 3D view.
     fn ready_balls(&self, m: &Match, bowler: Pid, ph: &'static str, base: &BaselineRates) -> Value {
         let sit = self.situation(m, bowler);
-        self.scene(m, bowler, ph).ready_balls(&m.rng, |rng, shot| {
+        let (scene, venue) = (self.scene(m, bowler, ph), m.venue.as_deref());
+        scene.ready_balls(&m.rng, venue, |rng, shot| {
             let sit = self.dialled(m, bowler, ph, &sit, Some(shot), false);
-            self.roll(m, rng, base, bowler, ph, &sit, Hand::of(Some(shot), None).as_ref())
+            let o = self.roll(m, rng, base, bowler, ph, &sit, Hand::of(Some(shot), None).as_ref());
+            self.live_ball(m).ahead(o, shot)
         })
     }
 
@@ -317,13 +320,13 @@ impl Innings {
         };
         let team = m.teams[appeal.team].name.clone();
         let q = appeal.question(&roll, &team, &m.pool[self.cards[self.striker].p].name, m.live(self));
-        // (what he was shown of the balls before is not kept here: Python has no finished innings to put it in yet)
         let ans = m
             .desk
             .ask(vec![Question { team, q }])
             .await
             .pop()
             .unwrap_or(Value::Null);
+        m.shown(Some(&mut *self), &ans);
         appeal.ruling(&ans, self, shot.as_mut(), bowled.as_mut(), o)
     }
 
@@ -684,22 +687,23 @@ impl Match<'_> {
             .map(|p| p.then(|| answers.next()).flatten().unwrap_or(Value::Null))
             .collect();
         for a in &answers {
-            // what the person was shown of the balls before (presentation only)
-            let items = seen_items(a.get("seen"));
-            if items.is_empty() {
-                continue;
-            }
-            if let Some(i) = inn.as_deref_mut().filter(|i| !i.super_over) {
-                i.take_seen(&self.pool, &items);
-            }
-            let mut before = std::mem::take(&mut self.prev);
-            let mut supers = std::mem::take(&mut self.super_overs);
-            for i in before.iter_mut().chain(&mut supers) {
-                i.take_seen(&self.pool, &items);
-            }
-            (self.prev, self.super_overs) = (before, supers);
+            self.shown(inn.as_deref_mut(), a);
         }
         answers
+    }
+
+    /// What the person was shown of the balls before, sent with an answer (presentation only). inn: the innings being played.
+    fn shown(&mut self, inn: Option<&mut Innings>, ans: &Value) {
+        let items = seen_items(ans.get("seen"));
+        if items.is_empty() {
+            return;
+        }
+        if let Some(i) = inn.filter(|i| !i.super_over) {
+            i.take_seen(&self.pool, &items);
+        }
+        for i in self.prev.iter_mut().chain(&mut self.super_overs) {
+            i.take_seen(&self.pool, &items);
+        }
     }
 
     /// `since`: the balls `team`'s captain hasn't been shown yet (at most 18), for the field replay; one man's: of all
@@ -740,14 +744,36 @@ impl Match<'_> {
         json!({"match": format!("{} v {}", self.teams[0].name, self.teams[1].name), "venue": self.venue,
                "pitch": c["report"], "format": self.fmt.name(), "overs": self.overs, "rain": self.rain_log,
                "opponent": self.teams[1 - team].name,
-               "ground": {"venue_known": c["venue_known"], "venue_runs": c["venue_runs"], "venue_wkt": c["venue_wkt"],
-                          "pitch_runs": c["pitch_runs"], "pitch_wkt": c["pitch_wkt"], "spin_edge": c["spin_edge"]}})
+               "ground": conditions::live_ground(self.data, c)})
     }
 
     /// `live`: the scorecard so far, for a person captaining.
     fn live(&self, inn: &Innings) -> Value {
         let mut st = self.pre_state(inn.bat);
         let left = inn.max_overs * 6 - inn.legal;
+        if self.impact_player && !inn.super_over {
+            let now = |t: &usize| self.teams[*t].impact_at == (inn.number, inn.legal);
+            let sides: Vec<usize> = [inn.bat, inn.bowl].into_iter().filter(now).collect();
+            let swap = |t: &usize| {
+                let i = self.teams[*t].impact.as_ref().expect("a substitution");
+                format!(
+                    "{} replaces {}",
+                    id_of(i, "in").unwrap_or(""),
+                    id_of(i, "out").unwrap_or("")
+                )
+            };
+            if let Some(first) = sides.first() {
+                let detail = sides.iter().map(swap).collect::<Vec<_>>().join(" · ");
+                st["interval"] = json!({"kind": "impact", "detail": detail, "fielding": *first == inn.bowl});
+            }
+        }
+        if let Some(p) = self.rain_profile.as_ref().filter(|_| !inn.super_over) {
+            let chase = self.m2_final.unwrap_or(inn.max_overs);
+            let build = rain::approaching(p, self.fmt, inn.number, inn.legal, inn.max_overs, chase);
+            if build != 0.0 {
+                st["cloud_build"] = build.into();
+            }
+        }
         let target = inn.target.filter(|t| *t != 0);
         let need = target.map(|t| t - inn.runs);
         let batters: Vec<Value> = inn
@@ -783,7 +809,8 @@ impl Match<'_> {
         let previous: Vec<String> = self.prev.iter().map(|i| self.score_line(i)).collect();
         let more = json!({
             "innings": inn.number, "batting": self.teams[inn.bat].name, "bowling": self.teams[inn.bowl].name,
-            "runs": inn.runs, "wkts": inn.wkts, "overs_done": inn.over_str(), "max_overs": inn.max_overs,
+            "runs": inn.runs, "pitch_balls": inn.legal + self.prev.iter().map(|i| i.legal).sum::<i64>(),
+            "shower_at": self.shower_at, "wkts": inn.wkts, "overs_done": inn.over_str(), "max_overs": inn.max_overs,
             "target": inn.target,
             "crr": (inn.legal != 0).then(|| py::round((6 * inn.runs) as f64 / inn.legal as f64, 2)),
             "need": need, "balls_left": left,
@@ -975,6 +1002,7 @@ impl Match<'_> {
         let t = &mut self.teams[team];
         t.players = xi.clone();
         t.order = xi;
+        t.own_order = !same;
         t.keeper = Some(keeper);
         t.bench = bench;
         if !t.players.contains(&t.captain) {
@@ -1022,7 +1050,7 @@ impl Match<'_> {
         let (Some(out), Some(new)) = (named(&t.players, "out"), named(&t.bench, "in")) else {
             return false;
         };
-        if Some(out) == t.keeper || !self.cx().allowed(&t.players, t.max_overseas, out, new) {
+        if Some(out) == t.keeper || !self.cx().sub_allowed(&t.players, t.max_overseas, new) {
             return false;
         }
         let batting = inn.as_ref().is_some_and(|i| i.bat == team);
@@ -1041,7 +1069,7 @@ impl Match<'_> {
             None => "innings break".into(),
         });
         let gain = py_float(choice.get("gain")).unwrap_or(0.0);
-        let at = inn.as_ref().map(|i| (i.number, i.score_str()));
+        let at: Option<&Scorebook> = inn.as_deref().map(|i| &**i);
         let t = &mut self.teams[team];
         apply_impact(&self.pool, t, (out, new), need, when, gain, at);
         t.order = replace(&t.order, out, new);

@@ -2,12 +2,13 @@
 //! bowling by spells from two ends, the new ball and the nightwatchman. Every probability is fitted on real captains
 //! (data/engine/test_captain.json); the named constants are Python's.
 
-use crate::captain::{Pid, slot_position, sort_by_key_f};
+use crate::captain::{Pid, climb, slot_position, sort_by_key_f};
 use crate::data::{Data, Player};
 use crate::py;
 use crate::pymath;
 use crate::pyrand::PyRandom;
 use crate::scorebook::BatInns;
+use crate::test_selection;
 use crate::test_tables::{self as tt, ByGroup};
 use indexmap::IndexMap;
 
@@ -151,7 +152,7 @@ pub fn batting_order(pool: &[Player], players: &[Pid]) -> Vec<Pid> {
             slot_position(&pool[*p])
         }
     });
-    order
+    climb(pool, order, |p, base| test_selection::value(p, &base[0], None).0)
 }
 
 /// `select_xi`: the XI from a squad by rule; max_overseas: a league's limit on overseas players.
@@ -328,7 +329,7 @@ impl<'d> Bowling<'d> {
     fn add(&mut self, pool: &[Player], p: Pid) {
         let c = &self.t.choice;
         let opm = pool[p].bowl_overs_per_match;
-        let w0 = py::max2(opm, c.opm_floor) * c.opm[bucket(&c.opm_edges, opm)];
+        let w0 = py::max2(opm, c.opm_floor) * c.opm[bucket(&c.opm_edges, opm)] * pool[p].bowl_pull;
         self.cands.push(p);
         self.kinds.insert(p, (group(&pool[p]), w0));
     }

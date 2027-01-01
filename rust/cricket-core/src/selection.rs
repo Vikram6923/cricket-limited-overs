@@ -340,6 +340,19 @@ fn venue_spin(m: &Selection, venue: Option<&str>) -> f64 {
     }
 }
 
+/// `on_batting`: the XI `first` of pick(pool) (places in the squad), or, when a man with or_bat is not in it, the one picked
+/// with him as a batter who does not bowl, if he is in that.
+pub(crate) fn on_batting(pool: &[Player], squad: &[Pid], pick: impl Fn(&[Player]) -> Vec<usize>) -> Vec<usize> {
+    let first = pick(pool);
+    let Some(i) = (0..squad.len()).find(|i| pool[squad[*i]].or_bat && !first.contains(i)) else {
+        return first;
+    };
+    let mut men = pool.to_vec();
+    men[squad[i]] = pool[squad[i]].batter_only();
+    let other = pick(&men);
+    if other.contains(&i) { other } else { first }
+}
+
 /// `selection.choose`: the best valid XI under the learned utilities; None without a model.
 #[allow(clippy::too_many_arguments)]
 fn choose(
@@ -371,26 +384,20 @@ fn choose(
             .map(|p| posterior_sd(data, &pool[*p], fmt).map(|sd| rng.gauss(0.0, sd)))
             .collect()
     });
-    let rows = features(
-        pool,
-        squad,
-        fmt,
-        base,
-        venue_spin(m, venue),
-        runs_factor,
-        noise.as_deref(),
-        &m.balls_by_slot,
-    );
     let beta: Vec<f64> = FEATURES
         .iter()
         .zip(&m.beta)
         .map(|(f, b)| b * if *f == "experience" { EXPERIENCE_WEIGHT } else { 1.0 })
         .collect();
-    let s = Rules::new(pool, squad, fmt, max_overseas).best_balanced(
-        &utilities(&rows, &beta),
-        &bowler_mask(pool, squad, fmt),
-        &m.composition,
-    );
+    let s = on_batting(pool, squad, |men| {
+        let (spin, sb) = (venue_spin(m, venue), &m.balls_by_slot);
+        let rows = features(men, squad, fmt, base, spin, runs_factor, noise.as_deref(), sb);
+        Rules::new(men, squad, fmt, max_overseas).best_balanced(
+            &utilities(&rows, &beta),
+            &bowler_mask(men, squad, fmt),
+            &m.composition,
+        )
+    });
     (s.len() == XI).then(|| s.into_iter().map(|i| squad[i]).collect())
 }
 
@@ -417,12 +424,19 @@ pub fn select_xi(
 }
 
 /// The XI selectors would name from these men (`PlayerCareer.pick`), as their places in the list.
-pub(crate) fn pick(data: &Data, men: &[Player], fmt: Fmt, base: &[BaselineRates]) -> Option<Vec<usize>> {
+/// most: no more overseas men than this.
+pub(crate) fn pick(
+    data: &Data,
+    men: &[Player],
+    fmt: Fmt,
+    base: &[BaselineRates],
+    most: Option<i64>,
+) -> Option<Vec<usize>> {
     let all: Vec<Pid> = (0..men.len()).collect();
     if fmt == Fmt::Test {
         return crate::test_selection::choose(data, men, &all, &base[0], None, None, None);
     }
-    choose(data, men, &all, fmt, base, None, None, 1.0, None)
+    choose(data, men, &all, fmt, base, None, None, 1.0, most)
 }
 
 /// `captain.rule_xi`: a keeper, at least five genuine bowling options covering the overs, the best batters.

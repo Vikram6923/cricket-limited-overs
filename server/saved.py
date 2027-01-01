@@ -16,7 +16,10 @@ def api_save():
     v = V()
     if not (v.last / "summary.json").exists():
         return jsonify(error="No results to save."), 400
-    name = " ".join(str(request.get_json(force=True).get("name") or "").split())
+    req = request.get_json(force=True)
+    if "run_id" in req and req["run_id"] != json.loads((v.last / "summary.json").read_text(encoding="utf-8")).get("run_id"):
+        return jsonify(error="A newer run has taken the place of these results (in another tab?), so they can no longer be saved. Open Results again to see it."), 409
+    name = " ".join(str(req.get("name") or "").split())
     name = "".join(ch for ch in name if ch.isalnum() or ch in " -_.,()'&+")[:80].strip(" .")
     if not name:
         return jsonify(error="Give the run a name."), 400
@@ -29,7 +32,7 @@ def api_save():
     shutil.copytree(v.last, d)
     m = _run_meta(d)
     m["name"] = name
-    (d / "meta.json").write_text(json.dumps(m), encoding="utf-8")
+    write_text(d / "meta.json", json.dumps(m))
     return jsonify(saved=saved_runs())
 
 
@@ -48,7 +51,7 @@ def api_saved_rename():
     src = _saved_dir(d)
     m = _run_meta(src)
     m["name"] = " ".join(str(d.get("name") or "").split())[:80] or m["name"]
-    (src / "meta.json").write_text(json.dumps(m), encoding="utf-8")
+    write_text(src / "meta.json", json.dumps(m))
     return jsonify(saved=saved_runs())
 
 

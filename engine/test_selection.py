@@ -26,7 +26,7 @@ from functools import lru_cache
 
 from . import test_value
 from .data import DATA, Player
-from .selection import EXPERIENCE_WEIGHT, XI, posterior_sd, utilities
+from .selection import EXPERIENCE_WEIGHT, XI, on_batting, posterior_sd, utilities
 from .test_captain import batting_value, group
 
 FEATURES = ("value", "top_keeper", "other_keeper", "spinner", "spin_x_host", "experience")
@@ -115,18 +115,22 @@ def choose(squad: list[Player], base: dict, rng: random.Random | None = None,
         return list(squad)
     whole, squad = squad, [p.seen_as or p for p in squad]        # picked on what is thought of them
     noise = [{k: rng.gauss(0.0, sd) for k, sd in posterior_sd(p, "test", PHASE).items()} for p in squad] if rng else None
-    rows = features(squad, base, host_spin(host), None, noise)
-    u, B = utilities(rows, weights(m)), bowler_mask(squad)
-    K = [p.keeper for p in squad]
-    sp = [B[i] and p.bowl_type == "spin" for i, p in enumerate(squad)]
 
-    def pick(idx: list[int]) -> list[int]:
-        S = best_xi([u[i] for i in idx], [B[i] for i in idx], [K[i] for i in idx], m["composition"],
-                    [sp[i] for i in idx], m.get("mixes"))
-        return [idx[j] for j in S]
-    idx = list(range(len(squad)))
-    S = pick(idx)
-    while max_overseas is not None and sum(whole[i].overseas for i in S) > max_overseas and len(idx) > XI:
-        idx.remove(min((i for i in S if whole[i].overseas), key=lambda i: u[i]))
+    def xi(men: list[Player]) -> list[int]:
+        rows = features(men, base, host_spin(host), None, noise)
+        u, B = utilities(rows, weights(m)), bowler_mask(men)
+        K = [p.keeper for p in men]
+        sp = [B[i] and p.bowl_type == "spin" for i, p in enumerate(men)]
+
+        def pick(idx: list[int]) -> list[int]:
+            S = best_xi([u[i] for i in idx], [B[i] for i in idx], [K[i] for i in idx], m["composition"],
+                        [sp[i] for i in idx], m.get("mixes"))
+            return [idx[j] for j in S]
+        idx = list(range(len(men)))
         S = pick(idx)
+        while max_overseas is not None and sum(whole[i].overseas for i in S) > max_overseas and len(idx) > XI:
+            idx.remove(min((i for i in S if whole[i].overseas), key=lambda i: u[i]))
+            S = pick(idx)
+        return S
+    S = on_batting(squad, xi(squad), xi)
     return [whole[i] for i in S] if len(S) == XI else None

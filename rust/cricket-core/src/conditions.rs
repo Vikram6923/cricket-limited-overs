@@ -5,6 +5,8 @@ use crate::py;
 use crate::pymath;
 use crate::pyrand::PyRandom;
 use indexmap::IndexMap;
+use serde::Deserialize;
+use serde_json::{Map, Value, json};
 
 /// `venue_key`: 'M.Chinnaswamy Stadium, Bengaluru' -> 'm chinnaswamy stadium'.
 pub fn venue_key(name: Option<&str>) -> String {
@@ -81,6 +83,92 @@ pub fn at_venue<'t, T>(table: &'t IndexMap<String, T>, venue: Option<&str>) -> O
         .find(|(new, _)| *new == key)
         .map_or(&[][..], |(_, old)| old);
     table.get(&key).or_else(|| old.iter().find_map(|name| table.get(*name)))
+}
+
+impl Data {
+    /// `venue_hosts()`: ground -> the country it stands in (the rain tables can credit a neutral ground to a visiting
+    /// side).
+    fn venue_hosts(&self) -> &IndexMap<String, String> {
+        self.tables.hosts.get_or_init(|| {
+            let groups: IndexMap<String, Vec<String>> = Data::must(self.parse("venue_hosts.json"));
+            let pairs = |(host, grounds): (String, Vec<String>)| grounds.into_iter().map(move |g| (g, host.clone()));
+            groups.into_iter().flat_map(pairs).collect()
+        })
+    }
+}
+
+/// `venue_host`
+pub fn venue_host(data: &Data, venue: Option<&str>) -> Option<String> {
+    let venue = venue.filter(|v| !v.is_empty())?;
+    at_venue(data.venue_hosts(), Some(venue)).cloned()
+}
+
+/// Pitches a person can have prepared (`SURFACES`): runs, wickets, spin's wicket edge (log scale) and the report.
+pub const SURFACES: [(&str, f64, f64, f64, &str); 6] = [
+    ("good", 1.00, 1.00, 0.00, "even bounce and carry"),
+    ("flat", 1.08, 0.90, 0.00, "flat and true for batting"),
+    ("hard", 1.02, 1.07, -0.14, "hard with extra bounce"),
+    ("green", 0.93, 1.13, -0.28, "green with help for seamers"),
+    ("dry", 0.97, 1.06, 0.28, "dry with grip for spin"),
+    ("slow", 0.91, 1.02, 0.10, "slow with low bounce"),
+];
+
+/// `prepared_pitch`: a match's "pitch" argument for one of them.
+pub fn prepared_pitch(kind: &str) -> Option<Value> {
+    let (_, runs, wkt, edge, report) = SURFACES.iter().find(|s| s.0 == kind)?;
+    Some(json!({"runs": runs, "wkt": wkt, "kind": kind, "report": report,
+                "spin": {"runs": -edge / 3.0, "wkt": edge}}))
+}
+
+/// The pitch of a match when the caller fixes it; a prepared one has a kind, a report and spin's edge.
+#[derive(Clone, Debug, Deserialize)]
+pub struct PitchSpec {
+    pub runs: f64,
+    pub wkt: f64,
+    #[serde(default)]
+    pub kind: Option<String>,
+    #[serde(default)]
+    pub report: Option<String>,
+    #[serde(default)]
+    pub spin: Option<SpinEdge>,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize)]
+pub struct SpinEdge {
+    pub runs: f64,
+    pub wkt: f64,
+}
+
+impl PitchSpec {
+    /// A prepared pitch is said in the match's conditions.
+    pub(crate) fn tell(&self, conditions: &mut Value) {
+        if let Some(kind) = &self.kind {
+            conditions["pitch_kind"] = kind.as_str().into();
+            conditions["report"] = self.report.clone().into();
+        }
+    }
+}
+
+/// `live_ground`: the numbers behind the pitch report, for the 3D view.
+pub(crate) fn live_ground(data: &Data, c: &Value) -> Value {
+    let mut out = Map::new();
+    for k in [
+        "venue_known",
+        "venue_runs",
+        "venue_wkt",
+        "pitch_runs",
+        "pitch_wkt",
+        "spin_edge",
+    ] {
+        out.insert(k.into(), c[k].clone());
+    }
+    if let Some(host) = venue_host(data, c["venue"].as_str()) {
+        out.insert("country".into(), host.into());
+    }
+    if let Some(kind) = c.get("pitch_kind") {
+        out.insert("pitch_kind".into(), kind.clone());
+    }
+    out.into()
 }
 
 /// `venue_factor`.

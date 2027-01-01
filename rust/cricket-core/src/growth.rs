@@ -237,7 +237,7 @@ pub fn start_level(difficulty: &str) -> Option<f64> {
 pub(crate) const PEAK: i64 = 28;
 
 /// The share of the gap to his ceiling a full season closes, by age (`PACE`).
-fn pace_at(age: i64) -> f64 {
+pub(crate) fn pace_at(age: i64) -> f64 {
     const PACE: [f64; 14] = [
         0.15, 0.17, 0.18, 0.18, 0.17, 0.15, 0.13, 0.11, 0.09, 0.07, 0.05, 0.04, 0.03, 0.02,
     ];
@@ -663,6 +663,44 @@ pub fn create(a: New) -> Result<Man, String> {
     };
     m.set_ceiling(ceiling, 35.0, 97.0, 1);
     Ok(m)
+}
+
+/// How much a career's own player bowls in a Test or a four-day match, by his Test bowling value
+/// (`test_captain::bowling_value`). Up to the first he bowls what his type does, from the second on RED_MORE times that,
+/// never over a leading bowler's overs (`red_most`). engine/growth.py says where the numbers are from.
+const RED_VALUE: (f64, f64) = (0.90, 1.35);
+const RED_MORE: f64 = 2.1;
+/// a man of so many overs is one of the main bowlers
+const MAIN_OVERS: f64 = 15.0;
+
+fn red_most(bowl_type: &str) -> f64 {
+    if bowl_type == "spin" { 38.0 } else { 33.0 }
+}
+
+/// A batting all-rounder is to bowl about his usual overs and no more (`RED_PULL`, `Player::bowl_pull`).
+fn red_pull(kind: &str) -> f64 {
+    if kind == "bat_ar" { 0.4 } else { 1.0 }
+}
+
+/// `red_ball`: the player of `engine_player` in Tests, as much of a bowler as his bowling deserves: his usual overs, and
+/// whether captains and selectors count him as a main bowler or a part-timer.
+pub(crate) fn red_ball(mut p: Player, kind: &str) -> Player {
+    let base = p.bowl_overs_per_match;
+    let Some(t) = p
+        .bowl_type
+        .clone()
+        .filter(|t| p.rated_bowl && base != 0.0 && !t.is_empty())
+    else {
+        return p;
+    };
+    let (lo, hi) = RED_VALUE;
+    let up = clamp((crate::test_captain::bowling_value(&p) - lo) / (hi - lo), 0.0, 1.0);
+    p.bowl_overs_per_match = py::min2(base * (1.0 + (RED_MORE - 1.0) * up), py::max2(base, red_most(&t)));
+    if p.bowl_overs_per_match >= MAIN_OVERS {
+        p.bowl_role = format!("spec_{t}");
+        p.bowl_pull = red_pull(kind);
+    }
+    p
 }
 
 /// `engine_player`: the engine's player of a created record: his skills as indexes, times the age curve (from PEAK on)

@@ -464,6 +464,8 @@ impl<T: DeserializeOwned> Slot<T> {
 /// The tables already parsed.
 #[derive(Default)]
 pub struct TableCache {
+    /// `conditions.venue_hosts`
+    pub(crate) hosts: std::sync::OnceLock<indexmap::IndexMap<String, String>>,
     situation: Slot<Situation>,
     depth: Slot<Depth>,
     aggression: Slot<Aggression>,

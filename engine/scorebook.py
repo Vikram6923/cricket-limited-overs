@@ -37,6 +37,41 @@ def unseen_balls(seen: dict, name: str, inn, innings: list, most: int) -> list:
     return out[-most:]
 
 
+def put_impact(card: dict, wpa: dict) -> None:
+    """Each player's impact on the card: card["impact"], player id -> win probability added, biggest first. A man in both
+    teams (India 2011 v India 2024) has a figure for each side as well, in card["impact_teams"][team]."""
+    total: dict = {}
+    for (pid, _), v in wpa.items():
+        total[pid] = total.get(pid, 0.0) + v
+    card["impact"] = {pid: round(v, 3) for pid, v in sorted(total.items(), key=lambda kv: -kv[1])}
+    put_by_team(card, "impact", {k: round(v, 3) for k, v in wpa.items()})
+
+
+def put_by_team(card: dict, field: str, values: dict) -> None:
+    """card[field + "_teams"][team][player id] for the men who are in both teams, from (player id, team) -> value."""
+    for (pid, team), v in values.items():
+        if any((pid, t) in values for t in card["teams"] if t != team):
+            card.setdefault(field + "_teams", {}).setdefault(team, {})[pid] = v
+
+
+def of_team(card: dict, field: str, pid: str, team: str):
+    """A player's card[field] ("impact", "points") for one of the two teams, None if he has none."""
+    own = card.get(field + "_teams") or {}
+    if any(pid in men for men in own.values()):
+        return (own.get(team) or {}).get(pid)
+    return (card.get(field) or {}).get(pid)
+
+
+def impact_of(card: dict, pid: str, team: str) -> float | None:
+    return of_team(card, "impact", pid, team)
+
+
+def all_out(inn: dict) -> bool:
+    """Was an innings of a scorecard bowled out? Ten wickets, or in a Test fewer with nobody left to come in (a man
+    retired hurt, or absent)."""
+    return inn["wickets"] >= 10 or inn.get("ended") == "all out"
+
+
 def take_seen(innings: list, seen) -> None:
     """What the person was shown of some balls (webui/captain.js sends it with an answer): where the ball pitched and
     where the shot went, as the 3D view played it ("3d") or the highlights drew it ("hl"). Kept with the delivery, so

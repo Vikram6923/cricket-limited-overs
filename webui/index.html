@@ -450,8 +450,10 @@
         <div class="fg"><label>Era</label><input type="number" id="c-year" value="2025"></div>
         <div class="fg"><label>Grounds</label><select id="c-comp"></select></div>
       </div><div class="err" id="c-year-err"></div></div>
+    <div class="fg"><label for="c-surface">Pitch</label><select id="c-surface"></select>
+      <div class="hint">Automatic follows each venue and match day. A selected pitch applies throughout the competition.</div></div>
     <div class="fg"><label>Venues <span class="muted" id="c-vcount"></span></label>
-      <div class="row vrow"><input type="text" id="c-vsearch" placeholder="Type to find a ground"><button class="btn sec sm" id="c-vclear" type="button">Clear</button></div>
+      <div class="row vrow"><input type="text" id="c-vsearch" placeholder="Find a country or ground"><button class="btn sec sm" id="c-vclear" type="button">Clear</button></div>
       <select id="c-venues" multiple hidden></select>
       <div class="checklist vlist" id="c-vlist"></div>
       <div class="hint test-only" style="margin:4px 0 0">None ticked = the host's own grounds. Ticked grounds are used in turn; each brings its country's weather.</div>
@@ -497,6 +499,10 @@
     <div class="card pre-card">
       <div class="pre-teams" id="pre-teams"></div>
       <div class="pre-line" id="pre-line"></div>
+    </div>
+    <div class="seg2 pre-conditions">
+      <div class="fg"><label for="pre-stadium">Stadium</label><select id="pre-stadium"></select></div>
+      <div class="fg"><label for="pre-surface">Pitch</label><select id="pre-surface"></select></div>
     </div>
     <div class="pre-row"><span id="pre-xi-t">Your XI: suggested <b class="ok">&#10003;</b></span><button class="btn sec sm" id="pre-xi">Change XI</button></div>
     <div class="pre-row"><span>How often you play</span><div class="seg" id="pre-len"><button data-l="key" title="You play the first over, the over after a wicket and the last 3 overs">Key moments</button><button data-l="all">Every ball</button></div></div><p id="pre-help" class="muted small"></p>
@@ -840,7 +846,13 @@
 <script src="/ui/b3flow.js"></script>
 <script src="/ui/b3ball.js"></script>
 <script src="/ui/b3paint.js"></script>
+<script src="/ui/b3grounds.js"></script>
 <script src="/ui/b3venue.js"></script>
+<script src="/ui/b3light.js"></script>
+<script src="/ui/b3world.js"></script>
+<script src="/ui/b3weather.js"></script>
+<script src="/ui/b3rain.js"></script>
+<script src="/ui/b3breaks.js"></script>
 <script src="/ui/b3fx.js"></script>
 <script src="/ui/b3cpu.js"></script>
 <script src="/ui/b3show.js"></script>

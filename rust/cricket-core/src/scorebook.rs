@@ -7,7 +7,7 @@
 //! then, once it knows who comes in, `wicket_event`), because choosing the next batter may wait for a person.
 
 use crate::ballmodel::Outcome;
-use crate::captain::Pid;
+use crate::captain::{Pid, sort_by_key_f};
 use crate::data::Player;
 use crate::r#match::Team;
 use crate::py;
@@ -143,6 +143,55 @@ pub fn how_out(pool: &[Player], team: &Team, rng: &mut PyRandom, k: &'static str
         fielder_id: fp.map(|f| f.id.clone()),
         text: dismissal_text(k, bp, fp),
     }
+}
+
+/// Each player's (player id, place of his team in "teams") figure: one man can be in both teams.
+pub(crate) type ByMan<T> = IndexMap<(String, usize), T>;
+
+/// `put_impact`: each player's impact on the card: card["impact"], player id -> win probability added, biggest first. A man
+/// in both teams has a figure for each side as well, in card["impact_teams"][team].
+pub(crate) fn put_impact(card: &mut Value, wpa: &ByMan<f64>) {
+    let mut total: IndexMap<&str, f64> = IndexMap::new();
+    for ((pid, _), v) in wpa {
+        *total.entry(pid).or_insert(0.0) += v;
+    }
+    let mut rows: Vec<(&str, f64)> = total.into_iter().collect();
+    sort_by_key_f(&mut rows, |r| -r.1);
+    let figure = |(pid, v): (&str, f64)| (pid.to_string(), py::round(v, 3).into());
+    card["impact"] = Value::Object(rows.into_iter().map(figure).collect());
+    put_by_team(
+        card,
+        "impact",
+        wpa.iter().map(|(k, v)| (k.clone(), py::round(*v, 3).into())).collect(),
+    );
+}
+
+/// `put_by_team`: card[field + "_teams"][team][player id] for the men who are in both teams.
+pub(crate) fn put_by_team(card: &mut Value, field: &str, values: ByMan<Value>) {
+    for ((pid, team), v) in &values {
+        if values.contains_key(&(pid.clone(), 1 - team)) {
+            let name = card["teams"][*team].as_str().expect("a team").to_string();
+            card[format!("{field}_teams")][name][pid] = v.clone();
+        }
+    }
+}
+
+/// `of_team`: a player's card[field] ("impact", "points") for one of the two teams, None if he has none.
+pub(crate) fn of_team<'c>(card: &'c Value, field: &str, pid: &str, team: &str) -> Option<&'c Value> {
+    let own = card.get(format!("{field}_teams")).and_then(Value::as_object);
+    if let Some(own) = own.filter(|o| o.values().any(|men| men.get(pid).is_some())) {
+        return own.get(team)?.get(pid);
+    }
+    card.get(field)?.get(pid)
+}
+
+pub(crate) fn impact_of(card: &Value, pid: &str, team: &str) -> Option<f64> {
+    of_team(card, "impact", pid, team).and_then(Value::as_f64)
+}
+
+/// `all_out`: was an innings of a scorecard bowled out? Ten wickets, or in a Test fewer with nobody left to come in.
+pub(crate) fn all_out(inn: &Value) -> bool {
+    inn["wickets"].as_i64().is_some_and(|w| w >= 10) || inn["ended"] == "all out"
 }
 
 /// A partnership (`pship`): its batters are cards of the innings.

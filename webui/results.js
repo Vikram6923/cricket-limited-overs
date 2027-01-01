@@ -7,7 +7,7 @@ let MCACHE = {}, resultRequest = 0;
 let R_RUN = '';                        // '' = the last run, else the saved run's id
 const runQ = () => R_RUN ? '?run=' + encodeURIComponent(R_RUN) : '';
 async function showResults(run) {
-  clearTimeout(POLL_T);
+  if (!(LIVE_AWAY && LIVE_ON)) clearTimeout(POLL_T);     // (a match left waiting goes on being asked about)
   const request = ++resultRequest;
   const id = typeof run === 'string' ? run : '';
   try {
@@ -15,6 +15,7 @@ async function showResults(run) {
     if (request !== resultRequest) return;
     R = result;
     R_RUN = id;
+    if (!id) META.has_results = true;
   } catch (e) {
     if (request === resultRequest) { toast(e.message, true); showView('v-home'); }
     return;

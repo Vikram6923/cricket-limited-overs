@@ -34,7 +34,7 @@ def test_records(cards: list[dict], n: int = 10) -> dict:
                 if b["runs"] >= 100:
                     tons.setdefault((b["id"], i["team"]), []).append(row)
                 # carrying the bat: an opener not out when the side is bowled out
-                if b["position"] <= 2 and not b["out"] and i.get("ended") == "all out" and i["wickets"] >= 10:
+                if b["position"] <= 2 and not b["out"] and i.get("ended") == "all out":
                     carried.append({**row, "total": i["runs"]})
             for w in i["bowling"]:
                 f = figs.setdefault((w["id"], i["bowling_team"]),

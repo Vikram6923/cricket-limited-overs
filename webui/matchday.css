@@ -63,6 +63,9 @@ body[data-ground=test]{--groundpic:url(/ui/ground/test.webp)}
 .setup-h{padding:26px 24px}
 .setup-h::before,.pre-card::before{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(90deg,rgba(6,10,18,.94),rgba(6,10,18,.62) 55%,rgba(6,10,18,.25)),var(--groundpic) center 42%/cover}
 .pre-card{padding:30px 18px 20px}
+.pre-conditions .fg{min-width:0;margin-bottom:8px}
+.pre-conditions select{width:100%;text-overflow:ellipsis}
+@media(max-width:580px){.seg2.pre-conditions{display:grid;grid-template-columns:minmax(0,1fr);gap:0}}
 .pre-card::before{background:linear-gradient(180deg,rgba(6,10,18,.3),rgba(6,10,18,.9)),var(--groundpic) center 40%/cover}
 .pre-card .qh-v{color:#fff;font-size:1.7rem;font-style:italic}
 .pre-line{color:#c6d2e8}

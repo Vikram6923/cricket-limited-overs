@@ -32,6 +32,7 @@ from .data import FORMATS, Player, resolve
 from .match import simulate_match
 from .pool import workers
 from .render import full_text
+from .scorebook import all_out, impact_of
 
 KNOCKOUTS = ("semis", "ipl", "final", "qf", "pre_qf", "super_league", "super_league_semis", "none")
 
@@ -140,6 +141,7 @@ class _Runner:
                  control: dict | None = None, skill: dict | None = None):
         self.fmt, self.comp, self.year = fmt, comp or FORMATS[fmt]["intl"], year
         self.rain = rain
+        self.match_kw = {}
         self.seed = seed if seed is not None else random.randrange(1 << 30)
         self.venues = list(venues or [])
         self.home = dict(home_venues or {})
@@ -210,7 +212,8 @@ class _Runner:
         for i, (a, b, stage) in enumerate(fixtures):
             venue = self.home[a["name"]] if a["name"] in self.home else                 self.venues[(n0 + i) % len(self.venues)] if self.venues else None
             tasks.append((a, b, {"fmt": self.fmt, "comp": self.comp, "year": self.year, "venue": venue,
-                                 "seed": _seed(self.seed, n0 + i + 1), "rain_on": self.rain, "skill": self.skill}))
+                                 "seed": _seed(self.seed, n0 + i + 1), "rain_on": self.rain, "skill": self.skill,
+                                 **self.match_kw}))
         self._pool(fixtures, tasks)
 
     def _pool(self, fixtures: list[tuple], tasks: list[tuple]) -> None:
@@ -241,7 +244,7 @@ class _Runner:
             ctl.context = {"stage": stage, "match_no": no, "knockout": knockout, "venue": venue}
         card = simulate_match(a, b, fmt=self.fmt, comp=self.comp, year=self.year, venue=venue,
                               seed=_seed(self.seed, no), rain_on=self.rain, control=self.control,
-                              skill=self.skill)
+                              skill=self.skill, **self.match_kw)
         if knockout:
             winner = higher or a["name"]
             loser = b["name"] if winner == a["name"] else a["name"]
@@ -249,7 +252,7 @@ class _Runner:
             # reserve day; if that is washed out too, the higher-placed side goes through
             card = simulate_match(a, b, fmt=self.fmt, comp=self.comp, year=self.year, venue=venue,
                                   seed=_seed(self.seed, no) + 7919, rain_on=self.rain, control=self.control,
-                              skill=self.skill)
+                                  skill=self.skill, **self.match_kw)
             card["rain"] = ["Washed out; played on the reserve day."] + card["rain"]
             if card["result"]["type"] == "no_result":
                 card["result"] = {"type": "no_result", "winner": winner, "loser": loser, "by": "no_result",
@@ -423,7 +426,7 @@ def records(cards: list[dict], n: int = 10) -> dict:
         tag = {"match_no": c["match_no"], "stage": c["stage"]}
         for i in c["innings"]:
             inns.append({**tag, "team": i["team"], "vs": i["bowling_team"], "runs": i["runs"], "wickets": i["wickets"],
-                         "overs": i["overs"], "all_out": i["wickets"] >= 10})
+                         "overs": i["overs"], "all_out": all_out(i)})
             for b in i["batting"]:
                 if b["batted"]:
                     scores.append({**tag, "name": b["name"], "team": i["team"], "vs": i["bowling_team"],
@@ -461,6 +464,21 @@ def records(cards: list[dict], n: int = 10) -> dict:
     }
 
 
+def turnout(cards: list[dict]) -> dict:
+    """(player, team) -> the matches he played, how many of those his side won, and his player of the match awards."""
+    out: dict = {}
+    for c in cards:
+        pom, winner = c.get("player_of_match") or {}, c["result"].get("winner")
+        best = pom.get("id"), pom.get("team")
+        for team, men in match_players(c).items():
+            for pid in {p["id"] for p in men}:
+                r = out.setdefault((pid, team), {"matches": 0, "wins": 0, "pom": 0})
+                r["matches"] += 1
+                r["wins"] += winner == team
+                r["pom"] += best == (pid, team)
+    return out
+
+
 def mvp(cards: list[dict], batting: list, bowling: list, fielding: list, team_wins: dict) -> dict:
     """Two rankings.
     official: the engine's own measure, win probability added summed over matches (1.0 = one whole win's worth);
@@ -492,13 +510,13 @@ def mvp(cards: list[dict], batting: list, bowling: list, fielding: list, team_wi
         p["catches"] = f["catches"] + f["stumpings"]
         p["field_pts"] = 5 * p["catches"]
     for c in cards:
-        teams = {p["id"]: t for t, xi in match_players(c).items() for p in xi}
-        for pid, v in (c.get("impact") or {}).items():
-            t = teams.get(pid)
-            if t and (pid, t) in people:
-                people[(pid, t)]["impact"] += v
-    out_bal, out_off = [], []
+        for t, xi in match_players(c).items():
+            for p in xi:
+                if (p["id"], t) in people:
+                    people[(p["id"], t)]["impact"] += impact_of(c, p["id"], t) or 0.0
+    out_bal, out_off, went = [], [], turnout(cards)
     for p in people.values():
+        p.update(went.get((p["id"], p["team"])) or {"matches": 0, "wins": 0, "pom": 0})
         p["win_pts"] = 25 * team_wins.get(p["team"], 0)
         p["balanced"] = round(p["bat_pts"] + p["bowl_pts"] + p["field_pts"] + p["win_pts"] + p["sr_bonus"]
                               + p["econ_bonus"], 1)
@@ -532,16 +550,18 @@ def _summary_card(c: dict) -> dict:
 def play_series(team_a: dict, team_b: dict, n: int = 3, fmt: str = "t20", comp: str | None = None,
                 year: int = 2025, venues: list | None = None, seed: int | None = None, on_match=None,
                 rain: bool = False, control: dict | None = None, skill: dict | None = None,
-                best_of: bool = False, played: dict | None = None, before=None) -> dict:
+                best_of: bool = False, played: dict | None = None, before=None, pitch: dict | None = None) -> dict:
     """Bilateral series of n matches. All n are played, unless best_of: then it stops as soon as one side can no
     longer be caught (2-0 in a best of 3). control, skill: as in play_tournament. A Test series is played by
     engine/test_series.py (its host, grounds and weather; a person can captain a side, engine/test_control.py)."""
     if fmt == "test":
         from .test_series import play_test_series
         return play_test_series(team_a, team_b, n, comp, year, venues, seed, on_match, control=control,
-                                skill=skill, best_of=best_of, played=played, before=before)
+                                skill=skill, best_of=best_of, played=played, before=before, pitch=pitch)
     a, b = team_spec(fmt, team_a), team_spec(fmt, team_b)
     run = _Runner(fmt, comp, year, seed, venues, None, None, rain, control, skill)
+    if pitch:
+        run.match_kw["pitch"] = pitch
     run.on_match, run.played, run.before = on_match, played, before
     for i in range(n):
         run.play(a, b, f"Match {i + 1}")
@@ -567,6 +587,7 @@ def play_series(team_a: dict, team_b: dict, n: int = 3, fmt: str = "t20", comp: 
 
 # Qualifiers each knockout needs in total (the default `advance` per group is this divided by the number of groups).
 KO_NEED = {"semis": 4, "ipl": 4, "final": 2, "qf": 8, "pre_qf": 10, "super_league": 8, "super_league_semis": 8}
+KO_FEWEST = {**KO_NEED, "pre_qf": 9, "super_league": 4, "super_league_semis": 4}      # the fewest qualifiers each can be played with
 PLATE_KNOCKOUTS = ("final", "semis", "none")
 
 
@@ -591,6 +612,20 @@ def _per_group(advance, need: int, n_groups: int) -> list[int]:
             raise ValueError(f"advance has {len(advance)} entries for {n_groups} groups")
         return [int(k) for k in advance]
     return [advance or max(1, -(-need // n_groups))] * n_groups     # rounded up: the best of them go through
+
+
+def _check_enough(group_lists: list[list[str]], knockout: str, advance, extra: int = 0) -> None:
+    """Before a match is played: do enough teams go through for the knockout?"""
+    if any(len(g) < 2 for g in group_lists):
+        raise ValueError("a league or group needs at least 2 teams")
+    if knockout == "none":
+        return
+    if knockout == "ipl" and len(group_lists) != 1:
+        raise ValueError("IPL-style playoffs need a single league")
+    per = _per_group(advance, KO_NEED[knockout], len(group_lists))
+    got = sum(min(k, len(g)) for k, g in zip(per, group_lists)) + extra
+    if got < KO_FEWEST[knockout]:
+        raise ValueError(f"{sum(map(len, group_lists))} teams are too few for this knockout: {got} would go through and it needs {KO_FEWEST[knockout]}")
 
 
 def _seeded(tables: dict, labels: list[str], per: list[int]) -> list[tuple[str, str]]:
@@ -817,7 +852,7 @@ def play_tournament(teams: list[dict], fmt: str = "t20", comp: str | None = None
               "promoted" (the Plate winner) and "relegated" (the lowest side of all groups, by points then NRR).
     control:  {team name: engine.control.Controller} for sides a person captains (their decisions are asked).
     skill:    {team name: "expert" | "average" | "easy"} for computer captains (engine/judge.py; default expert).
-    match_kw: a Test tournament's conditions for every Test (engine/test_match.py: days, timeless, day_night).
+    match_kw: pitch for any format, plus days, timeless and day_night for Tests.
     """
     if knockout not in KNOCKOUTS:
         raise ValueError(f"knockout must be one of {KNOCKOUTS}")
@@ -831,6 +866,9 @@ def play_tournament(teams: list[dict], fmt: str = "t20", comp: str | None = None
         raise ValueError("team names must be unique")
     group_lists = _group_lists([t["name"] for t in specs], groups)
     labels = _labels(len(group_lists))
+    _check_enough(group_lists, knockout, advance, int((plate or {}).get("advance") or 0))
+    if plate:
+        _check_enough(_group_lists([t["name"] for t in plate_specs], plate.get("groups")), plate.get("knockout", "final"), None)
     if FORMATS[fmt]["overs"] is None:
         # a Test tournament: its own runner (home grounds and weather, a drawn knockout, the Test table)
         from .test_tournament import TestRunner
@@ -838,6 +876,8 @@ def play_tournament(teams: list[dict], fmt: str = "t20", comp: str | None = None
         win_points = run.WIN_POINTS
     else:
         run = _Runner(fmt, comp, year, seed, venues, home_venues, knockout_venues, rain, control, skill)
+        if match_kw and match_kw.get("pitch"):
+            run.match_kw["pitch"] = match_kw["pitch"]
     run.on_match, run.played, run.before = on_match, played, before
 
     _round_robin(run, by_name, labels, group_lists, rounds,

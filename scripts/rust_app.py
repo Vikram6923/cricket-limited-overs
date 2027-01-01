@@ -43,7 +43,7 @@ class Flask:
         core.CAREERS, core.AUCTION_LAST = folder / "careers", folder / "auction_last.json"
         web_ui.app.testing = False
         self.me = core.LOCAL
-        self.me.job = None
+        self.me.job = self.me.auction = self.me.draft = None
         self.c = web_ui.app.test_client()
 
     def call(self, url: str, body=None) -> tuple:
@@ -117,7 +117,7 @@ def tidy(url: str, body):
         if body["job"]:
             body["job"] = drop(body["job"], "elapsed", "detail")
     elif url.startswith("/api/status"):
-        body = drop(body, "elapsed", "detail")
+        body = {**drop(body, "elapsed", "detail"), "waiting": drop(body["waiting"], "t")}
     elif url.startswith("/api/saved") and isinstance(body, (dict, list)):
         for s in body if isinstance(body, list) else body.get("saved", []):
             del s["saved"]
@@ -136,7 +136,7 @@ def same(v):
 class Pair:
     def __init__(self, exe: str, data: str, folder: Path):
         self.py, self.rs, self.calls = Flask(folder), Rust(exe, data), 0
-        self.ids = {}                                          # a career's id: Flask's -> Rust's
+        self.ids = {}                                          # a career's or a run's id: Flask's -> Rust's
 
     def call(self, url: str, body=None):
         theirs = [url, json.dumps(body)]
@@ -145,6 +145,8 @@ class Pair:
         a, b = self.py.call(url, body), self.rs.call(theirs[0], json.loads(theirs[1]))
         if url in ("/api/career/new", "/api/pc/new") and a[0] == b[0] == 200:
             self.ids[a[1]["id"]] = b[1]["id"]
+        if url.startswith("/api/results") and a[0] == b[0] == 200 and "run_id" in a[1]:
+            self.ids[a[1]["run_id"]] = b[1]["run_id"]
         b = b[0], json.loads(self.back(json.dumps(b[1])))
         self.calls += 1
         self.check(url, a, b)
@@ -266,7 +268,9 @@ def catalogue(x: Pair, seed: int):
 def teams(x: Pair, seed: int):
     saved = x.call("/api/teams")
     ps = [p for t in saved[:3] for p in t["players"][:5]]
-    for body in ({"name": " ", "players": ps[:11]}, {"name": "Mine", "players": ps[:10]},
+    for body in ([], "Mine", {"name": "half \ud800", "players": ps[:11]}, {"name": "N" * 61, "players": ps[:11]},
+                 {"name": "  A   long   name " + "N" * 47, "players": [*ps[:11], {"id": ps[11]["id"], "name": "n" * 99}]},
+                 {"name": " ", "players": ps[:11]}, {"name": "Mine", "players": ps[:10]},
                  {"name": "Mine", "players": ps[:11] + ps[:1]}, {"name": " Mine ", "players": ps[:11]},
                  {"name": "Mine", "players": ps[:12]}, {"name": "It's", "players": ps[:12]},
                  {"name": "It's", "players": ps[:12]}, {"name": "Ours", "players": ps[:15], "replace": "Mine"},
@@ -282,6 +286,20 @@ def teams(x: Pair, seed: int):
     x.call("/api/teams?estimates=1")
     x.play({**T20, "mode": "series", "team1": "Ours", "team2": "It's", "matches": 1, "seed": "7"})
     x.play({**ODI, "mode": "series", "team1": "Ours", "team2": "It's", "matches": 1, "seed": "7"})
+
+
+def surfaces(x: Pair, seed: int):
+    """A prepared pitch in every mode that can have one."""
+    s = {"seed": str(seed), "surface": "green"}
+    odi = [t["name"] for t in x.call("/api/teams") if " ODI " in t["name"]]
+    x.play({**T20, **s, "mode": "series", "team1": IND, "team2": AUS, "matches": 2, "venues": ["Eden Gardens"]})
+    x.play({**ODI, **s, "mode": "series", "team1": odi[0], "team2": odi[1], "matches": 1, "surface": "dry"})
+    x.play({**T20, **s, "mode": "tournament", "teams": [IND, AUS, ENG], "knockout": "final", "surface": "flat"})
+    x.play({**T20, **s, "mode": "series", "team1": IND, "team2": AUS, "matches": 1, "surface": "lunar"})
+    x.play({"mode": "league", "league": "mlc", "season": "2024", **s, "surface": "hard"})
+    x.play({"mode": "domestic", "season": "2021-22", **s})
+    x.play({**TEST, **s, "mode": "series", "team1": SIDES[0], "team2": SIDES[1], "matches": 1, "surface": "slow", "length": "3"})
+    x.play({**TEST, **s, "mode": "wtc", "teams": SIDES[:3], "tests": 1, "surface": "dry"})
 
 
 def refusals(x: Pair, seed: int):
@@ -313,6 +331,9 @@ def refusals(x: Pair, seed: int):
                  {**w, "home_series": "x"}, {**w, "teams": SIDES[:3] + [IND]}):
         x.call("/api/run", body)
         x.settle()
+    many = [{"nation": n, "y1": a, "y2": a + k} for n in ("India", "Australia") for a in (2007, 2008, 2009) for k in range(1, 8)]
+    for n, rounds in ((33, 4), (40, 3), (12, 1)):              # the last: fewer, and no captain of that number
+        x.call("/api/run", {**t, "teams": many[:n], "rounds": rounds, "captain_i": "99"})
     for code in ("x", "1.5", 1.5, " ", 0, "0", " 12 ", True, None):           # the replay code
         x.call("/api/run", {**d, "seed": code, "matches": 7})
         x.call("/api/run", {"mode": "league", "league": "ipl", "season": "1999", "seed": code})
@@ -329,8 +350,12 @@ def saved(x: Pair, seed: int):
     x.play({**T20, "mode": "series", "team1": IND, "team2": AUS, "matches": 2, "seed": "3"})
     for name in ("  ", "First  run: *2*", "First run 2", "Second"):
         x.call("/api/saved", {"name": name})
+    old = x.call("/api/results")["run_id"]
+    x.call("/api/saved", {"name": "By its id", "run_id": old})
     x.play({**T20, "mode": "tournament", "teams": [ENG, PAK, AUS], "knockout": "final", "seed": "4"})
     x.call("/api/saved", {"name": "..."})
+    x.call("/api/saved", {"name": "Too late", "run_id": old})
+    x.call("/api/saved", {"name": "Of none", "run_id": None})
     x.results("First run 2")
     x.results("Nothing")
     x.call("/api/saved/rename", {"id": "Second", "name": "The  second"})
@@ -750,7 +775,11 @@ def live(x: Pair, cid: str, r: random.Random, steps: int) -> dict:
             x.call("/api/pc/answer", {"id": cid, "effort": r.choice(["easy", "normal", "hard"]), "focus": r.choice(["all", "power", "threat"]),
                                       "choice": r.choice([0, 1, 1, 2]), "goal": r.choice([None, 0, 1]), "retire": r.random() < 0.05,
                                       "rest": r.choice([None, None, ["odi"], ["test", "t20"]])})
+            kept = x.call(f"/api/pc/awards?id={cid}").get("awards")
+            for row in kept[:1] + [{"n": 999}, {"n": "x"}]:
+                x.call(f"/api/pc/awards?id={cid}&n={row['n']}")
         s = x.call(f"/api/pc?id={cid}")["state"]
+    x.call(f"/api/pc?world={cid}")
     return s
 
 
@@ -759,7 +788,7 @@ def player_career(x: Pair, seed: int):
     r = random.Random(seed)
     x.call("/api/pc")
     f = form(r, "bat_ar", "hitter", state="Kerala", nation="India", pace="fast", seed=str(seed))
-    for bad in ({"state": "Atlantis"}, {"pace": "warp"}, {"season": "2019-20"}, {"season": "2022-23", "nation": "England"}, {"difficulty": "none"}, {"type": ""}, {"seed": "x"}, {"world": "nothing"}, {"name": ""}):
+    for bad in ({"state": "Atlantis"}, {"pace": "warp"}, {"season": "1999-00"}, {"season": "2022-23", "nation": "England"}, {"nation": "Mars"}, {"difficulty": "none"}, {"type": ""}, {"seed": "x"}, {"world": "nothing"}, {"name": ""}):
         x.call("/api/pc/new", {**f, **bad})
     for u in ("answer", "staff", "play", "look"):
         x.call(f"/api/pc/{u}", {"id": "nothing"})
@@ -776,7 +805,7 @@ def player_state(x: Pair, seed: int):
     """One that starts with the state side."""
     r = random.Random(seed)
     cid = x.call("/api/pc/new", {**form(r, "bat_ar", "hitter", state="Kerala", nation="India", pace="fast", seed=str(seed)), "skip": True,
-                                 "season": r.choice(x.call("/api/pc")["seasons"])["id"], "difficulty": r.choice(["real", "easy", "star"])})["id"]
+                                 "season": r.choice(x.call("/api/pc")["nations"][0]["seasons"])["id"], "difficulty": r.choice(["real", "easy", "star"])})["id"]
     live(x, cid, r, 30)
     x.call("/api/pc")
 
@@ -785,13 +814,15 @@ def player_abroad(x: Pair, seed: int):
     """The same for a man of another country."""
     r = random.Random(seed)
     n = next(n for n in x.call("/api/pc")["nations"] if n["id"] == r.choice(["England", "Australia", "West Indies"]) or n["id"] == "Pakistan")
-    cid = x.call("/api/pc/new", {**form(r, "fast", "death", look={"skin": "#a1b2c3"}), "nation": n["id"], "state": n["sides"][1], "seed": str(seed)})["id"]
+    s = r.choice(n["seasons"])
+    cid = x.call("/api/pc/new", {**form(r, "fast", "death", look={"skin": "#a1b2c3"}), "nation": n["id"], "state": s["sides"][1], "seed": str(seed),
+                                 "season": s["id"]})["id"]
     live(x, cid, r, 40)
     x.call("/api/careers")
 
 
 CASES = [mine, one_man, one_man_season, one_man_tests, player_career, player_state, player_abroad, first_class, draft, auction, auction_years, career_league, career_state, career_test,
-         catalogue, looks, teams, refusals, saved, series, tournaments, groups, league, league_odi, cup, captain, captain_league,
+         catalogue, looks, teams, surfaces, refusals, saved, series, tournaments, groups, league, league_odi, cup, captain, captain_league,
          captain_cup, tests, test_cups, championship, league_test, captain_test]
 
 

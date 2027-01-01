@@ -14,13 +14,12 @@ from dataclasses import dataclass, field
 
 from . import judge
 from . import rain
-from . import captain, conditions, drs, fielding
+from . import boundaries, captain, conditions, drs, fielding
 from .ballmodel import FEET, Q_STEPS, BallModel, step_q
 from .data import FORMATS, Player, baseline, basics, phase_at, player
 from .stand_in import estimate_info
-from .ballmodel import winning_delivery
 from .scorebook import (BatInns, Scorebook, ball_symbol, unseen_balls, how_out,  # noqa: F401  (re-exported)
-                        over_balls, take_seen)
+                        impact_of, over_balls, put_impact, take_seen)
 from .situation import NORMAL_BARS, SHOT_BARS, Situation, ball_of, bat_quality, depth_table, shot_of, shot_q
 from .look import look
 
@@ -37,6 +36,7 @@ class Team:
     captain: Player
     order: list[Player]          # batting order
     fixed_order: bool = False    # True when the caller gave an explicit order (no promotions)
+    own_order: bool = False      # True when a person set the batting order: an Impact Player joins it, nobody else moves
     bench: list[Player] = field(default_factory=list)   # squad players not in the XI (Impact Player candidates)
     max_overseas: int | None = None
     impact: dict | None = None   # the Impact Player substitution made, if any
@@ -284,7 +284,7 @@ class Innings(Scorebook):
         return sit
 
     def roll(self, rng, base: dict, bowler: Player, ph: str, sit: dict, shot: dict | None, bowled: dict | None,
-             memo: dict | None = None):
+             memo: dict | None = None, preview=None):
         """The coming ball's outcome, drawn from rng, for the shot a person played and the ball a person bowled (None:
         the engine's own). Changes nothing in the innings (a ball bowled by hand is remembered: hand_ball)."""
         if self.m.bars and sit:
@@ -301,7 +301,7 @@ class Innings(Scorebook):
         o = self.m.model.delivery(rng, base, self.striker.p, bowler, ph, bowler.bowl_type or "unknown", sit,
                                   self.free_hit, s.get("contact"), s.get("wide"), s.get("lbw"), s.get("feet"),
                                   self.hand_ball(bowled, bowler, ph, s.get("guess")), s.get("intent"), s.get("q", 0.0), memo)
-        return winning_delivery(o, self.target - self.runs) if self.target is not None else o
+        return boundaries.settle(self, o, shot, bowled, preview)
 
     def ready_balls(self, bowler: Player, ph: str, base: dict) -> dict:
         """What the coming ball will be for every shot the person could play, worked out while the bowler runs in, so
@@ -312,9 +312,7 @@ class Innings(Scorebook):
         rng, sit = Ahead(self.m.rng), self.ball_sit(bowler)
         recs, at, of, memo = [], {}, {}, {}
 
-        def look(shot: dict) -> int:
-            rng.n = 0
-            o = self.roll(rng, base, bowler, ph, sit, shot, None, memo)
+        def record(o) -> int:
             how = how_out(o.wicket, self.bowl, bowler, rng) if o.wicket else {}
             k = (o.legal, o.faced, o.bat_runs, o.extra, o.extra_runs, o.wicket, o.non_striker_out, o.ran, o.byes,
                  o.bye_kind, how.get("fielder_id"))
@@ -329,6 +327,19 @@ class Innings(Scorebook):
                 recs.append(r)
             return at[k]
 
+        def look(shot: dict):
+            rng.n = 0
+            preview = []
+            o = self.roll(rng, base, bowler, ph, sit, shot, None, memo, preview)
+            if not preview:
+                return record(o)
+            limit, near, far = preview[0]
+            n = rng.n
+            short = record(near)
+            rng.n = n
+            long = record(far)
+            return short if short == long else [limit, short, long]
+
         for shot in ready_shots():
             key = ready_key(shot)
             if shot.get("contact") == "middle":
@@ -338,7 +349,10 @@ class Innings(Scorebook):
             else:
                 of[key] = look({**shot, "q": 0.0})
         same = {k: v for k, v in recs[0].items() if all(r[k] == v for r in recs)}
-        return {"base": same, "balls": [{k: v for k, v in r.items() if k not in same} for r in recs], "of": of}
+        result = {"base": same, "balls": [{k: v for k, v in r.items() if k not in same} for r in recs], "of": of}
+        if field := boundaries.oval(self.m.venue):
+            result["rope"] = field.dims
+        return result
 
     def danger_end(self, o):
         """Who is run out: the batter at the danger end after any runs completed (Scorebook.wicket, before they cross)."""
@@ -383,8 +397,8 @@ class Innings(Scorebook):
             if not self.super_over:
                 d = self.m.wp_batting(self) - wp0
                 if o.faced:
-                    self.m.wpa[striker.id] = self.m.wpa.get(striker.id, 0.0) + d
-                self.m.wpa[bowler.id] = self.m.wpa.get(bowler.id, 0.0) - d
+                    self.m.credit(self.bat, striker, d)
+                self.m.credit(self.bowl, bowler, -d)
         if balls_in_over == 6 and f.runs == conceded0:
             f.maidens += 1
         runs = self.runs - start_runs
@@ -430,6 +444,7 @@ class Innings(Scorebook):
             "plan": self.m.bars_of(self.bowl, bowler, self),
             "bars": SHOT_BARS[shot["intent"]] if shot else self.m.bars_of(self.bat, st.p, self), "shot": shot,
             "bowled": bowled,
+            **({"direction": o.direction} if o.direction is not None else {}),
             "runs": o.bat_runs, "extra": o.extra, "extra_runs": o.extra_runs, "ran": o.ran,
             "byes": o.byes, "bye_kind": o.bye_kind,
             "wicket": o.wicket or None, "out": out.p.name if out else None,
@@ -565,6 +580,8 @@ class Match:
         # pace v spin: the ground's and the day's edge for spinners over seamers (engine/fit/fit_spin.py)
         self.use_reactive = use_reactive
         self.spin = conditions.spin_edge(fmt, venue, self.seed) if use_spin else {"runs": 0.0, "wkt": 0.0}
+        if use_spin and "kind" in self.pitch:
+            self.spin = self.pitch["spin"]
         self.base_type = conditions.by_type(self.base, self.spin, fmt)
         self.conditions = {"venue": venue, "venue_known": self.venue_info["known"],
                            "venue_runs": round(self.venue_info["runs"], 3), "venue_wkt": round(self.venue_info["wkt"], 3),
@@ -572,6 +589,8 @@ class Match:
                            "report": conditions.pitch_report(cr, cw)
                            + (f"; {sr}" if (sr := conditions.spin_report(self.spin)) else ""),
                            "spin_edge": {k: round(v, 3) for k, v in self.spin.items()}}
+        if "kind" in self.pitch:
+            self.conditions.update(pitch_kind=self.pitch["kind"], report=self.pitch["report"])
         self.model = BallModel(basics(fmt))
         self.sit = Situation(fmt, self.comp, year)
         self.use_situation = use_situation
@@ -588,12 +607,15 @@ class Match:
         self.rain_profile = rain.sample(fmt, venue, self.comp, self.seed) if rain_on and not overs else None
         self.dls = rain.DLS(self.sit, fmt)
         self.rain_log: list[str] = []
+        self.shower_at = None  # legal deliveries played when the latest rain arrived
         self.no_result = False
         if self.rain_profile and "start" in self.rain_profile:
             self.overs = max(rain.MIN_OVERS[fmt], round(self.rain_profile["start"] * FORMATS[fmt]["overs"]))
             self.rain_log.append(f"Rain before the start: {self.overs} overs a side.")
+            self.shower_at = 0
         # IPL Impact Player rule (2023 onwards): one substitute per side, used at the break, a wicket or the end of an over
         self.impact_player = impact_player if impact_player is not None else (self.comp == "ipl" and year >= 2023)
+        self.impact_at = {}  # first delivery after a substitution, by side
         self.toss_spec, self.decision_spec = toss, decision
         # manual captaincy (engine/control.py): team name -> controller, for the sides a person captains
         self.control = {t.name: control[t.name] for t in self.teams if control and t.name in control}
@@ -615,7 +637,7 @@ class Match:
         self.loose_rng = random.Random(zlib.crc32(f"loose|{self.seed}".encode()))
         self.innings: list[Innings] = []
         self.super_overs: list[Innings] = []
-        self.wpa: dict[str, float] = {}
+        self.wpa: dict[tuple, float] = {}      # (player id, team) -> win probability added
 
     def reactive(self, inn: "Innings") -> dict | None:
         """State for reactive bowling changes in this innings (own random stream), or None if off."""
@@ -653,6 +675,9 @@ class Match:
             return 0.5 if need == 1 else 1.0
         return 1.0 - self.sit.win_prob_chase(inn.legal + off, inn.wkts, need, inn.par_k())
 
+    def credit(self, team: Team, p: Player, d: float) -> None:
+        self.wpa[p.id, team.name] = self.wpa.get((p.id, team.name), 0.0) + d
+
     def wp_batting(self, inn: "Innings") -> float:
         if inn.super_over:
             return 0.5
@@ -671,6 +696,7 @@ class Match:
                        "when": when, "gain": round(gain, 1)}
         if inn_ is not None:
             team.impact.update(innings=inn_.number, score=f"{inn_.runs}/{inn_.wkts}")
+        self.impact_at[team.name] = (inn_.number, inn_.legal) if inn_ is not None else (2, 0)
 
     def impact_swap(self, team: Team, need: str) -> None:
         """Impact Player at the innings break (engine/impact.py): the biggest team-value gain in the discipline
@@ -685,10 +711,21 @@ class Match:
             return
         gain, out, inn = best
         self._apply_impact(team, out, inn, need, "innings break", gain)
-        if need == "bat":
-            team.order = [inn if p is out else p for p in team.order] if team.fixed_order else captain.batting_order(team.players)
+        if need == "bat" and not team.fixed_order:
+            team.order = self.join_order(team, out, inn) if team.own_order else captain.batting_order(team.players)
         else:
             team.order = [inn if p is out else p for p in team.order]
+
+    def join_order(self, team: Team, out: Player, inn: Player) -> list[Player]:
+        """A person's batting order with the Impact Player in it: ahead of the first weaker batter after the openers (in
+        an opener's place if that is who goes out). Everybody else stays in the order the person chose."""
+        from .impact import _vals
+        bat = _vals(team, self.fmt, self.base).bat
+        at = next(k for k, p in enumerate(team.order) if p is out)
+        rest = [p for p in team.order if p is not out]
+        if at >= 2:
+            at = next((k for k, p in enumerate(rest) if k >= 2 and bat(p) < bat(inn)), len(rest))
+        return rest[:at] + [inn] + rest[at:]
 
     def impact_mid_innings(self, inn_: "Innings") -> None:
         """Batting side, at the fall of a wicket: bring in a batter now if the runs he adds beat what waiting is
@@ -989,15 +1026,26 @@ class Match:
                 "format": self.fmt, "overs": self.overs, "rain": list(self.rain_log),
                 "opponent": (b if team is a else a).name,
                 # the numbers behind the pitch report, for the 3D view's pitch and outfield (webui/ballphys.js: ground)
-                "ground": {k: c[k] for k in ("venue_known", "venue_runs", "venue_wkt", "pitch_runs", "pitch_wkt",
-                                             "spin_edge")}}
+                "ground": conditions.live_ground(c)}
 
     def live(self, inn: "Innings") -> dict:
         """The scorecard so far, for a person captaining: score, chase, batters, bowlers, recent overs, events."""
         st = self.pre_state(inn.bat)
         balls_left = inn.max_overs * 6 - inn.legal
+        if self.impact_player and not inn.super_over:
+            sides = [t for t in (inn.bat, inn.bowl) if self.impact_at.get(t.name) == (inn.number, inn.legal)]
+            if sides:
+                swaps = [f"{t.impact['in']} replaces {t.impact['out']}" for t in sides]
+                st["interval"] = {"kind": "impact", "detail": " · ".join(swaps), "fielding": sides[0] is inn.bowl}
+        if self.rain_profile and not inn.super_over:
+            build = rain.approaching(self.rain_profile, self.fmt, inn.number, inn.legal,
+                                     inn.max_overs, getattr(self, "_m2_final", inn.max_overs))
+            if build:
+                st["cloud_build"] = build
         st.update({
             "innings": inn.number, "batting": inn.bat.name, "bowling": inn.bowl.name, "runs": inn.runs,
+            "pitch_balls": inn.legal + sum(i.legal for i in self.innings_so_far() if i is not inn),
+            "shower_at": self.shower_at,
             "wkts": inn.wkts, "overs_done": inn.over_str(), "max_overs": inn.max_overs, "target": inn.target,
             "crr": round(6 * inn.runs / inn.legal, 2) if inn.legal else None,
             "need": inn.target - inn.runs if inn.target else None, "balls_left": balls_left,
@@ -1089,6 +1137,7 @@ class Match:
         self.log(team, "xi", "after the toss", "your XI" if not same else "the computer's XI", "the computer's XI",
                  judge.xi_value(self, xi, keeper) - before)
         team.players, team.order, team.keeper = xi, list(xi), keeper
+        team.own_order = not same
         if imp:
             subs = [by[i] for i in ans.get("subs") or [] if i in by and by[i] not in xi]
             team.bench = list(dict.fromkeys(subs))[:N_SUBS]
@@ -1109,12 +1158,12 @@ class Match:
                       when: str = "", index: int | None = None) -> bool:
         """Make the person's Impact Player substitution, if allowed. Batting: the new player takes the place of the
         one going out in the order still to come (or goes in next if that player has batted)."""
-        from .impact import _allowed
+        from .impact import sub_allowed
         if not isinstance(choice, dict) or team.impact:
             return False
         out = next((p for p in team.players if p.id == choice.get("out")), None)
         new = next((p for p in team.bench if p.id == choice.get("in")), None)
-        if out is None or new is None or out is team.keeper or not _allowed(team.players, team.max_overseas, out, new):
+        if out is None or new is None or out is team.keeper or not sub_allowed(team.players, team.max_overseas, new):
             return False
         batting = inn is not None and inn.bat is team
         if batting and any(c.p is out and not c.out for c in (inn.striker, inn.non_striker)):
@@ -1323,7 +1372,7 @@ class Match:
             "result": result,
             "events": [e for i in self.innings + self.super_overs for e in i.events],
         }
-        card["impact"] = {pid: round(v, 3) for pid, v in sorted(self.wpa.items(), key=lambda kv: -kv[1])}
+        put_impact(card, self.wpa)
         if self.captain_log:
             card["captaincy"] = self.captain_log
         # runs worth one whole win at the break (slope of the chase win model at an average target): converts win
@@ -1361,6 +1410,7 @@ class Match:
                 m2 = m2f                       # reduced before the chase starts
                 if m2 < m1:
                     self.rain_log.append(f"Rain at the break: the chase is reduced to {m2} overs.")
+                    self.shower_at = i1.legal
         d.r2 = d.res(m2 * 6, 0)
         return m2
 
@@ -1370,6 +1420,7 @@ class Match:
         if inn.number == 1:
             k = p.get("stop1", p.get("cut1"))
             if k is not None and k < 1 and over == int(k * sched):
+                self.shower_at = inn.legal
                 if "cut1" in p:
                     self._cut1 = (inn.max_overs * 6 - inn.legal, inn.wkts)
                     inn.event(f"Rain: the innings ends at {inn.score_str()} after {inn.over_str()} overs.", "rain")
@@ -1384,8 +1435,12 @@ class Match:
             inn.max_overs = m2f
             inn.target = d.target(self.innings_first_runs)
             msg = f"Rain: the chase is reduced to {m2f} overs; revised target {inn.target} (DLS)."
+            self.shower_at = self._i1.legal + inn.legal
             inn.event(msg, "rain")
             self.rain_log.append(msg)
+            if inn.chase_won():                # already past the revised target: the match is over
+                inn.done = True
+                return "stop"
             return "reduce"
         if "stop2" in p:
             k2 = max(int(p["stop2"] * m2f), max(1, int(p.get("u", 0) * m2f)) if "o2" in p else 0)
@@ -1443,9 +1498,11 @@ class Match:
             s1 = Innings(self, bat_first, bat_second, 100 + 2 * n - 1, None, 1, max_wkts=2, order=bats1,
                          bowlers=[bowler2], super_over=True)
             s1.play()
+            s1.close_partnership()
             s2 = Innings(self, bat_second, bat_first, 100 + 2 * n, s1.runs + 1, 1, max_wkts=2, order=bats2,
                          bowlers=[bowler1], super_over=True)
             s2.play()
+            s2.close_partnership()
             self.super_overs += [s1, s2]
             for s in (s1, s2):
                 out_before[s.bat.name] |= {c.p for c in s.cards if c.out}
@@ -1468,37 +1525,35 @@ def player_of_match(card: dict, fmt: str) -> dict:
     balls = sum(i["balls"] for i in inns) or 1
     rate = sum(i["runs"] for i in inns) / balls          # runs per ball in this match
     wkt_val = 20 if fmt == "t20" else 25
-    score: dict = {}
+    score: dict = {}                                     # (player id, team): one man can be in both teams
     names = {}
-    team_of = {}
     for i in inns:
         for b in i["batting"]:
             if not b["batted"]:
                 continue
-            names[b["id"]] = b["name"]
-            team_of[b["id"]] = i["team"]
-            score[b["id"]] = score.get(b["id"], 0) + b["runs"] + 0.5 * (b["runs"] - b["balls"] * rate)
+            k = b["id"], i["team"]
+            names[k] = b["name"]
+            score[k] = score.get(k, 0) + b["runs"] + 0.5 * (b["runs"] - b["balls"] * rate)
         for w in i["bowling"]:
-            names[w["id"]] = w["name"]
-            team_of[w["id"]] = i["bowling_team"]
-            score[w["id"]] = score.get(w["id"], 0) + wkt_val * w["wickets"] + 0.5 * (w["balls"] * rate - w["runs"])
+            k = w["id"], i["bowling_team"]
+            names[k] = w["name"]
+            score[k] = score.get(k, 0) + wkt_val * w["wickets"] + 0.5 * (w["balls"] * rate - w["runs"])
         for b in i["batting"]:
             h = b.get("how_out") or {}
             fid = h.get("fielder_id")
             if fid and h["kind"] in ("caught_fielder", "caught_keeper", "stumped", "run_out"):
-                score[fid] = score.get(fid, 0) + 5
-                team_of.setdefault(fid, i["bowling_team"])
-                names.setdefault(fid, h["fielder"])
+                k = fid, i["bowling_team"]
+                score[k] = score.get(k, 0) + 5
+                names.setdefault(k, h["fielder"])
     win = card["result"].get("winner")
-    for pid in score:
-        if win and team_of.get(pid) == win:
-            score[pid] += 25
-    impact = card.get("impact") or {}
+    for pid, team in score:
+        if win and team == win:
+            score[pid, team] += 25
     k = card.get("runs_per_win") or (140 if fmt == "t20" else 270)
-    total = {pid: s + k * impact.get(pid, 0.0) for pid, s in score.items()}
+    total = {(pid, team): s + k * (impact_of(card, pid, team) or 0.0) for (pid, team), s in score.items()}
     best = max(total, key=total.get)
-    return {"id": best, "name": names[best], "team": team_of[best], "score": round(total[best], 1),
-            "impact": impact.get(best)}
+    return {"id": best[0], "name": names[best], "team": best[1], "score": round(total[best], 1),
+            "impact": impact_of(card, *best)}
 
 
 def turning_point(card: dict) -> dict | None:

@@ -244,7 +244,7 @@ pub fn match_total(season: &Value) -> Result<i64, String> {
 // ------------------------------------------------------------------------------------------------ playing
 
 /// `f"{x:g}"`
-fn general(x: f64) -> String {
+pub(crate) fn general(x: f64) -> String {
     let six: f64 = format!("{x:.5e}").parse().expect("a number");
     six.to_string()
 }

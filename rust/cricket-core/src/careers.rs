@@ -29,7 +29,7 @@ impl AnyCareer {
     /// A league's career ("sma": a state career, with the IPL alongside if `ipl`).
     pub fn start(data: &Data, a: &Start, ipl: bool) -> Result<AnyCareer, String> {
         if a.league == crate::state_career::COMP {
-            return Ok(AnyCareer::State(Box::new(StateCareer::new(data, a, ipl)?)));
+            return Ok(AnyCareer::State(Box::new(StateCareer::new(data, a, ipl, true)?)));
         }
         Ok(AnyCareer::League(Box::new(Career::new(data, a)?)))
     }

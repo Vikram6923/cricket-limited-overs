@@ -58,29 +58,32 @@ fn key_of(team: &Team) -> Vec<Pid> {
     team.players.iter().chain(team.bench.iter()).copied().collect()
 }
 
+/// `per_ball`: runs value per ball faced (bat) or bowled (bowl) relative to average, over his usual phases.
+pub(crate) fn per_ball(p: &Player, fmt: Fmt, base: &[BaselineRates], bat: bool) -> f64 {
+    let dv = wicket_value(fmt);
+    let shares = if bat { &p.bat_phase_share } else { &p.bowl_phase_share };
+    let mut v = 0.0;
+    for i in 0..fmt.phase_names().len() {
+        let s = if shares.is_empty() { 1.0 / 3.0 } else { shares[i] };
+        let b0 = &base[i];
+        if bat {
+            let ix = &p.bat[i];
+            v += s * (b0.runs * (ix.runs - 1.0) - b0.wkt * (ix.wkt - 1.0) * dv);
+        } else {
+            let ix = &p.bowl[i];
+            v += s * (b0.runs * (1.0 - ix.runs) + b0.wkt * (ix.wkt - 1.0) * dv);
+        }
+    }
+    v
+}
+
 impl Cx<'_> {
     fn overs(&self) -> i64 {
         self.fmt.overs().expect("limited overs")
     }
 
-    /// `per_ball`: runs value per ball faced (bat) or bowled (bowl) relative to average, over his usual phases.
     fn per_ball(&self, p: Pid, bat: bool) -> f64 {
-        let p = &self.pool[p];
-        let dv = wicket_value(self.fmt);
-        let shares = if bat { &p.bat_phase_share } else { &p.bowl_phase_share };
-        let mut v = 0.0;
-        for i in 0..self.fmt.phase_names().len() {
-            let s = if shares.is_empty() { 1.0 / 3.0 } else { shares[i] };
-            let b0 = &self.base[i];
-            if bat {
-                let ix = &p.bat[i];
-                v += s * (b0.runs * (ix.runs - 1.0) - b0.wkt * (ix.wkt - 1.0) * dv);
-            } else {
-                let ix = &p.bowl[i];
-                v += s * (b0.runs * (1.0 - ix.runs) + b0.wkt * (ix.wkt - 1.0) * dv);
-            }
-        }
-        v
+        per_ball(&self.pool[p], self.fmt, self.base, bat)
     }
 
     pub fn vbat(&self, c: &mut Cache, p: Pid) -> f64 {
@@ -124,6 +127,12 @@ impl Cx<'_> {
         let mut vs: Vec<f64> = players.iter().map(|p| self.vbat(c, *p)).collect();
         vs.sort_by(|a, b| b.partial_cmp(a).unwrap_or(Ordering::Equal));
         py::sum(vs.iter().enumerate().map(|(k, v)| v * sb[k.min(sb.len() - 1)]))
+    }
+
+    /// `sub_allowed`: may `inn` be the Impact Player? One from overseas only while the side is short of its limit, whoever
+    /// goes out. (`allowed` is for choosing the XI, where one overseas player may take another's place.)
+    pub fn sub_allowed(&self, players: &[Pid], max_os: Option<i64>, inn: Pid) -> bool {
+        max_os.is_none_or(|m| !self.overseas(inn) || (players.iter().filter(|p| self.overseas(**p)).count() as i64) < m)
     }
 
     pub fn allowed(&self, players: &[Pid], max_os: Option<i64>, out: Pid, inn: Pid) -> bool {
@@ -204,7 +213,7 @@ impl Cx<'_> {
             let rest: Vec<Pid> = team.players.iter().copied().filter(|p| *p != out).collect();
             let spare = if need_bowl { self.cap(out) } else { self.vbat(c, out) };
             for &inn in &team.bench {
-                if !self.allowed(&team.players, team.max_overseas, out, inn) {
+                if !self.sub_allowed(&team.players, team.max_overseas, inn) {
                     continue;
                 }
                 let mut ps = rest.clone();
@@ -227,13 +236,17 @@ impl Cx<'_> {
 
     // ---------------------------------------------------------------------------------- XI after the toss
 
-    /// `name_subs`: the substitutes named at the toss, the best bench batters and bowlers alternately.
+    /// `name_subs`: the substitutes named at the toss, the best bench batters and bowlers alternately, of those who may come
+    /// in; the others only to fill the list.
     fn name_subs(&self, team: &mut Team) -> Vec<Pid> {
+        let may = |p: &Pid| self.sub_allowed(&team.players, team.max_overseas, *p);
+        let may: Vec<Pid> = team.bench.iter().copied().filter(may).collect();
         let c = &mut team.cache;
-        let mut bats = team.bench.clone();
-        let bv: HashMap<Pid, f64> = bats.iter().map(|p| (*p, self.vbat(c, *p))).collect();
-        by_desc(&mut bats, |p| bv[p]);
-        let mut bowls: Vec<Pid> = team.bench.iter().copied().filter(|p| self.cap(*p) >= 2.0).collect();
+        let mut all = team.bench.clone();
+        let bv: HashMap<Pid, f64> = all.iter().map(|p| (*p, self.vbat(c, *p))).collect();
+        by_desc(&mut all, |p| bv[p]);
+        let bats: Vec<Pid> = all.iter().copied().filter(|p| may.contains(p)).collect();
+        let mut bowls: Vec<Pid> = may.iter().copied().filter(|p| self.cap(*p) >= 2.0).collect();
         let wv: HashMap<Pid, f64> = bowls.iter().map(|p| (*p, self.vbowl(c, *p))).collect();
         by_desc(&mut bowls, |p| wv[p]);
         let mut seq: Vec<Pid> = Vec::new();
@@ -241,7 +254,7 @@ impl Cx<'_> {
             seq.push(*a);
             seq.push(*b);
         }
-        seq.extend(&bats);
+        seq.extend(bats.iter().chain(&all));
         let mut subs: Vec<Pid> = Vec::new();
         for p in seq {
             if !subs.contains(&p) {
@@ -268,7 +281,7 @@ impl Cx<'_> {
         for &inn in &team.bench {
             let mut rows: Vec<(usize, f64)> = Vec::new();
             for &d in xi {
-                if Some(d) != keeper && self.allowed(xi, team.max_overseas, d, inn) {
+                if Some(d) != keeper && self.sub_allowed(xi, team.max_overseas, inn) {
                     let mut rest: Vec<Pid> = xi.iter().copied().filter(|p| *p != d).collect();
                     rest.push(inn);
                     rows.push((pos[&d], self.attack_value(c, &rest, keeper, None) - att));
@@ -445,7 +458,7 @@ impl Cx<'_> {
                 Some(j) => rv[..j].iter().chain(&rv[j + 1..]).copied().collect(),
             };
             for (n, &(inn, vi)) in ins.iter().enumerate() {
-                if max_os.is_some_and(|m| self.overseas(inn) && n_os - i64::from(self.overseas(out)) >= m) {
+                if max_os.is_some_and(|m| self.overseas(inn) && n_os >= m) {
                     continue;
                 }
                 let hit = if j.is_none() { same.get(&n).copied() } else { None };
@@ -587,7 +600,7 @@ impl Cx<'_> {
             }
             let rest: Vec<(f64, f64, Pid)> = rows.iter().copied().filter(|r| r.2 != out).collect();
             for inn in team.bench.clone() {
-                if !self.allowed(&team.players, team.max_overseas, out, inn) {
+                if !self.sub_allowed(&team.players, team.max_overseas, inn) {
                     continue;
                 }
                 let r_in = (self.vbowl(&mut team.cache, inn), cap(inn), inn);

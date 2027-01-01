@@ -11,7 +11,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from engine.state_career import SQUAD_MAX, SQUAD_MIN, StateCareer, _deal, load, start_seasons  # noqa: E402
+from engine.state_career import SHORT, SQUAD_MAX, SQUAD_MIN, StateCareer, _deal, load, start_seasons  # noqa: E402
 from engine.tournament import play_tournament  # noqa: E402
 
 
@@ -47,11 +47,14 @@ def test_seasons_promotion_and_squads():
         c.advance()
         assert c.phase == "season" and c.season_label == ("2021-22", "2022-23")[k]
         sizes = [len(s) for s in c.squads.values()]
-        assert max(sizes) <= SQUAD_MAX and (k == 0 or min(sizes) >= SQUAD_MIN), sizes
+        assert max(sizes) <= SQUAD_MAX and min(sizes) >= (11 if k == 0 else SHORT), sizes
         c = load(json.loads(json.dumps(c.to_json())))
         assert isinstance(c, StateCareer)
-    news = " ".join(c.news)
-    assert "young players make their state debuts" in news, "2022-23 is past the real seasons: made-up newcomers"
+    assert "The real 2022-23 season" in " ".join(c.news)
+    c.year, c.phase = 2026, "advance"
+    c.advance()
+    assert "young players make their state debuts" in " ".join(c.news), "2027-28 is past the real seasons: made-up newcomers"
+    assert all(SQUAD_MIN <= len(s) <= SQUAD_MAX for s in c.squads.values())
     made = [p for p in c.players.values() if p["made_up"] and p["retired"] is None]
     assert made and all(p["nation"] == "India" for p in made)
     assert len(c.history) == 2 and c.stats

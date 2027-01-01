@@ -15,7 +15,7 @@ import zlib
 from collections import defaultdict
 from functools import lru_cache
 
-from .captain import slot_position
+from .captain import climb, slot_position
 from .data import DATA, Player
 
 # Not fitted (Cricsheet has no days, so none of these can be):
@@ -122,7 +122,8 @@ def batting_order(players: list[Player]) -> list[Player]:
     """By usual Test batting position. More than two openers: the two best open, the others drop to No. 4."""
     openers = sorted((p for p in players if p.opener_share >= 0.5), key=batting_value, reverse=True)
     demoted = {p.id for p in openers[2:]}
-    return sorted(players, key=lambda p: 4.0 if p.id in demoted else slot_position(p))
+    from .test_value import value_parts
+    return climb(sorted(players, key=lambda p: 4.0 if p.id in demoted else slot_position(p)), lambda p, base: value_parts(p, base)[0])
 
 
 def select_xi(squad: list[Player], max_overseas: int | None = None) -> list[Player]:
@@ -193,9 +194,7 @@ class Bowling:
         self.loose = loose                     # a weaker captain (his own stream: self.rng is drawn as always)
         self.cands = [p for p in fielders if p is not keeper] or list(fielders)
         self.grp = {p: group(p) for p in self.cands}
-        c = t["choice"]
-        self.w0 = {p: max(p.bowl_overs_per_match, c["opm_floor"]) *
-                   c["opm"][bisect.bisect_right(c["opm_edges"], p.bowl_overs_per_match)] for p in self.cands}
+        self.w0 = {p: self._weight(p) for p in self.cands}
         self.ends: list = [None, None]         # per end: [bowler, overs, runs - expected, wickets - expected]
         self.prev: Player | None = None        # bowled the last over
         self.last: dict = {}                   # bowler -> the over he last bowled
@@ -207,11 +206,14 @@ class Bowling:
             self.cands.remove(old)
             self.ends = [None if e is not None and e[0] is old else e for e in self.ends]
         if new is not None and new not in self.cands:
-            c = self.t["choice"]
             self.cands.append(new)
             self.grp[new] = group(new)
-            self.w0[new] = (max(new.bowl_overs_per_match, c["opm_floor"]) *
-                            c["opm"][bisect.bisect_right(c["opm_edges"], new.bowl_overs_per_match)])
+            self.w0[new] = self._weight(new)
+
+    def _weight(self, p: Player) -> float:
+        c = self.t["choice"]
+        return (max(p.bowl_overs_per_match, c["opm_floor"]) *
+                c["opm"][bisect.bisect_right(c["opm_edges"], p.bowl_overs_per_match)] * p.bowl_pull)
 
     def new_day(self) -> None:
         """Overnight: both spells are over and everyone who has bowled is rested."""

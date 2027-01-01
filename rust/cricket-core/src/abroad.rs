@@ -57,6 +57,18 @@ fn sides<'d>(data: &'d Data, league: &str) -> &'d [Value] {
     list(&last_season(data, league)["teams"])
 }
 
+/// `_name`: a side's name: the franchise's ("St Lucia Kings"), without the season of the data. d: what he has signed for;
+/// in a career saved before the names were plain it has the season in it ("St Lucia Kings 2026"), and then all of its
+/// league are called so until it is over.
+fn name(data: &Data, t: &Value, d: Option<&Value>) -> String {
+    let old = d.is_some_and(|d| {
+        let is = |x: &Value| d["team"] == x["name"] && x["name"] != x["franchise"];
+        sides(data, &s(&d["league"])).iter().any(is)
+    });
+    let plain = s(&t["franchise"]);
+    if old || plain.is_empty() { s(&t["name"]) } else { plain }
+}
+
 fn rated(data: &Data, id: &str) -> Player {
     data.player(FMT, id, None, None, None, Mode::Blend)
 }
@@ -94,7 +106,7 @@ impl PlayerCareer {
                 let mut rows = self.rows(data, men, FMT);
                 rows.retain(|r| r.group == me.group);
                 vals.extend(rows.iter().map(|r| r.value));
-                last.extend(rows.pop().map(|r| (r.value, s(&t["name"]), r.id)));
+                last.extend(rows.pop().map(|r| (r.value, name(data, t, None), r.id)));
             }
             vals.sort_by(f64::total_cmp);
             let bar = vals.get((vals.len() as f64 * ENTRY) as usize);
@@ -161,9 +173,15 @@ impl PlayerCareer {
         (n * (n - 1) + 4, format!("{} {year}", label(&code)))
     }
 
+    /// The side he signed for, in its league.
+    pub(crate) fn abroad_side<'d>(&self, data: &'d Data, d: &Value) -> Option<&'d Value> {
+        let all = sides(data, &s(&d["league"])).iter();
+        all.into_iter().find(|t| d["team"] == name(data, t, Some(d)))
+    }
+
     /// `squad`: the others of his side.
     pub(crate) fn abroad_squad(&self, data: &Data, d: &Value) -> Vec<Player> {
-        let t = sides(data, &s(&d["league"])).iter().find(|t| t["name"] == d["team"]);
+        let t = self.abroad_side(data, d);
         let ids = t.map_or(Vec::new(), |t| strings(t.get("players")));
         ids.iter()
             .filter(|p| d["out"] != p.as_str())
@@ -180,7 +198,8 @@ impl PlayerCareer {
         let league = s(&d["league"]);
         let (mut specs, mut homes) = (Vec::new(), Map::new());
         for t in sides(data, &league) {
-            let mine = t["name"] == d["team"];
+            let name = name(data, t, Some(d));
+            let mine = d["team"] == name;
             let stays = |p: &String| !mine || d["out"] != p.as_str();
             let ids = strings(t.get("players"));
             let mut squad: Vec<Value> = ids.iter().filter(|p| stays(p)).map(|p| put(rated(data, p))).collect();
@@ -189,10 +208,10 @@ impl PlayerCareer {
                 squad.push(put(self.him(data)));
                 overseas.push(ME.into());
             }
-            specs.push(json!({"name": t["name"], "squad": squad, "overseas": overseas,
+            specs.push(json!({"name": name, "squad": squad, "overseas": overseas,
                               "max_overseas": t["max_overseas"]}));
             if let Some(v) = t["home_venue"].as_str().filter(|v| !v.is_empty()) {
-                homes.insert(s(&t["name"]), v.into());
+                homes.insert(name, v.into());
             }
         }
         json!({"teams": specs, "fmt": FMT.name(), "comp": league, "year": self.world.cond_year(data), "rounds": 2,

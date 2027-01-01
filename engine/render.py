@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import random
 
+from .scorebook import all_out
 
 
 def _when(ip: dict) -> str:
@@ -87,7 +88,7 @@ def _innings_card(inn: dict, marks: dict | None = None) -> list[str]:
     ex = inn["extras"]
     out.append(f"  {'Extras':24} (b {ex['b']}, lb {ex['lb']}, w {ex['w']}, nb {ex['nb']}){sum(ex.values()):>23}")
     rr = 6 * inn["runs"] / inn["balls"] if inn["balls"] else 0
-    wk = "all out" if inn["wickets"] >= 10 else f"{inn['wickets']} wkts" + (" dec" if inn.get("declared") else "")
+    wk = "all out" if all_out(inn) else f"{inn['wickets']} wkts" + (" dec" if inn.get("declared") else "")
     out.append(f"  {'TOTAL':24} ({wk}, {inn['overs']} ov, RR {rr:.2f}){inn['runs']:>27}")
     dnb = [b["name"] + marks.get(b.get("id"), "") for b in inn["batting"] if not b["batted"]]
     if dnb:

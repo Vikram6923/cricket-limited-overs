@@ -41,6 +41,73 @@ function renderStatsTables() {
   bat(); bowl();
 }
 
+/* two players of a series side by side. d: {batting, bowling, mvp} of a run, or of a competition in a player's career */
+const cmpKey = r => r.id + '|' + r.team;
+function cmpFind(d, key) {
+  const of = rows => (rows || []).find(r => cmpKey(r) === key);
+  const o = of(d.mvp.official), p = of(d.mvp.balanced);
+  return o && p ? {o, p, bat: of(d.batting), bowl: of(d.bowling), name: o.name, team: o.team} : null;
+}
+/* what is set side by side: [label, value, how it is written, 1 more is better / -1 less is better, what it means] */
+function cmpRows(d) {
+  const kind = d.mvp.kind, tt = kind === 'test' || kind === 'test_points', at = (x, k) => x && x[k] !== undefined ? x[k] : null;
+  const n0 = v => v.toFixed(0), n1 = v => v.toFixed(1), n2 = v => v.toFixed(2), signed = v => (v >= 0 ? '+' : '') + v.toFixed(2);
+  const each = v => x => v(x) === null || !at(x.o, 'matches') ? null : v(x) / x.o.matches;
+  const impact = x => at(x.o, 'impact'), points = x => at(x.p, 'balanced');
+  const official = kind === 'test' ? [['Official score', x => at(x.o, 'score'), n0, 1, 'The points plus the impact in runs. It picks the player of the series.']] : [];
+  const imp = kind === 'test_points' ? [] : [['Impact (wins added)', impact, signed, 1, 'Win probability added over every ball he batted or bowled: 1.00 is one whole match.' + (tt ? '' : ' It picks the player of the series.')],
+    ['… a match', each(impact), signed, 1, 'The same, for each match he played.']];
+  return [['Overall', [...official, ...imp,
+    ['Points', points, n0, 1, 'Runs, wickets, catches and team wins, with bonuses for quick runs and tight bowling.'],
+    ...(tt ? [] : [['… without wins he missed', x => at(x.o, 'wins') === null ? null : x.p.balanced - x.p.win_pts + 25 * x.o.wins, n0, 1, 'The points count every win of his side. Here only the wins he played in count.']]),
+    ['Player of the match', x => at(x.o, 'pom') ?? at(x.bat, 'pom'), n0, 1, ''],
+    ['Matches played', x => at(x.o, 'matches') ?? at(x.bat || x.bowl, 'matches'), n0, 0, ''],
+    ['Won with him', x => at(x.o, 'wins'), n0, 0, '']]],
+  ['Batting', [['Runs', x => at(x.bat, 'runs') ?? 0, n0, 1, ''], ['Average', x => at(x.bat, 'average'), n1, 1, 'Runs an innings out'], ['Strike rate', x => at(x.bat, 'strike_rate'), n1, 1, 'Runs from 100 balls'],
+    ['Highest score', x => x.bat ? parseInt(x.bat.hs) + (x.bat.hs.endsWith('*') ? .5 : 0) : null, v => Math.floor(v) + (v % 1 ? '*' : ''), 1, ''],
+    ['Hundreds', x => at(x.bat, 'hundreds'), n0, 1, ''], ['Fifties', x => at(x.bat, 'fifties'), n0, 1, '']]],
+  ['Bowling and catching', [['Wickets', x => at(x.bowl, 'wickets') ?? 0, n0, 1, ''], ['Average', x => at(x.bowl, 'average'), n1, -1, 'Runs a wicket'], ['Economy', x => at(x.bowl, 'economy'), n2, -1, 'Runs an over'],
+    ['Best', x => x.bowl && x.bowl.best ? +x.bowl.best.split('/')[0] * 1000 - +x.bowl.best.split('/')[1] : null, v => `${Math.ceil(v / 1000)}/${Math.ceil(v / 1000) * 1000 - v}`, 1, ''],
+    ['Catches', x => at(x.o, 'catches'), n0, 1, 'With stumpings']]]];
+}
+function cmpTable(d, a, b) {
+  const A = cmpFind(d, a), B = cmpFind(d, b);
+  if (!A || !B) return '';
+  const cell = (v, f, up) => `<td class="${up ? 'up' : ''}">${v === null ? '–' : up ? `<b>${f(v)}</b>` : f(v)}</td>`;
+  const body = cmpRows(d).map(([head, rows]) => {
+    const got = rows.map(([label, val, f, dir, tip]) => {
+      const x = val(A), y = val(B), same = x === null || y === null || f(x) === f(y);
+      return x === null && y === null ? '' : `<tr>${cell(x, f, dir && !same && (x - y) * dir > 0)}<th scope="row"${tip ? ` title="${esc(tip)}"` : ''}>${label}</th>${cell(y, f, dir && !same && (y - x) * dir > 0)}</tr>`;
+    }).join('');
+    return got && `<tr class="cmp-h"><th colspan="3" scope="colgroup">${head}</th></tr>${got}`;
+  }).join('');
+  const head = x => `<th scope="col">${avatar(x.name, x.team, 'sm')}<span>${esc(x.name)}</span><small>${esc(dn(x.team))}</small></th>`;
+  return `<table class="cmp-t"><thead><tr>${head(A)}<th class="cmp-v">v</th>${head(B)}</tr></thead><tbody>${body}</tbody></table>${cmpWords(d, A, B)}`;
+}
+/* who is ahead, in words */
+function cmpWords(d, A, B) {
+  const kind = d.mvp.kind, k = kind === 'test' ? 'score' : 'impact', out = [], f = v => k === 'score' ? v.toFixed(0) : v.toFixed(2);
+  const lead = (x, y, form, words) => { const [p, q, u, v] = x >= y ? [A, B, x, y] : [B, A, y, x]; return form(u) === form(v) ? `${words}: level at ${form(u)}.` : `${words}: <b>${esc(p.name)}</b>, ${form(u)} to ${form(v)}.`; };
+  if (kind !== 'test_points') out.push(lead(A.o[k], B.o[k], f, 'Official, which picks the player of the series'));
+  out.push(lead(A.p.balanced, B.p.balanced, v => v.toFixed(0), 'Points'));
+  if (!kind) for (const x of [A, B]) {
+    const missed = x.o.wins === undefined ? 0 : Math.round(x.p.win_pts / 25) - x.o.wins;
+    if (missed > 0) out.push(`${esc(x.name)}'s points include ${25 * missed} for ${missed === 1 ? 'a win' : missed + ' wins'} he did not play in.`);
+  }
+  return `<p class="cmp-w small">${out.join(' ')}</p>`;
+}
+/* the comparison with its two lists of names: the player of the series against `me`, or against the next best */
+function drawCompare(el, d, me) {
+  const rows = d.mvp.official || [];
+  if (rows.length < 2) { el.innerHTML = ''; return; }
+  const first = cmpKey(rows[0]), his = me && rows.find(r => r.id === me), other = his && cmpKey(his) !== first ? cmpKey(his) : cmpKey(rows[1]);
+  const opts = rows.map(r => ({v: cmpKey(r), t: `${r.rank}. ${r.name}, ${tcol(r.team).short}`}));
+  el.innerHTML = `<h3>Compare two players</h3><div class="cmp-pick"><select aria-label="First player"></select><select aria-label="Second player"></select></div><div class="cmp-out"></div>`;
+  const [a, b] = el.querySelectorAll('select'), draw = () => { el.querySelector('.cmp-out').innerHTML = a.value === b.value ? '<p class="muted">Choose two different players.</p>' : cmpTable(d, a.value, b.value); };
+  fillSelect(a, opts); fillSelect(b, opts); a.value = first; b.value = other;
+  a.onchange = b.onchange = draw; draw();
+}
+
 /* MVP race */
 let MVP_KIND = 'official';
 function renderMVP() {
@@ -66,10 +133,12 @@ function renderMVP() {
       <div><b>Balanced:</b> points for runs, wickets, catches and team wins.</div>`}</div>
     <p class="muted small full-only" style="margin:10px 0 12px">${formula} ${legend}</p>
     ${podium}
+    <div class="card pad cmp" id="mvp-cmp"></div>
     <div class="filters"><input type="text" id="mvp-q" placeholder="Search player…"><select id="mvp-team"></select></div>
     <div class="tbl" id="mvp-table"></div>`;
   el.querySelectorAll('#mvp-kind button').forEach(b => b.onclick = () => { MVP_KIND = b.dataset.k; renderMVP(); });
   $('mvp-info').onclick = () => { const w = $('mvp-why'); w.hidden = !w.hidden; $('mvp-info').setAttribute('aria-expanded', String(!w.hidden)); };
+  drawCompare($('mvp-cmp'), R);
   fillSelect($('mvp-team'), [{v: '', t: 'All teams'}, ...[...new Set(rows.map(r => r.team))].sort().map(t => ({v: t, t}))]);
   const max = Math.max(1, ...rows.map(r => r.bat_pts + r.bowl_pts + r.field_pts + r.win_pts));
   const draw = () => {

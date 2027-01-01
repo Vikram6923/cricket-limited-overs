@@ -4,10 +4,11 @@
 use crate::control::Desk;
 use crate::data::{Data, Fmt};
 use crate::py;
+use crate::scorebook::{all_out, impact_of, of_team};
 use crate::test_match::{TestMatch, TestSpec};
 use crate::test_records::test_records;
 use crate::tournament::{
-    int, list, match_players, match_seed, name, obj, s, strings, team_spec, tournament_stats, truthy, wins,
+    int, list, match_players, match_seed, name, obj, s, strings, team_spec, tournament_stats, truthy, turnout, wins,
 };
 use indexmap::IndexMap;
 use serde_json::{Map, Value, json};
@@ -61,7 +62,7 @@ pub fn innings_scores(card: &Value) -> Vec<String> {
             .filter(|i| i["team"] == *t)
             .map(|i| {
                 let mut s = i["runs"].to_string();
-                if i["wickets"].as_i64() < Some(10) {
+                if !all_out(i) {
                     s = format!("{s}/{}", i["wickets"]);
                 }
                 let d = if i["declared"] == true { "d" } else { "" };
@@ -125,15 +126,17 @@ fn points(cards: &[Value]) -> Vec<Value> {
     }
     let mut people: IndexMap<(String, String), P> = IndexMap::new();
     for c in cards {
-        let mut who: IndexMap<String, (String, Value)> = IndexMap::new();
-        // with anyone hurt and replaced
+        // with anyone hurt and replaced (one man can be in both teams)
+        let mut men: IndexMap<(String, String), Value> = IndexMap::new();
         for (t, xi) in match_players(c) {
             for (id, name) in xi {
-                who.insert(id, (t.clone(), name));
+                men.insert((id, t.clone()), name);
             }
         }
-        for (pid, v) in c["points"].as_object().into_iter().flatten() {
-            let Some((t, name)) = who.get(pid) else { continue };
+        for ((pid, t), name) in &men {
+            let Some(v) = of_team(c, "points", pid, t) else {
+                continue;
+            };
             let p = people.entry((pid.clone(), t.clone())).or_insert_with(|| P {
                 name: name.clone(),
                 ..P::default()
@@ -142,10 +145,10 @@ fn points(cards: &[Value]) -> Vec<Value> {
                 *x += v[k].as_f64().unwrap_or(0.0);
             }
         }
-        for (pid, v) in c["impact"].as_object().into_iter().flatten() {
-            let Some((t, _)) = who.get(pid) else { continue };
-            if let Some(p) = people.get_mut(&(pid.clone(), t.clone())) {
-                let v = v.as_f64().unwrap_or(0.0);
+        for man in men.keys() {
+            if let Some(v) = impact_of(c, &man.0, &man.1)
+                && let Some(p) = people.get_mut(man)
+            {
                 p.impact += v;
                 p.impact_pts += v * c["runs_per_win"].as_f64().unwrap_or(0.0);
             }
@@ -163,6 +166,7 @@ fn points(cards: &[Value]) -> Vec<Value> {
             }
         }
     }
+    let went = turnout(cards);
     let mut rows: Vec<(f64, String, Value)> = people
         .into_iter()
         .map(|((id, team), p)| {
@@ -170,9 +174,11 @@ fn points(cards: &[Value]) -> Vec<Value> {
             let [bat, bowl, field, win] = p.pts.map(|x| py::round(x, 1));
             let balanced = py::round(bat + bowl + field + win, 1);
             let impact_pts = py::round(p.impact_pts, 1);
+            let [matches, wins, pom] = went.get(&(id.clone(), team.clone())).copied().unwrap_or_default();
             let row = json!({"id": id, "name": p.name, "team": team, "runs": p.runs, "wickets": p.wickets,
                 "catches": catches, "bat_pts": bat, "bowl_pts": bowl, "field_pts": field, "win_pts": win,
                 "sr_bonus": 0.0, "econ_bonus": 0.0, "impact": py::round(p.impact, 3), "impact_pts": impact_pts,
+                "matches": matches, "wins": wins, "pom": pom,
                 "balanced": balanced, "score": py::round(balanced + impact_pts, 1)});
             (balanced, s(&row["name"]), row)
         })

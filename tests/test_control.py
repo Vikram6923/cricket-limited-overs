@@ -15,6 +15,44 @@ from engine.tournament import play_tournament  # noqa: E402
 from test_engine import check_card  # noqa: E402
 
 
+def test_impact_player_keeps_your_order_and_the_overseas_limit():
+    """At the break the computer's Impact Player joins the order the person picked (engine/match.py join_order), and an
+    overseas one comes in only while the side is short of its overseas limit (engine/impact.py sub_allowed)."""
+    class Backwards(Controller):
+        """Picks the computer's eleven in the opposite order, and says yes to its Impact Player at the break."""
+        def decide(self, q):
+            if q["kind"] == "xi":
+                self.order = q["default"]["xi"][::-1]
+                return {**q["default"], "xi": self.order}
+            return None
+
+    a, b = ipl_teams("2025")
+    subbed = 0
+    for seed in range(12):
+        me = Backwards(b["name"])
+        c = simulate_match(a, b, fmt="t20", comp="ipl", year=2025, seed=seed, toss="b", decision="bowl",
+                           control={b["name"]: me})
+        sub = (c.get("impact_player") or {}).get(b["name"])
+        if sub and sub["when"] == "innings break":
+            subbed += 1
+            chase = [x["id"] for x in sorted(c["innings"][1]["batting"], key=lambda x: x["position"])]
+            kept = [p for p in me.order if p != sub["out_id"]]
+            assert set(chase[:2]) == set(kept[:2]) or sub["in_id"] in chase[:2], (seed, sub, chase, me.order)
+            assert [p["id"] for p in c["xi"][b["name"]] if p["id"] != sub["in_id"]] == kept, (seed, sub)
+    assert subbed >= 6, subbed
+    teams, seen = ipl_teams("2025", 10), 0
+    for seed in range(60):
+        x, y = random.Random(seed).sample(teams, 2)
+        c = simulate_match(x, y, fmt="t20", comp="ipl", year=2025, seed=seed)
+        for t in (x, y):
+            sub = c["impact_player"].get(t["name"])
+            if sub and sub["in_id"] in t["overseas"]:
+                xi = {p["id"] for p in c["xi"][t["name"]]} - {sub["in_id"]} | {sub["out_id"]}
+                assert len(xi & set(t["overseas"])) < t["max_overseas"], (seed, t["name"], sub)
+                seen += 1
+    assert seen, "no overseas Impact Player came in at all"
+
+
 def ipl_teams(season: str = "2024", n: int = 2) -> list[dict]:
     s = json.loads((ROOT / "data" / "league_seasons.json").read_text(encoding="utf-8"))["ipl"]
     teams = next(x for x in s["seasons"] if x["season"] == season)["teams"][:n]

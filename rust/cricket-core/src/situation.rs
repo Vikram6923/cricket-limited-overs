@@ -199,6 +199,11 @@ impl Shot {
         self.0.get(k).and_then(Value::as_str)
     }
 
+    /// Where it went, degrees (0 = straight, + = off side), if the 3D view said.
+    pub(crate) fn angle(&self) -> Option<f64> {
+        self.0.get("angle").and_then(Value::as_f64)
+    }
+
     pub fn stroke(&self) -> Stroke<'_> {
         let flag = |k: &str| self.0.get(k).and_then(Value::as_bool);
         Stroke {

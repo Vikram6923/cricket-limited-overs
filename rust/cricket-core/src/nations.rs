@@ -55,7 +55,7 @@ const PACE_BOWLERS: usize = 3;
 const KEEPERS: usize = 2;
 
 /// Matches a year in a squad is worth to a man (`EXPERIENCE`).
-fn experience(fmt: Fmt) -> i64 {
+pub(crate) fn experience(fmt: Fmt) -> i64 {
     if fmt == Fmt::Test { 7 } else { 11 }
 }
 
@@ -200,7 +200,7 @@ pub(crate) fn pick(data: &Data, men: &[Player], fmt: Fmt) -> Vec<usize> {
         .collect();
     sort_by_key_f(&mut order, |x| -x.0);
     let order: Vec<usize> = order.into_iter().map(|x| x.1).collect();
-    let xi = selection::pick(data, men, fmt, &base).filter(|x| !x.is_empty());
+    let xi = selection::pick(data, men, fmt, &base, None).filter(|x| !x.is_empty());
     let xi = xi.unwrap_or_else(|| order[..order.len().min(11)].to_vec());
     let mut out: Vec<usize> = order.iter().copied().filter(|i| xi.contains(i)).collect();
     let is = |i: usize, g: &str| group_of(&men[i], fmt) == g;

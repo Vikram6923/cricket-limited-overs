@@ -27,6 +27,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tests"))
 
+from engine.conditions import prepared_pitch  # noqa: E402
 from engine import simulate_match  # noqa: E402
 from engine.control import KINDS, Controller  # noqa: E402
 from engine.judge import season_report  # noqa: E402
@@ -206,8 +207,8 @@ class Person(Controller):
                 shot["wide"] = r.random() < 0.1
             if r.random() < 0.6:
                 shot["guess"] = r.choice(["yorker", "full", "good", "short", "wide"])
-            if r.random() < 0.5:
-                shot["angle"] = r.uniform(-400, 400)
+            if r.random() < 0.7:
+                shot["angle"] = r.choice([r.uniform(-400, 400), r.uniform(-180, 180)])
             a["shot"] = shot
         else:
             spin = q["bowler"]["type"] == "spin"
@@ -278,6 +279,7 @@ def cases() -> dict:
     rain = {k: v for k, v in specs("t20i_rain")[0].items() if k != "seed"}
     xi = dict(team_a={"name": "Ind", "players": P["India T20 2024"][:11]},
               team_b={"name": "Eng", "players": P["England T20 2024"][:11]}, fmt="t20", comp="t20i_full", year=2024)
+    odi_rain, twice = ({k: v for k, v in specs(c)[0].items() if k != "seed"} for c in ("odi_rain", "same_men"))
     small = dict(fmt="t20", comp="t20i_full", year=2024, knockout="final", rain=True)
     four = [squad[n] for n in ("India T20 2024", "Australia T20 2024", "England T20 2024", "Pakistan T20 2024")]
     both = lambda a, m, s: [(a["team_a"]["name"], m, s), (a["team_b"]["name"], m, s)]  # noqa: E731
@@ -293,6 +295,11 @@ def cases() -> dict:
         "t20_reviews": ("match", t20, [(ind["name"], ["ball"], "hand")]),
         "t20_reviews_away": ("match", t20, [(aus["name"], ["ball"], "hand")]),
         "xi_reviews": ("match", xi, [("Ind", LO_KINDS, "hand")]),
+        "t20_ropes": ("match", dict(t20, venue="Eden Park, Auckland"), both(t20, ["ball"], "hand")),
+        "t20_ropes_bat": ("match", dict(t20, venue="Eden Park, Auckland", pitch=prepared_pitch("green")), [(ind["name"], LO_KINDS, "hand")]),
+        "odi_ropes": ("match", dict(odi, venue="Adelaide Oval", pitch=prepared_pitch("dry")), [(ao["name"], ["ball"], "hand")]),
+        "odi_rain_wild": ("match", odi_rain, both(odi_rain, LO_KINDS, "wild")),
+        "same_men": ("match", twice, [(twice["team_a"]["name"], LO_KINDS, "wild")]),
         "ipl_wild": ("match", imp, both(imp, LO_KINDS, "wild")),
         "ipl_captain": ("match", imp, both(imp, None, "wild")),
         "ipl_impact_only": ("match", imp, both(imp, ["impact"], "wild")),
@@ -342,6 +349,7 @@ def test_cases() -> dict:
         "test_hand": ("match", dn, both(dn, ["ball"], "hand")),
         "test_balls": ("match", home, [(a["name"], TEST_KINDS, "hand")]),        # one person: down to the balls
         "test_balls_wild": ("match", inj, [(c["name"], TEST_KINDS, "wild")]),
+        "test_ropes": ("match", dict(home, venue="Adelaide Oval", pitch=prepared_pitch("slow")), [(b["name"], ["ball"], "hand")]),
         "test_key": ("match", dn, both(dn, TEST_KINDS, "key")),
         "test_timeless": ("match", old, both(old, TEST_KINDS, "wild")),
         "test_weaker": ("match", dict(home, skill={a["name"]: "easy"}), [(b["name"], TEST_KINDS, "wild")]),

@@ -187,8 +187,8 @@ const B3FX = (() => {
       },
       night(n) {
         const u = M.last.uniforms;
-        u.strength.value = n ? 0.32 : 0.2; spread = n ? 0.5 : 0.4; M.bright.uniforms.least.value = n ? 1.3 : 1.4;
-        u.gCurve.value = n ? 0.18 : 0.22; u.gSat.value = n ? 1.02 : 1.08; u.gWarm.value = n ? -0.6 : 1;
+        u.strength.value=.2+.12*n; spread=.4+.1*n; M.bright.uniforms.least.value=1.4-.1*n;
+        u.gCurve.value=.22-.04*n; u.gSat.value=1.08-.06*n; u.gWarm.value=1-1.6*n;
       },
       render(scene, camera) {
         const was = renderer.getRenderTarget(), auto = renderer.shadowMap.autoUpdate, L = M.last.uniforms;

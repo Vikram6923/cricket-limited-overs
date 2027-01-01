@@ -98,6 +98,11 @@ const B3CPU = (() => {
       if (d.spin && rc >= 4 && (len === 'good' || len === 'full') && r() < 0.35) fw = out(0.8 + 0.6 * r());
       why = `${runs}`;
     }
+    if(Number.isFinite(e.direction)){
+      angle=e.direction;
+      intent=runs===6 || w==='caught_fielder' ? 'loft' : 'ground';
+      contact='middle';edge=null;dt=(r()-.5)*.4;
+    }
     if (!fw && d.len === 'short' && !d.ft && intent !== 'leave') fw = {kind: 'back'};
     const shot = {intent, angle, contact, edge, thick, dt, fw, why};
     shot.stroke = typeof B3SHOT !== 'undefined' && intent !== 'leave'

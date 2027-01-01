@@ -73,7 +73,7 @@ fn days_each(fmt: Fmt) -> f64 {
 
 /// `DOMESTIC`: the days of a country's T20 competition, its one-day one and its first-class one (which may have two
 /// parts). None: the league stops the internationals.
-fn domestic(nation: &str, comp: &str) -> Option<&'static [(f64, f64)]> {
+pub(crate) fn domestic(nation: &str, comp: &str) -> Option<&'static [(f64, f64)]> {
     Some(match (nation, comp) {
         ("India", "state") => &[(177.0, 200.0)],
         ("India", "oneday") => &[(206.0, 231.0)],

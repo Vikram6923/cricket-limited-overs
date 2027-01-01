@@ -116,3 +116,54 @@ pub fn sample(
     p.insert("u".into(), rng.random());
     (Some(p), rng)
 }
+
+/// `cloud_build`: how dark it has become, over the last three overs before a shower, counted in legal balls.
+pub(crate) fn cloud_build(balls: i64) -> f64 {
+    if (1..=18).contains(&balls) {
+        py::round((19 - balls) as f64 / 18.0, 4)
+    } else {
+        0.0
+    }
+}
+
+/// `approaching`: `cloud_build` before this match's next stoppage. limit: the innings' overs now; chase_limit: what the
+/// chase is finally reduced to (`rain_check` stops play before an over).
+pub(crate) fn approaching(p: &Profile, fmt: Fmt, innings: i64, legal: i64, limit: i64, chase_limit: i64) -> f64 {
+    if p.is_empty() || ![1, 2].contains(&innings) {
+        return 0.0;
+    }
+    let sched = fmt.overs().expect("a limited-overs format") as f64;
+    let get = |k: &str| p.get(k).copied();
+    let over = |share: f64, of: i64| (share * of as f64) as i64;
+    if innings == 1 {
+        if let Some(end) = get("stop1").or_else(|| get("cut1")) {
+            let at = if end < 1.0 { (end * sched) as i64 } else { limit };
+            return if at <= limit { cloud_build(at * 6 - legal) } else { 0.0 };
+        }
+        if let Some(o2) = get("o2") {
+            let reduced = limit.min(min_overs(fmt).max(py::round_int(o2 * sched)));
+            if reduced < limit && over(p["u"], reduced) == 0 {
+                return cloud_build(limit * 6 - legal);
+            }
+        } else if let Some(stop2) = get("stop2")
+            && over(stop2, limit) == 0
+        {
+            return cloud_build(limit * 6 - legal);
+        }
+        return 0.0;
+    }
+    let reduction = match get("o2") {
+        Some(_) => 1.max(over(get("u").unwrap_or(0.0), chase_limit)),
+        None => 0,
+    };
+    if reduction != 0 && limit > chase_limit {
+        return cloud_build(reduction * 6 - legal);
+    }
+    if let Some(stop2) = get("stop2") {
+        let at = over(stop2, chase_limit).max(reduction);
+        if at < limit {
+            return cloud_build(at * 6 - legal);
+        }
+    }
+    0.0
+}

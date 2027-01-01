@@ -26,6 +26,8 @@ struct Browser {
     app: Counter,
     kept: BTreeMap<String, String>,
     more: bool,
+    /// what the outside gives for a random number
+    seed: i64,
 }
 
 impl Browser {
@@ -34,6 +36,7 @@ impl Browser {
             app: Counter::new(data()),
             kept,
             more: false,
+            seed: 77,
         };
         let small = b.kept.iter().filter(|(k, _)| cricket_app::small(k));
         let texts: serde_json::Map<String, Value> = small.map(|(k, t)| (k.clone(), t.clone().into())).collect();
@@ -44,7 +47,7 @@ impl Browser {
     }
 
     fn send(&mut self, mut m: Value) -> Value {
-        (m["now"], m["tz"], m["seed"]) = (1_766_360_000.5.into(), 330.into(), 77.into());
+        (m["now"], m["tz"], m["seed"]) = (1_766_360_000.5.into(), 330.into(), self.seed.into());
         let r: Value = serde_json::from_str(&self.app.message(&m.to_string())).unwrap();
         for c in r["changes"].as_array().unwrap() {
             let s = |i: usize| c[i].as_str().unwrap().to_string();
@@ -241,6 +244,28 @@ fn drafts_auctions_and_careers_go_on() {
     assert!(!b.kept.keys().any(|k| k.starts_with("careers/")));
 }
 
+/// Stopped in the IPL alongside a state's season: the career is where it was before that season, which can be played again.
+#[test]
+fn stopping_the_ipl_alongside() {
+    let mut b = Browser::open(BTreeMap::new());
+    let new = json!({"league": "sma", "season": "2025-26", "user": "Kerala", "seed": 3, "ipl": true});
+    let (status, c) = b.call("/api/career/new", Some(new));
+    assert_eq!(status, 200, "{c}");
+    let id = c["id"].as_str().unwrap().to_string();
+    let run = json!({"mode": "career", "career": id, "seed": 1});
+    assert_eq!(b.call("/api/run", Some(run.clone())).0, 200);
+    while b.more && !b.kept.keys().any(|k| k.contains("/seasons/")) {
+        b.send(json!({"op": "work"}));
+    }
+    b.send(json!({"op": "work"}));
+    b.call("/api/stop", Some(json!({})));
+    assert_eq!(b.settle()["status"], "stopped");
+    let now = b.call(&format!("/api/career?id={id}"), None).1;
+    assert_eq!(now["state"], c["state"]);
+    assert_eq!(b.call("/api/run", Some(run)).0, 200);
+    assert_eq!(b.settle()["status"], "done");
+}
+
 /// A career as one player, closed in the middle of a match of his: the match goes on, and what was played is kept.
 #[test]
 fn a_players_career_goes_on() {
@@ -252,7 +277,7 @@ fn a_players_career_goes_on() {
     );
     let form = json!({"name": "Arjun Test", "type": "opener", "hand": "left", "arm": "right", "state": "Kerala",
                       "points": {"power": 10, "rotation": 10}, "seed": 12, "difficulty": "easy"});
-    for (field, bad) in [("difficulty", "nonsense"), ("season", "2019-20")] {
+    for (field, bad) in [("difficulty", "nonsense"), ("season", "1999-00"), ("nation", "Mars")] {
         let mut form = form.clone();
         form[field] = bad.into();
         assert_eq!(b.call("/api/pc/new", Some(form)).0, 400, "{field}");
@@ -304,6 +329,24 @@ fn a_players_career_goes_on() {
     assert_ne!(over["todo"]["step"], one["todo"]["step"]);
     let card = format!("/api/pc/card?id={id}&comp=district&no=1");
     assert_eq!(b.call(&card, None).0, 200);
+
+    // the best players of the competition that is over are kept, he among them, and come from its cards if they are not
+    let awards = format!("/api/pc/awards?id={id}");
+    let list = b.call(&awards, None).1;
+    assert_eq!(
+        (list["awards"].as_array().unwrap().len(), &list["awards"][0]["n"]),
+        (1, &json!(1)),
+        "{list}"
+    );
+    let best = b.call(&format!("{awards}&n=1"), None).1;
+    assert!(best["batting"].as_array().unwrap().iter().any(|r| r["id"] == "me"));
+    assert_eq!(b.call(&format!("{awards}&n=2"), None).0, 404);
+    b.kept.retain(|k, _| !k.contains("/awards/"));
+    let mut b = Browser::open(b.kept);
+    assert_eq!(b.call(&awards, None).1, list);
+    assert_eq!(b.call(&format!("{awards}&n=1"), None).1, best);
+    let world = b.call(&format!("/api/pc?world={id}"), None).1;
+    assert!(world["world_sides"].as_array().unwrap().contains(&json!("Kerala")));
     assert_eq!(b.call("/api/pc/delete", play("")).0, 200);
     assert!(!b.kept.keys().any(|k| k.starts_with("careers/")));
 }
@@ -367,10 +410,74 @@ fn a_changed_franchise_and_a_wrong_code() {
     }
 }
 
+/// A prepared pitch, results that are saved only while they are the last ones, and teams that are kept from the first of
+/// one's own.
+#[test]
+fn the_pitch_the_results_and_the_teams() {
+    let mut b = Browser::open(BTreeMap::new());
+    let mut run = series();
+    (run["captain_i"], run["matches"], run["surface"]) = (Value::Null, 1.into(), "green".into());
+    run.as_object_mut().unwrap().remove("captain_i");
+    let mut ids = Vec::new();
+    for _ in 0..2 {
+        assert_eq!(b.call("/api/run", Some(run.clone())).0, 200);
+        assert_eq!(b.settle()["status"], "done");
+        ids.push(b.call("/api/results", None).1["run_id"].clone());
+        b.seed += 1;
+    }
+    let card = b.call("/api/match/1", None).1["card"].clone();
+    assert!(card.to_string().contains("green with help for seamers"));
+    assert_ne!(ids[0], ids[1]);
+    for (id, status) in [(&ids[0], 409), (&ids[1], 200)] {
+        assert_eq!(
+            b.call("/api/saved", Some(json!({"name": "One", "run_id": id}))).0,
+            status
+        );
+    }
+
+    assert!(!b.kept.contains_key("teams.json"));
+    let teams = b.call("/api/teams", None).1;
+    let name = teams[0]["name"].clone();
+    assert_eq!(b.call("/api/team/delete", Some(json!({"name": name}))).0, 200);
+    let mut b = Browser::open(b.kept);
+    assert_ne!(
+        b.call("/api/teams", None).1[0]["name"],
+        name,
+        "a default team that is gone stays gone"
+    );
+    for body in [json!([]), json!("x")] {
+        assert_eq!(b.call("/api/team", Some(body)).0, 400);
+    }
+}
+
+/// A draft waits for its next pick, then for its league, and for nothing when that is played.
+#[test]
+fn a_draft_waits() {
+    let mut b = Browser::open(BTreeMap::new());
+    let new = json!({"fmt": "t20", "y1": 2010, "y2": 2016, "teams": ["A", "B"], "user": "A", "seed": 1});
+    assert_eq!(b.call("/api/draft/start", Some(new)).0, 200);
+    let mut b = Browser::open(b.kept);
+    let w = b.call("/api/status", None).1["waiting"].clone();
+    assert_eq!(
+        (&w["kind"], &w["done"], &w["team"]),
+        (&json!("draft"), &json!(false), &json!("A"))
+    );
+    b.call("/api/draft/pick", Some(json!({"auto": "rest"})));
+    assert_eq!(b.call("/api/status", None).1["waiting"]["done"], true);
+    let run = json!({"mode": "draft", "fmt": "t20", "comp": "t20i_full", "year": 2024, "knockout": "none", "seed": 1});
+    assert_eq!(b.call("/api/run", Some(run)).0, 200);
+    assert_eq!(b.settle()["status"], "done");
+    let mut b = Browser::open(b.kept);
+    assert_eq!(b.call("/api/status", None).1["waiting"], Value::Null);
+}
+
 #[test]
 fn local_times() {
     let mut b = Browser::open(BTreeMap::new());
-    assert_eq!(b.call("/api/status", None).1, json!({"status": "idle"}));
+    assert_eq!(
+        b.call("/api/status", None).1,
+        json!({"status": "idle", "waiting": null})
+    );
     let s = Shelf::default(); // UTC
     for (t, want) in [
         (0.0, "1970-01-01 00:00"),

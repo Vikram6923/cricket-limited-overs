@@ -1205,20 +1205,32 @@ impl Auction {
 
     /// Teams still short of the minimum squad fill up at the lowest price; then it is over.
     fn fill_up(&mut self) {
-        for t in self.teams.clone() {
-            while (self.squad[&t].len() as i64) < self.squad_min {
-                let left = self
-                    .lots
-                    .values()
-                    .filter(|x| ["unsold", "pool"].contains(&x.status) && self.can_buy(&t, x));
-                let gain = |x: &&Lot| self.xi(&self.squad[&t], Some(&x.id)).0 + 0.01 * x.value;
+        // first every side's home players, without whom it could not name an XI within the overseas limit
+        let teams = self.teams.clone();
+        for (home, t) in [true, false]
+            .into_iter()
+            .flat_map(|h| teams.iter().map(move |t| (h, t)))
+        {
+            while if home {
+                self.short_of_home(t)
+            } else {
+                (self.squad[t].len() as i64) < self.squad_min
+            } {
+                let free = |x: &&Lot| ["unsold", "pool"].contains(&x.status) && self.can_buy(t, x);
+                let left = self.lots.values().filter(free).filter(|x| !(home && x.overseas));
+                let gain = |x: &&Lot| self.xi(&self.squad[t], Some(&x.id)).0 + 0.01 * x.value;
                 let Some(x) = py::max_by_key(left, gain) else { break };
                 let pid = x.id.clone();
-                self.assign(&pid, &t, MIN_PRICE.min(self.purse[&t]), "fill");
+                self.assign(&pid, t, MIN_PRICE.min(self.purse[t]), "fill");
             }
         }
         self.lot = None;
         self.phase = "done";
+    }
+
+    fn short_of_home(&self, t: &str) -> bool {
+        let home = self.squad[t].iter().filter(|i| !self.lots[*i].overseas).count() as i64;
+        self.xi_overseas.is_some_and(|n| home < 11 - n)
     }
 
     /// `nominate`: the unsold players team t names for the accelerated round.
@@ -1892,7 +1904,7 @@ impl Auction {
             .collect();
         let needs: Map<String, Value> = self.teams.iter().map(|t| (t.clone(), self.needs(t))).collect();
         json!({"label": self.label, "fmt": self.fmt.name(), "comp": self.comp, "year": self.year, "teams": self.teams,
-               "kind": self.kind, "user": me, "users": self.users, "phase": self.phase, "done": self.done(),
+               "kind": self.kind, "years": self.years.map(|(y1, y2, _)| [y1, y2]), "user": me, "users": self.users, "phase": self.phase, "done": self.done(),
                "purse": self.purse, "rtm": self.rtm, "squad_min": self.squad_min, "squad_max": SQUAD_MAX,
                "overseas_max": OVERSEAS_MAX, "xi_overseas": self.xi_overseas, "board": self.board(),
                "question": me.and_then(|u| self.questions.get(u)), "lot": lot,

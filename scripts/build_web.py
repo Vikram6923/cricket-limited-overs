@@ -27,7 +27,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 FMTS = ("t20", "odi", "test")
 WHOLE = ("league_seasons.json", "domestic_seasons.json", "first_class_seasons.json", "home_grounds.json",
-         "teams_default.json", "ratings_t20_comps.json")
+         "venue_hosts.json", "teams_default.json", "ratings_t20_comps.json")
 STYLE = ("matches", "runs", "bat_avg", "balls", "wkts", "bowl_avg")
 
 

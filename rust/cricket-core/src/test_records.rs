@@ -50,7 +50,7 @@ pub fn test_records(cards: &[Value], n: usize) -> Value {
                     tons.entry((s(&b["id"]), s(team))).or_default().push(row.clone());
                 }
                 // carrying the bat: an opener not out when the side is bowled out
-                if g(b, "position") <= 2 && not_out && i["ended"] == "all out" && g(i, "wickets") >= 10 {
+                if g(b, "position") <= 2 && not_out && i["ended"] == "all out" {
                     let mut r = row.clone();
                     r["total"] = i["runs"].clone();
                     carried.push(r);

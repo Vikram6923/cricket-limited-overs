@@ -105,7 +105,7 @@ def test_server_test_room():
     deadline = time.time() + 240
     while time.time() < deadline:
         st = [state(host), state(guest)]
-        if st[0]["phase"] == "over":
+        if "over" in (st[0]["phase"], st[1]["phase"]):  # it can end between the two requests
             break
         assert st[0]["phase"] == "playing", st[0]
         assert st[0]["series"]["test"] and st[0]["series"]["of"] == 2

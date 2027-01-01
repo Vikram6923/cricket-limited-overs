@@ -154,6 +154,7 @@ function quickPayload(cap) {
   const p = {mode: 'series', fmt, comp: cond.comp, year: cond.year, venues: [], seed: '', rain: $('c-rain').checked,
     team1: tt[0], team2: tt[1], matches: 1};
   if (cap) Object.assign(p, {captain_i: 0, opponents: $('g-opp').value || 'expert',
+    venues: $('pre-stadium').value ? [$('pre-stadium').value] : [], surface: $('pre-surface').value,
     // the result pause too: the last balls are shown (and what was watched of them kept) before the results
     manual: ['toss', 'bowler', 'ball', 'result', ...(fmt === 'test' ? TEST_ONLY_KINDS : []), ...(PRE.xi ? ['xi'] : [])]});
   if (fmt === 'test') p.host = 'home';          // a quick Test: your side at home
@@ -171,6 +172,33 @@ function openPre() {
   setMode('series', false);
   const tt = heroTeams(), fmt = $('c-fmt').value, cond = quickConds(tt, fmt);
   Object.assign(PRE, {on: false, call: null, xi: false, phase: ''});
+  const stadium = $('pre-stadium'), picks = META.formats[fmt].stadiums;
+  stadium.replaceChildren(new Option(fmt === 'test' ? 'Automatic · home ground' : 'Neutral · Meridian Park', ''));
+  // Include individual ground layouts even when another ground in that
+  // country is the usual host for this format.
+  const extras=new Map();
+  for(const f of [fmt,'t20','odi','test']){
+    for(const {country,name} of META.formats[f].venues){
+      const key=name.split(',')[0];
+      if(B3GROUNDS.layout(key) && key!==picks[country]?.split(',')[0] && !extras.has(key))
+        extras.set(key,{country,name});
+    }
+  }
+  const addStadium=(country,name)=>{
+    const b=B3VENUE.profile({country,venue:name}).boundary;
+    const square=b.left===b.right ? b.left : b.left+'/'+b.right;
+    const distances=b===BP.standard ? '' : ' · '+square+' m square, '+b.straight+' m straight';
+    stadium.add(new Option(country+' · '+name+distances,name));
+  };
+  for (const country of Object.keys(picks).sort()){
+    addStadium(country,picks[country]);
+    for(const row of extras.values())if(row.country===country)
+      addStadium(country,row.name);
+  }
+  const home = tt[0].replace(/ (?:Test|ODI|T20) \d{4}$/, '');
+  if (fmt !== 'test' && picks[home]) stadium.value = picks[home];
+  surfaceChoices($('pre-surface'));
+  $('pre-surface').value = '';
   setDisplayTeams(tt);
   $('pre-teams').innerHTML = `${badge(tt[0], 'lg')}<span class="qh-v">v</span>${badge(tt[1], 'lg')}`;
   $('pre-line').innerHTML = `<b>${esc(dn(tt[0]))} (you)</b> v <b>${esc(dn(tt[1]))}</b> · ${fmtLabel(fmt)}${fmt === 'test' ? ', five days' : ''} · ${esc(compName(fmt, cond.comp))} ${cond.year}`;
@@ -193,6 +221,7 @@ function preXI(pick) {
   $('pre-xi').onclick = () => preXI(!PRE.xi);
 }
 function preButtons() {
+  $('pre-stadium').disabled = $('pre-surface').disabled = false;
   $('pre-q').textContent = 'Call the toss';
   $('pre-b').innerHTML = ['Heads', 'Tails'].map(c => `<button class="btn go" data-call="${c}">${c}</button>`).join('');
   $('pre-b').querySelectorAll('button').forEach(b => b.onclick = () => preCall(b.dataset.call));
@@ -203,8 +232,9 @@ async function preCall(call) {
   Object.assign(PRE, {call, phase: 'wait', t0: Date.now()});
   $('pre-b').innerHTML = ''; $('pre-q').textContent = ''; $('pre-err').textContent = '';
   $('pre-xi').disabled = true;
+  $('pre-stadium').disabled = $('pre-surface').disabled = true;
   $('pre-coin').className = 'coin spin';
-  try { await api('/api/run', quickPayload(true)); PRE.on = true; poll(); }
+  try { await api('/api/run', quickPayload(true)); PRE.on = document.body.dataset.view === 'v-pre'; poll(); }
   catch (e) { PRE.phase = ''; $('pre-coin').className = 'coin'; $('pre-err').textContent = e.message; $('pre-xi').disabled = false; preButtons(); }
 }
 /* called by poll() while the pre-match card is up */
@@ -236,18 +266,21 @@ function preDone() { PRE.on = false; PRE.phase = ''; $('pre-xi').style.display =
 
 /* home: the one thing in progress (a live match or a career); past results are under Results */
 async function drawHomeCont() {
-  let row = '';
+  let row = '', wait = null;
   try {
     const st = await api('/api/status');
+    wait = st.waiting;
     if (st.status === 'running' && !PRE.on) {
       const title = String(st.title || 'Match').split(' - ')[0], tt = title.split(' v ');
       setDisplayTeams(tt);
       row = `<button class="cont1 live" data-nav="live"><span class="dot"></span><span>Continue: <b>${esc(dnText(title, tt))}</b> · live</span><span class="go">&rsaquo;</span></button>`;
     }
   } catch (e) { /* offline */ }
+  if (!row && wait) row = `<button class="cont1" data-resume="${esc(wait.kind)}"><span class="dot"></span><span>Continue: <b>${wait.kind === 'auction' ? 'Auction' : 'Draft'}</b> · ${esc(wait.label)} · ${wait.done ? 'squads ready' : esc(wait.team)}</span><span class="go">&rsaquo;</span></button>`;
   const c = (META.careers || [])[0];
   if (!row && c) row = `<button class="cont1" data-career="${esc(c.id)}"><span class="dot"></span><span>Continue: <b>${esc(c.name)}</b> · ${esc(c.league)} ${esc(c.season)} ${c.phase === 'auction' ? 'auction' : 'season'}</span><span class="go">&rsaquo;</span></button>`;
   $('home-cont').innerHTML = row;
+  $('home-cont').querySelectorAll('[data-resume]').forEach(b => b.onclick = () => (b.dataset.resume === 'auction' ? resumeAuction() : resumeDraft()).catch(e => { toast(e.message, true); drawHomeCont(); }));
   $('home-cont').querySelectorAll('[data-career]').forEach(b => b.onclick = () => openCareer(b.dataset.career));
 }
 /* four doors instead of eleven tiles; each opens a chooser with 2-5 big cards */
@@ -280,9 +313,11 @@ function goHome() { closeSheet(); const on = $('v-home').classList.contains('on'
 /* leaving the live screen (top bar, tab bar) keeps the match waiting: the pill and Continue lead back to it */
 let LIVE_AWAY = false;
 function navTo(k) {
+  if (k === 'results' && !META.has_results && !R) { toast('No results yet. Play something first.'); return; }      // he stays where he is
   LIVE_AWAY = k !== 'live';
+  if (PRE.on) { PRE.on = false; PRE.phase = ''; }      // the toss was called and he went elsewhere: the live screen asks what is left
   if (k === 'home') goHome();
-  else if (k === 'results') { if (META.has_results || R) showResults(R_RUN || undefined); else toast('No results yet. Play something first.'); }
+  else if (k === 'results') showResults(R_RUN || undefined);
   else if (k === 'saved') setMode('saved');
   else if (k === 'careers') setMode('career');
   else if (k === 'builder') setMode('builder');

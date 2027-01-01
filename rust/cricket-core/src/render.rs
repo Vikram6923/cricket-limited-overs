@@ -3,6 +3,7 @@
 //! A match played over days has its own report (test_report.rs).
 
 use crate::pyrand::PyRandom;
+use crate::scorebook::all_out;
 use serde_json::{Map, Value};
 
 /// A value as an f-string prints it.
@@ -219,7 +220,7 @@ fn innings_card(inn: &Value, marks: &Map<String, Value>) -> Vec<String> {
     } else {
         0.0
     };
-    let wk = if wkts >= 10 {
+    let wk = if all_out(inn) {
         "all out".to_string()
     } else {
         format!("{wkts} wkts{}", if is(inn, "declared") { " dec" } else { "" })

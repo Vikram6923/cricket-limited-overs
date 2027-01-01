@@ -1,6 +1,7 @@
 """A career as one player (engine/player_career.py): its routes and its job. Kept in results/careers/<id>/player.json,
 beside the league careers (which are career.json); the matches of the competition being played are one small file
-each in cards/, written as each match ends, so that nothing played is ever lost."""
+each in cards/, written as each match ends, so that nothing played is ever lost. When a competition is over, the figures of
+its best players stay in awards/, and his own matches in cards/ until the season after it is over too."""
 from __future__ import annotations
 
 import gzip
@@ -12,6 +13,8 @@ from .careers import SEASON_ON
 from engine import player_career as PC
 from engine.state_career import _presets
 from engine.leagues import LEAGUES
+from engine.test_series import test_stats
+from engine.tournament import _wins, tournament_stats
 
 
 LATER_START = 42             # his level when he skips the early years
@@ -56,7 +59,7 @@ def players_list(v: Visitor | None = None) -> list[dict]:
 
 
 def _cards_dir(pid: str, c: PC.PlayerCareer, v: Visitor | None = None) -> Path:
-    return _pc_dir(pid, v) / "cards" / f"{c.year}-{c.event.get('league', '')}{c.event.get('leg') or c.event['comp']}"
+    return _pc_dir(pid, v) / "cards" / f"{c.year}-{PC.key_of(c.event)}"
 
 
 def load_cards(d: Path) -> dict:
@@ -77,6 +80,61 @@ def _keep(folder: Path, card: dict) -> None:
     tmp.replace(f)
 
 
+BEST_N = 25                  # of each ranking, whose figures are kept
+
+
+def best_players(cards: dict) -> dict | None:
+    """The best players of a competition that is over, by both rankings, and him: what the comparison needs. None after
+    fewer than three matches."""
+    ms = [cards[no] for no in sorted(cards)]
+    if len(ms) < 3:
+        return None
+    st = (test_stats if ms[0]["format"] == "test" else tournament_stats)(ms, _wins(ms))
+    keep = {(r["id"], r["team"]) for k in ("official", "balanced") for r in st["mvp"][k] if r["rank"] <= BEST_N or r["id"] == PC.ME}
+    some = lambda rows: [r for r in rows if (r["id"], r["team"]) in keep]
+    return {"format": ms[0]["format"], "matches": len(ms), "batting": some(st["batting"]), "bowling": some(st["bowling"]),
+            "mvp": {**st["mvp"], "official": some(st["mvp"]["official"]), "balanced": some(st["mvp"]["balanced"])}}
+
+
+def _keep_awards(folder: Path, cards: dict, n: int) -> None:
+    """Keeps the best players of the competition whose matches are in `folder`: the n-th he has been through."""
+    got = best_players(cards)
+    if not got:
+        return
+    d = folder.parent.parent / "awards"
+    d.mkdir(exist_ok=True)
+    tmp = d / f"{folder.name}.tmp"
+    tmp.write_bytes(gzip.compress(json.dumps(got, ensure_ascii=False).encode("utf-8"), 5))
+    tmp.replace(d / f"{n:04d}-{folder.name}.json.gz")
+
+
+def _last_awards(pid: str, c: PC.PlayerCareer, v: Visitor | None = None) -> None:
+    """The competition he has just been through, where its best players were not kept (a career of an older version, or the
+    program stopped): worked out from its matches, which stay until the next one is played."""
+    root = _pc_dir(pid, v)
+    now = _cards_dir(pid, c, v) if c.event else None
+    for folder in (root / "cards").glob("*") if c.history and (root / "cards").exists() else ():
+        last = c.history[-1]
+        if folder != now and folder.name[:4] == last["season"][:4] and last.get("key") in (None, folder.name[5:]) and not any((root / "awards").glob(f"????-{folder.name}.json.gz")):
+            _keep_awards(folder, load_cards(folder), len(c.history))
+
+
+def _tidy(c: PC.PlayerCareer, now: Path) -> None:
+    """Of the competitions that are over, the scorecards of his own matches stay for this season and the last one. The rest
+    go: nothing opens them, and the best players are kept."""
+    for old in now.parent.glob("*") if now.parent.exists() else ():
+        year, key = old.name[:4], old.name[5:]
+        if old == now:
+            continue
+        his = {r["no"] for r in c.log if r["s"][:4] == year and key.endswith(r.get("league", "") + (r.get("leg") or r["c"]))}
+        if int(year) < c.year - 1 or not his:
+            shutil.rmtree(old, ignore_errors=True)
+            continue
+        for f in old.glob("*.json.gz"):
+            if int(f.name[:4]) not in his:
+                f.unlink(missing_ok=True)
+
+
 def _to_first(pid: str, c: PC.PlayerCareer, v: Visitor | None = None) -> None:
     """A competition of his has just begun: plays what comes before his first match, so that it can be shown."""
     t = c.todo()
@@ -92,9 +150,8 @@ def _pc_run(job: Job, pid: str, v: Visitor, matches: int | None) -> None:
         c = load_player(pid, v)
         folder, man = _cards_dir(pid, c, v), job.controller
         team = c.event["team"]
-        for old in folder.parent.glob("*") if folder.parent.exists() else ():
-            if old != folder:                  # an earlier competition's matches: over and counted
-                shutil.rmtree(old, ignore_errors=True)
+        _last_awards(pid, c, v)
+        _tidy(c, folder)
         cards = load_cards(folder)
 
         def on_match(card):
@@ -106,9 +163,12 @@ def _pc_run(job: Job, pid: str, v: Visitor, matches: int | None) -> None:
                 save_player(pid, c, v)
             if job.cancel:
                 raise Stopped()
-        c.play(cards, man, on_match, matches)
+        over = c.play(cards, man, on_match, matches)
+        n = len(c.history)
         _to_first(pid, c, v)                   # the next competition may begin at once
         save_player(pid, c, v)
+        if over:
+            _keep_awards(folder, cards, n)
         job.status = "done"
     except (Stopped, Cancelled):
         job.status = "stopped"
@@ -135,17 +195,15 @@ def api_pc():
     pid = request.args.get("id")
     if pid:
         return _pc_reply(pid, _pc_get(pid))
-    from engine.state_career import start_seasons
-    from engine import domestic as D
-    s = D.season("sma", max(start_seasons()))
-    got = players_list()
+    got, world = players_list(), request.args.get("world")
     from engine import home_league as H
-    nations = [{"id": "India", "league": "Mushtaq Ali Trophy", "sides": sorted(t["name"] for t in s["teams"])}] + \
-        [{"id": n, "league": LEAGUES[k].label, "sides": H.sides(n), "ipl": n not in H.NO_IPL} for n, k in H.HOME.items()]
-    began = PC.starts()
-    seasons = [{"id": x, "label": f"{x}, today's players" if x == began[0] else x,
-                "between": x not in _presets()} for x in began]
-    return jsonify(careers=got, nations=nations, seasons=seasons, skip=any(h["reached_state"] for h in got),
+    def seasons(n):
+        began, ps = PC.starts(n), _presets()
+        return [{"id": x, "label": f"{x}, today's players" if x == began[0] else x, "listed": n == "India" and ps[x]["squads"] == "listed",
+                 "sides": sorted(t["name"] for t in ps[x]["teams"]) if n == "India" else H.sides(n, int(x[:4]))} for x in began]
+    nations = [{"id": "India", "league": "Mushtaq Ali Trophy", "seasons": seasons("India")}] + \
+        [{"id": n, "league": LEAGUES[k].label, "seasons": seasons(n), "ipl": n not in H.NO_IPL} for n, k in H.HOME.items()]
+    return jsonify(careers=got, nations=nations, world_sides=_pc_get(world).world.franchises if world else None, skip=any(h["reached_state"] for h in got),
                    difficulties=[{"id": k, "label": a, "text": b, "up": growth.DIFFICULTY[k][0] - growth.START} for k, a, b in DIFFICULTIES],
                    paces=[{"id": "fast", "label": "Quickly"}, {"id": "normal", "label": "Normally"}, {"id": "slow", "label": "Slowly"}])
 
@@ -155,7 +213,7 @@ def api_pc_new():
     v, d = V(), request.get_json(force=True) or {}
     if v.busy():
         return jsonify(error="A simulation is running."), 409
-    if (cap := _limit("careers")) and len(careers_list()) + len(players_list()) >= cap:
+    if (cap := _limit("careers")) and career_count() >= cap:
         return jsonify(error=f"You can keep up to {cap} careers here: delete one first."), 400
     try:
         seed = replay_code(d)
@@ -170,7 +228,7 @@ def api_pc_new():
                              **({"start": LATER_START + growth.DIFFICULTY[hard][0] - growth.START} if later else {}))
         c = PC.PlayerCareer(rec, str(d.get("state") or ""), seed=seed, pace=d.get("pace") or "normal", age=19 if later else PC.START_AGE,
                             at_state=later, nation=nation, world=world.next_world() if world else None,
-                            season=None if world or d.get("season") in (None, "", PC.starts()[0]) else str(d["season"]))
+                            season=None if world or d.get("season") in (None, "", PC.starts(nation)[0]) else str(d["season"]))
         c.rec["look"] = look_of(d)
     except (ValueError, TypeError, FileNotFoundError) as e:
         return jsonify(error=str(e) or "Could not start the career."), 400
@@ -222,7 +280,7 @@ def api_pc_play():
     with LOCK:
         if v.busy():
             return jsonify(error="A simulation is already running."), 409
-        if err := _capacity_error():
+        if err := _capacity_error(v):
             return jsonify(error=err), 503
         c = _pc_get(d.get("id"))
         t = c.todo()
@@ -252,6 +310,29 @@ def api_pc_card():
         if f.exists():
             return jsonify(card=json.loads(gzip.decompress(f.read_bytes())))
     return jsonify(error="That scorecard is not kept any more."), 404
+
+
+@app.get("/api/pc/awards")
+def api_pc_awards():
+    """The best players of one competition he has been through (n), or the list of those that are kept, newest first."""
+    pid, n = request.args.get("id"), request.args.get("n")
+    root = _pc_dir(pid) / "awards"
+    if n:
+        f = next(iter(root.glob(f"{int(n):04d}-*.json.gz")), None) if n.isdigit() else None
+        if not f:
+            return jsonify(error="The best players of that competition are not kept."), 404
+        return jsonify(json.loads(gzip.decompress(f.read_bytes())))
+    with LOCK:
+        c = _pc_get(pid)
+        if not career_running(pid):
+            _last_awards(pid, c)
+    rows = []
+    for f in sorted(root.glob("*.json.gz"), reverse=True) if root.exists() else ():
+        k = int(f.name[:4])
+        if 0 < k <= len(c.history):
+            h = c.history[k - 1]
+            rows.append({"n": k, "label": h["label"], "season": h["season"], "comp": h["comp"], "m": h["m"]})
+    return jsonify(awards=rows)
 
 
 @app.post("/api/pc/look")

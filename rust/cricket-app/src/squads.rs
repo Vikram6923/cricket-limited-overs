@@ -22,6 +22,14 @@ pub(crate) struct Held<T> {
     kept: Value,
 }
 
+impl<T> Held<T> {
+    /// What the pages are told of one that waits for its next answer or its league: when it was opened, or None once
+    /// that league is played.
+    fn waits(&self) -> Option<f64> {
+        (self.kept["played"] != true).then(|| self.kept["opened"].as_f64().unwrap_or(0.0))
+    }
+}
+
 type Squads = IndexMap<String, Vec<String>>;
 type Prices = IndexMap<String, IndexMap<String, Option<i64>>>;
 
@@ -204,6 +212,7 @@ impl<H: Host> App<H> {
         kept["user"] = json!(text(d, "user"));
         kept["seed"] = self.seed_of(d)?.into();
         kept["engine"] = engine().into();
+        kept["opened"] = self.host.now().into();
         kept["ops"] = json!([]);
         let it = new_draft(self.data, &kept).or_else(refuse)?;
         self.host.put(DRAFT, kept.to_string());
@@ -294,6 +303,7 @@ impl<H: Host> App<H> {
 
     fn hold_auction(&mut self, mut kept: Value, pool: Option<Pool>) -> Answer<Value> {
         kept["engine"] = engine().into();
+        kept["opened"] = self.host.now().into();
         kept["ops"] = json!([]);
         let it = self.open_auction(&kept, pool)?.or_else(refuse)?;
         self.host.put(AUCTION, kept.to_string());
@@ -450,6 +460,38 @@ impl<H: Host> App<H> {
             self.auction_do(json!({"pause": truthy(Some(on))}))?;
         }
         Ok(self.the_auction()?.map_or(Value::Null, |h| h.it.wish_state()))
+    }
+
+    /// The auction or the draft that waits for its next answer or its league (after the page was closed).
+    pub(crate) fn waiting(&mut self) -> Answer<Value> {
+        let (mut open, mut last) = (Value::Null, 0.0);
+        if let Some(h) = self.the_auction()?
+            && let (Some(t), Some(user)) = (h.waits().filter(|_| h.kept["career"].is_null()), &h.it.user)
+        {
+            last = t;
+            open = json!({"t": t, "kind": "auction", "done": h.it.done(), "team": user, "label": h.it.label});
+        }
+        if let Some(h) = self.the_draft()?
+            && let (Some(t), Some(user)) = (h.waits().filter(|t| open.is_null() || *t > last), &h.it.user)
+        {
+            let label = format!("players from {}-{}", h.it.y1, h.it.y2);
+            open = json!({"t": t, "kind": "draft", "done": h.it.done(), "team": user, "label": label});
+        }
+        Ok(open)
+    }
+
+    /// The league of the auction or the draft is played: nothing waits any more.
+    pub(crate) fn squads_played(&mut self, mode: &str) {
+        let (key, kept) = match mode {
+            "auction" => (AUCTION, self.auction.as_mut().map(|h| &mut h.kept)),
+            "draft" => (DRAFT, self.draft.as_mut().map(|h| &mut h.kept)),
+            _ => return,
+        };
+        if let Some(k) = kept {
+            k["played"] = true.into();
+            let text = k.to_string();
+            self.host.put(key, text);
+        }
     }
 
     /// The finished auction before a career's season, if that is the one held.

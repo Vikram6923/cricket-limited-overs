@@ -96,6 +96,9 @@ const MODES: [&str; 13] = [
     "saved",
 ];
 
+/// `UNREADABLE`
+pub(crate) const UNREADABLE: &str = "Something in that request could not be read.";
+
 /// The player creator's calls: this and a player's id.
 const LOOK: &str = "/api/look/";
 
@@ -135,8 +138,15 @@ impl<H: Host> App<H> {
     pub fn handle(&mut self, method: &str, url: &str, body: &str) -> Response {
         let (path, query) = url.split_once('?').unwrap_or((url, ""));
         let query = Query::new(query);
+        let empty = body.is_empty();
         let body: Value = serde_json::from_str(body).unwrap_or(Value::Null);
-        match self.route(method, path, &query, &body) {
+        // half a character, which cannot be kept, is no JSON to serde
+        let answer = if method == "POST" && !empty && !body.is_object() {
+            refuse(UNREADABLE)
+        } else {
+            self.route(method, path, &query, &body)
+        };
+        match answer {
             Ok(body) => Response { status: 200, body },
             Err(Fail::Http(status, text)) => Response {
                 status,
@@ -165,7 +175,7 @@ impl<H: Host> App<H> {
             ("POST", "/api/team") => self.team_save(b)?,
             ("POST", "/api/team/delete") => self.team_delete(b)?,
             ("POST", "/api/run") => self.run(b)?,
-            ("GET", "/api/status") => self.status(),
+            ("GET", "/api/status") => self.status()?,
             ("POST", "/api/stop") => self.stop(),
             ("POST", "/api/decide") => self.decide(b)?,
             ("POST", "/api/seen") => self.seen(b)?,
@@ -196,8 +206,9 @@ impl<H: Host> App<H> {
             ("POST", "/api/side") => self.side(b)?,
             ("GET", "/api/pc") => match q.get("id").filter(|i| !i.is_empty()) {
                 Some(id) => self.pc(id)?,
-                None => self.pc_all()?,
+                None => self.pc_all(q)?,
             },
+            ("GET", "/api/pc/awards") => self.pc_awards(q)?,
             ("GET", "/api/pc/card") => self.pc_card(q)?,
             ("POST", "/api/pc/new") => self.pc_new(b)?,
             ("POST", "/api/pc/answer") => self.pc_answer(b)?,

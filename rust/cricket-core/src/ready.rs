@@ -3,6 +3,7 @@
 //! every shot the person could play, worked out while the bowler runs in.
 
 use crate::ballmodel::{BallTable, BowledBall, FEET, HandBall, Outcome, Q_STEPS, step_q};
+use crate::boundaries::{self, Ahead};
 use crate::captain::Pid;
 use crate::data::Player;
 use crate::decisions::{spaced, text_or};
@@ -120,8 +121,11 @@ impl Scene<'_> {
             r.insert("bars".into(), bars.into());
             r.insert("shot".into(), json!(shot.map(|s| &s.0)));
         }
+        r.insert("bowled".into(), json!(played.and_then(|p| p.2)));
+        if let Some(d) = o.direction {
+            r.insert("direction".into(), d.into());
+        }
         r.extend(object(json!({
-            "bowled": played.and_then(|p| p.2),
             "runs": o.bat_runs, "extra": o.extra, "extra_runs": o.extra_runs, "ran": o.ran,
             "byes": o.byes, "bye_kind": o.bye_kind,
             "wicket": Some(o.wicket).filter(|w| !w.is_empty()), "out": out.map(name), "out_end": out.map(end),
@@ -148,26 +152,43 @@ impl Scene<'_> {
     /// from copies and never moved on: when the shot arrives the same numbers roll the ball. roll: the ball for a shot.
     ///
     /// {"base": what every record shares, "balls": how each differs, "of": a shot's key -> index, or a list of them by
-    /// the timing's step}. (Python keeps the odds that a shot's timing does not touch between shots; here they are
+    /// the timing's step, "rope": the ground's boundary, if known}. Where the boundary is nearer or further than the scoring
+    /// model's, an index can be [the extra distance the ball reaches, index if the rope is within it, index if not]. (Python keeps the odds that a shot's timing does not touch between shots; here they are
     /// worked out each time, which gives the same.)
-    pub fn ready_balls(&self, rng: &PyRandom, roll: impl Fn(&mut PyRandom, &Stroke) -> Outcome) -> Value {
+    pub fn ready_balls(
+        &self,
+        rng: &PyRandom,
+        venue: Option<&str>,
+        roll: impl Fn(&mut PyRandom, &Stroke) -> Ahead,
+    ) -> Value {
         let mut at: Vec<(Outcome, Option<String>)> = Vec::new();
         let mut recs: Vec<Map<String, Value>> = Vec::new();
-        let mut look = |s: Stroke| -> Value {
-            let mut rng = rng.clone();
-            let o = roll(&mut rng, &s);
+        let mut record = |o: Outcome, mut rng: PyRandom| -> usize {
             let field = &self.teams[self.book.bowl];
             let how = (!o.wicket.is_empty()).then(|| how_out(self.pool, field, &mut rng, o.wicket, self.bowler));
             let key = (o, how.as_ref().and_then(|h| h.fielder_id.clone()));
-            let i = at.iter().position(|k| *k == key).unwrap_or_else(|| {
+            at.iter().position(|k| *k == key).unwrap_or_else(|| {
                 let out = how.is_some().then(|| self.leaving(&o));
                 let (runs, wkts) = (self.book.runs + o.bat_runs + o.extra_runs, self.book.wkts);
                 let score = format!("{runs}/{}", wkts + i64::from(how.is_some()));
                 recs.push(self.record(&o, &symbol(&o), None, out, how.as_ref(), score));
                 at.push(key);
                 at.len() - 1
-            });
-            i.into()
+            })
+        };
+        let mut look = |s: Stroke| -> Value {
+            let mut rng = rng.clone();
+            match roll(&mut rng, &s) {
+                Ahead::One(o) => record(o, rng).into(),
+                Ahead::Two(limit, near, far) => {
+                    let (short, long) = (record(near, rng.clone()), record(far, rng));
+                    if short == long {
+                        short.into()
+                    } else {
+                        json!([limit, short, long])
+                    }
+                }
+            }
         };
         let mut of = Map::new();
         for s in shots() {
@@ -190,7 +211,11 @@ impl Scene<'_> {
             let own = r.iter().filter(|(k, _)| !base.contains_key(*k));
             balls.push(Value::Object(own.map(|(k, v)| (k.clone(), v.clone())).collect()));
         }
-        json!({"base": base, "balls": balls, "of": of})
+        let mut ready = json!({"base": base, "balls": balls, "of": of});
+        if let Some(rope) = boundaries::oval(venue) {
+            ready["rope"] = rope.dims();
+        }
+        ready
     }
 
     /// The card of who is out if a wicket falls (`danger_end` for a run out): the batter at the danger end after any runs

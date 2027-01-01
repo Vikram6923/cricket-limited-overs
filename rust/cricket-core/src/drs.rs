@@ -51,6 +51,8 @@ pub(crate) struct Appeal {
     batting: bool,
     pad: Option<String>,
     left: i64,
+    /// a faint sound as the ball passes the bat (of an edge, or of the pad), drawn from a stream of its own
+    tick: Option<bool>,
 }
 
 impl Roll<'_> {
@@ -108,7 +110,12 @@ impl Roll<'_> {
         } else {
             "caught_keeper"
         };
+        let tick = (kind == "caught_keeper").then(|| {
+            let seed = format!("{}|{}|{}|sound", self.key, self.book.number, self.logged);
+            PyRandom::from_str_seed(&seed).random() < if o.wicket.is_empty() { 0.18 } else { 0.82 }
+        });
         Some(Appeal {
+            tick,
             team,
             kind,
             batting,
@@ -121,9 +128,13 @@ impl Roll<'_> {
 impl Appeal {
     /// The question to him: `state` is the live score.
     pub fn question(&self, r: &Roll, team: &str, batter: &str, state: Value) -> Value {
-        json!({"kind": "drs", "team": team, "match_key": r.key, "innings": r.book.number, "delivery_n": r.logged,
-               "state": state, "side": if self.batting { "bat" } else { "bowl" }, "appeal": self.kind,
-               "given": self.batting, "remaining": self.left, "batter": batter})
+        let mut q = json!({"kind": "drs", "team": team, "match_key": r.key, "innings": r.book.number,
+               "delivery_n": r.logged, "state": state, "side": if self.batting { "bat" } else { "bowl" },
+               "appeal": self.kind, "given": self.batting, "remaining": self.left, "batter": batter});
+        if let Some(tick) = self.tick {
+            q["tick"] = tick.into();
+        }
+        q
     }
 
     /// `resolve`, from the answer on: the ball as it stands after the review, if he asked for one. No yes or no (the rest

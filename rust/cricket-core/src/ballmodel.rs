@@ -33,7 +33,7 @@ pub fn kind_static(k: &str) -> &'static str {
 }
 
 /// One ball (`Outcome`).
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug)]
 pub struct Outcome {
     /// counts as one of the six balls of the over
     pub legal: bool,
@@ -53,6 +53,42 @@ pub struct Outcome {
     pub byes: i64,
     /// "b" | "lb" for those
     pub bye_kind: &'static str,
+    /// where the draw fell within the share of this score, 0-1: how far the hit went (boundaries.rs)
+    pub fraction: f64,
+    /// where a ball bowled by hand was hit, degrees
+    pub direction: Option<f64>,
+}
+
+impl Default for Outcome {
+    fn default() -> Outcome {
+        Outcome {
+            legal: false,
+            faced: false,
+            bat_runs: 0,
+            extra: "",
+            extra_runs: 0,
+            wicket: "",
+            non_striker_out: false,
+            ran: 0,
+            byes: 0,
+            bye_kind: "",
+            fraction: 0.5,
+            direction: None,
+        }
+    }
+}
+
+/// The same ball in the book: not where it went.
+impl PartialEq for Outcome {
+    fn eq(&self, o: &Outcome) -> bool {
+        let key = |o: &Outcome| {
+            (
+                (o.legal, o.faced, o.bat_runs, o.extra, o.extra_runs),
+                (o.wicket, o.non_striker_out, o.ran, o.byes, o.bye_kind),
+            )
+        };
+        key(self) == key(o)
+    }
 }
 
 impl Outcome {
@@ -119,6 +155,11 @@ pub fn winning_delivery(o: Outcome, needed: i64) -> Outcome {
 
 /// `_pick`: walk the outcomes in order, the first whose cumulative probability passes one `random()`.
 pub fn pick<K: Copy>(rng: &mut PyRandom, dist: impl IntoIterator<Item = (K, f64)>) -> K {
+    sample(rng, dist).0
+}
+
+/// `_sample`: `pick`, with where the draw fell within the outcome's share.
+fn sample<K: Copy>(rng: &mut PyRandom, dist: impl IntoIterator<Item = (K, f64)>) -> (K, f64) {
     let u = rng.random();
     let mut acc = 0.0;
     let mut last = None;
@@ -126,10 +167,10 @@ pub fn pick<K: Copy>(rng: &mut PyRandom, dist: impl IntoIterator<Item = (K, f64)
         acc += p;
         last = Some(k);
         if u < acc {
-            return k;
+            return (k, 1.0 - (acc - u) / p);
         }
     }
-    last.expect("a distribution with outcomes")
+    (last.expect("a distribution with outcomes"), 1.0)
 }
 
 // ------------------------------------------------------------------------------------------------ a ball played by hand
@@ -864,7 +905,7 @@ impl<'d> BallModel<'d> {
             }
             own = Some(mix);
         }
-        let k = pick(rng, (0..8).map(|i| (i, probs[i])));
+        let (k, fraction) = sample(rng, (0..8).map(|i| (i, probs[i])));
         match LEGAL_KEYS[k] {
             "W" => {
                 let d = match own {
@@ -935,6 +976,7 @@ impl<'d> BallModel<'d> {
                 Outcome {
                     bat_runs: r,
                     ran: if r < 4 { r } else { 0 },
+                    fraction,
                     ..Outcome::new(true, true)
                 }
             }

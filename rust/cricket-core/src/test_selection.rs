@@ -5,6 +5,7 @@ use crate::data::{BaselineRates, Data, Fmt, Mode, Player};
 use crate::py;
 use crate::pymath;
 use crate::pyrand::PyRandom;
+use crate::selection::on_batting;
 use crate::tables::Keyed;
 use crate::test_captain::{Group, batting_value, group};
 use crate::test_tables::Selection;
@@ -237,25 +238,31 @@ pub fn choose(
     if squad.len() <= XI {
         return Some(squad.to_vec());
     }
-    let ps: Vec<&Player> = squad.iter().map(|p| pool[*p].believed()).collect(); // picked on what is thought of them
+    let believed: Vec<Player> = squad.iter().map(|p| pool[*p].believed().clone()).collect(); // picked on what is thought of them
     let foreign = |i: usize| pool[squad[i]].overseas;
     let noise: Option<Vec<[f64; 4]>> = rng.map(|rng| {
-        ps.iter()
+        believed
+            .iter()
             .map(|p| posterior_sd(data, p).map(|sd| rng.gauss(0.0, sd)))
             .collect()
     });
-    let k = Kinds::of(&ps);
     let host_spin = m.host_spin.get(host.unwrap_or("")).copied().unwrap_or(0.0);
-    let u = utilities(&ps, &k, base, host_spin, noise.as_deref(), m);
-    let mut idx: Vec<usize> = (0..squad.len()).collect();
-    let mut s = best_xi(&u, &k, &idx, &m.composition, &m.mixes);
-    while let Some(max) = max_overseas
-        && s.iter().filter(|i| foreign(**i)).count() as i64 > max
-        && idx.len() > XI
-    {
-        let worst = py::min_by_key(s.iter().copied().filter(|i| foreign(*i)), |i| u[*i]);
-        idx.retain(|i| Some(*i) != worst);
-        s = best_xi(&u, &k, &idx, &m.composition, &m.mixes);
-    }
+    let all: Vec<usize> = (0..squad.len()).collect();
+    let s = on_batting(&believed, &all, |men| {
+        let ps: Vec<&Player> = men.iter().collect();
+        let k = Kinds::of(&ps);
+        let u = utilities(&ps, &k, base, host_spin, noise.as_deref(), m);
+        let mut idx = all.clone();
+        let mut s = best_xi(&u, &k, &idx, &m.composition, &m.mixes);
+        while let Some(max) = max_overseas
+            && s.iter().filter(|i| foreign(**i)).count() as i64 > max
+            && idx.len() > XI
+        {
+            let worst = py::min_by_key(s.iter().copied().filter(|i| foreign(*i)), |i| u[*i]);
+            idx.retain(|i| Some(*i) != worst);
+            s = best_xi(&u, &k, &idx, &m.composition, &m.mixes);
+        }
+        s
+    });
     (s.len() == XI).then(|| s.into_iter().map(|i| squad[i]).collect())
 }

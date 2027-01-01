@@ -30,6 +30,7 @@ DEFAULT_CLI = ROOT / "rust" / "target" / "release" / ("cricket.exe" if sys.platf
 
 
 def random_specs(n: int, seed: int) -> list[tuple[str, dict]]:
+    from engine.conditions import SURFACES, prepared_pitch
     from engine.history import historical_team
     from tests.test_golden import _presets
     P = {k.removesuffix(" Test 2025"): v for k, v in _presets().items() if k.endswith(" Test 2025")}
@@ -68,6 +69,8 @@ def random_specs(n: int, seed: int) -> list[tuple[str, dict]]:
                         ("use_wdl", 0.05, False), ("injuries", 0.05, False)):
             if r.random() < p:
                 s[k] = v
+        if r.random() < 0.2:
+            s["pitch"] = prepared_pitch(r.choice(sorted(SURFACES)))
         out.append((f"random {seed}:{len(out)}", s))
     return out
 

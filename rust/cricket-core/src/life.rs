@@ -2,15 +2,19 @@
 //! pays, a goal or two for the season, a rival, a friend, and a handful of decisions a year (`EVENTS`).
 
 use crate::career::Rec;
-use crate::data::Data;
+use crate::currency::cash;
+use crate::data::{Data, Fmt};
 use crate::growth::{self, Man, overall};
-use crate::player_career::{PlayerCareer, Row, Who, share};
+use crate::pathway;
+use crate::player_career::{PlayerCareer, Row, Who, format_words, share};
 use crate::py;
 use crate::pyrand::PyRandom;
 use crate::state_career::ME;
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use std::borrow::Cow;
+use std::collections::HashSet;
 
 /// seasons before the same decision can come again
 const GAP: i64 = 3;
@@ -149,6 +153,9 @@ pub struct Life {
     /// the part of the year that has begun
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub at: Option<(i64, String)>,
+    /// the season that is over (`on_bench`)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last: Option<String>,
 }
 
 fn r2(x: f64) -> f64 {
@@ -161,9 +168,11 @@ impl PlayerCareer {
     /// `life.start`
     pub(crate) fn life_start(&mut self, data: &Data) {
         let mut rng = self.rng("life");
+        let coach = self.made_up(data, &mut rng, &COACHES);
+        let captain = self.made_up(data, &mut rng, &CAPTAINS);
         self.life = Life {
-            coach: rng.choice(&COACHES).expect("a coach").to_string(),
-            captain: rng.choice(&CAPTAINS).expect("a captain").to_string(),
+            coach,
+            captain,
             money: 0.5,
             risk: 1.0,
             boost: 1.0,
@@ -171,6 +180,19 @@ impl PlayerCareer {
             ..Life::default()
         };
         self.pick_people(data);
+    }
+
+    /// `made_up`: a coach's or a captain's name: one of these, or for a man of another country one made from its players'
+    /// names.
+    pub(crate) fn made_up(&self, data: &Data, rng: &mut PyRandom, indians: &[&str]) -> String {
+        if !self.foreign() {
+            return rng.choice(indians).expect("a name").to_string();
+        }
+        let pool = pathway::nation_names(data, &self.nation);
+        let pool: Vec<&str> = pool.iter().map(String::as_str).collect();
+        let rated = data.ratings(Fmt::T20).players.values();
+        let mut taken: HashSet<String> = rated.map(|r| r.name.clone()).collect();
+        pathway::name(rng, &pool, &mut taken)
     }
 
     /// `pick_people`: the friend: a district mate his age, good enough to come up too. The rival: the man just ahead.
@@ -220,13 +242,20 @@ impl PlayerCareer {
         }
         let year = self.year();
         let mut rng = self.rng(&format!("event|{year}|{step}"));
-        if rng.random() >= CHANCE {
-            return;
-        }
-        let fits = |e: &&Event| {
-            (e.when)(step) && year - self.life.seen.get(e.id).copied().unwrap_or(-99) >= GAP && (e.fits)(self, data)
+        let luck = rng.random() < CHANCE;
+        let fits = |sure: bool, gap: i64| -> Vec<&Event> {
+            let fit = |e: &&Event| {
+                let since = year - self.life.seen.get(e.id).copied().unwrap_or(-99);
+                (e.sure || !sure) && (e.when)(step) && since >= gap && (e.fits)(self, data)
+            };
+            EVENTS.iter().filter(fit).collect()
         };
-        let fits: Vec<&Event> = EVENTS.iter().filter(fits).collect();
+        let sure = fits(true, 1);
+        let fits = match (sure.is_empty(), luck) {
+            (false, _) => sure,
+            (true, true) => fits(false, GAP),
+            (true, false) => return,
+        };
         let Some(top) = fits.iter().map(|e| e.first).max() else {
             return;
         };
@@ -330,7 +359,8 @@ impl PlayerCareer {
         *v = r2(growth::held(*v + d));
     }
 
-    pub(crate) fn life_new_year(&mut self, data: &Data) {
+    /// season: the one that is over.
+    pub(crate) fn life_new_year(&mut self, data: &Data, season: String) {
         for who in self.life.staff.clone() {
             let x = STAFF.iter().find(|x| x.0 == who).expect("known staff");
             if self.life.money < x.2 as f64 {
@@ -345,6 +375,7 @@ impl PlayerCareer {
         l.goals.clear();
         l.said = Value::Null;
         self.leads_check();
+        self.life.last = Some(season);
         let placed = self.any_state() || self.team().is_some();
         self.life.stuck = if placed { 0 } else { self.life.stuck + 1 };
         self.pick_people(data);
@@ -545,7 +576,8 @@ impl PlayerCareer {
             }
             Fx::Form(v) => self.form.push(v),
             Fx::Seen(balls) => self.scouted(data, balls),
-            Fx::Move(to) => self.move_to(data, &to),
+            Fx::Move(to) => self.move_to(data, &to, false),
+            Fx::Join(to) => self.move_to(data, &to, true),
             Fx::Lead(side) => {
                 self.life.leads.push(side.into());
                 if side == "ipl" {
@@ -601,7 +633,6 @@ impl Life {
     }
 }
 
-/// What a decision does.
 /// `learns`: how much of what a decision teaches a man of this age takes in.
 fn learns(age: i64) -> f64 {
     match usize::try_from(age - 31) {
@@ -622,6 +653,7 @@ fn teaches(what: &What) -> bool {
     }
 }
 
+/// What a decision does.
 enum Fx {
     Trust(f64),
     Money(f64),
@@ -634,6 +666,8 @@ enum Fx {
     Form(f64),
     Seen(i64),
     Move(String),
+    /// to a side that wants him in its squad, whatever he is now
+    Join(String),
     Lead(&'static str),
 }
 use Fx::*;
@@ -646,14 +680,14 @@ enum What {
 
 struct Choice {
     label: String,
-    hint: &'static str,
+    hint: Cow<'static, str>,
     what: What,
 }
 
-fn opt(label: impl Into<String>, hint: &'static str, fx: Vec<Fx>, said: impl Into<String>) -> Choice {
+fn opt(label: impl Into<String>, hint: impl Into<Cow<'static, str>>, fx: Vec<Fx>, said: impl Into<String>) -> Choice {
     Choice {
         label: label.into(),
-        hint,
+        hint: hint.into(),
         what: What::Sure(fx, said.into()),
     }
 }
@@ -661,7 +695,7 @@ fn opt(label: impl Into<String>, hint: &'static str, fx: Vec<Fx>, said: impl Int
 fn luck(label: &str, hint: &'static str, ways: Vec<(f64, Vec<Fx>, &'static str)>) -> Choice {
     Choice {
         label: label.into(),
-        hint,
+        hint: hint.into(),
         what: What::Luck(ways),
     }
 }
@@ -671,6 +705,8 @@ struct Event {
     title: &'static str,
     /// of those that fit, only the ones with the highest come up
     first: i64,
+    /// it comes whenever it fits, every year
+    sure: bool,
     when: fn(&str) -> bool,
     fits: fn(&PlayerCareer, &Data) -> bool,
     text: fn(&PlayerCareer, &Data) -> String,
@@ -679,6 +715,16 @@ struct Event {
 
 fn event(id: &str) -> Option<&'static Event> {
     EVENTS.iter().find(|e| e.id == id)
+}
+
+/// `_sides`: "T20 and one-day sides": the formats he would play in.
+fn sides_in_words(fmts: &[Fmt]) -> String {
+    let words: Vec<&str> = fmts.iter().map(|f| format_words(*f)).collect();
+    match words.as_slice() {
+        [] => String::new(),
+        [one] => format!("{one} side"),
+        [some @ .., last] => format!("{} and {last} sides", some.join(", ")),
+    }
 }
 
 fn training(k: &str) -> bool {
@@ -703,6 +749,7 @@ macro_rules! captaincy {
             id: $id,
             title: "The captaincy",
             first: 3,
+            sure: false,
             when: |k| matches!(k, $when),
             fits: |c, d| c.may_lead(d, $side),
             text: |c, _| {
@@ -734,11 +781,12 @@ macro_rules! captaincy {
     };
 }
 
-static EVENTS: [Event; 35] = [
+static EVENTS: [Event; 36] = [
     Event {
         id: "sore_back",
         title: "A sore back",
         first: 0,
+        sure: false,
         when: before,
         fits: always,
         text: |_, _| {
@@ -771,6 +819,7 @@ static EVENTS: [Event; 35] = [
         id: "action",
         title: "A small change of technique",
         first: 0,
+        sure: false,
         when: training,
         fits: always,
         text: |c, _| {
@@ -801,6 +850,7 @@ static EVENTS: [Event; 35] = [
         id: "extra_nets",
         title: "The nets after dark",
         first: 0,
+        sure: false,
         when: training,
         fits: always,
         text: |_, _| "The groundsman will leave the lights on if you want to stay on after training.".into(),
@@ -825,6 +875,7 @@ static EVENTS: [Event; 35] = [
         id: "friend_nets",
         title: "An old friend",
         first: 0,
+        sure: false,
         when: training,
         fits: |c, _| c.friend_near(),
         text: |c, _| {
@@ -855,6 +906,7 @@ static EVENTS: [Event; 35] = [
         id: "rival_picked",
         title: "The other man for your place",
         first: 0,
+        sure: false,
         when: before,
         fits: |c, _| c.life.rival.is_some(),
         text: |c, _| format!("The papers say {} and you are after the same place.", c.rival_name()),
@@ -889,6 +941,7 @@ static EVENTS: [Event; 35] = [
         id: "role",
         title: "A different job",
         first: 0,
+        sure: false,
         when: |k| matches!(k, "state" | "district" | "ipl"),
         fits: |c, _| !c.leads_side(),
         text: |c, _| {
@@ -931,16 +984,17 @@ static EVENTS: [Event; 35] = [
         id: "league_offer",
         title: "A league in the off-season",
         first: 0,
+        sure: false,
         when: |k| matches!(k, "summer" | "end" | "trials"),
         fits: |c, _| c.age() >= 19 && c.in_state(),
         text: |_, _| "A private league offers you a month of matches for good money.".into(),
-        options: |_, _| {
+        options: |c, _| {
             vec![
                 opt(
                     "Play it",
                     "Money and practice; a tired body",
                     vec![Money(4.0), Work(0.12), Risk(1.3)],
-                    "Four lakh, and a month of cricket in the heat.",
+                    format!("{}, and a month of cricket in the heat.", cash(4.0, &c.nation)),
                 ),
                 opt(
                     "Rest",
@@ -955,6 +1009,7 @@ static EVENTS: [Event; 35] = [
         id: "scout",
         title: "Somebody is watching",
         first: 0,
+        sure: false,
         when: |k| {
             matches!(k, "district" | "district_od" | "district_long" | "state")
                 || matches!(k, "u19" | "u19_od" | "u19_long" | "u23_od" | "u23_long")
@@ -984,6 +1039,7 @@ static EVENTS: [Event; 35] = [
         id: "study",
         title: "Exams",
         first: 0,
+        sure: false,
         when: |k| matches!(k, "summer" | "camp" | "district"),
         fits: |c, _| c.age() <= 18,
         text: |_, _| "Your family want you to pass your exams. They fall in the training weeks.".into(),
@@ -1008,10 +1064,11 @@ static EVENTS: [Event; 35] = [
         id: "diet",
         title: "What you eat",
         first: 0,
+        sure: false,
         when: training,
         fits: always,
         text: |_, _| "The trainer hands you a list of what to eat, and a longer one of what not to.".into(),
-        options: |_, _| {
+        options: |c, _| {
             vec![
                 opt(
                     "Follow it",
@@ -1023,7 +1080,11 @@ static EVENTS: [Event; 35] = [
                     "Eat as you like",
                     "Save the money, enjoy it",
                     vec![Form(2.0), Skill(&[("fitness", -1.0)])],
-                    "The biryani stays.",
+                    if ["India", "Pakistan", "Bangladesh"].contains(&c.nation.as_str()) {
+                        "The biryani stays."
+                    } else {
+                        "The second helpings stay."
+                    },
                 ),
             ]
         },
@@ -1032,6 +1093,7 @@ static EVENTS: [Event; 35] = [
         id: "new_shot",
         title: "Something new",
         first: 0,
+        sure: false,
         when: training,
         fits: always,
         text: |c, _| {
@@ -1068,6 +1130,7 @@ static EVENTS: [Event; 35] = [
         id: "charity",
         title: "A morning at a school",
         first: 0,
+        sure: false,
         when: quiet,
         fits: |c, _| c.in_state(),
         text: |_, _| "A school asks you to spend a morning with its team. It is on your day off.".into(),
@@ -1092,16 +1155,17 @@ static EVENTS: [Event; 35] = [
         id: "sponsor",
         title: "A bat sponsor",
         first: 0,
+        sure: false,
         when: quiet,
         fits: |c, _| c.team().is_some(),
         text: |_, _| {
             "A company offers money to put its sticker on your bat. The bats are not the ones you are used to.".into()
         },
-        options: |_, _| {
+        options: |c, _| {
             vec![
                 opt(
                     "Take the money",
-                    "₹25 lakh; the bats take getting used to",
+                    format!("{}; the bats take getting used to", cash(25.0, &c.nation)),
                     vec![Money(25.0), Form(-4.0)],
                     "The money is in the bank. The bats are heavier than they look.",
                 ),
@@ -1118,6 +1182,7 @@ static EVENTS: [Event; 35] = [
         id: "captain_row",
         title: "A word with the captain",
         first: 0,
+        sure: false,
         when: before,
         fits: |c, _| c.trust < 42.0 && !c.leads_side(),
         text: |c, _| {
@@ -1147,6 +1212,7 @@ static EVENTS: [Event; 35] = [
         id: "senior",
         title: "Advice from an old player",
         first: 0,
+        sure: false,
         when: |k| quiet(k) || training(k),
         fits: |c, _| c.in_state() || c.team().is_some(),
         text: |_, _| {
@@ -1174,6 +1240,7 @@ static EVENTS: [Event; 35] = [
         id: "fitness_test",
         title: "The fitness test",
         first: 0,
+        sure: false,
         when: |k| matches!(k, "trials" | "camp"),
         fits: |c, _| c.me().skills[growth::FITNESS] < 70.0,
         text: |_, _| "The board brings in a running test. You are close to the line.".into(),
@@ -1204,6 +1271,7 @@ static EVENTS: [Event; 35] = [
         id: "move",
         title: "Another side",
         first: 2,
+        sure: false,
         when: |k| matches!(k, "summer" | "trials" | "end"),
         fits: |c, d| !c.abroad() && c.life.stuck >= 3 && c.age() >= 19 && c.team().is_none() && c.weaker(d).is_some(),
         text: |c, d| {
@@ -1234,9 +1302,43 @@ static EVENTS: [Event; 35] = [
         },
     },
     Event {
+        id: "bench_move",
+        title: "A side that would play you",
+        first: 0,
+        sure: true,
+        when: |k| matches!(k, "summer" | "trials"),
+        fits: |c, d| c.on_bench() && c.taker(d).is_some(),
+        text: |c, d| {
+            let ((m, n), (to, fmts)) = (c.benched(), c.taker(d).unwrap_or_default());
+            format!(
+                "You played {m} of {n} matches for your side last season. {to} ask for you: as things stand you would be \
+                 in their {}.",
+                sides_in_words(&fmts)
+            )
+        },
+        options: |c, d| {
+            let to = c.taker(d).unwrap_or_default().0;
+            vec![
+                opt(
+                    format!("Move to {to}"),
+                    "Matches, new people, and trust to win again",
+                    vec![Join(to)],
+                    "They want you to play, not to carry the drinks.",
+                ),
+                opt(
+                    format!("Stay with {}", c.state),
+                    "You fight for your place",
+                    vec![Trust(6.0), Work(0.10)],
+                    "You stay, and train harder.",
+                ),
+            ]
+        },
+    },
+    Event {
         id: "big_move",
         title: "An offer from a stronger side",
         first: 0,
+        sure: false,
         when: |k| matches!(k, "summer" | "end"),
         fits: |c, d| c.in_state() && c.age() >= 22 && c.stronger(d).is_some(),
         text: |c, d| {
@@ -1265,6 +1367,7 @@ static EVENTS: [Event; 35] = [
         id: "slump",
         title: "Nothing goes right",
         first: 0,
+        sure: false,
         when: |k| before(k) || training(k),
         fits: |c, _| c.last_five().is_some_and(|x| x < -15.0),
         text: |_, _| "Five poor matches. Everybody has a cure for it.".into(),
@@ -1297,6 +1400,7 @@ static EVENTS: [Event; 35] = [
         id: "hot",
         title: "Everything goes right",
         first: 0,
+        sure: false,
         when: before,
         fits: |c, _| c.last_five().is_some_and(|x| x > 35.0),
         text: |_, _| "You are in the form of your life, and everybody wants an hour of you.".into(),
@@ -1321,6 +1425,7 @@ static EVENTS: [Event; 35] = [
         id: "friend_up",
         title: "News of a friend",
         first: 0,
+        sure: false,
         when: quiet,
         fits: |c, _| {
             let up = |f: &Person| c.world.players.contains_key(&f.id);
@@ -1354,6 +1459,7 @@ static EVENTS: [Event; 35] = [
         id: "weights",
         title: "Stronger",
         first: 0,
+        sure: false,
         when: training,
         fits: |c, _| c.bats(),
         text: |_, _| "The trainer thinks another five kilos of muscle would send the ball ten metres further.".into(),
@@ -1381,6 +1487,7 @@ static EVENTS: [Event; 35] = [
         id: "pace",
         title: "Faster, or straighter",
         first: 0,
+        sure: false,
         when: training,
         fits: |c, _| c.bowls(),
         text: |c, _| format!("{} asks what you want to be known for.", c.life.coach),
@@ -1405,6 +1512,7 @@ static EVENTS: [Event; 35] = [
         id: "travel",
         title: "A long way from home",
         first: 0,
+        sure: false,
         when: |k| {
             matches!(
                 k,
@@ -1434,6 +1542,7 @@ static EVENTS: [Event; 35] = [
         id: "video",
         title: "The analyst",
         first: 0,
+        sure: false,
         when: |k| before(k) && k != "district",
         fits: |c, _| c.in_state() || c.team().is_some() || c.abroad(),
         text: |_, _| "The analyst has found something the other sides have found too: a weakness.".into(),
@@ -1458,6 +1567,7 @@ static EVENTS: [Event; 35] = [
         id: "family",
         title: "At home",
         first: 0,
+        sure: false,
         when: quiet,
         fits: always,
         text: |_, _| "It has been months since you were home for more than a night.".into(),
@@ -1482,6 +1592,7 @@ static EVENTS: [Event; 35] = [
         id: "big_ipl",
         title: "More eyes on you",
         first: 0,
+        sure: false,
         when: |k| matches!(k, "spring" | "ipl"),
         fits: |c, _| c.team().is_some(),
         text: |c, _| {
@@ -1519,6 +1630,7 @@ static EVENTS: [Event; 35] = [
         id: "age_talk",
         title: "The body",
         first: 0,
+        sure: false,
         when: |k| matches!(k, "summer" | "camp" | "end"),
         fits: |c, _| c.age() >= 31,
         text: |_, _| "It takes longer to get out of bed the day after a match than it did.".into(),
@@ -1543,6 +1655,7 @@ static EVENTS: [Event; 35] = [
         id: "young_one",
         title: "A youngster",
         first: 0,
+        sure: false,
         when: |k| quiet(k) || training(k),
         fits: |c, _| c.age() >= 27 && c.in_state(),
         text: |_, _| "A boy of seventeen in the nets reminds you of somebody. He asks you to look at his game.".into(),
@@ -1567,6 +1680,7 @@ static EVENTS: [Event; 35] = [
         id: "tip",
         title: "A tip for a new ground",
         first: 0,
+        sure: false,
         when: |k| matches!(k, "state" | "oneday" | "ranji" | "ipl" | "worldcup"),
         fits: always,
         text: |_, _| "The curator says the pitches will be slow this year.".into(),
@@ -1591,14 +1705,15 @@ static EVENTS: [Event; 35] = [
         id: "kit",
         title: "New shoes",
         first: 0,
+        sure: false,
         when: training,
         fits: |c, _| c.life.money >= 0.5,
         text: |_, _| "Your shoes have had it. The good ones cost more than your first bat.".into(),
-        options: |_, _| {
+        options: |c, _| {
             vec![
                 opt(
                     "Buy the good ones",
-                    "₹20,000; kinder to the feet",
+                    format!("{}; kinder to the feet", cash(0.2, &c.nation)),
                     vec![Money(-0.2), Risk(0.8)],
                     "Your ankles say thank you.",
                 ),
@@ -1615,6 +1730,7 @@ static EVENTS: [Event; 35] = [
         id: "second_string",
         title: "The other half of your game",
         first: 0,
+        sure: false,
         when: training,
         fits: |c, _| c.me().kind.bowls != 0.0,
         text: |_, _| "In this format everybody wants men who do two things.".into(),

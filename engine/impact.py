@@ -22,7 +22,8 @@ Decision points and the options a rational side has:
 4. Innings break: the side that batted takes the biggest attack gain (dropping a batter who has batted costs
    nothing - including a batter who was not needed); the chasing side the biggest batting gain (dropping a bowler
    who has bowled out costs nothing).
-Keeper stays; the overseas limit holds; the replaced player takes no further part.
+Keeper stays; an overseas substitute may come in only while the side has fewer overseas players than its limit (the
+IPL's rule: with four in the XI the Impact Player must be Indian); the replaced player takes no further part.
 """
 from __future__ import annotations
 
@@ -150,6 +151,12 @@ def _allowed(players: list[Player], max_overseas: int | None, out: Player, inn: 
     return sum(1 for p in players if p.overseas) - out.overseas < max_overseas
 
 
+def sub_allowed(players: list[Player], max_overseas: int | None, inn: Player) -> bool:
+    """May `inn` be the Impact Player? An overseas one only while the side is short of its overseas limit, whoever goes
+    out. (_allowed is for choosing the XI, where one overseas player may take another's place.)"""
+    return max_overseas is None or not inn.overseas or sum(1 for p in players if p.overseas) < max_overseas
+
+
 # ───────────────────────── innings break ─────────────────────────
 def best_break_swap(team, need: str, fmt: str, base: dict, slot_balls: list[float]):
     """(gain, out, in) for the biggest team-value gain in `need` ("bowl" or "bat"), or None."""
@@ -173,7 +180,7 @@ def best_break_swap(team, need: str, fmt: str, base: dict, slot_balls: list[floa
         # the player who offers least in the other discipline - a batter who has batted before a bowler
         spare = player_capacity(out, fmt) if need == "bowl" else vals.bat(out)
         for inn in team.bench:
-            if not _allowed(team.players, team.max_overseas, out, inn):
+            if not sub_allowed(team.players, team.max_overseas, inn):
                 continue
             gain = value(rest + [inn]) - now
             k2 = (round(gain, 2), -spare)
@@ -185,13 +192,15 @@ def best_break_swap(team, need: str, fmt: str, base: dict, slot_balls: list[floa
 
 # ───────────────────────── XI after the toss ─────────────────────────
 def name_subs(team, fmt: str, base: dict) -> list[Player]:
-    """The substitutes named at the toss: the best bench batters and bowlers, alternately."""
+    """The substitutes named at the toss: the best bench batters and bowlers, alternately, of those who may come in (no
+    overseas player when the XI has its full number of them); the others only to fill the list."""
     from .captain import player_capacity
     vals = _vals(team, fmt, base)
-    bats = sorted(team.bench, key=lambda p: -vals.bat(p))
-    bowls = sorted((p for p in team.bench if player_capacity(p, fmt) >= 2), key=lambda p: -vals.bowl(p))
+    may = [p for p in team.bench if sub_allowed(team.players, team.max_overseas, p)]
+    bats = sorted(may, key=lambda p: -vals.bat(p))
+    bowls = sorted((p for p in may if player_capacity(p, fmt) >= 2), key=lambda p: -vals.bowl(p))
     subs: list[Player] = []
-    for p in [x for pair in zip(bats, bowls) for x in pair] + bats:
+    for p in [x for pair in zip(bats, bowls) for x in pair] + bats + sorted(team.bench, key=lambda p: -vals.bat(p)):
         if p not in subs:
             subs.append(p)
         if len(subs) == N_SUBS:
@@ -215,7 +224,7 @@ def _first_innings_option(xi: list[Player], team, fmt: str, base: dict, vals: Va
     for inn in team.bench:
         rows = []
         for d in xi:
-            if d is not team.keeper and _allowed(xi, team.max_overseas, d, inn):
+            if d is not team.keeper and sub_allowed(xi, team.max_overseas, inn):
                 rest = [p for p in xi if p is not d]
                 rows.append((pos[id(d)], attack_value(rest + [inn], team.keeper, fmt, base, vals=vals) - att))
         if rows:
@@ -313,7 +322,7 @@ def _best_now(team, gone: list, rem: list, w: int, balls_left: int, fmt: str, ba
         j = next((k for k, p in enumerate(rem) if p is out), None)
         r0 = rv if j is None else rv[:j] + rv[j + 1:]
         for n, (inn, vi) in enumerate(ins):
-            if max_os is not None and inn.overseas and n_os - out.overseas >= max_os:
+            if max_os is not None and inn.overseas and n_os >= max_os:
                 continue
             hit = same.get(n) if j is None else None
             if hit is None:
@@ -402,7 +411,7 @@ def bowling_swap(team, quota_left: dict, overs_left: int, fmt: str, base: dict, 
             continue
         rest = [r for r in rows if r[2] is not out]
         for inn in team.bench:
-            if not _allowed(team.players, team.max_overseas, out, inn):
+            if not sub_allowed(team.players, team.max_overseas, inn):
                 continue
             r_in = (vals.bowl(inn), caps[inn], inn)
             k = next((i for i, r in enumerate(rest) if r[0] < r_in[0]), len(rest))

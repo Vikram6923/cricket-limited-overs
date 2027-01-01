@@ -4,8 +4,9 @@
 //! The scorecard is scorebook.rs, the ball ballmodel.rs, the ratings data.rs: all shared with limited overs. A person's
 //! decisions are in test_control.rs; like a limited-overs match this is an `async fn` only so that it can wait for them.
 
-use crate::ballmodel::{BallModel, Hand, Outcome, winning_delivery};
-use crate::captain::{Pid, choose_keeper, sort_by_key_f};
+use crate::ballmodel::{BallModel, Hand, Outcome};
+use crate::boundaries;
+use crate::captain::{Pid, choose_keeper};
 use crate::conditions;
 use crate::control::{ControlSpec, Desk, Run};
 use crate::data::{BaselineRates, Data, Fmt, Player};
@@ -15,7 +16,7 @@ use crate::py;
 use crate::pymath;
 use crate::pyrand::PyRandom;
 use crate::ready::{HandBalls, Unlogged};
-use crate::scorebook::{BatInns, How, Scorebook};
+use crate::scorebook::{BatInns, ByMan, How, Scorebook, impact_of, put_by_team, put_impact};
 use crate::situation::{Mult, NORMAL_BARS, Shot, Situation, Stroke};
 use crate::test_captain::{self, Bowling, Loose};
 use crate::test_conditions::{self, Lost};
@@ -490,14 +491,25 @@ impl<'d> TestInnings<'d> {
         let sit = self.situation(m, bowler);
         let base = m.base_of(bowler, self.bat);
         let (st, bp) = (&m.pool[self.cards[self.striker].p], &m.pool[bowler]);
-        self.scene(m, bowler).ready_balls(&m.rng, |rng, shot| {
+        let venue = m.venue.as_deref();
+        self.scene(m, bowler).ready_balls(&m.rng, venue, |rng, shot| {
             let sit = self.dialled(m, bowler, sit, Some(shot), false);
             let hand = Hand::of(Some(shot), None);
             let o = m
                 .model
                 .delivery(rng, base, st, bp, PHASE, bowl_type(bp), &sit, false, hand.as_ref());
-            self.target.map_or(o, |t| winning_delivery(o, t - self.runs))
+            self.live_ball(m).ahead(o, shot)
         })
+    }
+
+    /// The ball being played, for what this ground makes of it.
+    fn live_ball<'a>(&self, m: &'a TestMatch) -> boundaries::Live<'a> {
+        boundaries::Live {
+            venue: m.venue.as_deref(),
+            needed: self.target.map(|t| t - self.runs),
+            free_hit: false,
+            left_handed: m.pool[self.cards[self.striker].p].bat_hand.as_deref() == Some("left"),
+        }
     }
 
     /// One over. True: nothing was bowled, the person declared at its first ball (declared after that, the over is
@@ -573,7 +585,7 @@ impl<'d> TestInnings<'d> {
                     .ready(m.data.ball_table(Fmt::Test), &b.1, bat, bowl, PHASE, guess)
             });
             let hand = Hand::of(stroke.as_ref(), ball);
-            let mut o = m.model.delivery(
+            let o = m.model.delivery(
                 &mut m.rng,
                 &base,
                 &m.pool[sp],
@@ -584,9 +596,8 @@ impl<'d> TestInnings<'d> {
                 false,
                 hand.as_ref(),
             );
-            if let Some(t) = self.target {
-                o = winning_delivery(o, t - self.runs);
-            }
+            let played = stroke.as_ref().map(|s| (s, shot.as_ref().and_then(Shot::angle)));
+            let mut o = self.live_ball(m).settle(o, played, bowled.as_ref().map(|b| &b.1));
             if m.cap.any() {
                 o = m.review(self, &mut shot, &mut bowled, o).await;
                 o = m.field(self, bowler, base.wkt, o).await;
@@ -634,7 +645,7 @@ impl<'d> TestInnings<'d> {
                     m.pending = Some((sp, bowler, v));
                 } else {
                     let v2 = w.value(self.number, self.wkts, self.x(), left as f64 - balls as f64 / 6.0);
-                    m.credit(sp, bowler, v2 - v);
+                    m.credit(self.bat, sp, bowler, v2 - v);
                     v = v2;
                 }
             }
@@ -906,7 +917,7 @@ pub struct TestMatch<'d> {
     bases: [Bases; 2],
     pub(crate) conditions: Value,
     pub(crate) host: Option<String>,
-    weather: IndexMap<i64, Lost>,
+    pub(crate) weather: IndexMap<i64, Lost>,
     pub(crate) model: BallModel<'d>,
     pub(crate) sit: TestSituation<'d>,
     pub(crate) use_situation: bool,
@@ -927,8 +938,10 @@ pub struct TestMatch<'d> {
     pub(crate) day_log: Vec<Value>,
     today: Today,
     pub(crate) wdl: Option<&'d Wdl>,
-    /// each player's impact: chances added (win plus half a draw)
-    wpa: IndexMap<String, f64>,
+    /// each player's impact for his team: chances added (win plus half a draw)
+    wpa: ByMan<f64>,
+    /// the day rain last took time, and the balls of the match before it
+    pub(crate) shower_at: Option<(i64, i64)>,
     /// the ball that ended the last innings, until it is settled: (striker, bowler, chances before it)
     pending: Option<(Pid, Pid, f64)>,
     /// weaker computer captains
@@ -1009,7 +1022,7 @@ impl<'d> TestMatch<'d> {
         } else {
             (1.0, 1.0, false)
         };
-        let pitch = match spec.pitch {
+        let pitch = match &spec.pitch {
             Some(p) => (p.runs, p.wkt),
             None if spec.use_pitch => draw_pitch(data, &mut rng, &comp),
             None => (1.0, 1.0),
@@ -1020,7 +1033,11 @@ impl<'d> TestMatch<'d> {
         let spin = if spec.use_spin {
             let (r, w, s) = conditions::spin_edge(data, FMT, venue, seed);
             setup.extend(s.map(|s| ("spin".to_string(), s)));
-            (r, w)
+            // a prepared pitch says how it turns
+            spec.pitch
+                .as_ref()
+                .and_then(|p| p.spin)
+                .map_or((r, w), |s| (s.runs, s.wkt))
         } else {
             (0.0, 0.0)
         };
@@ -1063,6 +1080,9 @@ impl<'d> TestMatch<'d> {
             "host": host});
         if spec.day_night {
             cond["day_night"] = true.into();
+        }
+        if let Some(p) = &spec.pitch {
+            p.tell(&mut cond);
         }
         // each side's XI from its squad: its own stream, so the balls of the match are drawn as before
         let mut pool = Vec::new();
@@ -1151,6 +1171,7 @@ impl<'d> TestMatch<'d> {
             today: Today::default(),
             wdl: if spec.use_wdl { test_wdl::table(data) } else { None },
             wpa: IndexMap::new(),
+            shower_at: None,
             pending: None,
             loose,
             inj: data.test_injuries().filter(|_| spec.injuries),
@@ -1169,10 +1190,10 @@ impl<'d> TestMatch<'d> {
 
     // -------------------------------------------------------------------------------------- helpers
 
-    /// `credit`: a move of the chances, to the striker and against the bowler.
-    fn credit(&mut self, striker: Pid, bowler: Pid, d: f64) {
-        *self.wpa.entry(self.pool[striker].id.clone()).or_insert(0.0) += d;
-        *self.wpa.entry(self.pool[bowler].id.clone()).or_insert(0.0) -= d;
+    /// `credit`: a move of the chances, to the striker (of team `bat`) and against the bowler.
+    fn credit(&mut self, bat: usize, striker: Pid, bowler: Pid, d: f64) {
+        *self.wpa.entry((self.pool[striker].id.clone(), bat)).or_insert(0.0) += d;
+        *self.wpa.entry((self.pool[bowler].id.clone(), 1 - bat)).or_insert(0.0) -= d;
     }
 
     /// `chances`: [the side that batted first wins, a draw] in the innings' present state, for the chart.
@@ -1189,7 +1210,8 @@ impl<'d> TestMatch<'d> {
     /// gets the difference; its last over gets the chart point.
     fn settle(&mut self, v: f64, chances: Value, force: bool) {
         if let Some((s, b, v0)) = self.pending.take() {
-            self.credit(s, b, v - v0);
+            let bat = self.innings.last().expect("an innings").bat;
+            self.credit(bat, s, b, v - v0);
         }
         let inn = self.innings.last_mut().expect("an innings");
         if let Some(o) = inn.overs.last_mut()
@@ -1226,6 +1248,10 @@ impl<'d> TestMatch<'d> {
                 return;
             }
             self.today.lost += n;
+            if why.contains("rain") {
+                let before: i64 = self.innings.iter().map(|i| i.legal).sum();
+                self.shower_at = Some((day, before + inn.legal));
+            }
             let text = format!("Day {day}: {why}, {n} over{} lost", plural(n));
             inn.event_at(&clock, text, "weather", &[("overs", n.into()), ("day", day.into())]);
             let breaks = self.clock.spend(n);
@@ -1578,17 +1604,11 @@ impl<'d> TestMatch<'d> {
             "events",
             self.innings.iter().flat_map(|i| i.events.iter().cloned()).collect(),
         );
-        if let Some(w) = self.wdl {
-            let mut wpa: Vec<(&String, f64)> = self.wpa.iter().map(|(k, v)| (k, *v)).collect();
-            sort_by_key_f(&mut wpa, |kv| -kv.1);
-            let impact: Map<String, Value> = wpa
-                .into_iter()
-                .map(|(k, v)| (k.clone(), py::round(v, 3).into()))
-                .collect();
-            put("impact", impact.into());
-            put("runs_per_win", w.runs_per_win.into());
-        }
         let mut card = Value::Object(card);
+        if let Some(w) = self.wdl {
+            put_impact(&mut card, &self.wpa);
+            card["runs_per_win"] = w.runs_per_win.into();
+        }
         if self.wdl.is_some()
             && let Some(tp) = test_wdl::turning_point(&card)
         {
@@ -1598,8 +1618,7 @@ impl<'d> TestMatch<'d> {
             card["turning_point"] = tp;
             card["events"].as_array_mut().expect("events").push(ev);
         }
-        let (points, pom) = player_of_match(&card, &self.base);
-        card["points"] = points;
+        let pom = player_of_match(&mut card, &self.base);
         card["player_of_match"] = pom;
         if self.cap.any() {
             if let Some(log) = self.captaincy_log() {
@@ -1694,7 +1713,7 @@ pub fn start_test<'d>(data: &'d Data, spec: &TestSpec) -> Result<Run<'d, Value>,
 
 /// `player_of_match`: everyone's points (`card["points"]`: batting, bowling, fielding, winning) and the player of the
 /// match, by points plus impact turned into runs.
-fn player_of_match(card: &Value, base: &BaselineRates) -> (Value, Value) {
+fn player_of_match(card: &mut Value, base: &BaselineRates) -> Value {
     let int = |v: &Value| v.as_i64().unwrap_or_else(|| panic!("an int, not {v}"));
     let text = |v: &Value| v.as_str().expect("a string").to_string();
     let inns = card["innings"].as_array().expect("innings");
@@ -1703,54 +1722,61 @@ fn player_of_match(card: &Value, base: &BaselineRates) -> (Value, Value) {
     let runs: i64 = inns.iter().map(|i| int(&i["runs"])).sum();
     let rpw = if wk != 0 { runs as f64 / wk as f64 } else { par };
     let weight = py::min2(py::max2(par / py::max2(rpw, 1.0), 0.5), 2.0);
-    let mut parts: IndexMap<String, [f64; 4]> = IndexMap::new();
-    let mut who: IndexMap<String, (String, String)> = IndexMap::new(); // id -> (name, team)
-    let mut add = |id: &str, k: usize, v: f64| parts.entry(id.to_string()).or_insert([0.0; 4])[k] += v;
+    // by player and team: one man can be in both teams
+    let mut parts: ByMan<[f64; 4]> = IndexMap::new();
+    let mut names: ByMan<String> = IndexMap::new();
+    let mut add = |man: &(String, usize), k: usize, v: f64| parts.entry(man.clone()).or_insert([0.0; 4])[k] += v;
+    let side = |t: &Value| usize::from(*t != card["teams"][0]);
     for i in inns {
+        let (bat, bowl) = (side(&i["team"]), side(&i["bowling_team"]));
         for b in i["batting"].as_array().expect("batting") {
-            let id = text(&b["id"]);
             if b["batted"] == true {
-                who.insert(id.clone(), (text(&b["name"]), text(&i["team"])));
-                add(&id, 0, int(&b["runs"]) as f64 * weight);
+                let man = (text(&b["id"]), bat);
+                add(&man, 0, int(&b["runs"]) as f64 * weight);
+                names.insert(man, text(&b["name"]));
             }
             let h = &b["how_out"];
             if let Some(fid) = h.get("fielder_id").and_then(Value::as_str).filter(|f| !f.is_empty())
                 && ["caught_fielder", "caught_keeper", "stumped", "run_out"].contains(&h["kind"].as_str().unwrap_or(""))
             {
-                add(fid, 2, 5.0);
-                who.entry(fid.to_string())
-                    .or_insert_with(|| (text(&h["fielder"]), text(&i["bowling_team"])));
+                let man = (fid.to_string(), bowl);
+                add(&man, 2, 5.0);
+                names.entry(man).or_insert_with(|| text(&h["fielder"]));
             }
         }
         for w in i["bowling"].as_array().expect("bowling") {
-            let id = text(&w["id"]);
-            who.insert(id.clone(), (text(&w["name"]), text(&i["bowling_team"])));
-            add(&id, 1, par * int(&w["wickets"]) as f64);
+            let man = (text(&w["id"]), bowl);
+            add(&man, 1, par * int(&w["wickets"]) as f64);
+            names.insert(man, text(&w["name"]));
         }
     }
+    let team = |t: usize| card["teams"][t].as_str().expect("a team");
     if let Some(win) = card["result"]["winner"].as_str().filter(|w| !w.is_empty()) {
-        for (id, v) in parts.iter_mut() {
-            if who.get(id).is_some_and(|w| w.1 == win) {
+        for ((_, t), v) in parts.iter_mut() {
+            if team(*t) == win {
                 v[3] += 25.0;
             }
         }
     }
-    let points: Map<String, Value> = parts
-        .iter()
-        .map(|(id, v)| (id.clone(), json!(v.map(|x| py::round(x, 1)))))
-        .collect();
-    let impact = |id: &str| card.get("impact")?.get(id)?.as_f64();
+    let mut total: IndexMap<&str, [f64; 4]> = IndexMap::new();
+    for ((id, _), v) in &parts {
+        let t = total.entry(id).or_insert([0.0; 4]);
+        *t = std::array::from_fn(|k| t[k] + v[k]);
+    }
+    let round = |v: &[f64; 4]| json!(v.map(|x| py::round(x, 1)));
+    let points: Map<String, Value> = total.iter().map(|(id, v)| (id.to_string(), round(v))).collect();
+    let by_team: ByMan<Value> = parts.iter().map(|(man, v)| (man.clone(), round(v))).collect();
     let k = card.get("runs_per_win").and_then(Value::as_f64).unwrap_or(0.0);
-    let score: Vec<(&String, f64)> = parts
+    let impact = |man: &(String, usize)| impact_of(card, &man.0, team(man.1));
+    let score = parts
         .iter()
-        .map(|(id, v)| (id, py::sum(v.iter().copied()) + k * impact(id).unwrap_or(0.0)))
-        .collect();
+        .map(|(man, v)| (man, py::sum(v.iter().copied()) + k * impact(man).unwrap_or(0.0)));
     let pom = match py::max_by_key(score, |s| s.1) {
         None => json!({}),
-        Some((best, s)) => {
-            let (name, team) = &who[best];
-            json!({"id": best, "name": name, "team": team, "score": py::round(s, 1), "impact": impact(best)})
-        }
+        Some((best, s)) => json!({"id": best.0, "name": names[best], "team": team(best.1), "score": py::round(s, 1),
+                                  "impact": impact(best)}),
     };
-    (points.into(), pom)
+    card["points"] = points.into();
+    put_by_team(card, "points", by_team);
+    pom
 }

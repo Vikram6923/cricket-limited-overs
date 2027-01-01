@@ -38,7 +38,7 @@ def api_career_new():
                        mega_every=int(d.get("mega_every") or 3), seed=seed, name=name, knowledge=know)
     except (ValueError, KeyError, StopIteration) as e:
         return jsonify(error=str(e) or "Could not start the career."), 400
-    if (cap := _limit("careers")) and len(careers_list()) >= cap:
+    if (cap := _limit("careers")) and career_count() >= cap:
         return jsonify(error=f"You can keep up to {cap} careers here: delete one first."), 400
     cid = _safe(f"{c.league}-{c.start_season}-{time.strftime('%Y%m%d-%H%M%S')}")
     save_career(cid, c)

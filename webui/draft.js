@@ -31,12 +31,23 @@ async function startDraft() {
   const d = await api('/api/draft/start', {fmt: $('c-fmt').value, y1: +$('d-ya').value, y2: +$('d-yb').value,
     teams: draftNames(), user: $('d-user').value, source: $('d-src').value, seed: $('c-seed').value.trim(),
     years_mode: document.querySelector('.c-ymode').value});
+  openDraftRoom(d);
+  if (d.state.done && !d.state.user) playDraftLeague();
+}
+/* back into the draft this browser left (home's Continue line) */
+async function resumeDraft() {
+  const d = await api('/api/draft'), st = d.state;
+  setMode('draft', false);
+  $('d-ya').value = st.y1; $('d-yb').value = st.y2;
+  resumeFormat(st.fmt);
+  openDraftRoom(d);
+}
+function openDraftRoom(d) {
   setDraftPool(d.pool);
   $('dr-auto').onclick = () => draftPick({auto: true});
   $('dr-rest').onclick = () => draftPick({auto: 'rest'});
   $('dr-play').onclick = playDraftLeague;
   renderDraft(d.state);
-  if (d.state.done && !d.state.user) playDraftLeague();
 }
 /* the players to draft from, and the pool table's filters */
 function setDraftPool(pool) {
@@ -71,7 +82,7 @@ async function playDraftLeague() {
     await api('/api/run', {mode: 'draft', fmt: DRAFT.fmt, comp: $('c-comp').value, year: +$('c-year').value,
       venues: [...$('c-venues').selectedOptions].map(o => o.value), seed: $('c-seed').value.trim(),
       rain: $('c-rain').checked, rounds: +$('d-rounds').value, groups: 1, knockout: $('d-ko').value, ...capPayload()});
-    poll();
+    LIVE_AWAY = false; poll();
   } catch (e) { $('dr-msg').textContent = e.message; toast(e.message, true); }
 }
 const NEED_LABEL = {keeper: 'WK', pace: 'Pace', spin: 'Spin', batter: 'Batters'};

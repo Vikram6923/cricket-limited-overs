@@ -29,7 +29,7 @@ import math
 import random
 from functools import lru_cache
 
-from .data import DATA, FORMATS, Player, ratings
+from .data import DATA, FORMATS, Player, batter_only, ratings
 
 FEATURES = ("value", "top_keeper", "other_keeper", "spinner", "spin_x_venue", "bowl_x_runs", "experience")
 XI = 11
@@ -258,6 +258,16 @@ def weights(m: dict) -> list[float]:
     return [b * (EXPERIENCE_WEIGHT if f == "experience" else 1.0) for f, b in zip(FEATURES, m["beta"])]
 
 
+def on_batting(squad: list[Player], S: list[int], pick) -> list[int]:
+    """The XI S of pick(squad), or, when a man with or_bat is not in it, the one picked with him as a batter who does not
+    bowl, if he is in that."""
+    for i, p in enumerate(squad):
+        if p.or_bat and i not in S:
+            T = pick([batter_only(q) if j == i else q for j, q in enumerate(squad)])
+            return T if i in T else S
+    return S
+
+
 def choose(squad: list[Player], fmt: str, base: dict, rng: random.Random | None = None, venue: str | None = None,
            runs_factor: float = 1.0, max_overseas: int | None = None) -> list[Player] | None:
     """The XI: the best valid XI under the learned utilities, with each player's ratings redrawn from their
@@ -271,7 +281,9 @@ def choose(squad: list[Player], fmt: str, base: dict, rng: random.Random | None 
     noise = None
     if rng is not None:
         noise = [{k: rng.gauss(0.0, sd) for k, sd in posterior_sd(p, fmt).items()} for p in squad]
-    rows = features(squad, fmt, base, venue_spin(fmt, venue), runs_factor, {p.id: p.caps for p in squad}, noise,
-                    m["balls_by_slot"])
-    S = Rules(squad, fmt, max_overseas).best_balanced(utilities(rows, weights(m)), bowler_mask(squad, fmt), m["composition"])
+
+    def pick(men: list[Player]) -> list[int]:
+        rows = features(men, fmt, base, venue_spin(fmt, venue), runs_factor, {p.id: p.caps for p in men}, noise, m["balls_by_slot"])
+        return Rules(men, fmt, max_overseas).best_balanced(utilities(rows, weights(m)), bowler_mask(men, fmt), m["composition"])
+    S = on_batting(squad, pick(squad), pick)
     return [whole[i] for i in S] if len(S) == XI else None

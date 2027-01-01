@@ -6,7 +6,8 @@ from posixpath import normpath
 
 from .core import *  # noqa: F401,F403
 from . import usage
-from engine.conditions import venue_key
+from engine.conditions import SURFACES, prepared_pitch, venue_key
+from engine.boundaries import PROFILES
 from engine.season_book import SeasonBook
 from engine.one_player import OnePlayer
 from engine import growth
@@ -68,8 +69,9 @@ def _augment(res: dict) -> None:
     hs, best, pom = {}, {}, {}
     for c in res["matches"]:
         n = c["match_no"]
-        p = (c.get("player_of_match") or {}).get("id")
-        if p:
+        man = c.get("player_of_match") or {}
+        if man.get("id"):
+            p = man["id"], man.get("team")
             pom[p] = pom.get(p, 0) + 1
         for inn in c["innings"]:
             for b in inn["batting"]:
@@ -95,7 +97,7 @@ def _augment(res: dict) -> None:
         k = (r["id"], r["team"])
         r["fifty_list"], r["hundred_list"] = fifties.get(k, []), hundreds.get(k, [])
         r["hs_match"] = hs.get(k, {}).get("n")
-        r["pom"] = pom.get(r["id"], 0)
+        r["pom"] = pom.get(k, 0)
         f = field.get(k, {})
         r["catches"], r["stumpings"] = f.get("catches", 0), f.get("stumpings", 0)
     for r in res["bowling"]:
@@ -153,6 +155,9 @@ def _run(job: Job, params: dict, v: Visitor) -> None:
         def team_spec(*args):                  # noqa: F811 - the side's squad, with him in it
             return with_mine(core_team_spec(*args), mine, job)
         test_kw = test_options(params) if fmt == "test" else {}   # every Test's length and ball (a Test competition)
+        surface = str(params.get("surface") or "")
+        if surface in SURFACES:
+            test_kw["pitch"] = prepared_pitch(surface)
         if params["mode"] == "league":
             s = league_season(params["league"], params.get("season"))
             specs = [{"name": t["name"], "squad": t["players"], "overseas": t["overseas"],
@@ -214,14 +219,14 @@ def _run(job: Job, params: dict, v: Visitor) -> None:
             host = "neutral" if where == "neutral" else (nation_of(b) or "neutral") if where == "away" else None
             res = play_test_series(a, b, n=int(params.get("series") or 1), comp=comp, year=year, venues=venues_,
                                    seed=seed, on_match=on_match, host=host, control=control,
-                                   best_of=bool(params.get("best_of")), **test_options(params))
+                                   best_of=bool(params.get("best_of")), **test_kw)
             if params.get("draft_info"):       # drafted or bought squads
                 res["draft"] = params["draft_info"]
         elif params["mode"] == "mp":           # a single match or a best-of series between the two players
             a, b = params["specs"]
             res = play_series(a, b, n=int(params.get("series") or 1), best_of=True,
                               fmt=fmt, comp=comp, year=year, venues=venues_, seed=seed, rain=rain_, on_match=on_match,
-                              control=control)
+                              control=control, **test_kw)
             if params.get("draft_info"):
                 res["draft"] = params["draft_info"]
         elif params["mode"] == "series" and fmt == "test":
@@ -234,7 +239,7 @@ def _run(job: Job, params: dict, v: Visitor) -> None:
             # weaker one (engine/test_captain.py Loose)
             res = play_test_series(t1, t2, n=int(params["matches"]), comp=comp, year=year, venues=venues_, seed=seed,
                                    on_match=on_match, host=host, control=control, skill=skill,
-                                   **test_options(params))
+                                   **test_kw)
         elif params["mode"] == "wtc":          # the World Test Championship: home and away series, then a final
             specs = [team_spec(t, fmt, size, ym, v) for t in params["teams"]]
             res = play_wtc(specs, comp=comp, year=year, tests=int(params.get("tests") or 2), seed=seed,
@@ -244,7 +249,7 @@ def _run(job: Job, params: dict, v: Visitor) -> None:
             res = play_series(team_spec(params["team1"], fmt, size, ym, v), team_spec(params["team2"], fmt, size, ym, v),
                               n=int(params["matches"]),
                               fmt=fmt, comp=comp, year=year, venues=venues_, seed=seed, rain=rain_, on_match=on_match,
-                              control=control, skill=skill)
+                              control=control, skill=skill, **test_kw)
         else:
             groups = int(params.get("groups") or 1)
             specs = [team_spec(t, fmt, size, ym, v) for t in params["teams"]]
@@ -258,6 +263,7 @@ def _run(job: Job, params: dict, v: Visitor) -> None:
                                   match_kw=test_kw)
         res["title"] = job.title
         res["mode"] = params["mode"]
+        res["run_id"] = secrets.token_hex(6)      # so that "Save this run" saves this one (server/saved.py)
         if job.controller:                     # how the person's calls compared with the computer's
             res["captaincy"] = season_report(res["matches"], job.controller.team)
             if res["captaincy"]:
@@ -286,6 +292,8 @@ def _run(job: Job, params: dict, v: Visitor) -> None:
             ipl = getattr(car, "ipl", None) and car.ipl_label()
             if ipl:                              # the IPL alongside a state career: auction and season, unwatched
                 def bg_match(card):
+                    if job.cancel:
+                        raise Stopped()
                     job.done += 1
                 folder = _safe(f"IPL-{ipl}")
                 r2 = car.play_ipl(run=f"career/{params['career']}/{folder}", on_match=bg_match, rain=rain_)
@@ -297,6 +305,9 @@ def _run(job: Job, params: dict, v: Visitor) -> None:
                     replace_dir(d2, lambda new: save(r2, new))
             car.advance()
             save_career(params["career"], car, v)
+        squads = {"auction": v.auction, "draft": v.draft}.get(params["mode"])
+        if squads is not None:
+            squads.played = True                 # nothing waits any more (api_status)
         job.status = "done"
     except (Stopped, Cancelled):
         job.status = "stopped"
@@ -339,7 +350,9 @@ def with_estimates(teams: list[dict]) -> list[dict]:
 @app.get("/api/meta")
 def api_meta():
     return jsonify({
-        "formats": {f: {"competitions": competitions(f), "venues": venues(f)} for f in FMTS},
+        "boundaries": PROFILES,
+        "formats": {f: {"competitions": competitions(f), "venues": venues(f), "stadiums": stadiums(f)} for f in FMTS},
+        "surfaces": {k: v[3] for k, v in SURFACES.items()},
         # a list, not a dict: Flask sorts dict keys, which would put "final" first in the dropdown
         "knockouts": [{"id": k, "label": v} for k, v in KNOCKOUTS.items()],
         "draft_teams": DEFAULT_TEAMS,
@@ -356,7 +369,7 @@ def api_meta():
                                    "knockout": s["format"]["knockout"],
                                    "groups": [len(g) for g in s["format"]["groups"].values()],
                                    "plate": len(s["format"]["plate"]["teams"]) if s["format"]["plate"] else 0,
-                                   "matches": domestic.match_total(s), "real": s["real"],
+                                   "matches": domestic.match_total(s), "real": s["real"], "note": s.get("note"),
                                    "teams": [{"name": t["name"], "n": len(t["players"]),
                                               "plate": bool(s["format"]["plate"])
                                               and t["name"] in s["format"]["plate"]["teams"]} for t in s["teams"]]}
@@ -462,13 +475,18 @@ def api_teams():
     return jsonify(with_estimates(teams) if request.args.get("estimates") == "1" else teams)
 
 
+TEAM_NAME_MAX = 60
+
+
 @app.post("/api/team")
 def api_team_save():
     d = request.get_json(force=True)
-    name = (d.get("name") or "").strip()
+    name = " ".join((d.get("name") or "").split())
     ps = d.get("players") or []
     if not name:
         return jsonify(error="Give the team a name."), 400
+    if len(name) > TEAM_NAME_MAX and name != d.get("replace"):
+        return jsonify(error=f"Give the team a name of at most {TEAM_NAME_MAX} characters."), 400
     if not 11 <= len(ps) <= 15:
         return jsonify(error="A team needs 11 to 15 players."), 400
     if len({p["id"] for p in ps}) != len(ps):
@@ -489,7 +507,7 @@ def api_team_save():
             return jsonify(error=f"There is already a team called {name!r}."), 400
         if (cap := _limit("teams")) and len(teams) >= cap:
             return jsonify(error=f"You can keep up to {cap} teams here: delete one first."), 400
-        teams.append({"name": name, "players": [{"id": p["id"], "name": p["name"]} for p in ps], **keep})
+        teams.append({"name": name, "players": [{"id": str(p["id"])[:80], "name": str(p["name"])[:80]} for p in ps], **keep})
         save_teams(teams)
     return jsonify(teams=teams)
 
@@ -503,6 +521,9 @@ def api_team_delete():
     return jsonify(teams=teams)
 
 
+MATCHES_MAX = 2000           # in one run; fewer on a public site (LIMITS in web_ui.py)
+
+
 @app.post("/api/run")
 def api_run():
     v = V()
@@ -510,7 +531,7 @@ def api_run():
     with LOCK:
         if v.busy():
             return jsonify(error="A simulation is already running."), 409
-        if err := _capacity_error():
+        if err := _capacity_error(v):
             return jsonify(error=err), 503
         if p.get("mode") in ("domestic", "career") or (p.get("mode") == "league" and not p.get("fmt")):
             p["fmt"] = "t20"
@@ -666,6 +687,9 @@ def api_run():
             sides = [label(e) for e in teams]
         else:
             return jsonify(error="Unknown mode."), 400
+        most = _limit("matches") or MATCHES_MAX
+        if p.get("mode") in ("tournament", "wtc", "draft", "auction") and total > most:
+            return jsonify(error=f"That would be {total:,} matches; one run can have {most:,}. Choose fewer teams or rounds."), 400
         cap = p.get("captain") if p.get("mode") in ("league", "domestic", "firstclass", "auction", "career") else None
         if cap and p["mode"] in ("league", "domestic", "firstclass"):
             if cap not in {x["name"] for x in s["teams"]}:
@@ -722,8 +746,7 @@ def my_players(v) -> dict:
 
 def save_mine(v, d: dict) -> None:
     f = _mine_file(v)
-    f.parent.mkdir(parents=True, exist_ok=True)
-    f.write_text(json.dumps(d, ensure_ascii=False, indent=1), encoding="utf-8")
+    write_text(f, json.dumps(d, ensure_ascii=False, indent=1))
 
 
 def created_player(v, pid: str) -> dict | None:
@@ -872,8 +895,15 @@ def api_side():
 
 @app.get("/api/status")
 def api_status():
-    job = V().job
-    return jsonify(job.to_dict() if job else {"status": "idle"})
+    """The run, and an auction or a draft that waits for its next answer or its league (after the page was closed)."""
+    v = V()
+    job, open_ = v.job, None
+    for kind, x in (("auction", v.auction), ("draft", v.draft)):
+        if x is not None and x.user is not None and not getattr(x, "played", False) and not getattr(x, "career_id", None):
+            t = getattr(x, "opened", 0)
+            if open_ is None or t > open_["t"]:
+                open_ = {"t": t, "kind": kind, "done": x.done, "team": x.user, "label": x.label if kind == "auction" else f"players from {x.y1}-{x.y2}"}
+    return jsonify({**(job.to_dict() if job else {"status": "idle"}), "waiting": open_})
 
 
 @app.post("/api/stop")
