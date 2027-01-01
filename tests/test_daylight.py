@@ -14,6 +14,11 @@ const fs=require('fs'), assert=require('assert');
 const evaluate=name=>eval(fs.readFileSync(name+'.js','utf8')+';'+name.toUpperCase());
 const BP=eval(fs.readFileSync('ballphys.js','utf8')+';BP');
 const B3BALL=evaluate('b3ball'), light=evaluate('b3light');
+const air=evaluate('b3weather');
+assert.deepStrictEqual(air.approach(),{cloud:0,drizzle:0});
+assert(air.approach(.5).cloud>0 && air.approach(.5).drizzle===0);
+assert(air.approach(2/3).drizzle===0 && air.approach(.72).drizzle>0);
+assert(air.approach(1).cloud>.8 && air.approach(1).drizzle<.3);
 const venue={layout:'melbourne'};
 for(const format of ['t20','odi']){
   const overs=format==='t20'?20:50;
@@ -52,6 +57,8 @@ assert.equal(B3BALL.wearOf(q),1);
 const field=(pitch_balls,shower_at,innings)=>B3BALL.groundOf({
   match_key:'showers',state:{pitch_balls,shower_at,innings,format:'odi',ground:{pitch_kind:'green'}}});
 const dry=field(24,null,1), wet=field(24,24,1), drying=field(68,24,2), recovered=field(132,24,2);
+assert.deepStrictEqual(B3BALL.groundOf({match_key:'showers',state:{pitch_balls:24,cloud_build:1,innings:1,
+  format:'odi',ground:{pitch_kind:'green'}}}),dry);
 assert(wet.wet===1 && drying.wet>0 && drying.wet<1 && recovered.wet===0);
 assert(wet.decel>drying.decel && drying.decel>dry.decel && dry.decel===recovered.decel);
 assert.equal(wet.e,dry.e);

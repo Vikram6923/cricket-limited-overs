@@ -372,7 +372,7 @@ const B3VENUE = (() => {
     const bays=style.country?20+2*(style.seed%6):24;
     tier(2,2.2,22,10.3,0,bays,19,Math.round(768/bays));
     tier(25,15,19,10,.48,bays-4,16,Math.round(760/(bays-4)));
-    const {spectators,audience,react}=crowd(T,scene,centre,atlas,seats,uv,phases,sections);
+    const {spectators,audience,react,shelter}=crowd(T,scene,centre,atlas,seats,uv,phases,sections);
     const geo = new T.BufferGeometry();
     geo.setAttribute('position',new T.Float32BufferAttribute(pos,3));
     const width=lighting.size, pixels=new Float32Array(width*8);
@@ -412,7 +412,7 @@ const B3VENUE = (() => {
       panes.material.map = glassMaps[+(n>=.5)];
       fascia.material.color.setScalar(1+.5*n);
     };
-    light.react=react;
+    light.react=react;light.shelter=shelter;
     light.parts=[shell,panes,fascia,spectators];
     light.dispose=()=>{
       for(const o of light.parts){ scene.remove(o);o.geometry.dispose();o.material.dispose(); }
@@ -494,7 +494,16 @@ const B3VENUE = (() => {
       wave.value.set(seconds,strength,idle);
       origin.value.set(angle,spread);
     };
-    return {spectators,audience,react};
+    // umbrellas up where there is no roof (b3rain.js), made the first time it rains here
+    let brollies;
+    const shelter=(k,dusk)=>{
+      if(k>.02)brollies ||= B3RAIN.brollies(T,scene,centre,seats,exposure);
+      brollies?.raise(k,dusk);
+    };
+    fans.addEventListener('dispose',()=>{
+      if(brollies){scene.remove(brollies);brollies.geometry.dispose();brollies.material.dispose();brollies.dispose();brollies=null;}
+    });
+    return {spectators,audience,react,shelter};
   }
   return {build,profile};
 })();

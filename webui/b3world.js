@@ -60,6 +60,8 @@ const B3WORLD=(()=>{
     return {face,box,tube,geometry,teams,get count(){return pos.length/3;}};
   }
 
+  // One waterproof sheet with shallow longitudinal drainage ridges, welded
+  // panels and reinforced hems. Allocate only when the first shower occurs.
   function build(T,scene,style,centre,canvasTex){
     const id=style.layout,b=style.boundary,rng=B3BALL.rng('surroundings|'+style.key);
     const [road,bearing,height,radius,kind]=settings[id]||[36,24,76,300,'city'];
@@ -93,6 +95,44 @@ const B3WORLD=(()=>{
     });
     const lot=add('Outer grounds',new T.CircleGeometry(592,128),material({vertexColors:false,map:base}));
     lot.rotation.x=-Math.PI/2;lot.position.y=-.38;
+    // Layer the far suburbs between the 3D streets and the sky. A separate
+    // seed keeps the layout stable when details on the horizon change.
+    const far=B3BALL.rng('horizon|'+style.key);
+    const canopy=B3PAINT.stadiumTex('canopy');
+    const horizon=texture(4096,128,(g,w,h)=>{
+      if(suburb && canopy){
+        const img=canopy.image,cell=img.width/4;
+        g.fillStyle='#354532';g.fillRect(0,h-8,w,8);
+        for(let i=0;i<1250;i++){
+          const x=far()*w,y=13+far()*21;
+          g.drawImage(img,cell*(i%3),0,cell,img.height,x,h-y,y,y);
+        }
+        return;
+      }
+      for(let i=0;i<1750;i++){
+        const x=far()*w,y=far()*19+6;
+        const k=52+Math.floor(far()*33);
+        g.fillStyle='rgb('+k+','+(k+12)+','+(k+14)+')';
+        g.beginPath();g.ellipse(x,h,7+far()*14,y,0,0,tau);g.fill();
+      }
+      if(suburb)return;
+      for(let i=0;i<610;i++){
+        const x=far()*w,y=11+far()**2*53,b=7+far()*28;
+        const k=Math.floor(84+far()*67);
+        g.fillStyle='rgb('+k+','+(k+5)+','+(k+9)+')';
+        g.fillRect(x,h-y,b,y);g.fillRect(x+2,h-y-3,b*.48,4);
+        g.fillStyle='#283c4a85';
+        for(let j=4;j<y;j+=4)g.fillRect(x+1,h-y+j,b-3,2);
+      }
+    });
+    const fringe=add('Outer suburbs',new T.CylinderGeometry(468,468,72,160,1,true),
+      material({vertexColors:false,map:horizon,alphaTest:.4}));
+    fringe.position.y=35;
+    fringe.material.customProgramCacheKey=()=>suburb?'wooded-horizon':'city-horizon';
+    fringe.material.onBeforeCompile=sh=>{
+      sh.vertexShader=sh.vertexShader.replace('#include <fog_vertex>',
+        '#include <fog_vertex>\n#ifdef USE_FOG\n vFogDepth*='+(suburb?'0.32':'0.72')+';\n#endif');
+    };
     // Draw access roads and contact shade in plan view, in the same metre
     // coordinates as the 3D carriageways, buildings and trees above them.
     const plan=base.image.getContext('2d');
@@ -106,7 +146,10 @@ const B3WORLD=(()=>{
       path(points,w+5,'#acaba4');path(points,w,'#454d51');
       path(points,.31,'#efeada',[3,3]);
     }
+    const plots=[];
     function footprint(p,w,d,h){
+      const [x,,z]=p(0,0);
+      plots.push([x,z,Math.hypot(w,d)*.5+2]);
       const rect=(margin,c,dx=0,dz=0)=>{
         const x=w/2+margin,y=d/2+margin;
         plan.fillStyle=c;plan.beginPath();
@@ -153,8 +196,27 @@ const B3WORLD=(()=>{
       const r=roadR+59+row*58;
       avenue(Array.from({length:181},(_,i)=>at(i*2,r)),row%2?6:9);
     }
-    for(let a=0;a<360;a+=16)avenue([at(a,roadR),at(a,440)],7);
+    // All plots and trees use this exact spacing, including across north.
+    const spacing=360/24;
+    for(let a=0;a<360;a+=spacing)avenue([at(a,roadR),at(a,440)],7);
+    // Leave space for the whole plot, including bridge ramps and footpaths.
+    function onCorridor(a,r,margin){
+      if(!river&&!rail)return false;
+      const t=(a-road)*rad;
+      return Math.abs(r*Math.cos(t)-213)<48+margin && Math.abs(r*Math.sin(t))<278+margin;
+    }
+    const streetOffset=a=>a-Math.round(a/spacing)*spacing;
+    const crossStreet=(a,r)=>r*Math.sin(rad*Math.abs(streetOffset(a)));
+    function clearPlot(x,z,margin=0){
+      return plots.every(([u,v,r])=>(x-u)**2+(z-v)**2>(r+margin)**2);
+    }
     if(rail||river){
+      // Stop painted access roads at a continuous towpath or rail verge.
+      path([route(-277,0),route(277,0)],river?48:34,'#59654c');
+      for(const s of [-1,1]){
+        const bank=s*(river?21.5:14.5);
+        path([route(-277,0,bank),route(277,0,bank)],2.4,'#b3a58b');
+      }
       street.box(route,0,-.3,0,553,.16,river?39:25,river?'#406c75':'#807563');
       if(rail){
         for(let i=-3;i<=3;i++)for(const s of [-1,1])street.box(route,0,-.09,i*3.43+s*.7,550,.085,.11,'#b6aba2');
@@ -201,7 +263,7 @@ const B3WORLD=(()=>{
         #include <color_fragment>
         float occupied=smoothstep(.12,.42,pane.r-pane.b);
         vec3 skyGlass=mix(vec3(.37)+pane*.77,vec3(1.0,.76,.53),.28*duskTint);
-        diffuseColor.rgb=mix(vColor.rgb*skyGlass, .08*vColor.rgb+occupied*vec3(1.25,.81,.42),evening);`);
+        diffuseColor.rgb=mix(vColor.rgb*skyGlass, .1*vColor.rgb+occupied*mix(vec3(.3,.17,.07),vec3(.72,.46,.22),fract(7.3*pane.g+2.1*pane.r)),evening);`);
     };
     function block(p,w,d,h,c,office,house){
       const x=w/2,z=d/2;
@@ -256,9 +318,8 @@ const B3WORLD=(()=>{
       for(let i=0;i<count;i++){
         const a=360*(i+.5*(row%2))/count;
         const off=Math.abs(((a-bearing+540)%360)-180);
-        const r=roadR+34+row*58+17*rng();
-        const along=(a-road)*rad;
-        if((river||rail)&&Math.abs(r*Math.cos(along)-213)<58&&Math.abs(r*Math.sin(along))<285)continue;
+        const r=roadR+26+row*58+13*rng();
+        if(onCorridor(a,r,13)||crossStreet(a,r)<16)continue;
         if((park&&off>56)||(id==='galle'&&off>94)||(id==='adelaide'&&off>124))continue;
         if(rng()<(suburb?.37:.21) || (off<44 && Math.abs(radius-r)<39))continue;
         const home=suburb||kind==='brick'||rng()<.5;
@@ -270,7 +331,20 @@ const B3WORLD=(()=>{
       const a=bearing+i*5.7+(row%2)*2.6;
       const floor=.35+.65*Math.exp(-i*i/29);
       const h=height*(.26+.69*rng())*floor*(row===0?.65:1);
-      const r=radius+row*42+21*rng(),p=around(a+(rng()-.5)*1.33,r),w=11+11*rng();
+      const w=11+11*rng();
+      let r=radius+row*42+15*rng(),angle=a+(rng()-.5)*1.33;
+      // Keep towers clear of concentric and radial roads.
+      for(let j=0;j<4;j++){
+        const dist=r-(roadR+59+j*58);
+        if(Math.abs(dist)<18)r+=Math.sign(dist||1)*18-dist;
+      }
+      if(crossStreet(angle,r)<w/2+6){
+        const delta=streetOffset(angle);
+        angle+=Math.sign(delta||1)*Math.asin((w/2+6)/r)/rad-delta;
+      }
+      const p=around(angle,r);
+      const [x,,z]=p(0,0);
+      if(onCorridor(angle,r,16)||(!clearPlot(x,z,w*.37)&&i!==0))continue;
       if(park && rng()<.52)continue;
       if(i===0&&row===1&&height>60){
         // Stepped towers and antenna crowns against the open sky.
@@ -291,18 +365,27 @@ const B3WORLD=(()=>{
       mat.onBeforeCompile=function(sh,r){
         compile.call(this,sh,r);
         sh.vertexShader=sh.vertexShader.replace('#include <fog_vertex>',
-          '#include <fog_vertex>\n#ifdef USE_FOG\n vFogDepth*=.68;\n#endif');
+          '#include <fog_vertex>\n#ifdef USE_FOG\n vFogDepth*=.58;\n#endif');
       };
       mat.customProgramCacheKey=()=>mesh===town?'district-solid':'district-glass';
     }
     // Tree lines between the streets, masking the base of distant buildings.
-    const foliage=shapes(T),canopy=B3PAINT.stadiumTex('canopy');
+    const foliage=shapes(T);
     let trees;
+    const clearStreet=(a,r)=>{
+      const roadCentre=roadR+(id==='basin'?0:8*Math.cos((a-road)*3*rad));
+      if(Math.abs(r-roadCentre)<13)return false;
+      if(r<roadR)return true;
+      if(crossStreet(a,r)<7.5)return false;
+      for(let j=0;j<4;j++)if(Math.abs(r-roadR-59-j*58)<9)return false;
+      return true;
+    };
     if(canopy){
       maps.push(canopy);
-      for(let i=0;i<480;i++){
-        const a=rng()*360, r=roadR+(i%3===0?-16:16)+rng()*(i%3===0?-6:74);
-        if((river||rail)&&Math.abs(r*Math.cos((a-road)*rad)-213)<27)continue;
+      for(let i=0;i<1340;i++){
+        const a=rng()*360, r=roadR+(i%5===0?-16:16)+rng()*(i%5===0?-6:226);
+        const [x,,z]=at(a,r);
+        if(onCorridor(a,r,0)||!clearStreet(a,r)||!clearPlot(x,z,2))continue;
         const p=around(a,r),palm=kind==='coast'||desert;
         const h=6+rng()*(park?18:10),w=h*(palm?.37:.56);
         const u=(palm?3:id==='himalaya'?2:i%3)/4;
@@ -317,9 +400,30 @@ const B3WORLD=(()=>{
         const u=rng()*470-235;
         if(Math.abs(u+86)<9 || Math.abs(u-50)<9)continue;
         const z=(j%2?1:-1)*(25+7*rng()),y=6+9*rng(),w=y*.6;
+        const [x,,v]=route(u,0,z);
+        if(!clearStreet(Math.atan2(x,-v)/rad,Math.hypot(x,v)))continue;
         const l=(j%3)/4+.003,r=l+.244;
         foliage.face(route(u-w,-.4,z),route(u+w,-.4,z),route(u+w,y,z),route(u-w,y,z),
           '#9da989',.85+.28*rng(),[[l,0],[r,0],[r,1],[l,1]]);
+      }
+      trees.geometry.dispose();trees.geometry=foliage.geometry();
+    }
+    // Soften the contact under tree cards and give their crowns depth
+    // when the raised camera looks along the road.
+    if(trees){
+      const {position,uv}=trees.geometry.attributes;
+      for(let i=0;i<position.count;i+=6){
+        const x=(position.getX(i)+position.getX(i+1))/2;
+        const z=(position.getZ(i)+position.getZ(i+1))/2;
+        const y=position.getY(i+2);
+        const dx=(position.getZ(i+1)-z)*.73,dz=(x-position.getX(i+1))*.73;
+        const p=(s,t)=>[x+dx*s,t,z+dz*s];
+        const a=uv.getX(i),b=uv.getX(i+1);
+        foliage.face(p(-1,-.3),p(1,-.3),p(1,y*.96),p(-1,y*.96),'#889570',.9,[[a,0],[b,0],[b,1],[a,1]]);
+        for(let j=1;j<=4;j++){
+          plan.fillStyle='#0b1c1744';plan.beginPath();
+          plan.ellipse(x+y*.21,z+y*.14,y*j*.15,y*j*.09,.45,0,tau);plan.fill();
+        }
       }
       trees.geometry.dispose();trees.geometry=foliage.geometry();
     }
@@ -333,51 +437,69 @@ const B3WORLD=(()=>{
     }
     const benchAngle=id==='lords'?222:id==='hagley'?243:73;
     const poses=[];
-    function person(p,x,z,role,shirt,seat=false){
-      const first=staff.count;
+    function person(p,x,z,role,shirt,seat=false,batch=staff){
+      const {box,tube,face}=batch,first=batch.count;
       const skin=pick(['#7c4429','#a96743','#df9b6b','#5f3529','#bd7b51']);
       const camera=role==='media',guard=role==='guard',sub=role==='sub';
-      const pants=sub?shirt:slate,hip=seat?.52:.9+rng()*.055;
-      const forward=camera?.14:seat?.04+rng()*.14:.04, neck=hip+.54+rng()*.07;
-      const tilt=rng()*.27-.135;
+      const coat=role==='grounds';
+      const pants=sub&&rng()<.55?shirt:slate,hip=seat?.54:.875+rng()*.064;
+      const forward=camera?.15:seat?.06+rng()*.17:.035, neck=hip+.49+rng()*.074;
+      const tilt=(rng()-.5)*(seat?.63:.88);
+      const reach=rng(),stride=seat?.41+.14*rng():.04+rng()*.115;
       const joint=(u,y,v=0)=>p(x+u,y,z+v);
       // Each side has a separate thigh, shin, sleeve and forearm.
       for(const s of [-1,1]){
-        const ankle=joint(s*.16,.1,seat?.44:s*.063);
+        const foot=seat?stride+s*.07:s*stride;
+        const ankle=joint(s*.16,.1,foot);
         const knee=joint(s*.127,seat?.49:.51,seat?.42:.04);
         const pelvis=joint(s*.09,hip);
-        tube(ankle,knee,.063,pants,.084,5);tube(knee,pelvis,.082,pants,.105,5);
-        box(p,x+s*.16,.036,z+.055+(seat?.44:s*.063),.143,.106,.255,sub?white:black);
-        const shoulder=joint(s*.175,neck-.073,forward);
-        const elbow=joint(s*(camera?.24:.245),neck-(camera?.29:.36),camera?.33:seat?.27:.04);
-        const hand=joint(s*(camera?.07:.113),camera?neck+.115:seat?hip+.115:neck-.52,camera?(s>0?.43:.6):seat?.43:.125);
-        tube(shoulder,elbow,.086,shirt,.063,6);tube(elbow,hand,.057,skin,.038,5);
-        if(sub)tube(shoulder,joint(s*.213,neck-.211,forward+.069),.09,shirt,.077,6);
-        tube(hand,joint(s*.1,hand[1]-.055,camera?.45:seat?.4:.116),.044,skin,.038,5);
+        tube(ankle,knee,.064,pants,.084,6);tube(knee,pelvis,.081,pants,.114,6);
+        box(p,x+s*.16,.016,z+.055+foot,.128,.088,.246,sub?white:black);
+        box(p,x+s*.16,.008,z+.055+foot,.135,.022,.261,'#576066');
+        const shoulder=joint(s*.178,neck-.086,forward);
+        const elbow=joint(s*(.215+.077*reach),neck-(camera?.26:.34),camera?.33:seat?.21+.1*reach:.04);
+        const hand=camera?joint(s*.07,neck+.115,s>0?.43:.6):
+          seat?joint(s*(.057+reach*.1),hip+.095,.37+.065*reach):
+          reach>.61?joint(s*.194,hip+.031,.051):joint(s*.062,hip-.045,.185);
+        tube(shoulder,elbow,.082,shirt,.061,7);tube(elbow,hand,coat?.073:.058,coat?shirt:skin,coat?.048:.039,6);
+        tube(hand,[hand[0],hand[1]-.065,hand[2]],.045,coat?black:skin,.038,5);
       }
-      tube(joint(0,hip-.035),joint(0,neck-.077,forward),.156,shirt,.209,8);
-      tube(joint(0,neck-.07,forward),joint(0,neck+.045,forward),.16,shirt,.069,7);
+      // Elliptical cross sections leave room for a sloping shoulder, waist
+      // and the folds above the belt instead of a barrel-shaped torso.
+      const rings=[[hip-.071,.169,.121],[hip+.048,.162,.109],[hip+.11,.175,.125],
+        [neck-.155,.203,.142],[neck-.078,.222,.119],[neck-.016,.105,.092]];
+      const rimPoint=([y,w,d],i)=>joint(w*Math.cos(i*tau/10),y,forward*(y-hip)/(neck-hip)+d*Math.sin(i*tau/10));
+      for(let j=1;j<rings.length;j++)for(let i=0;i<10;i++){
+        const a=rings[j-1],b=rings[j],k=[0,.62,.48,.81,1,1.22][j];
+        face(rimPoint(a,i),rimPoint(a,i+1),rimPoint(b,i+1),rimPoint(b,i),j===1?pants:shirt,k*(.8+.28*Math.sin((i+.5)*tau/10)));
+      }
+      if(coat){
+        tube(joint(0,hip,.134),joint(0,neck-.04,forward+.111),.009,slate);
+        tube(joint(-.145,neck-.183,forward+.073),joint(.145,neck-.183,forward+.073),.019,'#d6e2cb');
+        tube(joint(0,neck-.12,forward-.052),joint(0,neck+.025,forward-.041),.155,shirt,.119);
+      }
       tube(joint(0,neck,forward),joint(0,neck+.14,forward+.01),.063,skin,.078);
-      tube(joint(0,neck+.042,forward+.059),joint(0,neck+.143,forward+.024),.061,skin,.113);
-      tube(joint(0,neck+.141,forward+.024),joint(0,neck+.285,forward+.01),.113,skin,.116);
+      tube(joint(0,neck+.044,forward+.06),joint(0,neck+.143,forward+.024),.053,skin,.097,10);
+      tube(joint(0,neck+.141,forward+.024),joint(0,neck+.273,forward+.01),.098,skin,.099,10);
+      tube(joint(0,neck+.129,forward-.026),joint(0,neck+.251,forward-.021),.082,'#2c211e',.098);
       for(const s of [-1,1]){
         tube(joint(s*.11,neck+.13,forward+.026),joint(s*.11,neck+.192,forward+.026),.018,skin);
-        box(p,x+s*.047,neck+.156,z+forward+.129,.038,.013,.014,black);
-        box(p,x+s*.047,neck+.182,z+forward+.127,.051,.009,.012,'#4d3225');
-        tube(joint(s*.111,neck-.007,forward+.084),joint(0,neck-.084,forward+.194),.014,sub?white:slate);
+        box(p,x+s*.037,neck+.156,z+forward+.115,.025,.011,.014,black);
+        box(p,x+s*.037,neck+.177,z+forward+.113,.037,.009,.012,'#4d3225');
+        tube(joint(s*.092,neck-.021,forward+.064),joint(0,neck-.1,forward+.119),.011,sub?white:slate);
       }
-      box(p,x,neck+.12,z+forward+.139,.028,.044,.024,skin);
-      box(p,x,neck+.094,z+forward+.132,.057,.009,.009,'#6f3d2d');
+      box(p,x,neck+.12,z+forward+.123,.024,.037,.024,skin);
+      box(p,x,neck+.094,z+forward+.121,.046,.007,.009,'#6f3d2d');
       if(sub){
-        box(p,x+.085,neck-.18,z+forward+.167,.056,.061,.02,'#ffc955');
-        box(p,x,neck-.299,z+forward+.181,.196,.031,.02,white);
+        box(p,x+.085,neck-.18,z+forward*.68+.116,.053,.052,.018,'#ffc955');
+        box(p,x,neck-.294,z+forward*.45+.126,.174,.028,.019,white);
       }
       tube(joint(0,neck+.22,forward+.01),joint(0,neck+.333,forward+.01),.125,sub?shirt:slate,.084);
       box(p,x,neck+.226,z+forward+.109,.21,.022,.159,sub?shirt:slate);
       box(p,x,neck+.256,z+forward+.125,.046,.033,.017,white);
       if(guard||camera){
-        for(const d of [.15,.24])tube(joint(0,hip+d,forward*.4),joint(0,hip+d+.036,forward*.5),.191,white,.193);
-        box(p,x-.084,neck-.194,z+forward+.183,.06,.084,.022,slate);
+        for(const d of [.15,.24])tube(joint(0,hip+d,forward*.4),joint(0,hip+d+.032,forward*.5),.183,white,.186);
+        box(p,x-.084,neck-.194,z+forward*.7+.127,.058,.082,.021,slate);
       }
       if(camera){
         const y=neck+.148;
@@ -394,15 +516,16 @@ const B3WORLD=(()=>{
         for(const s of [-1,1])box(p,x+s*.19,0,z+.05,.04,.412,.36,slate);
       }
       const o=joint(0,hip);
-      poses.push({first,last:staff.count,o,tilt,phase:rng()*tau});
-      const shadow=(u,v)=>joint(u,sub?.118:.016,v);
-      const rim=i=>shadow(.28*Math.cos(i*tau/10),.45*Math.sin(i*tau/10));
-      for(let i=0;i<10;i++)face(shadow(0,0),rim(i),rim(i+1),shadow(0,0),sub?'#20242b':'#254125');
+      if(batch===staff)poses.push({first,last:staff.count,o,tilt,phase:rng()*tau});
     }
     for(const [a,team] of [[benchAngle-9,0],[benchAngle+9,1]]){
       const p=edge(a,7.8),w=7.15;
       box(p,0,.02,.14,w*2,.09,3.95,'#404951');
-      box(p,0,.1,-1.64,w*2,2.18,.124,'#172533');
+      box(p,0,.1,-1.64,w*2,2.18,.124,'#243746');
+      for(let j=-6;j<=6;j++){
+        box(p,j*1.047,.14,-1.54,.032,2.01,.055,'#4a5d69');
+        tube(p(j*1.047,2.12,-1.61),p(j*1.047,2.61,2),.038,'#586677');
+      }
       for(const x of [-w,0,w]){
         for(const z of [-1.61,1.9])box(p,x,0,z,.086,2.49,.086,silver);
         tube(p(x,2.14,-1.63),p(x,2.64,1.95),.065,silver);
@@ -412,10 +535,13 @@ const B3WORLD=(()=>{
       box(p,0,2.37,2.118,w*2+.4,.042,.12,white);
       for(let i=-5;i<=5;i++){
         const x=i*1.036;
-        box(p,x,.44,-.43,.78,.67,.12,team);
-        if(i!==0&&i!==4)person(p,x,0,'sub',team,true);
+        box(p,x,.44,-.26,.69,.58,.15,'#344456');
+        box(p,x,.91,-.25,.61,.16,.165,'#46576a');
+        box(p,x,.405,.014,.67,.1,.56,'#273648');
+        for(const s of [-1,1])box(p,x+s*.328,.53,0,.054,.08,.51,slate);
+        if(i!==0&&i!==4)person((u,y,v)=>p(u,y+.1,v),x,0,'sub',team,true);
       }
-      person(p,5.76,1.1,'sub',team);
+      person((u,y,v)=>p(u,y+.1,v),5.82,1.12,'sub',team);
       // Drinks cooler, bottles and kit bags at the end of the bench.
       box(p,-6.09,.09,.99,1.21,.7,.66,'#e2682c');box(p,-6.09,.79,.99,1.23,.092,.68,white);
       for(let i=0;i<5;i++)tube(p(-6.5+i*.21,.88,1),p(-6.5+i*.21,1.19,1),.066,'#c2deee',.045,6);
@@ -439,7 +565,9 @@ const B3WORLD=(()=>{
     }
     const crewAngle=benchAngle===243?119:251;
     const shed=edge(crewAngle,6.85);
-    for(let i=0;i<3;i++)person(shed,-2.95+i*1.2,0,'grounds','#328b6a');
+    person(shed,-2.95,0,'grounds','#237365');
+    person(shed,-1.78,-.29,'grounds','#27685c');
+    person(shed,-.61,.16,'grounds','#1d5a52');
     // Tarpaulin rolls, squeegees and a ride-on roller parked off the field.
     for(let i=0;i<3;i++){
       const h=i===2?.72:.3,z=i===2?0:i?.25:-.25;
@@ -449,21 +577,51 @@ const B3WORLD=(()=>{
       tube(shed(x,.1,.52),shed(x-.05,1.69,.15),.025,silver);
       box(shed,x,.04,.52,.94,.12,.085,'#367093');
     }
-    for(const x of [1.17,3.53])tube(shed(x,.51,-.85),shed(x,.51,.85),.5,'#424f51',.5,12);
-    box(shed,2.37,.54,0,3.51,.55,1.39,'#e0a436');box(shed,1.62,1.09,0,1.63,.62,1.37,'#eda931');
-    box(shed,3.46,1.07,0,.18,.88,.72,black);box(shed,3.21,1.12,0,.58,.15,.7,black);
-    for(const x of [1.17,3.53])for(const s of [-1,1]){
-      const disk=(a,b,d,c)=>tube(shed(x,.51,a*s),shed(x,.51,b*s),d,c,d,16);
-      disk(.846,.87,.39,slate);disk(.87,.89,.29,silver);disk(.89,.93,.19,'#e6a330');
-      disk(.93,.965,.069,slate);
+    function roller(shed,{tube,box}){
+      for(const x of [1.17,3.53])tube(shed(x,.51,-.85),shed(x,.51,.85),.5,'#576061',.5,20);
+      box(shed,2.37,.54,0,3.51,.55,1.39,'#af7326');box(shed,1.62,1.09,0,1.63,.62,1.37,'#d7902c');
+      box(shed,1.62,1.695,0,1.65,.052,1.41,'#e6b04f');
+      box(shed,2.65,.42,.79,.66,.1,.28,slate);
+      box(shed,2.65,.72,.744,.7,.078,.19,'#5d6058');
+      for(const x of [1.17,3.53]){
+        box(shed,x,.89,.86,1.21,.105,.17,'#b47d33');
+        box(shed,x,.54,.86,.17,.412,.12,'#9b733a');
+        for(let j=0;j<6;j++)tube(shed(x+.237*Math.cos(j*tau/6),.51+.237*Math.sin(j*tau/6),.89),
+          shed(x+.237*Math.cos(j*tau/6),.51+.237*Math.sin(j*tau/6),.93),.024,slate);
+      }
+      box(shed,3.46,1.07,0,.18,.88,.72,black);box(shed,3.21,1.12,0,.58,.15,.7,black);
+      for(const x of [1.17,3.53])for(const s of [-1,1]){
+        const disk=(a,b,d,c)=>tube(shed(x,.51,a*s),shed(x,.51,b*s),d,c,d,16);
+        disk(.846,.87,.39,slate);disk(.87,.89,.29,silver);disk(.89,.93,.19,'#e6a330');
+        disk(.93,.965,.069,slate);
+      }
+      for(let i=0;i<8;i++)box(shed,1.04+i*.12,1.23,.7,.061,.3,.02,'#614127');
+      box(shed,2.39,.88,.71,3.08,.084,.035,black);
+      tube(shed(2.44,.94,.04),shed(2.74,1.61,.04),.051,slate);
+      tube(shed(2.57,1.66,.04),shed(2.9,1.55,.04),.037,black);
+      for(const z of [-.68,.68])tube(shed(3.72,1.06,z),shed(3.72,2.58,z),.052,slate);
+      box(shed,3.25,2.54,0,1.42,.09,1.59,'#eead34');
     }
-    for(let i=0;i<8;i++)box(shed,1.04+i*.12,1.23,.7,.061,.3,.02,'#614127');
-    box(shed,2.39,.88,.71,3.08,.084,.035,black);
-    tube(shed(2.44,.94,.04),shed(2.74,1.61,.04),.051,slate);
-    tube(shed(2.57,1.66,.04),shed(2.9,1.55,.04),.037,black);
-    for(const z of [-.68,.68])tube(shed(3.72,1.06,z),shed(3.72,2.58,z),.052,slate);
-    box(shed,3.25,2.54,0,1.42,.09,1.59,'#eead34');
+    roller(shed,staff);
     for(const x of [-8.48,-4.45])tube(shed(x,.52,-.34),shed(x,.52,.34),.47,'#366488',.47,9);
+    // Soft shadows anchor parked machinery, the covers and people to the turf.
+    const contacts=shapes(T);
+    function shade(p,x,z,w,d){
+      const point=(u,v)=>p(x+w*u,.019,z+d*v);
+      contacts.face(point(-1,-1),point(1,-1),point(1,1),point(-1,1),white,1,
+        [[0,0],[1,0],[1,1],[0,1]]);
+    }
+    const shadeMap=texture(64,64,g=>{
+      const grad=g.createRadialGradient(32,32,0,32,32,32);
+      grad.addColorStop(0,'#0a1616d9');grad.addColorStop(.55,'#0c17188c');grad.addColorStop(1,'#0a111200');
+      g.fillStyle=grad;g.fillRect(0,0,64,64);
+    });
+    shade(shed,2.37,0,3.23,1.75);shade(shed,-6.5,0,3.6,1.24);
+    for(const a of [benchAngle-9,benchAngle+9])shade(edge(a,7.8),0,0,10.4,3.37);
+    for(const {o} of poses)shade(frame(o[0],o[2]),.12,.14,.69,.55);
+    const kitVertices=staff.teams;
+    const contactMesh=add('Ground staff shadows',contacts.geometry(),material({map:shadeMap,
+      transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2}),false);
     const crew=add('Dugouts and boundary crews',staff.geometry(),material(),false);
     const body=new Float32Array(staff.count*4),clock={value:0};
     for(const {first,last,o,tilt,phase} of poses)for(let i=first;i<last;i++){
@@ -491,7 +649,7 @@ const B3WORLD=(()=>{
       const attr=crew.geometry.attributes.color;
       [a,b].forEach((c,i)=>{
         const col=new T.Color(c);
-        for(const [offset,k] of staff.teams[i])for(let j=0;j<6;j++)
+        for(const [offset,k] of kitVertices[i])for(let j=0;j<6;j++)
           attr.setXYZ(offset/3+j,col.r*k,col.g*k,col.b*k);
       });
       attr.needsUpdate=true;
@@ -528,7 +686,7 @@ const B3WORLD=(()=>{
       sh.vertexShader='attribute vec3 pole; uniform vec4 flight;\n'+sh.vertexShader.replace('#include <begin_vertex>',`
         #include <begin_vertex>
         if(pole.z>0.){
-          float dx=position.x-pole.x, t=flight.x, strength=flight.w;
+          float dx=length(position.xz-pole.xy), t=flight.x, strength=flight.w;
           float wave=sin(4.4*dx-t*3.7+pole.z+.53*position.y);
           transformed.xz=pole.xy+flight.yz*dx*(.82+.031*strength)
             +vec2(-flight.z,flight.y)*dx*(.09*wave+.04*sin(dx*6.-t*6.));
@@ -542,7 +700,7 @@ const B3WORLD=(()=>{
     }
     function light(n,w){
       dusk.value=n;sunset.value=w;
-      for(const m of [roadMesh,town,lot,trees])if(m)m.material.color.setRGB(1+.09*w,1-.06*w,1-.19*w).multiplyScalar(1-.87*n);
+      for(const m of [roadMesh,town,lot,trees,fringe])if(m)m.material.color.setRGB(1+.09*w,1-.06*w,1-.19*w).multiplyScalar(1-.87*n);
       crew.material.color.setScalar(1-.23*n);cloth.color.setScalar(1-.28*n);
     }
     function view(camera,mode){
@@ -551,7 +709,7 @@ const B3WORLD=(()=>{
       const skyline=['himalaya','cape','island','alpine','adelaide','galle','hagley'].includes(id)?0:bearing;
       const [eye,look,fov]={
         oval:[at(bearing,-108,87),at(bearing,47,47),58],
-        district:[at(road-15,roadR-44,73),at(road+3,roadR+40,24),61],
+        district:[at(road-9,roadR-92,80),at(road+4,roadR+120,26),42],
         land:[at(skyline,-33,14),at(skyline,134,18),42],
         bench:[p(10,4.7,10),p(0,1.23,-7.6),35],
         crew:[p(6,4.5,10),p(-1,1.14,-6.57),36],
@@ -561,8 +719,7 @@ const B3WORLD=(()=>{
       camera.position.set(eye[0],eye[1],centre+eye[2]);
       camera.lookAt(look[0],look[1],centre+look[2]);
     }
-    return {still,light,animate,teams,view,
-      dispose(){
+    return {still,light,animate,teams,view,dispose(){
         for(const m of parts){scene.remove(m);m.geometry.dispose();m.material.dispose();}
         for(const t of maps)t.dispose();
       }};

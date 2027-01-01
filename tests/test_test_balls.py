@@ -62,6 +62,29 @@ def test_left_to_the_computer_it_is_the_same_test():
             assert len(set(ats)) == len(ats), "a ball was asked twice"
 
 
+def test_intervals_follow_the_clock():
+    from unittest.mock import patch
+
+    p = Player("India")
+    weather = {1: {"start": 8, "overs": 1, "why": "bad light and a slow over rate"},
+               3: {"start": 0, "overs": 9, "why": "no play, rain"}}
+    with patch("engine.test_conditions.draw_weather", return_value=weather):
+        play(1, {"India": p}, days=5, day_overs=9, use_weather=True)
+    states = [q["state"] for q in by_ball(p)]
+    cues = {s["pitch_balls"]: s["interval"] for s in states if "interval" in s}
+    assert cues[18]["kind"] == "lunch" and cues[36]["kind"] == "tea"
+    assert cues[48] == {"kind": "light", "day": 1, "detail": "Bad light and a slow over rate · 1 over lost"}
+    assert cues[102]["kind"] == "washout" and cues[102]["day"] == 3
+    assert all(s["shower_at"] is None for s in states)
+    assert all("cloud_build" not in s for s in states)
+    assert [s["pitch_balls"] for s in states if s.get("fading_light")] == [
+        s["pitch_balls"] for s in states if 30 <= s["pitch_balls"] < 48]
+    assert not {19, 37, 49, 103}.intersection(cues)
+    p = Player("India")
+    play(1, {"India": p}, days=3, day_overs=9, use_weather=False)
+    assert any(s["state"].get("interval", {}).get("kind") == "stumps" for s in by_ball(p))
+
+
 def test_what_is_foretold_is_booked():
     n, kinds, want = 0, set(), {"bowled", "caught_fielder", "w", "nb"}
     for seed in range(8):

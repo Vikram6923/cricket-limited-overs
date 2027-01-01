@@ -57,8 +57,12 @@ const B3LIGHT=(()=>{
       }
       leaves.needsUpdate=true;
     }
+    let directShade=0;
+    function overcast(cloud){
+      shade.value=directShade*(1-.84*cloud);
+    }
     function draw(c){
-      shade.value=.54*smooth(3,17,c.altitude);
+      directShade=shade.value=.54*smooth(3,17,c.altitude);
       if(!shade.value)return;
       slope.value.set(c.x/c.y,c.z/c.y);
       // In camera coordinates +Y points north, +Z is world height - 220.
@@ -86,7 +90,7 @@ const B3LIGHT=(()=>{
         outgoingLight*=mix(vec3(1.),vec3(0.,.13,.32),shadeStrength*(1.-sunlit));
         #include <opaque_fragment>`);
     }
-    return {fit,draw,patch,dispose(){black.dispose();leaves.dispose();target.dispose();}};
+    return {fit,draw,patch,overcast,dispose(){black.dispose();leaves.dispose();target.dispose();}};
   }
 
   function sky(T,mesh,nightMap,air){

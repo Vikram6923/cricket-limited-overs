@@ -253,7 +253,7 @@ const SND = (() => {
   }
   /* the murmur of a crowd under everything while the view is up */
   function ambient(play) {
-    if (!play) { bed = null; if (amb) { for (const x of amb) try { x.stop(); } catch (e) { /* stopped */ } amb = null; } return; }
+    if (!play) { rain(0); bed = null; if (amb) { for (const x of amb) try { x.stop(); } catch (e) { /* stopped */ } amb = null; } return; }
     if (amb || !ready()) return;
     const g = ctx.createGain(); bed = g.gain; g.connect(stands);
     if (rec) {                                             // the same loop on both sides, half of it apart
@@ -270,6 +270,23 @@ const SND = (() => {
       BED = 0.045; src.connect(fl); fl.connect(g); src.start(); amb = [src];
     }
     bed.setValueAtTime(0.0001, ctx.currentTime); bed.setTargetAtTime(BED, ctx.currentTime, 0.4);
+  }
+  /* rain on the ground and the roofs, k 0 (none) to 1: two bands of the same noise, a hiss and the patter under it */
+  let wet = null, heard = 0;
+  function rain(k) {
+    if (k ? wet && Math.abs(k - heard) < .04 : !wet) return;
+    heard = k;
+    if (wet) wet.g.gain.setTargetAtTime(ready() ? .11 * k : 0, ctx.currentTime, .35);
+    if (wet && k <= 0) { const w = wet; wet = null; for (const x of w.src) x.stop(ctx.currentTime + 2); }
+    if (wet || k <= .02 || !ready()) return;
+    const g = ctx.createGain(), src = []; g.gain.value = .0001; g.connect(out);
+    for (const [type, f, q, much, rate] of [['highpass', 3800, .4, .5, 1], ['bandpass', 900, .5, .8, .73]]) {
+      const s = ctx.createBufferSource(), fl = ctx.createBiquadFilter(), a = ctx.createGain();
+      s.buffer = noise; s.loop = true; s.playbackRate.value = rate; fl.type = type; fl.frequency.value = f; fl.Q.value = q; a.gain.value = much;
+      s.connect(fl); fl.connect(a); a.connect(g); s.start(0, rate); src.push(s);
+    }
+    wet = {g, src};
+    g.gain.setTargetAtTime(.11 * k, ctx.currentTime, .35);
   }
   /* the crowd dips to `to` of itself for so many seconds, under the commentary (b3talk.js) */
   function hush(dur, to = 0.5) {
@@ -302,5 +319,5 @@ const SND = (() => {
     try { localStorage.setItem(KEY, on ? '1' : '0'); } catch (e) { /* private window */ }
     if (!on) ambient(false); else wake();
   }
-  return {wake, bat, bounce, step, stumps, crowd, ambient, hush, speech, set, setVolume, volume: () => level, isOn: () => on};
+  return {wake, bat, bounce, step, stumps, crowd, ambient, rain, hush, speech, set, setVolume, volume: () => level, isOn: () => on};
 })();

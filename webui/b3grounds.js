@@ -521,7 +521,9 @@ const B3GROUNDS = (() => {
           v*((1-u)*field[(k+256)&65535]+u*field[(k+257)&65535]);
       };
       for(let layer=0;layer<3;layer++){
-        const r=326-layer*52;
+        // Keep even the foot of the nearest hill beyond the street grid.
+        // Preserve the skyline's angular height from the centre wicket.
+        const r=565-layer*40,scale=r/(326-layer*52);
         const rolling=land==='basin'||land==='hagley';
         const start=land==='basin'?76:land==='hagley'?158:0;
         const peak=a=>{
@@ -538,7 +540,7 @@ const B3GROUNDS = (() => {
         };
         const map=texture(layer?1024:2048,layer?96:256,(g,w,h)=>{
           const image=g.createImageData(w,h),data=image.data;
-          const base=layer===2?[32,54,41]:layer?[48,72,69]:snow?[49,71,99]:cape?[88,80,74]:[52,89,67];
+          const base=layer===2?[32,54,41]:layer?[48,72,69]:snow?[49,71,99]:cape?[88,80,74]:[66,88,62];
           for(let x=0;x<w;x++){
             const angle=(x/w-.5)*154,crest=peak(angle);
             for(let y=0;y<h;y++){
@@ -548,13 +550,16 @@ const B3GROUNDS = (() => {
               // Vertical fissures break up the rock, snow gathers on ledges.
               const rib=noise(dx/8,y/74)+noise(dx/3,y/39)*.46;
               const rock=.51*r1+.35*r2+.19*grit+.32*rib;
-              const strata=noise(dx/30,z*2.3)*.3;
+              // Beds of rock a few pixels deep, never one: finer than the
+              // picture they turn into a weave. They dip and bend.
+              const bed=z+5*noise(dx/90,y/70);
+              const strata=noise(dx/30,bed*.38)*.3;
               // Serrated spurs alternate lit faces with steep blue gullies.
               const spur=noise(dx*.043+v*2.8,v*4.8)-noise(dx*.043+v*2.8+.72,v*4.8);
               const ridge=spur*.64+.53*noise(dx*.13,v*12)+.24*grit;
               const ice=snow&&!layer?T.MathUtils.clamp((z-37+rock*24+strata*13+rib*18+ridge*14)/4,0,1):0;
-              const ledges=cape ? .42*noise(dx/40,z*2.06)+.21*noise(dx/16,z*6.23) : 0;
-              const shade=(rock+strata+ridge+ledges+noise(x,y)*.22)*(layer||rolling ? .54 : 1.03);
+              const ledges=cape ? .5*noise(dx/64,bed*.3)+.24*noise(dx/26,bed*.83) : 0;
+              const shade=(rock+strata+ridge+ledges+noise(x,y)*.07)*(layer||rolling ? .54 : 1.03);
               for(let k=0;k<3;k++){
                 const stone=cape && !layer && v>.44+.38*rock?[51,64,48][k]:base[k];
                 const ground=stone*(1+shade)+7*(1-v);
@@ -566,8 +571,8 @@ const B3GROUNDS = (() => {
           g.putImageData(image,0,0);
         });
         const terrain=batch(map),steps=layer?196:570;
-        const ridge=(a,t)=>at(a+start,r-(1-t)*39+noise(a*.14,t*2)*16,
-          -.5+peak(a)*t*Math.min(1,(77-Math.abs(a))/16));
+        const ridge=(a,t)=>at(a+start,r-(1-t)*25+noise(a*.14,t*2)*12,
+          -.5+scale*peak(a)*t*Math.min(1,(77-Math.abs(a))/16));
         for(let i=0;i<steps;i++){
           const u=i/steps,v=(i+1)/steps,a=(u-.5)*154,b=(v-.5)*154;
           for(let j=0;j<5;j++){
@@ -584,8 +589,9 @@ const B3GROUNDS = (() => {
         mesh.material.onBeforeCompile=sh=>{
           compile(sh);
           sh.vertexShader=sh.vertexShader.replace('#include <fog_vertex>',
-            '#include <fog_vertex>\n#ifdef USE_FOG\n vFogDepth*=.69;\n#endif');
+            '#include <fog_vertex>\n#ifdef USE_FOG\n vFogDepth*='+(.69/scale).toFixed(4)+';\n#endif');
         };
+        mesh.material.customProgramCacheKey=()=>'ridge-'+layer;
       }
     }
     let score;
@@ -816,7 +822,7 @@ const B3GROUNDS = (() => {
       const glazingMesh=windows.finish();
       lighting.push(n=>glazingMesh.material.map=rooms[+n]);
     }
-    const {spectators,audience,react}=crowd(T,scene,centre,atlas,seats,uv,phases,sections,exposure);
+    const {spectators,audience,react,shelter}=crowd(T,scene,centre,atlas,seats,uv,phases,sections,exposure);
     parts.push(spectators);
     function light(n){
       dusk.value=+n;
@@ -824,7 +830,7 @@ const B3GROUNDS = (() => {
       audience.color.setScalar(.94-.46*n);
     }
     light.lamps=lamps;
-    light.react=react;light.parts=parts;light.score=score;
+    light.react=react;light.shelter=shelter;light.parts=parts;light.score=score;
     light.dispose=()=>{
       for(const o of parts){scene.remove(o);o.geometry.dispose();o.material.dispose();}
       for(const t of textures)t.dispose();

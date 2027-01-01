@@ -565,7 +565,7 @@ const BAT3D = (() => {
     const rf = rng(String(opt.seed || shirt) + ':face');
     const featured = pro==='bat' || pro==='bowl';
     const beard = featured && !L ? (pro==='bowl' ? .63 : .84) : L ? Math.round((+L.beard || 0) * 10) / 10 : rf() < 0.45 ? Math.round((0.35 + 0.55 * rf()) * 10) / 10 : 0;
-    const shades = (!featured || L) && !opt.helmet && !(S && S.night) && (L ? !!L.shades : rf() < 0.35);
+    const shades = opt.shades !== false && (!featured || L) && !opt.helmet && !(S && S.night) && (L ? !!L.shades : rf() < 0.35);
     // the beard in his hair's colour, a shade darker
     const bc = L && L.hair ? '#' + new T.Color(L.hair).multiplyScalar(0.8).getHexString() : '#17120e';
     if(pro) f.whiskers={density:beard,colour:bc};
@@ -1285,7 +1285,7 @@ const BAT3D = (() => {
       behind(){return objects.map(o=>[o,zMat]);},              // what the plate's depth is drawn with (warmUnseen)
       invalidate(){valid=false;stable=0;},
       begin(cam){
-        if(!api.enabled || S.rain || r.getRenderTarget() || !S.warm)return;
+        if(!api.enabled || S.rain || S.interval || r.getRenderTarget() || !S.warm)return;
         const w=r.domElement.width,h=r.domElement.height;
         if(!w || !h || w*h>4200000)return;
         if(!view.equals(cam.matrixWorldInverse)||!projection.equals(cam.projectionMatrix)){
@@ -1381,6 +1381,7 @@ const BAT3D = (() => {
       <div class="b3-rel" hidden aria-hidden="true"><i class="b3-rel-win"></i><i class="b3-rel-mid"></i><i class="b3-rel-dot"></i><span class="b3-rel-w"></span></div>
       <button class="b3-trk" type="button" hidden title="Ball tracking of the last ball (T)">&#x25CE; Tracking</button>
       <div class="b3-flash"></div><div class="b3-fb"></div><div class="b3-up"></div>
+      <div class="b3-interval" hidden role="status"><b></b><span></span><i>Tap to skip</i></div>
       <section class="b3-drs" hidden role="region" aria-label="Decision review" aria-live="polite"></section>
       <div class="b3-card" aria-hidden="true"></div><div class="b3-say" aria-live="polite"></div><div class="b3-cap" aria-hidden="true"></div>
       <div class="b3-hk" hidden></div>
@@ -1753,8 +1754,11 @@ const BAT3D = (() => {
       led.material.map=ribbon(design);
       const map=boardTex(design);
       map.wrapS=T.RepeatWrapping;map.repeat.set(-8,1);
-      boardM.map.dispose();
-      boardM.map=boardM.emissiveMap=map;
+      // A FOUR/SIX graphic can still be up when the next venue loads.
+      // Keep the reusable result cards and retire only the old sponsor strip.
+      (lit.boardBase || boardM.map).dispose();
+      lit.boardResult=null;
+      lit.boardBase=boardM.map=boardM.emissiveMap=map;
       ground.material.map.dispose();
       square.material.map.dispose();
       ground.material.map=grassTex(R,design);
@@ -2104,6 +2108,7 @@ const BAT3D = (() => {
     applyNight(false);
   }
   function setNight(on) {
+    intervalEnd();
     const mode=on==='auto'?'auto':on?'night':'day';
     lsPut(NIGHT_KEY,mode==='auto'?2:+on);
     S.lightMode=mode;
@@ -2162,16 +2167,116 @@ const BAT3D = (() => {
     S.cheer = {t0:performance.now(),dur:dur*1000,a:Math.min(1,level),
       angle:Math.atan2(b.x,-z),spread:nearRope ? .36 : what==='appeal' ? .06 : .12};
   }
+  // The scorebook has already advanced. These are skippable broadcast
+  // cutaways while waiting for the next delivery, never a second clock.
+  const intervals={lunch:'Lunch',tea:'Tea',stumps:'Stumps',light:'Early close',washout:'Rain stopped play',
+    injury:'Injury break',retired_hurt:'Retired hurt',replacement:'Injury replacement',
+    impact:'Impact Player',new_ball:'New ball',innings:'Innings break'};
+  const INTERVAL_S=4.5;
+  // someone who is not in the cast of a ball (a second umpire, a physio): made once, kept for the next time
+  function extraFig(key,shirt,opt){
+    const f=(S.extras ||= {})[key] ||= equip(person(shirt,opt));
+    if(f.g.parent!==S.scene)S.scene.add(f.g);
+    return f;
+  }
+  function carryBat(f,bat){
+    const side=runnerHand(f),hand=f[side>0?'hR':'hL'].getWorldPosition(new T.Vector3());
+    const shaft=runBat(f,hand);
+    placeBat(bat,hand,shaft);
+    B3BODY.batHands(f,shaft,side,0,0,1,true);
+  }
+  const kitbag={extra:extraFig,carry:carryBat,
+    ball(p){S.ballM.position.copy(p);S.ballM.scale.setScalar(.58);S.ballM.visible=true;}};
+  function rainSheet(){
+    S.sheet ||= B3RAIN.sheet(T,S.scene,BP.CENTRE_Z);
+    S.sheet.visible=true;S.sheet.step(B3RAIN.LENGTH,0,0);
+  }
+  // held: the break that was on when the same ball was asked for again (the page redrawn): it goes on, not over
+  function intervalStart(q,held){
+    const st=q.state || {};
+    if(q.nets || S.rainNext || S.rain)return;
+    const change=st.innings>1 && st.overs_done==='0.0' && (st.format==='test'||st.innings===2);
+    const cue=st.interval || (change && {kind:'innings',detail:st.previous?.at(-1) || st.batting+' to bat'});
+    if(!cue || !Object.hasOwn(intervals,cue.kind))return;
+    const {kind,detail,day}=cue;
+    const key=[q.match_key,st.innings,st.pitch_balls,day,kind].join('|');
+    if(key===S.lastInterval && held?.key!==key)return;
+    S.lastInterval=key;
+    S.interval={kind,key,t0:held?.key===key?held.t0:performance.now()};
+    S.plate.invalidate();
+    if(kind==='washout')rainSheet();
+    S.interval.scene=B3BREAKS.stage(T,S,kind,cue,kitbag);
+    // Stumps belongs to the previous evening. Don't use tomorrow's
+    // morning sun, and respect the player's lighting override.
+    if((kind==='stumps'||kind==='light') && S.lightMode==='auto'){
+      const evening={...st,day_night:true,left_today:st.day_night?0:(st.day_overs||90)*(kind==='light'?.42:.34)};
+      const c=B3LIGHT.clock({state:evening},S.venue);
+      S.night=c.night;
+      applyLighting(c);
+    }
+    S.interval.exp=S.renderer.toneMappingExposure;
+    const card=S.wrap.querySelector('.b3-interval');
+    card.firstElementChild.textContent=intervals[kind]+(day?' · Day '+day:'');
+    card.children[1].textContent=detail || '';
+    card.hidden=false;
+    S.wrap.classList.add('b3-onbreak');
+  }
+  function intervalEnd(){
+    if(!S?.interval)return;
+    const {kind,scene,exp}=S.interval;
+    S.interval=null;
+    S.renderer.toneMappingExposure=exp;
+    scene.end();
+    S.ballM.visible=false;S.ballM.scale.setScalar(1);
+    if(S.st==='ready'){people(0,-S.runup);pose(0);}
+    if(S.sheet)S.sheet.visible=false;
+    S.wrap.classList.remove('b3-onbreak');
+    S.wrap.querySelector('.b3-interval').hidden=true;
+    if(kind==='stumps'||kind==='light')applyNight(false);
+    if(S.st==='ready'&&!S.viewGround)resetCamOnly();
+    S.plate.invalidate();
+  }
+  function intervalStep(){
+    const b=S.interval;
+    if(!b)return;
+    const t=(performance.now()-b.t0)/1000, f=t/INTERVAL_S;
+    if(f>=1 || S.st!=='ready'){intervalEnd();return;}
+    const dt=clamp(t-(b.at ?? t),0,.1);
+    b.at=t;
+    b.scene.step(dt,t,S.reduced?.5:f);
+    if(b.kind==='light')S.renderer.toneMappingExposure=b.exp*.62;
+  }
   // A short weather cutaway after an interruption. The field keeps drying
   // after the shower has passed, including when overs have been simulated.
-  const RAIN_S=5;
+  const RAIN_S=6;
   function rainStart(text) {
-    S.rainM ||= B3WEATHER.shower(T,S.scene);
+    intervalEnd();
+    S.rainM ||= B3RAIN.shower(T,S.scene);
     S.rain={t0:performance.now(),exp:S.renderer.toneMappingExposure};
     S.rainM.visible=true;
     S.plate.invalidate();
-    flash('RAIN','#9ec9ff');
-    flashHint('☂ '+text);
+    if(S.st==='ready'){
+      rainSheet();
+      S.rain.scene=B3BREAKS.stage(T,S,'rain',{kind:'rain'},kitbag);
+      S.wrap.classList.add('b3-rainbreak');
+      flash('RAIN DELAY','#cfecff');
+    }else flashHint('☂ '+text);
+  }
+  function rainEnd() {
+    S.rainNext=null;
+    if(!S.rain)return;
+    const {scene,exp}=S.rain;
+    S.renderer.toneMappingExposure=exp;
+    S.rain=null;S.rainM.visible=false;
+    if(S.sheet)S.sheet.visible=false;
+    if(scene){
+      scene.end();
+      if(S.st==='ready'){people(0,-S.runup);pose(0);}
+    }
+    S.wrap.classList.remove('b3-rainbreak');
+    if(S.st==='ready'&&!S.viewGround)resetCamOnly();
+    S.plate.invalidate();
+    if(S.wrap.querySelector('.b3-flash').textContent==='RAIN DELAY')flash('');
   }
   function rainStep() {
     if(S.rainNext && S.st==='ready' && S.warm){
@@ -2179,15 +2284,30 @@ const BAT3D = (() => {
     }
     const now=performance.now(), R=S.rain;
     const t=R ? (now-R.t0)/1000 : 0;
-    const k=clamp(Math.min(t/.8,(RAIN_S-t)/1.2),0,1);
+    // The interruption opens under an already dark sky. Light drops pick
+    // up into a shower, then ease before the players return.
+    const k=R?clamp(Math.min(.26+t/.95,(RAIN_S-t)/1.3),0,1):0;
     const wind=S.lit.air.step(S,now,k);
+    const live=!R && !S.interval && wind.drizzle>0 && S.flow.is('ready','runup','flight','wait','post','hold','replay');
+    const amount=S.interval?.kind==='washout'?.87:live?wind.drizzle:k;
+    S.lensAmount=S.reduced?0:amount;
+    SND.rain(amount);
+    S.lensTime=wind.time;
+    if(amount>0){
+      S.rainM ||= B3RAIN.shower(T,S.scene);
+      S.rainM.visible=true;
+      S.rainM.step(S,amount,wind,live);
+    }else if(S.rainM)S.rainM.visible=false;
+    // umbrellas go up one by one, and stay up a little after it stops
+    const up=Math.min(1,live?1.9*amount:1.5*amount);
+    S.brollies=up>(S.brollies||0)||S.reduced?up:Math.max(up,S.brollies-.004);
+    S.lit.pavilion.shelter?.(S.brollies,S.lit.clock.dusk);
     if(!R)return;
-    S.rainM.step(t,k,wind);
     S.renderer.toneMappingExposure=R.exp*(1-.2*k);
-    if(t>=RAIN_S){
-      S.rain=null;S.rainM.visible=false;
-      S.plate.invalidate();
-      if(S.wrap.querySelector('.b3-flash').textContent==='RAIN')flash('');
+    if(t>=RAIN_S){rainEnd();return;}
+    if(R.scene){
+      const dt=clamp(t-(R.at ?? t),0,.1);R.at=t;
+      R.scene.step(dt,t,S.reduced?.5:t/RAIN_S);
     }
   }
   function crowdStep() {
@@ -2207,6 +2327,7 @@ const BAT3D = (() => {
       L.boardCards ||= {};
       const map=result ? (L.boardCards[result] ||= resultBoard(result)) : L.boardBase;
       L.boardM.map=L.boardM.emissiveMap=map;
+      S.plate.invalidate();
     }
   }
   // Reuse the perimeter mesh and switch its diffuse and illuminated faces together.
@@ -2477,12 +2598,22 @@ const BAT3D = (() => {
     if(S.viewGround && S.st==='ready')S.world.view(S.camera,S.viewGround);
     S.timer.begin();
     crowdStep();
+    intervalStep();
     rainStep();
     floodShadows();
     const info = S.renderer.info;
     info.reset();
     const hidden=outsideView();                               // (nothing more is worked out for those out of the shot)
     try {
+      if((S.rain || S.interval) && S.st==='ready'){
+        const wickets=S.sheet?.visible||S.interval?.kind==='innings'?[S.near.g,S.far.g]:[];
+        const scene=(S.rain||S.interval).scene, on=f=>!!scene && (scene.waiting || scene.crew.has(f));
+        const men=Object.values(S.figs).filter(f=>!on(f)).map(f=>f.g);
+        const bats=[[S.bat,S.figs.bat],[S.nsBat,S.figs.ns]].filter(([,f])=>!on(f)).map(([b])=>b);
+        for(const obj of [...wickets,...bats,S.aimM,S.overG,S.aid,...men]){
+          if(obj?.visible){hidden.push(obj);obj.visible=false;}
+        }
+      }
       details();
       for (const k in S.figs) {
         const f=S.figs[k];
@@ -2501,6 +2632,10 @@ const BAT3D = (() => {
       S.plate.begin(S.camera);
       if (S.fx) S.fx.render(S.scene, S.camera);
       else S.renderer.render(S.scene, S.camera);
+      if(S.lensAmount>0){
+        S.lens ||= B3RAIN.lens(T);
+        S.lens.draw(S,S.lensAmount,S.lensTime);
+      }
     } finally {
       S.plate.end();
       S.timer.end(info);
@@ -2515,6 +2650,21 @@ const BAT3D = (() => {
     }
   };
 
+  // a new figure made ready to be drawn, once: its gloves and gear in batches, its skin, its shadows
+  function equip(f) {
+    if(f.equipped)return f;
+    f.equipped=true;
+    if(f.gloveParts)gloveBatch(f,f.gloveParts);
+    f.gloveParts=null;
+    registerGear(f, f.g);
+    f.g.traverse(prepareSkin);
+    for (const o of f.flood || []) if (o) {
+      // The instanced shadow pass is the sole consumer of these transforms.
+      o.removeFromParent();
+      o.layers.set(SHADOW_HIDE);
+    }   // drawn by shadowBatch
+    return f;
+  }
   /* the people for this ball: batter (from the question), bowler, non-striker, keeper, fielders from the field the
      2D view would show (HL.plan: phase and the bowler's plan), converted to metres. Retire only changed roles. */
   function cast(q, d) {
@@ -2568,18 +2718,7 @@ const BAT3D = (() => {
       f.g.position.set(x, 0, z); f.g.rotation.y = face;
       if(f.g.parent!==S.scene)S.scene.add(f.g);
       S.figs[k] = f;
-      if(f.equipped)return f;
-      f.equipped=true;
-      if(f.gloveParts)gloveBatch(f,f.gloveParts);
-      f.gloveParts=null;
-      registerGear(f, f.g);
-      f.g.traverse(prepareSkin);
-      for (const o of f.flood || []) if (o) {
-        // The instanced shadow pass is the sole consumer of these transforms.
-        o.removeFromParent();
-        o.layers.set(SHADOW_HIDE);
-      }   // drawn by shadowBatch
-      return f;
+      return equip(f);
     };
     const h = d.hand;
     // (bowling, the question is the fielding side's: its team bowls and the other bats)
@@ -2702,6 +2841,11 @@ const BAT3D = (() => {
     const capture = ev => { try { c.setPointerCapture(ev.pointerId); } catch (e) { /* not a live pointer */ } };
     c.addEventListener('pointerdown', ev => {
       SND.wake();
+      // A tap skips a cutaway: a ray from a sideline camera is no target to
+      // bowl at, and the coming ball has not been asked for yet.
+      if(S.st==='ready' && (S.interval || S.rain)){
+        ev.preventDefault();intervalEnd();rainEnd();render();return;
+      }
       // what a tap does is what the state allows (b3flow.js): end the tracking, bowl the next ball, or start a swipe
       if (S.flow.can('untrack')) { ev.preventDefault(); trkStop(); return; }
       if (S.flow.can('release')) {
@@ -3186,6 +3330,8 @@ const BAT3D = (() => {
     const views=pn.querySelector('.b3-grounds select');
     views.onchange=()=>{
       if(S.st!=='ready')return;
+      intervalEnd();
+      rainEnd();
       closeHelp();
       S.viewGround=views.value;
       S.wrap.classList.toggle('b3-looking',!!views.value);
@@ -3466,11 +3612,12 @@ const BAT3D = (() => {
       cancelAnimationFrame(S.raf);
       S.events.abort();
       S.ro.disconnect();
-      for (const f of Object.values(S.figs)) B3BODY.undress(f);
+      for (const f of [...Object.values(S.figs), ...Object.values(S.extras || {})]) B3BODY.undress(f);
       S.fx?.dispose();
       S.plate.dispose();
       S.lit.shade.dispose();
       S.lit.air.dispose();
+      S.lens?.dispose();
       S.world.dispose();
       S.atlas.dispose();
       S.timer.stop();
@@ -3749,11 +3896,17 @@ const BAT3D = (() => {
   async function ready(box, q) {
     // the match's screen readying its ball while he is in the nets (it redraws as it polls): kept for when he leaves
     if (NETS && !q.nets) { NETS.back.q = q; return; }
+    const held=S?.interval, soaked=S?.rain?.scene && S.rain.t0;      // (rain on screen when the page is redrawn goes on as well)
+    if(soaked)rainEnd();
+    intervalEnd();
     const id = ++requestId;
     await mount(box, id, q.state);
     if (id !== requestId) return;
     if (S.nextLevel != null) applyTier(S.nextLevel);
     S.waitMax = 0; S.waitNote = '';
+    // A new match may replace the previous delivery mid-replay. Clear
+    // its camera label without running that delivery's end callback.
+    if(S.rp)clearReplay();
     S.mode = q.side === 'bowl' && !q.nets ? 'bowl' : 'bat';
     S.wrap.classList.toggle('b3-bowling', S.mode === 'bowl');
     S.wrap.querySelector('.b3-help').title = S.mode === 'bowl' ? 'Bowling help and settings' : 'Batting help and settings';
@@ -3767,15 +3920,14 @@ const BAT3D = (() => {
     S.bowled = S.settled = null; S.relTap = null; S.onBall = null;
     S.runup = d.spin ? 1.05 : 1.5;
     cancelAnimationFrame(S.raf);
-    // a rain break since the last ball of this match (the page's list of them grew): the shower, once
+    // Show the latest rain interruption once, even if the next over is simulated.
     const at=q.state?.shower_at;
     const fresh=at!=null && (S.rainKey!==q.match_key || S.lastShower!==at);
-    if(S.rainKey!==q.match_key || S.lastShower!==at){
-      S.rain=null;S.rainNext=null;
-      if(S.rainM)S.rainM.visible=false;
-    }
+    const same=S.rainKey===q.match_key && S.lastShower===at;
+    if(!same)rainEnd();
     S.demoWet=0;
-    if(fresh && d.ground.wet>.75)S.rainNext='Play resumes after rain';
+    if(!S.rain && !(soaked && same))S.brollies=0;                                  // by the next ball the crowd has put its umbrellas down
+    if(fresh && d.ground.wet>.75)S.rainNext='Rain delay';
     S.rainKey=q.match_key;S.lastShower=at;
     const over = `${q.match_key}|${q.state && q.state.innings}|${q.over}`;
     if (S.scuffOver !== over) { clearScuffs(); S.scuffOver = over; S.overBalls = []; }
@@ -3813,6 +3965,8 @@ const BAT3D = (() => {
     S.idleT = 0; people(0, -S.runup);
     S.breath = 0;
     pose(0);
+    if(soaked && same && !S.rainNext){rainStart();if(S.rain)S.rain.t0=soaked;}
+    intervalStart(q,held);
     render();
     idle();
   }
@@ -3826,12 +3980,15 @@ const BAT3D = (() => {
       if (!S || S.st !== 'ready') return;
       if (now - t0 > 25000) { S.breath = 0; S.idleT = 0; people(0, -S.runup); pose(0); render(); return; }
       S.raf = requestAnimationFrame(frame);
-      if (S.paused || now - last < 40 || document.hidden || !(S.wrap.offsetParent || S.full)) return;
+      // (people walking off want every frame; men waiting between balls do not)
+      if (S.paused || now - last < (S.interval?.scene ? 15 : 40) || document.hidden || !(S.wrap.offsetParent || S.full)) return;
       last = now;
       const t = (now - t0) / 1000, u = (t + 1.2) % 3.4;
       const tap = u < 0.5 ? Math.max(0, Math.sin(Math.PI * u / 0.25)) : 0;
       S.breath = 0.008 * Math.sin(t * 2 * Math.PI * 0.28);
-      S.idleT = t; people(0.04, -S.runup);
+      S.idleT = t;
+      if (S.interval?.scene && !S.interval.scene.waiting) { render(); return; }
+      people(0.04, -S.runup, S.interval?.scene?.crew);
       pose(0.1 * tap);
       render();
     };
@@ -3908,6 +4065,9 @@ const BAT3D = (() => {
     if (!S || S.q !== q) await ready(box, q);
     if (!S || S.q !== q || S.st !== 'ready') throw new Error('The delivery changed. Please try again.');
     if(S.viewGround)resetCamOnly();
+    // A quick start can skip the cutaway. The ground continues drying in play.
+    intervalEnd();
+    rainEnd();
     const send = data => { S.sentAt = performance.now(); onShot(data); };
     S.onShot = S.mode === 'bowl' ? null : send; S.onBall = S.mode === 'bowl' ? send : null;
     S.shot = null; S.fw = null; feetShow(null); S.res = null; S.post = null; S.relTap = null; S.bowled = S.settled = null; S.swipeRes = null; S.bswp = null;
@@ -7574,10 +7734,14 @@ const BAT3D = (() => {
     }
     if (rp.T >= rp.tEnd) rpStop(false);
   }
-  function rpStop(skip) {
-    S.rpDone = true; S.rp = null;
+  function clearReplay() {
+    S.rp = null;
     S.wrap.querySelector('.b3-rp').hidden = true;
     S.wrap.classList.remove('b3-rping');
+  }
+  function rpStop(skip) {
+    S.rpDone = true;
+    clearReplay();
     S.camera.fov = camFov(); S.camera.updateProjectionMatrix();
     const P = S.post;
     flash(P.label, P.color);
@@ -7686,6 +7850,8 @@ const BAT3D = (() => {
      button or T again (or the next ball) ends it, and the field is back as it was */
   function trkStart() {
     if (!S || !S.flow.can('track') || !S.lastHk) return;
+    intervalEnd();
+    rainEnd();
     cancelAnimationFrame(S.raf);
     showEnd();
     S.flow.go('track'); S.postT = 0;
@@ -8388,6 +8554,7 @@ const BAT3D = (() => {
   function unmount() {
     requestId++;
     if (!S) return;
+    intervalEnd();
     clearReview();
     SND.ambient(false); TALK.stop();
     showEnd();

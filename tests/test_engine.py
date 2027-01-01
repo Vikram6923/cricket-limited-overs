@@ -156,6 +156,48 @@ def test_last_ball_wicket_and_partnerships():
     assert last_ball > 5 and all_out > 5, (last_ball, all_out)
 
 
+def test_rain_approach_is_visual_only():
+    from engine import rain
+    from engine.match import Match
+
+    assert rain.cloud_build(19) == rain.cloud_build(0) == 0
+    assert rain.cloud_build(18) < rain.cloud_build(6) < rain.cloud_build(1) == 1
+    assert rain.approaching({"start": .6}, "t20", 1, 71, 12, 12) == 0
+    assert rain.approaching({"stop1": 1}, "t20", 1, 119, 20, 20) == 1
+    assert rain.approaching({"cut1": .6}, "odi", 1, 179, 50, 50) == 1
+    assert rain.approaching({"o2": .8, "u": .01}, "odi", 1, 299, 50, 50) == 1
+    assert rain.approaching({"stop2": .6}, "t20", 2, 71, 20, 20) == 1
+    assert rain.approaching({"stop2": .6}, "t20", 3, 0, 1, 1) == 0
+    profile = {"o2": .75, "u": .67, "stop2": .8}
+    assert rain.approaching(profile, "t20", 2, 59, 20, 15) == 1
+    assert rain.approaching(profile, "t20", 2, 71, 15, 15) == 1
+    assert rain.approaching(profile, "t20", 2, 72, 15, 15) == 0
+
+    # Observe real over starts before the DLS reduction, then compare the
+    # whole scorecard against an otherwise identical unobserved match.
+    a = {"name": "India", "players": _ids(T20_A, "t20")}
+    b = {"name": "Australia", "players": _ids(T20_B, "t20")}
+    def game():
+        m = Match("t20", a, b, year=2024, seed=19, rain_on=False)
+        m.rain_profile = {"o2": .75, "u": .67}
+        return m
+    m = game()
+    check, seen = m.rain_check, {}
+
+    def observe(inn, over):
+        change = check(inn, over)
+        if inn.number == 2:
+            state = m.live(inn)
+            seen[over] = state.get("cloud_build", 0), state["shower_at"], state["max_overs"]
+        return change
+
+    m.rain_check = observe
+    assert m.play() == game().play()
+    assert seen[6][0] == 0 < seen[7][0] < seen[8][0] < seen[9][0]
+    assert seen[9][1:] == (None, 20)
+    assert seen[10] == (0, m._i1.legal + 60, 15)
+
+
 def test_chase_stopped_by_rain_is_decided_by_runs():
     """Rain ends a chase for good: the result goes by the DLS par score, by runs whichever side is ahead (the
     side batting second wins by its lead over par), and the tournament records can list it."""

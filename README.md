@@ -438,6 +438,12 @@ match offers the stadium and the pitch just before the toss. Modes:
     measured from the real grounds. A match with no named ground is played at the made-up Meridian Park.
   - **Around the ground**: hills, streets, a skyline, water or parkland to suit each of those layouts, with team
     benches, photographers and ground staff behind the boards. *Ground view* in the ? panel looks round it between balls.
+  - **Breaks in play** in the 3D view: the players walk off for lunch, tea and stumps, the umpires check the light, a
+    hurt player is helped off, an Impact Player comes on, the new ball is handed over, and between innings the
+    pitch is rolled and the crease painted again. Each lasts a few seconds; tap to skip it.
+  - **Rain** in the 3D view: the sky darkens over the last three overs before it, a few drops fall in the last, and
+    umbrellas go up in the open stands. When play stops the players hurry off and the ground staff run a sheet out
+    over the pitch, with the rain splashing on the wet ground and on the camera's lens.
   - **Light and weather**: the sun moves, the shadows turn and the floodlights come on as the match goes on (or choose
     daylight or night in the ? panel). One wind moves the clouds and the flags; after rain the outfield is damp, and
     the ball rolls less far across it, until it dries. The pitch and the ball wear as the overs pass.

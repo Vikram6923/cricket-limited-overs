@@ -615,6 +615,7 @@ class Match:
             self.shower_at = 0
         # IPL Impact Player rule (2023 onwards): one substitute per side, used at the break, a wicket or the end of an over
         self.impact_player = impact_player if impact_player is not None else (self.comp == "ipl" and year >= 2023)
+        self.impact_at = {}  # first delivery after a substitution, by side
         self.toss_spec, self.decision_spec = toss, decision
         # manual captaincy (engine/control.py): team name -> controller, for the sides a person captains
         self.control = {t.name: control[t.name] for t in self.teams if control and t.name in control}
@@ -695,6 +696,7 @@ class Match:
                        "when": when, "gain": round(gain, 1)}
         if inn_ is not None:
             team.impact.update(innings=inn_.number, score=f"{inn_.runs}/{inn_.wkts}")
+        self.impact_at[team.name] = (inn_.number, inn_.legal) if inn_ is not None else (2, 0)
 
     def impact_swap(self, team: Team, need: str) -> None:
         """Impact Player at the innings break (engine/impact.py): the biggest team-value gain in the discipline
@@ -1030,6 +1032,16 @@ class Match:
         """The scorecard so far, for a person captaining: score, chase, batters, bowlers, recent overs, events."""
         st = self.pre_state(inn.bat)
         balls_left = inn.max_overs * 6 - inn.legal
+        if self.impact_player and not inn.super_over:
+            sides = [t for t in (inn.bat, inn.bowl) if self.impact_at.get(t.name) == (inn.number, inn.legal)]
+            if sides:
+                swaps = [f"{t.impact['in']} replaces {t.impact['out']}" for t in sides]
+                st["interval"] = {"kind": "impact", "detail": " · ".join(swaps), "fielding": sides[0] is inn.bowl}
+        if self.rain_profile and not inn.super_over:
+            build = rain.approaching(self.rain_profile, self.fmt, inn.number, inn.legal,
+                                     inn.max_overs, getattr(self, "_m2_final", inn.max_overs))
+            if build:
+                st["cloud_build"] = build
         st.update({
             "innings": inn.number, "batting": inn.bat.name, "bowling": inn.bowl.name, "runs": inn.runs,
             "pitch_balls": inn.legal + sum(i.legal for i in self.innings_so_far() if i is not inn),

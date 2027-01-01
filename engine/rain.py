@@ -97,3 +97,40 @@ class DLS:
 def quota(max_overs: int) -> int:
     """Most overs one bowler may bowl: a fifth of the innings, rounded up (10 of 50, 4 of 20)."""
     return max(1, math.ceil(max_overs / 5))
+
+
+def cloud_build(balls: int) -> float:
+    """Visual cue for the last three overs before a shower, counted in legal balls."""
+    return round((19 - balls) / 18, 4) if 1 <= balls <= 18 else 0.0
+
+
+def approaching(profile: dict, fmt: str, innings: int, legal: int, limit: int, chase_limit: int) -> float:
+    """Read the sampled stoppages without spending resources or drawing random numbers.
+
+    Match.rain_check runs before an over. The first innings uses scheduled overs,
+    while a chase uses its final allocation, even before a mid-chase reduction.
+    The client receives only the present cloud strength.
+    """
+    if not profile or innings not in (1, 2):
+        return 0.0
+    scheduled = FORMATS[fmt]["overs"]
+    if innings == 1:
+        end = profile.get("stop1", profile.get("cut1"))
+        if end is not None:
+            over = int(end * scheduled) if end < 1 else limit
+            return cloud_build(over * 6 - legal) if over <= limit else 0.0
+        if "o2" in profile:
+            reduced = min(limit, max(MIN_OVERS[fmt], round(profile["o2"] * scheduled)))
+            if reduced < limit and int(profile["u"] * reduced) == 0:
+                return cloud_build(limit * 6 - legal)
+        elif "stop2" in profile and int(profile["stop2"] * limit) == 0:
+            return cloud_build(limit * 6 - legal)
+    else:
+        reduction = max(1, int(profile.get("u", 0) * chase_limit)) if "o2" in profile else 0
+        if reduction and limit > chase_limit:
+            return cloud_build(reduction * 6 - legal)
+        if "stop2" in profile:
+            over = max(int(profile["stop2"] * chase_limit), reduction)
+            if over < limit:
+                return cloud_build(over * 6 - legal)
+    return 0.0
