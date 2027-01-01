@@ -7,7 +7,8 @@ const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 async function api(path, body) {
   const opt = body === undefined ? {} : {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)};
-  const r = await fetch(path, opt);
+  let r;
+  try { r = await fetch(path, opt); } catch (e) { throw new Error('The game could not be reached. Check that it is still running and that you are connected, then try again.'); }
   let data = null;
   try { data = await r.json(); } catch (e) { data = null; }
   if (!r.ok) throw new Error((data && data.error) || `${r.status} ${r.statusText}`);
@@ -16,6 +17,25 @@ async function api(path, body) {
 function toast(msg, bad) {
   const t = $('toast'); t.textContent = msg; t.className = 'toast' + (bad ? ' bad' : ''); t.style.display = 'block';
   clearTimeout(t._h); t._h = setTimeout(() => t.style.display = 'none', 4000);
+}
+/* a question in the game's own box instead of the browser's: true or false, or with `value` the text typed (null: none) */
+function ask(title, {text = '', ok = 'OK', cancel = 'Cancel', danger = false, value = null, max = 60} = {}) {
+  return new Promise(done => {
+    const d = document.createElement('dialog'), typed = value !== null;
+    d.className = 'ask'; d.setAttribute('aria-labelledby', 'ask-t');
+    d.innerHTML = `<form method="dialog"><h3 id="ask-t">${esc(title)}</h3>${text ? `<p class="muted">${esc(text)}</p>` : ''}
+      ${typed ? `<input type="text" maxlength="${max}" aria-labelledby="ask-t" autocomplete="off">` : ''}
+      <div class="ask-b"><button type="button" class="btn sec" data-no>${esc(cancel)}</button><button class="btn ${danger ? 'stop' : 'go'}" value="yes">${esc(ok)}</button></div></form>`;
+    const box = d.querySelector('input');
+    if (box) box.value = value;
+    d.querySelector('[data-no]').onclick = () => d.close();
+    d.onclick = e => { if (e.target === d) d.close(); };                  // a press outside the box: no
+    d.onkeydown = e => e.stopPropagation();                               // Space is not the next ball meanwhile
+    d.onclose = () => { d.remove(); const yes = d.returnValue === 'yes'; done(typed ? (yes && box.value.trim() ? box.value.trim() : null) : yes); };
+    // while the 3D view fills the screen only what is inside it is drawn; a dialog has a layer of its own above it
+    document.body.append(d); d.showModal();
+    if (box) box.select(); else if (danger) d.querySelector('[data-no]').focus();
+  });
 }
 function showView(id) {
   const was = document.querySelector('.view.on');
@@ -33,6 +53,7 @@ function showView(id) {
   if (id === 'v-setup' && META) loadRosterEstimates();
   if (id === 'v-home' && META && (!was || was.id !== id)) { drawHero(); drawHomeCont(); }
   if (typeof tipSoon === 'function') tipSoon(id, !was || was.id !== id);     // this screen's first-visit tips (tips.js)
+  if (typeof backGuard === 'function') backGuard();                          // the browser's Back (app.js)
 }
 const fmtTime = s => { s = Math.round(s); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
 const fmtNum = (v, d) => v === null || v === undefined || v === '' ? '–' : (typeof v === 'number' && d !== undefined ? v.toFixed(d) : v);
@@ -96,6 +117,19 @@ function initDetail() {
   });
 }
 initDetail();
+/* every form field is named by the label above it, for screen readers and so that a tap on the label goes to the field */
+document.querySelectorAll('.fg>label:not([for])').forEach(l => {
+  const c = l.querySelector('input,select') ? null : l.parentElement.querySelector(':scope>input[id],:scope>select[id]');
+  if (c) l.htmlFor = c.id;
+});
+/* The width a chart is drawn at is the width it is shown at, so that its words keep their size (10.5 px) on a phone, on a
+   laptop with three charts to a row, and across the whole page. place: 'grid' (.chart-grid, as its rule in style.css
+   shares the page out), 'wide' (a whole row of it), or nothing: `w`, a card of its own, narrower only on a phone. */
+function chartW(w, place) {
+  const all = document.documentElement.clientWidth || window.innerWidth, one = all <= 760;
+  const page = Math.min(1240, all - (one ? 28 : 52)), n = one || place === 'wide' ? 1 : Math.max(1, Math.floor((page + 14) / 394));
+  return Math.round(Math.max(290, place ? (page - 14 * (n - 1)) / n - 26 : Math.min(w, page - 26)));
+}
 /* the top-bar pill only while something runs: "Live: IND v AUS" (click to go back to it) */
 function livePill(running, st) {
   const p = $('status-pill');

@@ -2,6 +2,8 @@
 every mode uses: the page itself, the catalogue, saved teams, starting a run, its status and its questions."""
 from __future__ import annotations
 
+import zlib
+from html import escape
 from posixpath import normpath
 
 from .core import *  # noqa: F401,F403
@@ -322,14 +324,37 @@ def _run(job: Job, params: dict, v: Visitor) -> None:
 
 @app.get("/")
 def index():
-    return send_from_directory(UI, "index.html")
+    """The page, with each script's and style sheet's version in its address (see ui below), so that a second visit asks
+    for none of the 55 again; and for a hosted site the whole address of the link preview's picture."""
+    page = (UI / "index.html").read_text(encoding="utf-8")
+    page = re.sub(r'(src|href)="/ui/([^"?]+\.(?:js|css))"', lambda m: f'{m[1]}="/ui/{m[2]}?v={_version(m[2])}"', page)
+    if app.config["MULTI"]:
+        page = page.replace('content="/ui/icons/', f'content="{escape(request.host_url)}ui/icons/')
+    out = app.response_class(page, mimetype="text/html")
+    out.add_etag()
+    out.cache_control.no_cache = True
+    return out.make_conditional(request)
+
+
+def _version(name: str) -> str:
+    """Another one when the file has changed."""
+    try:
+        s = (UI / name).stat()
+    except OSError:
+        return ""
+    return f"{zlib.crc32(f'{name} {s.st_mtime_ns} {s.st_size}'.encode()):x}"
 
 
 @app.get("/ui/<path:name>")
 def ui(name):
     if app.config["MULTI"] and normpath(name).lower() == "b3bowl.json":
         abort(404)
-    return send_from_directory(UI, name)
+    resp = send_from_directory(UI, name)
+    if request.args.get("v") and resp.status_code in (200, 304) and request.args["v"] == _version(name):
+        resp.cache_control.no_cache = None          # this address never means anything but this file: kept for a year
+        resp.cache_control.max_age, resp.cache_control.immutable = 365 * 86400, True
+        setattr(resp.cache_control, "private" if app.config["PASSWORD"] else "public", True)
+    return resp
 
 
 def with_estimates(teams: list[dict]) -> list[dict]:

@@ -315,14 +315,25 @@ body.mp-wait #cap-bars{opacity:.38;pointer-events:none}
   .hl-row{grid-template-columns:50px 62px 62px minmax(0,1fr) 26px}
   .hl-row input{padding-left:8px;padding-right:4px}
   .hl-b .badge{min-width:46px}
+  .rh-side #r-saved:empty{display:none}
   .picker.cards.few{grid-template-columns:1fr}
   .startbar .sum #su-sum{-webkit-line-clamp:3}
 }
-@media (max-width:359px){.checklist.tiles,.picker.cards{grid-template-columns:minmax(0,1fr)}}
+@media (max-width:400px){      /* two to a row: a smaller badge, so that the longest word of a name fits beside it */
+  .picker.cards button{gap:7px;padding:10px 8px}
+  .picker.cards .badge,.checklist.tiles .badge{min-width:34px;padding-left:5px;padding-right:5px;font-size:.62rem}
+  .picker .t b{font-size:.8rem;letter-spacing:-.01em}
+  .checklist.tiles label{padding:9px 23px 9px 7px;gap:6px;font-size:.77rem;letter-spacing:-.01em}
+  .checklist.tiles label::after{right:5px;width:14px;height:14px;margin-top:-7px}
+  #f-classic_t .hl-row .hl-b{display:none}
+  #f-classic_t .hl-row{grid-template-columns:62px 62px minmax(0,1fr) 26px}
+}
+@media (max-width:339px){.checklist.tiles,.picker.cards{grid-template-columns:minmax(0,1fr)}}
 .cap-waiting b small{display:block;margin-top:5px;font:400 .88rem var(--body,inherit);color:var(--muted)}
 .hl-row input[type=number]{appearance:textfield;-moz-appearance:textfield}
 .hl-row input[type=number]::-webkit-inner-spin-button{display:none}
 @media (max-width:760px){.hl-row select{padding-left:9px;padding-right:20px}}
+@media (pointer:coarse){kbd{display:none}}      /* no keys to press on a phone */
 
 /* a career's seasons (career.js honoursHTML) */
 .kh-list{display:grid;gap:10px;margin-bottom:18px}

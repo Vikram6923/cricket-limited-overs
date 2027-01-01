@@ -278,7 +278,7 @@ async function nationsFor(y1, y2) {
 }
 function classicRow(box, a, b, nation, removable) {
   const row = document.createElement('div');
-  row.innerHTML = `<div class="hl-row"><span class="hl-b"></span><input type="number" value="${a}" title="From"><input type="number" value="${b}" title="To"><select></select><button class="x" title="Remove"${removable ? '' : ' style="visibility:hidden"'}>✕</button></div><div class="err"></div>`;
+  row.innerHTML = `<div class="hl-row"><span class="hl-b"></span><input type="number" value="${a}" title="From"><input type="number" value="${b}" title="To"><select aria-label="Nation"></select><button class="x" title="Remove"${removable ? '' : ' style="visibility:hidden"'}>✕</button></div><div class="err"></div>`;
   const [ia, ib] = row.querySelectorAll('input'), sel = row.querySelector('select'), err = row.querySelector('.err');
   let want = nation, asked = 0;
   fillSelect(sel, [nation]);                  // shown at once; the years' own list follows

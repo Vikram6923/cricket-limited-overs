@@ -164,7 +164,7 @@ function renderSummary() {
   h += `<div class="sec-h"><h2>Top performers</h2></div><div class="tops">
     ${perfCard('Most runs', R.batting.slice(0, 5), r => r.runs, r => `avg ${fmtNum(r.average, 1)} · SR ${fmtNum(r.strike_rate, 1)}`)}
     ${perfCard('Most wickets', R.bowling.slice(0, 5), r => r.wickets, r => `avg ${fmtNum(r.average, 1)} · econ ${fmtNum(r.economy, 2)}`)}
-    ${big ? perfCard('Player of the match awards', poms, r => r.pom, r => `${r.runs} runs`) : ''}</div>`;
+    ${big ? perfCard('Player of the match awards', poms, r => r.pom, r => `${r.runs} run${r.runs === 1 ? '' : 's'}`) : ''}</div>`;
   h += (big ? recordsHTML(R.records) : '') + '<div class="sec-h"><h2>All results</h2></div><div class="tbl" id="res-table"></div>';
   el.innerHTML = h;
   if (R.kind !== 'series') {

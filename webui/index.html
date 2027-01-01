@@ -4,7 +4,15 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Limited Overs · Cricket Simulator</title>
+<meta name="description" content="A cricket simulator with real players and real leagues: play the match, captain the side, bid at the auction, or live a whole career, ball by ball.">
 <meta name="theme-color" content="#060a12">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Limited Overs · Cricket Simulator">
+<meta property="og:description" content="Play the match, captain the side, bid at the auction, or live a whole career, ball by ball.">
+<meta property="og:image" content="/ui/icons/share.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="manifest" crossorigin="use-credentials" href="/ui/app.webmanifest">
+<link rel="apple-touch-icon" href="/ui/icons/icon-180.png">
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 34 34%22%3E%3Crect x=%221%22 y=%221%22 width=%2232%22 height=%2232%22 rx=%229%22 fill=%22%230f1726%22 stroke=%22%2322d27a%22 stroke-width=%221.5%22/%3E%3Cpath d=%22M11.3 11v14M17 11v14M22.7 11v14%22 stroke=%22%2322d27a%22 stroke-width=%222.6%22 stroke-linecap=%22round%22/%3E%3Cpath d=%22M10.5 9h13%22 stroke=%22%23eaf0fa%22 stroke-width=%222%22 stroke-linecap=%22round%22/%3E%3Ccircle cx=%2226%22 cy=%2222%22 r=%223.2%22 fill=%22%23ff4061%22/%3E%3C/svg%3E">
 <link rel="stylesheet" href="/ui/style.css">
 <link rel="stylesheet" href="/ui/play.css">
@@ -285,7 +293,7 @@
       <li>Players are rated on those years.</li>
       <li>Then the squads play a league.</li></ul></details>
     <div class="fg"><label>Player pool years</label>
-      <div class="era"><input type="number" id="d-ya" value="2015"><span class="to">to</span><input type="number" id="d-yb" value="2025"></div><div class="err" id="d-e"></div></div>
+      <div class="era"><input type="number" id="d-ya" aria-label="From year" value="2015"><span class="to">to</span><input type="number" id="d-yb" aria-label="To year" value="2025"></div><div class="err" id="d-e"></div></div>
     <div class="fg"><label>Number of teams</label><input type="number" id="d-k" value="6" min="2" max="16" data-chips="2,3,4,5,6,7,8,10,12,14,16"></div>
     <div class="fg"><label>You draft for</label><select id="d-user"></select></div>
     <details class="more" id="more-draft"><summary>More options</summary>
@@ -328,7 +336,7 @@
     </div>
     <div id="a-years-box" style="display:none">
       <div class="fg"><label>Player pool years</label>
-        <div class="era"><input type="number" id="a-ya" value="2015"><span class="to">to</span><input type="number" id="a-yb" value="2025"></div></div>
+        <div class="era"><input type="number" id="a-ya" aria-label="From year" value="2015"><span class="to">to</span><input type="number" id="a-yb" aria-label="To year" value="2025"></div></div>
     </div>
     <div class="fg"><label>You bid for</label><select id="a-user"></select></div>
     <details class="more" id="more-auction"><summary>More options</summary>
@@ -648,7 +656,7 @@
         <h3>Suggested for your squad</h3><div class="sugs" id="dr-sugs"></div>
         <h3>Player pool</h3>
         <div class="filters">
-          <input type="text" id="dp-search" placeholder="Search name…">
+          <input type="text" id="dp-search" placeholder="Search…" aria-label="Search by name">
           <select id="dp-role"></select><select id="dp-team"></select>
         </div>
         <div class="tbl" id="dp-table" style="max-height:52vh"></div>
@@ -707,7 +715,7 @@
         <div class="au-pane" data-pane="wish" id="au-wish-box"><div id="au-wish"></div></div>
         <div class="au-pane" data-pane="players">
           <div class="filters">
-            <input type="text" id="ap-search" placeholder="Search name…">
+            <input type="text" id="ap-search" placeholder="Search…" aria-label="Search by name">
             <select id="ap-status"></select><select id="ap-role"></select>
           </div>
           <div class="tbl" id="ap-table" style="max-height:62vh"></div>
@@ -725,8 +733,8 @@
       <div>
         <h3>Player database <button class="btn sec sm" id="b-mine" style="float:right">Your own players</button></h3>
         <div class="filters">
-          <input type="text" id="bp-search" placeholder="Search name…">
-          <select id="bp-team"></select><select id="bp-role"></select>
+          <input type="text" id="bp-search" placeholder="Search…" aria-label="Search by name">
+          <select id="bp-team" aria-label="Team"></select><select id="bp-role" aria-label="Role"></select>
         </div>
         <div class="tbl" id="bp-table" style="max-height:66vh"></div>
       </div>

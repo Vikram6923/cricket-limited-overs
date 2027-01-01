@@ -60,6 +60,12 @@ def resume() -> str:
     return f"resume: {n} stops, the same {len(a.log)} matches"
 
 
+def untouched() -> None:
+    """The real league seasons are read once and shared by every career (auction.league_data): none may change them."""
+    from engine import auction
+    assert auction.league_data() == json.loads((auction.DATA / "league_seasons.json").read_text(encoding="utf-8"))
+
+
 def seasons(task) -> tuple:
     """Two seasons from the state squad of a man of this level."""
     lvl, seed = task
@@ -83,6 +89,7 @@ def seasons(task) -> tuple:
     assert len(w.history) == 2 and len(c.ipl.history) == 2
     in_ipl = [t for t in c.ipl.franchises if PC.ME in c.ipl.squads[t]]
     assert len(in_ipl) <= 1
+    untouched()
     return lvl, seed, len(where), len(in_ipl), benched, sum(c.totals.get(k, {}).get("m", 0) for k in ("state", "ipl")), "ipl" in c.flags
 
 
@@ -102,6 +109,7 @@ def prices(k: int) -> tuple:
     ip.seen_player = lambda pid, *a, **kw: twin if pid == PC.ME else seen(pid, *a, **kw)
     w.players[PC.ME]["born"] = w.players[real]["born"]
     got = [ip.auction(seed=s, watch=PC.ME) for s in range(12)]
+    untouched()
     return (w.players[real]["name"], sum(a.lots[real].price or 0 for a in got) / 12, sum(a.lots[PC.ME].price or 0 for a in got) / 12,
             all(a.watched for a in got))
 
@@ -490,6 +498,7 @@ def web() -> str:
     assert not c.get("/api/careers").get_json()                  # the league careers do not list it
     assert c.get("/api/pc?id=../x").status_code == 404
     assert post("/api/pc/delete", {"id": pid})[1]["careers"] == []
+    untouched()
     return f"web: {asked['play']} balls asked in the match he played"
 
 

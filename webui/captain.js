@@ -1035,7 +1035,7 @@ document.addEventListener('DOMContentLoaded', () => {
   });
   $('cap-more-btn').onclick = moreSheet;
   $('cap-card-btn').onclick = () => { CAP.sheetKind = 'card'; openSheet(''); $('bsheet-in').appendChild($('cap-score')); };
-  $('cap-stop-btn').onclick = () => { if (confirm('Stop this match?')) { closeSheet(); stopJob(); } };
+  $('cap-stop-btn').onclick = async () => { if (await ask('Stop this match?', {text: 'It is not finished and will not be kept.', ok: 'Stop the match', cancel: 'Play on', danger: true})) { closeSheet(); stopJob(); } };
   $('cap-tips').onclick = () => {
     tipsReset(); closeSheet();
     if (CAP.q && CAP.qid === CAP.q.id) { if (CAP.q.kind === 'ball') coachBall(CAP.q); else if (CAP.q.kind === 'bowler') coachBowler(); }

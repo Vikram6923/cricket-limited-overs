@@ -82,7 +82,10 @@ screen without scrolling (on a desktop the field sits on the left). Who bowls, w
 and the result open as sheets over it, with the suggestion first; *More* holds Sim to the next wicket / end of the
 innings / end of the match, the length (Key moments / Every ball), the highlights level, *My decisions*, the full
 scorecard, Show tips again and Stop. The rest of the site
-also works on a phone, with a tab bar at the bottom. The pages stand on the game's own stadium: under lights for a
+also works on a phone, with a tab bar at the bottom. The browser's Back (a phone's Back button or swipe) is one step
+back in the game: it closes a sheet or a question, then goes up a screen, and leaves the site only from the home
+screen. On a phone, *Add to Home Screen* (*Install app* in some browsers) gives it an icon and a window of its own; it
+still needs the computer it runs on. The pages stand on the game's own stadium: under lights for a
 T20, by day for an ODI, with a white sight screen for a Test, in the two sides' colours. A ball into the stumps marks
 a wait, a run in progress rolls a ball up the pitch, milestones are called out on the live screen and the winner gets
 confetti ([docs/ui_match_day.md](docs/ui_match_day.md)); all of it stands still if the device asks for less motion. A **Simple / Full stats** switch in the top bar
@@ -572,6 +575,10 @@ send to the other player. Without `--public` nothing changes: one user, the fold
   there leaves your own browsers out. No names, cookies or IP addresses are kept: different IP addresses are counted
   by a keyed hash (the key is `results/usage.key`; don't give it away with the database). Countries come from
   Cloudflare's `CF-IPCountry` header. The first start also counts what is still in the visitors' folders.
+- **Caching:** each script's address holds its version, so a browser (and Cloudflare in front of the site) keeps it
+  until it changes. With `SITE_PASSWORD` set only the visitor's own browser does.
+- **Link previews:** a link to the site sent in a chat shows a title, a line and a picture (`webui/icons/share.png`).
+  With `SITE_PASSWORD` set, chat apps cannot read the page, so they show the bare link.
 - **One process only.** Runs in progress live in memory, so don't run several copies behind a load balancer, and
   don't use hosts that pause or multiply the app between requests (serverless platforms such as Cloud Run or
   Vercel).
@@ -971,6 +978,7 @@ python scripts/fit_heads.py            # five players' head shapes from real hea
 python scripts/fetch_mocap.py          # free motion capture for fielding and running (65 CMU clips, ~25 MB) -> data/raw/mocap/cmu/
 blender -b --factory-startup --python scripts/fbx_to_bvh.py  # the bowling pack's FBX -> data/raw/mocap/unity_bowling/bvh/ (only with the pack: see Credits)
 python scripts/build_moves.py          # the motion-capture moves the 3D view plays (after the lines above) -> webui/b3moves.json, and webui/b3bowl.json with the pack
+python scripts/build_icons.py          # the app icons, the link preview picture and the web manifest -> webui/icons/, webui/app.webmanifest (needs Playwright)
 python scripts/build_hawkeye.py        # ball-tracking tables for the 3D view and highlights -> webui/hawkeye_data.js (downloads ~145 MB into data/raw/hawkeye/ first)
 python -m engine.fit.fit_basics        # dismissal mix, run splits, extras, free hit (Tests: add "test")
 python -m engine.fit.probe_test        # Test data probes (cell sizes and raw rates; docs/test_design.md)

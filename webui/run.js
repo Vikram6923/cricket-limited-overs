@@ -4,7 +4,7 @@
 /* ───────────────────────── saved runs ───────────────────────── */
 async function saveRun() {
   const run_id = R.run_id || null;                    // these results, not those of a newer run
-  const name = prompt('Name this run', R.title || 'My run');
+  const name = await ask('Name this run', {value: R.title || 'My run', ok: 'Save'});
   if (!name) return;
   try {
     META.saved = (await api('/api/saved', {name, run_id})).saved;
@@ -25,13 +25,13 @@ function drawSaved() {
     const id = el.dataset.id, s = list.find(x => x.id === id);
     el.querySelector('[data-a="open"]').onclick = () => showResults(id);
     el.querySelector('[data-a="rename"]').onclick = async () => {
-      const name = prompt('New name', s.name);
+      const name = await ask('New name', {value: s.name, ok: 'Rename'});
       if (!name) return;
       try { META.saved = (await api('/api/saved/rename', {id, name})).saved; drawSaved(); aRefresh(); }
       catch (e) { toast(e.message, true); }
     };
     el.querySelector('[data-a="delete"]').onclick = async () => {
-      if (!confirm(`Delete the saved run “${s.name}”? This cannot be undone.`)) return;
+      if (!await ask(`Delete the saved run “${s.name}”?`, {text: 'This cannot be undone.', ok: 'Delete', danger: true})) return;
       try { META.saved = (await api('/api/saved/delete', {id})).saved; } catch (e) { toast(e.message, true); return; }
       if (R_RUN === id) { R_RUN = ''; R = null; }          // it was the one open under Results: back to the last run
       drawSaved(); aRefresh();
@@ -129,7 +129,13 @@ async function poll() {
   if (mpOn()) return mpPoll();
   clearTimeout(POLL_T);
   let st;
-  try { st = await api('/api/status'); } catch (e) { POLL_T = setTimeout(poll, 1500); return; }
+  try { st = await api('/api/status'); } catch (e) {
+    poll.lost = (poll.lost || 0) + 1;            // questions in a row that got no answer
+    if (poll.lost % 5 === 3) toast('Lost contact with the game. Trying again…', true);      // said, and said again while it lasts
+    POLL_T = setTimeout(poll, 1500); return;
+  }
+  if (poll.lost > 2) toast('Back in contact.');
+  poll.lost = 0;
   const running = st.status === 'running';
   LIVE_ON = running;
   livePill(running, st);
