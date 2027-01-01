@@ -4,4 +4,5 @@ build/
 local.properties
 *.jks
 *.keystore
+keystore.properties
 gradle/gradle-daemon-jvm.properties

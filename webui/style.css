@@ -947,6 +947,15 @@ details.how ul{margin:8px 0 0 18px;max-width:760px;line-height:1.6}
 .catch .ball{position:absolute;width:20px;height:20px;border-radius:50%;background:#c8392f}
 .catch.held{border-color:var(--green)}.catch.down{border-color:var(--red)}.catch.down .ring{border-color:var(--red)}
 .catch-say{min-height:1.5em;text-align:center;font-weight:600}
+.bsheet.about h2,.bsheet.about p{margin:0 0 10px}
+.about-go{display:flex;flex-wrap:wrap;gap:10px;margin-top:16px}
+.about-go .btn{width:auto;flex:1 1 12em}
+.about-open{display:block;margin-top:2px;min-height:36px;color:var(--muted)}
+.about-text{line-height:1.55;overflow-wrap:anywhere}
+.about-text h3{font-size:1.05rem;margin:18px 0 4px}
+.about-text p,.about-text ul{margin:0 0 8px}
+.about-text ul{padding-left:1.2em}
+.about-text a{color:var(--acc)}
 .bsheet h3{font-family:var(--disp);font-size:1.3rem;font-weight:650;margin:0 0 6px}
 .bs-sec{font-size:.7rem;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);font-weight:650;margin:14px 0 6px}
 .bs-list{display:grid;grid-template-columns:1fr 1fr;gap:6px}

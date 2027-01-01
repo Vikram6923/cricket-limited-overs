@@ -3,6 +3,7 @@
     <string name="app_name">Limited Overs</string>
     <string name="old_webview">This phone\'s web component is too old for the game. Update “Android System WebView” and “Chrome” in the Play Store, then open the game again.</string>
     <string name="stopped">The game stopped, perhaps because the phone ran out of memory. What you saved is kept.</string>
+    <string name="no_browser">There is no app on this phone that can open this link.</string>
     <string name="again">Open it again</string>
     <color name="ground">#060a12</color>
     <style name="App" parent="android:Theme.Material.NoActionBar">

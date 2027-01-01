@@ -7,6 +7,10 @@ on:
   push:
     paths: ["ios/**", ".github/workflows/ios.yml"]
   workflow_dispatch:
+    inputs:
+      build:
+        description: What to add to scripts/build_web.py (for the App Store, docs/store/guide.md)
+        default: "--names made-up --no-share-alike"
 
 concurrency:
   group: iphone-${{ github.ref }}
@@ -21,13 +25,14 @@ jobs:
     timeout-minutes: 45
     env:
       RUSTUP_TOOLCHAIN: 1.100.1      # as in tests.yml
+      BUILD: ${{ inputs.build }}      # nothing after a push: real names
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
       - run: rustup toolchain install $RUSTUP_TOOLCHAIN --profile minimal --target wasm32-unknown-unknown
-      - run: python scripts/build_web.py
+      - run: python scripts/build_web.py $BUILD
       - uses: actions/upload-artifact@v4
         with:
           name: site

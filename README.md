@@ -1121,6 +1121,19 @@ Without Android Studio's window: `gradlew assembleDebug` in `android/`, with `JA
 After a change to the game, do 1 and Run again: the pages, the engine and the data are only in `webui/`, `rust/` and `data/`.
 `python tests/test_android.py` checks what can be checked without Android's tools.
 
+### For the app stores
+
+`docs/store/guide.md` says what stands in the way of a release on Google Play and the App Store, what has been done about it and the steps;
+`docs/store/listing.md` has the texts. Two switches of the build are for the stores:
+
+```
+python scripts/build_web.py --names made-up      clubs, leagues and players get made-up names (scripts/app_names.py)
+python scripts/build_web.py --no-share-alike     without the CC BY-SA recordings and strokes (for the App Store)
+```
+
+A release build of the Android app refuses a site with real names. Privacy and credits are in the app under "About" on the home page,
+from `webui/privacy.html` and `webui/credits.html`. `python tests/test_app_names.py` checks the names.
+
 ### The iPhone app
 
 `ios/` is its twin for the iPhone (iOS 16.4 or newer): the same website in a web view, no network and no permission. **Only a Mac

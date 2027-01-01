@@ -7,6 +7,12 @@ plugins {
 def site = file('../../dist/web')
 def engine = new File(site, 'cricket.wasm')
 
+// The key that signs what goes to the Play Store: android/keystore.properties (never in git; docs/store/guide.md), with
+// storeFile, storePassword, keyAlias and keyPassword. Without it a release build comes out unsigned.
+def keys = new Properties()
+def keysFile = rootProject.file('keystore.properties')
+if (keysFile.exists()) keysFile.withInputStream { keys.load(it) }
+
 android {
     namespace = 'app.limitedovers.cricket'
     compileSdk = 37
@@ -18,12 +24,38 @@ android {
         versionCode = 1                                 // one more for every version sent to the Play Store
         versionName = '0.1'
     }
+    signingConfigs {
+        if (keysFile.exists()) {
+            store {
+                storeFile = rootProject.file(keys.storeFile)
+                storePassword = keys.storePassword
+                keyAlias = keys.keyAlias
+                keyPassword = keys.keyPassword
+            }
+        }
+    }
+    buildTypes {
+        release {
+            if (keysFile.exists()) signingConfig = signingConfigs.store
+        }
+    }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
     sourceSets {
         main.assets.srcDirs = [site]
+    }
+}
+
+// What goes to a store must not carry names it has no right to (docs/store/guide.md): -PrealNames if you have the rights.
+def realNames = providers.gradleProperty('realNames').present
+def built = new File(site, 'build.json')
+tasks.configureEach { t ->
+    if (t.name == 'preReleaseBuild') t.doFirst {
+        if (!realNames && !(built.exists() && built.text.contains('"names": "made-up"'))) {
+            throw new GradleException('This site has real names. Build it again: python scripts/build_web.py --names made-up')
+        }
     }
 }
 

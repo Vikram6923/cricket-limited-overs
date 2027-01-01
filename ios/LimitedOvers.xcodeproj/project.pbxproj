@@ -8,14 +8,16 @@
 		C71C00000000000000000005 = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>";};
 		C71C00000000000000000006 = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>";};
 		C71C00000000000000000007 = {isa = PBXFileReference; lastKnownFileType = folder; name = web; path = ../dist/web; sourceTree = SOURCE_ROOT;};
+		C71C00000000000000000017 = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>";};
 		C71C00000000000000000003 = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = LimitedOvers.app; sourceTree = BUILT_PRODUCTS_DIR;};
 		C71C00000000000000000008 = {isa = PBXBuildFile; fileRef = C71C00000000000000000004;};
 		C71C00000000000000000009 = {isa = PBXBuildFile; fileRef = C71C00000000000000000006;};
 		C71C0000000000000000000A = {isa = PBXBuildFile; fileRef = C71C00000000000000000007;};
+		C71C00000000000000000018 = {isa = PBXBuildFile; fileRef = C71C00000000000000000017;};
 		C71C0000000000000000000B = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (C71C00000000000000000008,); runOnlyForDeploymentPostprocessing = 0;};
 		C71C0000000000000000000D = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0;};
-		C71C0000000000000000000C = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (C71C00000000000000000009, C71C0000000000000000000A,); runOnlyForDeploymentPostprocessing = 0;};
-		C71C0000000000000000000F = {isa = PBXGroup; path = LimitedOvers; sourceTree = "<group>"; children = (C71C00000000000000000004, C71C00000000000000000005, C71C00000000000000000006,);};
+		C71C0000000000000000000C = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (C71C00000000000000000009, C71C0000000000000000000A, C71C00000000000000000018,); runOnlyForDeploymentPostprocessing = 0;};
+		C71C0000000000000000000F = {isa = PBXGroup; path = LimitedOvers; sourceTree = "<group>"; children = (C71C00000000000000000004, C71C00000000000000000005, C71C00000000000000000006, C71C00000000000000000017,);};
 		C71C00000000000000000010 = {isa = PBXGroup; name = Products; sourceTree = "<group>"; children = (C71C00000000000000000003,);};
 		C71C0000000000000000000E = {isa = PBXGroup; sourceTree = "<group>"; children = (C71C0000000000000000000F, C71C00000000000000000007, C71C00000000000000000010,);};
 		C71C00000000000000000002 = {isa = PBXNativeTarget; name = LimitedOvers; productName = LimitedOvers; productType = "com.apple.product-type.application"; productReference = C71C00000000000000000003; buildConfigurationList = C71C00000000000000000014; buildPhases = (C71C0000000000000000000B, C71C0000000000000000000D, C71C0000000000000000000C,); buildRules = (); dependencies = ();};

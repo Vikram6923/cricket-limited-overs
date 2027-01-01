@@ -66,10 +66,13 @@ final class Pages: UIViewController, WKNavigationDelegate, WKUIDelegate {
 
     // MARK: the pages
 
-    /// Nothing leads out of the game.
+    /// Nothing but a tapped link leads out of the game: the credits and the privacy contact open in the browser or mail app.
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
                  decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
         let s = action.request.url?.scheme
+        if action.navigationType == .linkActivated, let url = action.request.url, ["https", "http", "mailto"].contains(s) {
+            UIApplication.shared.open(url)
+        }
         decisionHandler(s == Site.scheme || s == "about" || s == "blob" ? .allow : .cancel)
     }
 

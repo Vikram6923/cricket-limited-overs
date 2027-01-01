@@ -115,7 +115,7 @@ function openSheet(html) {
   for (const el of document.querySelectorAll('body > header, body > main, #tabbar')) el.inert = true;
   if (typeof coachHide === 'function') coachHide(false);
   sheetRescue();
-  $('bsheet-in').innerHTML = html; $('bsheet').scrollTop = 0;
+  $('bsheet-in').innerHTML = html; $('bsheet').scrollTop = 0; $('bsheet').classList.remove('about');
   $('bsheet').classList.add('on'); $('sheet-dim').classList.add('on');
   queueMicrotask(() => {
     if (!sheetOpen()) return;
