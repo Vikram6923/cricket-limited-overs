@@ -55,6 +55,11 @@ for (const hz of [30,60,120]) {
   assert.equal(made[0].e, 0);
   assert.equal(sent.length, 1);
 }
+// The 2D highlights are off until the person turns them on, and his choice is kept.
+for (const [kept, want] of [[null, 'off'], ['all', 'all'], ['key', 'key']]) {
+  const HL = vm.runInNewContext(read('highlight') + '\nHL', {localStorage:{getItem:() => kept}, HK:{}, BP});
+  assert.equal(HL.level(), want);
+}
 // No tap: the ball is made and sent as it leaves his hand.
 S.bowled = S.settled = S.relTap = null; made.length = sent.length = 0;
 env.letGo();

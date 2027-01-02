@@ -294,8 +294,9 @@ match offers the stadium and the pitch just before the toss. Modes:
     average, so the right setting depends on the moment: going hard pays when a wicket is cheap and costs when it
     is dear. See [docs/match_play_design.md](docs/match_play_design.md).
   - **Highlights:** on that screen the balls since your last pause replay as a 2D ball tracker in a field that
-    is always there (every ball, fast, by default: about 0.8 s, and the full replay for a four, a six or a wicket;
-    or wickets and boundaries; or off). The outcome shows big in the field (a dot, the runs, FOUR, SIX, OUT!), a
+    is always there. They are off by default: the field goes straight to where the ball went and what came of it.
+    *More* turns them on (every ball, fast: about 0.8 s, and the full replay for a four, a six or a wicket; or only
+    wickets and boundaries). The outcome shows big in the field (a dot, the runs, FOUR, SIX, OUT!), a
     boundary flashes the batting side's colour and a wicket shakes the field; reduced motion is respected. The
     last ball of an over plays before the bowler sheet opens. The ball's path on a top-down ground with the field, fielders chasing, runners, flying
     bails, the catcher's name, and a side-on strip for the length. The engine decides what happened; the direction,
