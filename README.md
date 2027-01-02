@@ -49,7 +49,13 @@ offline. By default only this computer can open it. To play from another device 
 Python on that network. There is no login, so anyone on the same network can use it; don't use `--lan` on public
 Wi-Fi.
 
-The page opens on a home screen with one way in: two team badges (tap one to pick a nation, a franchise or your
+**The first visit** opens with a 3D batting tutorial that fills the page: four practice balls, about a minute. The
+first ball stops at the bat and waits to be hit, then you time one, block one and hit a six with *Loft*; a missed ball
+says whether you were early or late, and can be tried again or left. *Skip* is there throughout, also while the 3D
+loads. It shows once in each browser (not to someone who has used the site before, who opens a friend's room link,
+or whose browser has no 3D), and *Batting tutorial* on the home page opens it again.
+
+After that the page opens on a home screen with one way in: two team badges (tap one to pick a nation, a franchise or your
 own team), T20 / ODI and **Play**. Play means you captain the left team, ball by ball: a pre-match card shows the
 suggested XI (Change XI lets you pick it after the toss), the match length and you call the toss; if you win you
 choose to bat or bowl. **Key moments** (the default, about 5 minutes for a T20) has you play the first over, the
@@ -288,8 +294,9 @@ match offers the stadium and the pitch just before the toss. Modes:
     average, so the right setting depends on the moment: going hard pays when a wicket is cheap and costs when it
     is dear. See [docs/match_play_design.md](docs/match_play_design.md).
   - **Highlights:** on that screen the balls since your last pause replay as a 2D ball tracker in a field that
-    is always there (every ball, fast, by default: about 0.8 s, and the full replay for a four, a six or a wicket;
-    or wickets and boundaries; or off). The outcome shows big in the field (a dot, the runs, FOUR, SIX, OUT!), a
+    is always there. They are off by default: the field goes straight to where the ball went and what came of it.
+    *More* turns them on (every ball, fast: about 0.8 s, and the full replay for a four, a six or a wicket; or only
+    wickets and boundaries). The outcome shows big in the field (a dot, the runs, FOUR, SIX, OUT!), a
     boundary flashes the batting side's colour and a wicket shakes the field; reduced motion is respected. The
     last ball of an over plays before the bowler sheet opens. The ball's path on a top-down ground with the field, fielders chasing, runners, flying
     bails, the catcher's name, and a side-on strip for the length. The engine decides what happened; the direction,
@@ -1034,6 +1041,7 @@ python tests/test_ballphys.py          # the 3D view's ball physics against publ
 python tests/test_regressions.py       # the winning run, no-ball before wide, knockout tie-breaks, team saves, one answer per question
 python tests/test_show.py              # the 3D view's score bar and cards against the scorecards of whole matches
 python tests/test_usage.py             # the hosted site's usage counts: who is counted, matches captained, the owner's page
+python tests/test_tutorial.py          # the first-visit 3D tutorial: when it opens, every practice ball is a fair one, what each lesson accepts (needs Node)
 python tests/test_live_play.py         # the live 3D screen without a GPU: ball numbering, timing taps, quality steps, quick start
 python tests/test_arms.py              # 3D poses: no arm inside the chest or the shoulders, in strokes, stances and fielding
 python tests/test_season_book.py       # the players' numbers so far in a series, season or career

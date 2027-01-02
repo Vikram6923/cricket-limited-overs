@@ -1404,3 +1404,16 @@ seasons once.
 
 **Checks:** all 74 test scripts, all Rust tests, and `dist/web` built again: in the browser a captained T20 opened the 3D ground at the
 Wankhede, with the footwork buttons off and their switch working. The Android and iPhone apps were not built again.
+
+### The batting tutorial (2027-01-02)
+
+`main` 86d4ac7 is merged, without conflicts: a 3D batting tutorial on the first visit (`webui/tutorial.js`), and the 2D highlights are off
+until they are turned on. Only the page's files changed: nothing to port, no new version of the engine.
+`rust/SYNCED_WITH` = 86d4ac7eb762069106c2173c13ae18588a45f619.
+
+Nothing in `webui/offline` keeps a `lo.` or `bat3d.` key when it starts, so a new install counts as a first visit.
+
+**Checks:** all 75 test scripts and all Rust tests. The Android app with the look-alike names, newly installed on the simulated phone: the
+tutorial opens with its picture, the phone's Back button closes it, *Skip* works while the engine and while the 3D view load, it does not come
+back at the next start, and all of that without a network. The 3D view itself had not come up there after seven minutes (no graphics chip), so
+the practice balls were not played on a phone. In the browser the same build loaded it in under ten seconds and the first ball was played.

@@ -87,7 +87,7 @@ const HL = (() => {
   const LEN_WORD = {yorker: 'yorker', full: 'full', good: 'good length', short: 'short'};
 
   let token = 0, fmtNow = 't20';            // the match's format (play / idle say it): which tracking tables
-  const level = () => { try { return localStorage.getItem('hlLevel') || 'all'; } catch (e) { return 'all'; } };   // every ball, fast
+  const level = () => { try { return localStorage.getItem('hlLevel') || 'off'; } catch (e) { return 'off'; } };   // off until turned on (More, in a match): straight to where each ball went
   const still = () => { try { return matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) { return false; } };
   const setLevel = v => { try { localStorage.setItem('hlLevel', v); } catch (e) { /* private window */ } };
   const keyBall = e => e.wicket || e.runs === 4 || e.runs === 6;
