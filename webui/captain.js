@@ -798,6 +798,7 @@ function pitchLost() {
   }
 }
 function b3Ready(q) {
+  if (tutorialOpen()) return;                  // the tutorial has the view; it readies this ball when it closes (tutorialEnd)
   const box = $('hl-box'), main = $('cap-main');
   const ticket = CAP.preparing = {};
   box.addEventListener('pitchlost', pitchLost);

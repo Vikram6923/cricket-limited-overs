@@ -66,7 +66,7 @@ function appBack() {
 const wayBack = () => [...document.querySelectorAll('.view.on .crumb,#lk-back')].find(b => b.offsetWidth);      // the screen's own way back
 function backSteps() {
   const c = document.body.dataset.view === 'v-home' ? null : wayBack();
-  return (document.body.dataset.view === 'v-home' ? 0 : c && c.dataset.nav !== 'home' ? 2 : 1) + (sheetOpen() ? 1 : 0);
+  return (document.body.dataset.view === 'v-home' ? 0 : c && c.dataset.nav !== 'home' ? 2 : 1) + (sheetOpen() ? 1 : 0) + (tutorialBack() ? 1 : 0);
 }
 function backGuard() {
   if (BACK.own) return;                                              // looked at again when it has got there
@@ -81,6 +81,8 @@ window.addEventListener('popstate', () => {
   else if (BACK.at < was) appBack();
   setTimeout(backGuard, 0);
 });
+
+if (tutorialDue()) tutorialStart();          // the first visit: the page loads behind it
 
 async function startUI() {
   try {

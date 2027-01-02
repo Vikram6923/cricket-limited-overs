@@ -3,7 +3,8 @@
    Each screen has 2-4 tips, one at a time, next to what they name, drawn by coachShow (captain.js). A tip counts as
    seen on "Got it" or when the person taps the thing it points at. Each browser remembers what it has seen in
    localStorage (lo.tip.<screen> = the seen tips), so on the hosted site every friend's phone or laptop gets them
-   once. "Skip tips" turns all of them off (lo.tips.off); "Show tips again" (home, and More in a match) resets them. */
+   once. The 3D tutorial (tutorial.js) comes before them. "Skip tips" turns all of them off (lo.tips.off); "Show tips
+   again" (home, and More in a match) resets them. */
 const TIPS_OFF = 'lo.tips.off', TIP_KEY = 'lo.tip.';
 const TOURS = {
   home: [
@@ -73,7 +74,7 @@ function tourFor(view) {
 }
 /* the next unseen tip of this screen whose target is on screen now (a hidden one waits for another visit) */
 function tipTour(view) {
-  if (tipsOff() || COACH.cur || $('bsheet').classList.contains('on') || document.body.dataset.view !== view) return;
+  if (tipsOff() || tutorialOpen() || COACH.cur || $('bsheet').classList.contains('on') || document.body.dataset.view !== view) return;
   const k = tourFor(view), tour = k && TOURS[k];
   if (!tour) return;
   const seen = tipSeen(k);

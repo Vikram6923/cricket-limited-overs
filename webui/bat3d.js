@@ -43,7 +43,8 @@ const BAT3D = (() => {
   const offsetSet = () => { try { return localStorage.getItem(OFFSET_KEY) !== null; } catch (e) { return false; } };
   const timingOffset = () => (offsetSet() ? lsGetN(OFFSET_KEY, 0) : autoOffset());
   /* the frame interval as drawn (the median of the last 60, refreshed every 15; a stall over 250 ms is not a frame) */
-  B3BALL.setTiming({offset: () => timingOffset(), level: () => levelOf()});
+  // (a lesson of the tutorial is played with the easy window, whatever the level chosen for matches)
+  B3BALL.setTiming({offset: () => timingOffset(), level: () => (S && S.q && S.q.lesson ? 'easy' : levelOf())});
   function noteFrame(now) {
     const dt = now - (S.frameAt || 0); S.frameAt = now;
     if (dt <= 0 || dt > 250) return;
@@ -4078,7 +4079,7 @@ const BAT3D = (() => {
     if (S.mode === 'bowl') relShow(true);
     S.runup = S.bowlD.runup = B3BODY.runupTime(S.bowlD);
     S.fxT = []; S.counters = {calls:0, triangles:0};
-    S.releaseMs = S.releaseFrameMs = S.sentAt = S.responseMs = null;
+    S.releaseMs = S.releaseFrameMs = S.sentAt = S.responseMs = null; S.lessonHeld = false;
     S.wrap.querySelector('.b3-coach').hidden = true;
     S.runStart = performance.now();
     S.wrap.querySelector('.b3-strap').innerHTML = '';
@@ -4494,6 +4495,7 @@ const BAT3D = (() => {
     }
     if (S.st === 'flight' || S.st === 'wait') {
       if (S.st === 'flight') S.simT = (now - S.t0) / 1000;      // real time: the swipe's timestamp is too
+      if (S.q.lesson && S.st === 'flight' && !S.shot) lessonTime(S.q.lesson, dt, now);
       // bowling: the batter cannot pick his stroke before the engine has rolled the ball; while it is on its way the
       // ball slows as it comes to him, as the batting view slows at contact (abandoned after 9 s, as there)
       if (S.mode === 'bowl' && !S.shot && S.st === 'flight' && S.simT > d.tc - LEAD - 0.28) {
@@ -4553,7 +4555,7 @@ const BAT3D = (() => {
       if (S.hk) hkStep(); else followCam(dt);
       if (!S.hk && !P.still) trailStep(dt * S.scale);
       if (S.st === 'post' && S.postT >= P.end) {
-        if (P.replay && !S.reduced && S.replayOn && !S.rpDone) { rpStart(); return; }
+        if (P.replay && !S.reduced && S.replayOn && !S.rpDone && !(S.q.lesson && !S.q.lesson.replay)) { rpStart(); return; }
         S.flow.go('hold'); S.holdT = 0;
         if (showStart()) return;
       }
@@ -7561,7 +7563,7 @@ const BAT3D = (() => {
   function netsResult(sh) {
     const d = S.d, r = rng(`nets|${d.seed}`), q = sh.q, spin = !!d.spin;
     if (sh.intent === 'leave') return d.hits ? {runs: 0, wicket: 'bowled'} : {runs: 0};
-    if (sh.contact === 'miss') return S.track && S.track.out ? {runs: 0, wicket: 'lbw'} : d.hits ? {runs: 0, wicket: 'bowled'} : {runs: 0};
+    if (sh.contact === 'miss' || sh.contact === 'pad_out') return S.track && S.track.out ? {runs: 0, wicket: 'lbw'} : d.hits ? {runs: 0, wicket: 'bowled'} : {runs: 0};
     if (sh.contact === 'edge') {
       if (!spin && q < -0.2 && sh.intent !== 'block' && r() < 0.45) return {runs: 0, wicket: 'caught_keeper'};
       return {runs: sh.intent === 'block' ? 0 : r() < 0.5 ? 1 : 0};
@@ -7574,6 +7576,20 @@ const BAT3D = (() => {
       return r() < 0.5 ? {runs: 0, wicket: 'caught_fielder'} : {runs: 1};
     }
     return {runs: q > 0.5 ? 4 : q > 0.32 ? 2 : q > 0.12 ? 1 : 0};
+  }
+  /* one ball of the tutorial (tutorial.js): a net ball with a lesson on its question, {pace, hold, onHold, replay}.
+     settle(result, shot) may be kinder than the nets; done(shot, result) is called when the ball is over */
+  function practice(box, q, done, settle = e => e) {
+    return bowl(box, q, shot => { const e = settle(netsResult(shot), shot); result(e, () => done(S.shot, e)); });
+  }
+  /* a lesson's ball comes at `pace` of its real speed, or waits at the bat until it is played (hold): the clock that
+     the swipe is timed by is moved on with it, so the shot is judged as it is seen */
+  function lessonTime(L, dt, now) {
+    const at = S.d.tc - LEAD;
+    if (L.pace) { S.t0 += dt * 1000 * (1 - L.pace); S.simT = (now - S.t0) / 1000; }
+    if (!L.hold || S.simT < at) return;
+    S.t0 = now - at * 1000; S.simT = at;
+    if (!S.lessonHeld) { S.lessonHeld = true; if (L.onHold) L.onHold(); }
   }
   function netsDone() {
     if (!NETS) return;
@@ -8700,5 +8716,5 @@ const BAT3D = (() => {
     return {show, draw, turnTo(a) { yaw = a; draw(); }, dispose() { if (ro) ro.disconnect(); renderer.dispose(); cv.remove(); }};
   }
 
-  return {supported, prepare, ready, bowl, result, requestReview, onReview(fn) { if (S) S.onReview = fn; }, unmount, leave, isFull, meanwhile, setField, onField(fn) { ONFIELD = fn; if (S) mapLabel(); }, busy, onKey, onAbort, waitFor, onNext, makeDelivery, judge, meet, preview, watch};
+  return {supported, prepare, ready, bowl, practice, result, requestReview, onReview(fn) { if (S) S.onReview = fn; }, unmount, leave, isFull, meanwhile, setField, onField(fn) { ONFIELD = fn; if (S) mapLabel(); }, busy, onKey, onAbort, waitFor, onNext, makeDelivery, judge, meet, preview, watch};
 })();
