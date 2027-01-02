@@ -1309,7 +1309,7 @@ svg.chart .dayline{stroke:var(--muted);stroke-dasharray:2 4;stroke-width:1;opaci
 .b3-feet [data-f=R]{grid-column:3;grid-row:2}.b3-feet [data-f=back]{grid-column:2;grid-row:3}
 .b3-feet button.on{background:var(--green);border-color:var(--green);color:#04210f}
 .b3-feet.used button:not(.on){opacity:.45}
-.b3-trking .b3-feet,.b3-nofeet .b3-feet{display:none}
+.b3-trking .b3-feet,.b3-nofeet .b3-feet,.b3-nopad .b3-feet{display:none}
 .b3-wrap.b3-looking :is(.b3-feet,.b3-map,.b3-hint,.b3-top,.b3-up,.b3-strap,.b3-trk,.b3-loft,.b3-tv,.b3-bowl){display:none!important}
 .b3-wrap:is(.b3-rainbreak,.b3-onbreak) :is(.b3-feet,.b3-map,.b3-hint,.b3-up,.b3-strap,.b3-trk,.b3-loft,.b3-tv,.b3-bowl,.b3-fb,.b3-coach),
 .b3-onbreak .b3-top{display:none!important}

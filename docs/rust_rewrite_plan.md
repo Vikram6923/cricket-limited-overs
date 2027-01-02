@@ -1357,11 +1357,11 @@ simulated. Not seen there: rain and the breaks in 3D. The Android and iPhone app
 
 ### The finishing touches and the stores (2027-01-02)
 
-Two branches are merged: `app-release-polish` (43a765d, on top of `main` 5181271, not in `main` yet) and `store-release`
+Two branches are merged: `app-release-polish` (43a765d, on top of `main` 5181271; in `main` since) and `store-release`
 (e7e10ba). No Rust changed.
 
 - `engine/auction.py` now reads the league seasons once; Rust already did (`aging.rs`). No result changes, so
-  `rust/SYNCED_WITH` stays at 5181271.
+  `rust/SYNCED_WITH` stayed at 5181271 then.
 - `server/core.py`, `server/runs.py`: versioned addresses and headers, for the Flask site only.
 - `appBack` is in `webui/app.js` for every build, for the browser's Back too; the one in `webui/offline/page.js` is gone.
 - The web manifest's type is known to `scripts/serve_web.py`, `Site.java` and `App.swift`.
@@ -1394,3 +1394,13 @@ The first of them beside Python, in one sitting on a busier machine: Python 31.3
 **Checks:** 42 careers as one player and 10 with a team identical to Python's (`rust_manage.py`), 34 of 34 cases of `rust_app.py` (8,094
 calls), the golden matches and Tests, 66 of 66 Tests ball by ball (`rust_tests.py`), and all Rust tests. In the browser a career was played
 through its first season and on after a reload. `cricket.wasm` is 6.80 MB (2.11 MB gzipped), 0.2 MB more than before.
+
+### The steadier 3D grounds (2027-01-02)
+
+`main` 6154bfa is merged, without conflicts: surfaces of the 3D grounds that were too close together no longer flicker, and the footwork
+buttons are off until they are turned on in the 3D settings. Only the page's files changed: nothing to port, no new version of the engine.
+`rust/SYNCED_WITH` = 6154bfa07284e76c903764cdb4fa91a03281ca11: since 5181271 `main` has changed one thing in `engine/`, reading the league
+seasons once.
+
+**Checks:** all 74 test scripts, all Rust tests, and `dist/web` built again: in the browser a captained T20 opened the 3D ground at the
+Wankhede, with the footwork buttons off and their switch working. The Android and iPhone apps were not built again.

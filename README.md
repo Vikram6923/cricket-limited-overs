@@ -353,9 +353,10 @@ match offers the stadium and the pitch just before the toss. Modes:
     and named after the ball. Behind you are the improvised strokes, riskier and each wanting its own ball: the
     scoop over the keeper, the paddle sweep, the ramp over the slips, the reverse sweep, the helicopter to a yorker
     and, with room made, the inside-out drive over cover. Your feet are yours if you want them: as the bowler runs
-    in, the pad on the left (or W, S, E, A, D) takes you forward, back, down the pitch (the earlier, the further, up
-    to 1.5 m: a spinner's length ball becomes a half-volley, but miss it and you can be stumped) or across to
-    either side; left alone, the length picks the foot. The arrows give eight directions (two together for a
+    in, W, S, E, A, D (or the footwork buttons, off until you turn them on in the 3D settings) take you forward, back,
+    down the pitch (the earlier, the further, up to 1.5 m: a spinner's length ball becomes a half-volley, but miss it
+    and you can be stumped) or across to either side; left alone, the length picks the foot. The arrows give eight
+    directions (two together for a
     diagonal, down for behind). Your swipe leaves a streak on the screen. ⛶ (or F) fills the screen (landscape on
     a phone) with the score at the top, and a tap between balls (or *▶ Bowl*) bowls the next one. *Level* (Easy,
     Normal, Hard) widens or narrows the timing window; 🎥 (or C) switches to the TV camera behind the bowler, with
