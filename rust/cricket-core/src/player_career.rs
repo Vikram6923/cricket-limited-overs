@@ -9,7 +9,7 @@
 use crate::abroad::{is_window, ratio};
 use crate::belief;
 use crate::captain::{sort_by_key_f, wicket_value};
-use crate::control::{Answer, Question, Resumed, Run, Step};
+use crate::control::{Answer, Card, Question, Resumed, Run, Step};
 use crate::currency::{self, cash};
 use crate::data::{BaselineRates, Data, Fmt, Mode, Player, scale_indexes};
 use crate::growth::{self, Man, Stretch, overall, overall_of};
@@ -28,7 +28,8 @@ use crate::tournament::{int, list, points_table, s, start_series, start_tourname
 use crate::{py, selection, test_selection, tours};
 use indexmap::{IndexMap, IndexSet};
 use serde::de::DeserializeOwned;
-use serde::{Deserialize, Serialize};
+use serde::ser::SerializeMap;
+use serde::{Deserialize, Serialize, Serializer};
 use serde_json::{Map, Value, json};
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -928,7 +929,7 @@ type Men = Arc<Vec<Man>>;
 type SidesOf = (i64, usize, String);
 
 /// The cards of a competition so far, by match number.
-pub type Cards = IndexMap<i64, Value>;
+pub type Cards = IndexMap<i64, Card>;
 
 /// The side that would play him, and the formats it would play him in.
 type Taker = Option<(String, Vec<Fmt>)>;
@@ -3572,7 +3573,7 @@ impl PlayerCareer {
         for no in nos {
             let e = self.event.as_ref().expect("a competition");
             if e.team.as_ref().is_some_and(|t| plays(&cards[&no], t)) && !e.seen.contains(&no) {
-                keep_told(&mut cards[&no], Vec::new());
+                keep_told(Arc::make_mut(&mut cards[&no]), Vec::new());
                 self.after(data, &cards[&no]);
             }
         }
@@ -3659,7 +3660,7 @@ impl PlayerCareer {
                     let team = e.team.clone();
                     let his = team.as_ref().is_some_and(|t| plays(&card, t));
                     if let Some(t) = team.filter(|_| his) {
-                        keep_told(&mut card, p.run.desk().take_told(&t));
+                        keep_told(Arc::make_mut(&mut card), p.run.desk().take_told(&t));
                     }
                     p.cards.insert(int(&card["match_no"]), card.clone());
                     e.played = p.cards.len() as i64;
@@ -3740,12 +3741,12 @@ impl PlayerCareer {
         let Some(team) = e.team.as_ref().filter(|_| series_of(&e.comp).is_none()) else {
             return Value::Null;
         };
-        let league: Vec<&Value> = cards.values().filter(|c| !truthy(c.get("knockout"))).collect();
+        let league: Vec<&Card> = cards.values().filter(|c| !truthy(c.get("knockout"))).collect();
         let stage = league
             .iter()
             .find(|c| plays(c, team))
             .map_or(&Value::Null, |c| &c["stage"]);
-        let rows: Vec<Value> = league
+        let rows: Vec<Card> = league
             .iter()
             .filter(|c| c["stage"] == *stage)
             .map(|c| (*c).clone())
@@ -4457,7 +4458,7 @@ impl PlayerCareer {
             return Err("His career is not over yet.".into());
         }
         let n = 1 + self.world.players.keys().filter(|p| p.starts_with("was-me-")).count();
-        let text = self.world.to_json().to_string();
+        let text = serde_json::to_string(&self.world).map_err(|e| e.to_string())?;
         let text = text.replace(&format!("\"{ME}\""), &format!("\"was-me-{n}\""));
         let v: Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
         let mut w = StateCareer::from_json(&v)?;
@@ -4714,18 +4715,24 @@ impl PlayerCareer {
     }
 
     pub fn to_json(&self) -> Value {
-        let clubs: Map<String, Value> = self
+        json!(self)
+    }
+
+    /// The saved career with its world (the sides and every player of it, by far the most of it), or without.
+    fn save<S: Serializer>(&self, to: S, world: bool) -> Result<S::Ok, S::Error> {
+        let clubs: IndexMap<&str, Vec<Value>> = self
             .clubs
             .iter()
-            .map(|(k, men)| (k.clone(), men.iter().map(Man::to_value).collect()))
+            .map(|(k, men)| (k.as_str(), men.iter().map(Man::to_value).collect()))
             .collect();
-        json!({"kind": "player", "version": VERSION, "seed": self.seed, "pace": self.pace, "state": self.state,
-               "club": self.club, "step": self.step, "event": self.event, "trust": self.trust, "form": self.form,
-               "owe": self.owe, "log": self.log, "totals": self.totals, "news": self.news, "report": self.report,
-               "work": self.work, "clubs": clubs, "u19": self.u19, "picked": self.picked, "history": self.history,
-               "flags": self.flags, "over": self.over, "name": self.name, "nation": self.nation, "life": self.life,
-               "best": self.best, "world": self.world.to_json(),
-               "nations": self.nations.borrow().as_ref().map(Nations::to_json)})
+        let mut m = to.serialize_map(None)?;
+        entries!(m, "kind": "player", "version": VERSION, "seed": self.seed, "pace": self.pace, "state": self.state,
+            "club": self.club, "step": self.step, "event": self.event, "trust": self.trust, "form": self.form,
+            "owe": self.owe, "log": self.log, "totals": self.totals, "news": self.news, "report": self.report,
+            "work": self.work, "clubs": clubs, "u19": self.u19, "picked": self.picked, "history": self.history,
+            "flags": self.flags, "over": self.over, "name": self.name, "nation": self.nation, "life": self.life,
+            "best": self.best, "world": world.then_some(&self.world), "nations": *self.nations.borrow());
+        m.end()
     }
 
     pub fn from_json(v: &Value) -> Result<PlayerCareer, String> {
@@ -4797,6 +4804,22 @@ impl PlayerCareer {
     }
 }
 
+/// The saved career.
+impl Serialize for PlayerCareer {
+    fn serialize<S: Serializer>(&self, to: S) -> Result<S::Ok, S::Error> {
+        self.save(to, true)
+    }
+}
+
+/// The saved career with null for its world.
+pub struct WithoutWorld<'a>(pub &'a PlayerCareer);
+
+impl Serialize for WithoutWorld<'_> {
+    fn serialize<S: Serializer>(&self, to: S) -> Result<S::Ok, S::Error> {
+        self.0.save(to, false)
+    }
+}
+
 type Played1<'d> = Run<'d, Result<Value, String>>;
 /// The sides of a competition, and where their men stand among the run's (`Resumed::men`).
 type Squads = Vec<(String, Vec<usize>)>;
@@ -4825,7 +4848,7 @@ impl<'d> Playing<'d> {
 pub enum Went {
     Ask(Vec<Question>),
     /// a match is over: its card, and whether his side played in it
-    Played(Value, bool),
+    Played(Card, bool),
     /// the stretch is over, the competition is not
     Paused,
     Over,

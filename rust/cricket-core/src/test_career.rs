@@ -1,10 +1,8 @@
 //! Port of engine/test_career.py: the Test nations, season after season, from a real year onward: every nation meets
 //! every other, the top two play a final; players age and retire, real and then made-up debutants arrive.
 
-use crate::aging::{Ref, SIDES, ref_of, ref_value};
-use crate::career::{
-    Form, Stats, add_stats, form_of, form_value, leaders, most, new_name, ordinal, taken_names, titles,
-};
+use crate::aging::{Ref, RefOut, SIDES, ref_of};
+use crate::career::{Form, FormOut, Stats, add_stats, form_of, leaders, most, new_name, ordinal, taken_names, titles};
 use crate::data::{BaselineRates, Data, Fmt, METRICS, Player};
 use crate::history::FULL_MEMBERS;
 use crate::made::Made;
@@ -168,8 +166,8 @@ struct Rec {
 impl Rec {
     fn to_json(&self) -> Value {
         let mut v = json!({"id": self.id, "src": self.src, "name": self.name, "nation": self.nation, "born": self.born,
-                           "ref": ref_value(&self.refs), "joined": self.joined, "made_up": self.made_up,
-                           "form": form_value(&self.form), "retired": self.retired, "caps": self.caps,
+                           "ref": RefOut(&self.refs), "joined": self.joined, "made_up": self.made_up,
+                           "form": FormOut(self.form), "retired": self.retired, "caps": self.caps,
                            "last": self.last});
         if let Some(n) = self.played {
             v["played"] = n.into();

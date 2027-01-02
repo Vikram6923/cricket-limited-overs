@@ -13,6 +13,7 @@ use crate::state_career::{SHORT, SQUAD_MIN, StateCareer, internationals, label_o
 use crate::tournament::{int, list, match_count, s, strings};
 use crate::{first_class, ipl_link, leagues, pathway, py};
 use indexmap::IndexMap;
+use serde::ser::SerializeMap;
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeSet, HashMap, HashSet};
 
@@ -312,11 +313,9 @@ pub struct Home {
 }
 
 impl Home {
-    pub(crate) fn save(&self, v: &mut Value) {
-        v["nation"] = self.nation.as_str().into();
-        v["away"] = json!(self.away);
-        v["want"] = json!(self.want);
-        v["ref_year"] = self.ref_year.into();
+    pub(crate) fn save<M: SerializeMap>(&self, m: &mut M) -> Result<(), M::Error> {
+        entries!(m, "nation": self.nation, "away": self.away, "want": self.want, "ref_year": self.ref_year);
+        Ok(())
     }
 
     pub(crate) fn of(v: &Value) -> Home {

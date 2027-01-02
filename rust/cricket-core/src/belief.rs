@@ -10,6 +10,7 @@ use crate::pymath::{exp, pow, sqrt};
 use crate::pyrand::PyRandom;
 use crate::tournament::{int, list, truthy};
 use indexmap::IndexMap;
+use serde::{Serialize, Serializer};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -447,12 +448,11 @@ pub fn obs_of(v: &Value) -> Obs {
 }
 
 /// `obs_of`, back.
-pub fn obs_value(o: &Obs) -> Value {
-    let mut out = json!({});
-    for (side, r) in SIDES.iter().zip(o) {
-        if let Some(r) = r {
-            out[*side] = json!(r);
-        }
+/// `obs_value`, as it is written in a saved career.
+pub(crate) struct ObsOut<'a>(pub &'a Obs);
+
+impl Serialize for ObsOut<'_> {
+    fn serialize<S: Serializer>(&self, to: S) -> Result<S::Ok, S::Error> {
+        to.collect_map(SIDES.iter().zip(self.0).filter_map(|(k, r)| Some((k, r.as_ref()?))))
     }
-    out
 }

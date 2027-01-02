@@ -12,7 +12,7 @@ use crate::playercareers::Stretch;
 use crate::{Answer as Reply, App, Fail, Host, int, int_or, len, names, refuse, text, truthy};
 use cricket_core::careers::AnyCareer;
 use cricket_core::conditions::{prepared_pitch, venue_key};
-use cricket_core::control::{Answer, KINDS, Question, Resumed, Run, Step, take_seen_card};
+use cricket_core::control::{Answer, Card, KINDS, Question, Resumed, Run, Step, take_seen_card};
 use cricket_core::data::{Data, Fmt};
 use cricket_core::first_class;
 use cricket_core::history::{SQUAD_SIZE, team_name};
@@ -30,6 +30,7 @@ use cricket_core::{py, synced_with};
 use serde_json::{Map, Value, json};
 use std::collections::{HashMap, VecDeque};
 use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::sync::Arc;
 
 /// Matches in a series at most.
 const SERIES_MAX: i64 = 10;
@@ -60,7 +61,7 @@ pub(crate) enum Game {
 enum Came {
     Ask(Vec<Question>),
     /// a match is over: its card, and whether the career's side played in it
-    Played(Value, bool),
+    Played(Card, bool),
     On,
     Done(Result<Value, String>),
     /// the career's stretch is over
@@ -108,7 +109,7 @@ pub struct Job {
     skip: Option<String>,
     pending: Option<Value>,
     asked: i64,
-    last_card: Option<Value>,
+    last_card: Option<Card>,
     /// the balls of the last match that no question brought the captain
     last_balls: Vec<Value>,
     /// the players' numbers so far, for the live screen of a captained run of more than one match
@@ -1240,7 +1241,7 @@ impl<H: Host> App<H> {
         }
         if let Some(job) = self.job.as_mut()
             && let Some(card) = job.last_card.as_mut().filter(|c| match_key(c) == key)
-            && take_seen_card(card, &p["seen"])
+            && take_seen_card(Arc::make_mut(card), &p["seen"])
         {
             job.seen.push((key.into(), p["seen"].clone()));
             kept += 1;

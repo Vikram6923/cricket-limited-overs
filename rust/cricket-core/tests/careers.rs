@@ -4,7 +4,7 @@
 use cricket_core::data::{Data, Source};
 use cricket_core::growth::{New, ceiling_words, create, now, overall, overall_of};
 use cricket_core::home_league::{HOME, sides};
-use cricket_core::player_career::{Cards, PlayerCareer, START_AGE, StartPlayer, starts};
+use cricket_core::player_career::{Cards, PlayerCareer, START_AGE, StartPlayer, WithoutWorld, starts};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
@@ -99,6 +99,11 @@ fn a_career_goes_on_from_its_file() {
             let text = c.to_json().to_string();
             let mut other = PlayerCareer::from_json(&serde_json::from_str::<Value>(&text).unwrap()).unwrap();
             assert_eq!(other.to_json().to_string(), text);
+            // the file is written from the career itself, without a copy of it in between
+            assert_eq!(serde_json::to_string(&c).unwrap(), text);
+            let mut small = c.to_json();
+            small["world"] = Value::Null;
+            assert_eq!(serde_json::to_string(&WithoutWorld(&c)).unwrap(), small.to_string());
             let mut here = PlayerCareer::from_json(&c.to_json()).unwrap();
             on(&mut other);
             on(&mut here);

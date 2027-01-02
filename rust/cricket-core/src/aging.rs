@@ -9,7 +9,7 @@ use crate::py;
 use crate::pymath::log;
 use crate::tournament::{int, list, s};
 use indexmap::IndexMap;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize, Serializer};
 use serde_json::Value;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -258,22 +258,19 @@ pub fn everyone(seasons: &[&Value]) -> HashSet<String> {
     teams.flat_map(|t| list(&t["players"])).map(s).collect()
 }
 
-/// side -> metric -> value, as Python keeps a `Ref`.
-pub fn ref_value(r: &Ref) -> Value {
-    let side = |v: &[f64; 5]| {
-        METRICS
-            .iter()
-            .zip(v)
-            .map(|(m, x)| (m.to_string(), Value::from(*x)))
-            .collect()
-    };
-    Value::Object(
-        SIDES
-            .iter()
-            .zip(r)
-            .map(|(n, v)| (n.to_string(), Value::Object(side(v))))
-            .collect(),
-    )
+/// A `Ref` as Python keeps it, side -> metric -> value, for a saved career.
+pub(crate) struct RefOut<'a>(pub &'a Ref);
+
+impl Serialize for RefOut<'_> {
+    fn serialize<S: Serializer>(&self, to: S) -> Result<S::Ok, S::Error> {
+        struct Side<'a>(&'a [f64; 5]);
+        impl Serialize for Side<'_> {
+            fn serialize<S: Serializer>(&self, to: S) -> Result<S::Ok, S::Error> {
+                to.collect_map(METRICS.iter().zip(self.0))
+            }
+        }
+        to.collect_map(SIDES.iter().zip(self.0.iter().map(Side)))
+    }
 }
 
 /// A `Ref` read back.

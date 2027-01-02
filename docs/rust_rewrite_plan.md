@@ -1366,3 +1366,31 @@ Two branches are merged: `app-release-polish` (43a765d, on top of `main` 5181271
 - `appBack` is in `webui/app.js` for every build, for the browser's Back too; the one in `webui/offline/page.js` is gone.
 - The web manifest's type is known to `scripts/serve_web.py`, `Site.java` and `App.swift`.
 - The page's new description promised real players and leagues; `scripts/app_names.py` rewrites it in a build with made-up names.
+
+### Faster careers (2027-01-02)
+
+Matches were 8-18 times as fast as in Python, whole careers as one player only about 2.3 times. Timers showed why: of 15.3 s, 2.7 s were
+cricket. 4.6 s went into copying scorecards and 3 s into building and writing the saved career after every step. No result changes, so the
+engine's version stays 0.1.8.
+
+- **Scorecards are shared** (`control.rs` `Card`, an `Arc<Value>`). After each of his matches a career's competition is begun again from the
+  matches played so far, and every card was copied several times there; Python passes references. A card is now copied only when somebody
+  changes it (what his captain told him, a drawn final that is given to one side), and once for the competition's result.
+  `tournament.rs` `values` lets the tables take shared cards or plain ones.
+- **A career is written as it stands** (`Serialize` for `PlayerCareer`, `StateCareer`, `Career`, `Nations` and their players), instead of being
+  copied into a `Value` first. `to_json` is made from the same code, so there is one description of the file. A new check in
+  `tests/careers.rs` holds the two to the same text.
+
+*Measured*, one core, the old and the new program in turn, their output the same byte for byte:
+
+| Career (case of `rust_manage.py`) | Before | Now | |
+|---|---|---|---|
+| `player_abroad_past`, 61 steps | 11.3 s | 6.3 s | 1.8 times as fast |
+| `player_past_16`, 46 steps | 15.6 s | 8.0 s | 1.9 times |
+| `player_abroad`, 61 steps | 11.3 s | 6.1 s | 1.8 times |
+
+The first of them beside Python, in one sitting on a busier machine: Python 31.3 s, before 13.9 s, now 8.5 s: 3.7 times as fast as Python.
+
+**Checks:** 42 careers as one player and 10 with a team identical to Python's (`rust_manage.py`), 34 of 34 cases of `rust_app.py` (8,094
+calls), the golden matches and Tests, 66 of 66 Tests ball by ball (`rust_tests.py`), and all Rust tests. In the browser a career was played
+through its first season and on after a reload. `cricket.wasm` is 6.80 MB (2.11 MB gzipped), 0.2 MB more than before.

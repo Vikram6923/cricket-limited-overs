@@ -7,7 +7,7 @@ use cricket_core::control::Answer;
 use cricket_core::data::{Data, Fmt, Mode};
 use cricket_core::draft::{Draft, SQUAD, Setup};
 use cricket_core::growth::Man;
-use cricket_core::player_career::{Cards, PlayerCareer, START_AGE, StartPlayer, Went};
+use cricket_core::player_career::{Cards, PlayerCareer, START_AGE, StartPlayer, Went, WithoutWorld};
 use cricket_core::test_career::TestStart;
 use cricket_core::tournament::play_tournament;
 use indexmap::IndexMap;
@@ -258,7 +258,7 @@ fn player(data: &Data, a: &Value, out: Out) -> Result<(), String> {
             if !over {
                 cards = p.cards;
             }
-            keep(Ok(json!([over, cards.values().last()])));
+            keep(Ok(json!([over, cards.values().last().map(|c| &**c)])));
         } else if op["reload"] == true {
             let mut file = c.to_json();
             if let Some(version) = op.get("version") {
@@ -278,10 +278,11 @@ fn player(data: &Data, a: &Value, out: Out) -> Result<(), String> {
         } else {
             c.view(data)?
         };
-        let mut saved = c.to_json();
-        if op["world"] != true {
-            saved["world"] = Value::Null;
-        }
+        let saved = if op["world"] == true {
+            c.to_json()
+        } else {
+            json!(WithoutWorld(&c))
+        };
         out(json!({"result": res, "error": err, "asked": asked, "view": page, "saved": saved}))?;
     }
     Ok(())

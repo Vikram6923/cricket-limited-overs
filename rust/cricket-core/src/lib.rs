@@ -8,6 +8,13 @@
 //! file or network I/O, keeps no clock, starts no threads and prints nothing, so the same code runs natively, in
 //! WebAssembly and inside phone apps.
 
+/// The entries of an object being written (serde's `SerializeMap`), in this order.
+macro_rules! entries {
+    ($m:ident, $($k:literal: $v:expr),+ $(,)?) => {
+        $($m.serialize_entry($k, &$v)?;)+
+    };
+}
+
 pub mod abroad;
 pub mod aging;
 pub mod auction;

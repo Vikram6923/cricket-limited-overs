@@ -8,6 +8,7 @@ use crate::careers::{folder, safe, unknown};
 use crate::mine::{created_record, look_of, new};
 use crate::runs::{ANSWERS, Game, Job, LIFE, RUNNING, engine};
 use crate::{Answer, App, Fail, Host, Query, UNREADABLE, int, refuse, text, truthy};
+use cricket_core::control::Card;
 use cricket_core::data::Data;
 use cricket_core::growth::{self, New};
 use cricket_core::home_league;
@@ -56,7 +57,10 @@ fn save<H: Host>(host: &mut H, data: &Data, id: &str, c: &PlayerCareer) {
     let dir = folder(id);
     let mut head = c.head(data);
     (head["id"], head["updated"]) = (safe(id).into(), host.now().into());
-    host.put(&format!("{dir}player.json"), c.to_json().to_string());
+    host.put(
+        &format!("{dir}player.json"),
+        serde_json::to_string(c).expect("a career can be written"),
+    );
     host.put(&format!("{dir}player/meta.json"), head.to_string());
 }
 
@@ -71,7 +75,7 @@ const BEST_N: i64 = 25;
 
 /// `best_players`: the best players of a competition that is over, by both rankings, and him: what the comparison needs.
 /// None after fewer than three matches.
-fn best_players(cards: &[Value]) -> Option<Value> {
+fn best_players(cards: &[Card]) -> Option<Value> {
     if cards.len() < 3 {
         return None;
     }
@@ -100,7 +104,7 @@ fn best_players(cards: &[Value]) -> Option<Value> {
 }
 
 /// `_keep_awards`: the best players of the competition whose matches are kept in `dir`: the n-th he has been through.
-fn keep_awards<H: Host>(host: &mut H, id: &str, dir: &str, cards: &[Value], n: usize) {
+fn keep_awards<H: Host>(host: &mut H, id: &str, dir: &str, cards: &[Card], n: usize) {
     if let Some(got) = best_players(cards) {
         let name = dir.trim_end_matches('/').rsplit('/').next().unwrap_or("");
         host.put(&format!("{}awards/{n:04}-{name}.json", folder(id)), got.to_string());
@@ -108,8 +112,8 @@ fn keep_awards<H: Host>(host: &mut H, id: &str, dir: &str, cards: &[Value], n: u
 }
 
 /// A competition's cards in the order of its matches.
-fn in_order(cards: &Cards) -> Vec<Value> {
-    let mut all: Vec<(&i64, &Value)> = cards.iter().collect();
+fn in_order(cards: &Cards) -> Vec<Card> {
+    let mut all: Vec<(&i64, &Card)> = cards.iter().collect();
     all.sort_by_key(|x| x.0);
     all.into_iter().map(|x| x.1.clone()).collect()
 }
@@ -184,7 +188,7 @@ impl<H: Host> App<H> {
             if self.cards.as_ref().is_some_and(|c| !c.1.contains_key(&no)) {
                 let card = self.kept_json(&k)?;
                 if let Some((c, card)) = self.cards.as_mut().zip(card) {
-                    c.1.insert(no, card);
+                    c.1.insert(no, Card::new(card));
                 }
             }
         }
@@ -224,7 +228,7 @@ impl<H: Host> App<H> {
             }
             let mut cards = Vec::new();
             for k in self.host.keys(&dir) {
-                cards.extend(self.kept_json(&k)?);
+                cards.extend(self.kept_json(&k)?.map(Card::new));
             }
             keep_awards(&mut self.host, id, &dir, &cards, c.history().len());
         }

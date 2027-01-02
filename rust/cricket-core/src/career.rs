@@ -4,7 +4,7 @@
 //! A career holds its `Club` (Python's attributes but for the players) and the players: the IPL alongside a state
 //! career (ipl_link.rs) is a `Club` that shares the state career's players.
 
-use crate::aging::{self, Ref, SIDES, log_f, profile, ref_of, ref_value, seasons};
+use crate::aging::{self, Ref, RefOut, SIDES, log_f, profile, ref_of, seasons};
 use crate::auction::{Auction, Lot, MIN_PRICE, PURSE, Pool};
 use crate::belief::{self, Obs, View};
 use crate::captain::sort_by_key_f;
@@ -16,7 +16,8 @@ use crate::pymath::exp;
 use crate::pyrand::PyRandom;
 use crate::tournament::{int, list, match_count, s, strings, truthy};
 use indexmap::{IndexMap, IndexSet};
-use serde::{Deserialize, Serialize};
+use serde::ser::SerializeMap;
+use serde::{Deserialize, Serialize, Serializer};
 use serde_json::{Map, Value, json};
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -69,13 +70,6 @@ pub struct Rec {
 
 pub type Players = IndexMap<String, Rec>;
 
-pub(crate) fn form_value(f: &Option<Form>) -> Value {
-    f.map_or_else(
-        || json!({}),
-        |f| json!({"bat": {"runs": f[0][0], "wkt": f[0][1]}, "bowl": {"runs": f[1][0], "wkt": f[1][1]}}),
-    )
-}
-
 pub(crate) fn form_of(v: &Value) -> Option<Form> {
     truthy(Some(v)).then(|| SIDES.map(|side| ["runs", "wkt"].map(|m| v[side][m].as_f64().unwrap_or(0.0))))
 }
@@ -121,35 +115,6 @@ impl Rec {
         }
     }
 
-    fn to_json(&self) -> Value {
-        let mut v = json!({"id": self.id, "src": self.src, "name": self.name, "nation": self.nation, "born": self.born,
-                           "ref": ref_value(&self.refs), "overseas": self.overseas, "cap_year": self.cap_year,
-                           "joined": self.joined, "made_up": self.made_up, "form": form_value(&self.form),
-                           "retired": self.retired, "teams": self.teams});
-        if let Some(o) = &self.obs {
-            v["obs"] = belief::obs_value(o);
-        }
-        if let Some(y) = self.obs_from {
-            v["obs_from"] = y.into();
-        }
-        if let Some(l) = &self.left {
-            v["left"] = l.as_str().into();
-        }
-        if let Some(t) = &self.ipl {
-            v["ipl"] = json!(t);
-        }
-        if let Some(m) = &self.made {
-            v["made"] = m.to_value();
-        }
-        if let Some(l) = &self.look {
-            v["look"] = l.clone();
-        }
-        if self.keep {
-            v["keep"] = true.into();
-        }
-        v
-    }
-
     /// The look drawn for him.
     fn own_look(&self) -> Option<&Value> {
         self.look.as_ref().filter(|l| !l.is_null())
@@ -185,8 +150,52 @@ impl Rec {
     }
 }
 
-pub(crate) fn players_json(players: &Players) -> Value {
-    Value::Object(players.iter().map(|(k, r)| (k.clone(), r.to_json())).collect())
+/// As he is kept in a saved career. A career is saved after every match and holds thousands of players, so it is written
+/// from what it is, with no `Value` in between.
+impl Serialize for Rec {
+    fn serialize<S: Serializer>(&self, to: S) -> Result<S::Ok, S::Error> {
+        let mut m = to.serialize_map(None)?;
+        entries!(m, "id": self.id, "src": self.src, "name": self.name, "nation": self.nation, "born": self.born,
+            "ref": RefOut(&self.refs), "overseas": self.overseas, "cap_year": self.cap_year, "joined": self.joined,
+            "made_up": self.made_up, "form": FormOut(self.form), "retired": self.retired, "teams": self.teams);
+        if let Some(o) = &self.obs {
+            entries!(m, "obs": belief::ObsOut(o));
+        }
+        if let Some(y) = self.obs_from {
+            entries!(m, "obs_from": y);
+        }
+        if let Some(l) = &self.left {
+            entries!(m, "left": l);
+        }
+        if let Some(t) = &self.ipl {
+            entries!(m, "ipl": t);
+        }
+        if let Some(x) = &self.made {
+            entries!(m, "made": x.to_value());
+        }
+        if let Some(l) = &self.look {
+            entries!(m, "look": l);
+        }
+        if self.keep {
+            entries!(m, "keep": true);
+        }
+        m.end()
+    }
+}
+
+/// `form_value`, as it is written in a saved career.
+pub(crate) struct FormOut(pub Option<Form>);
+
+impl Serialize for FormOut {
+    fn serialize<S: Serializer>(&self, to: S) -> Result<S::Ok, S::Error> {
+        struct Side<'a>(&'a [f64; 2]);
+        impl Serialize for Side<'_> {
+            fn serialize<S: Serializer>(&self, to: S) -> Result<S::Ok, S::Error> {
+                to.collect_map(["runs", "wkt"].iter().zip(self.0))
+            }
+        }
+        to.collect_map(SIDES.iter().zip(self.0.iter().flatten().map(Side)))
+    }
 }
 
 pub(crate) fn players_of(v: &Value) -> Players {
@@ -977,24 +986,19 @@ impl Club {
     }
 
     // ---------------------------------------------------------------- storage
-    /// `to_json`, with the players if they are kept here.
-    pub(crate) fn to_json(&self, players: Option<&Players>) -> Value {
-        let mut v = json!({"league": self.league, "league_label": self.league_label, "franchises": self.franchises,
+    /// `to_json`, with the players if they are kept here: its entries into an object being written.
+    pub(crate) fn save<M: SerializeMap>(&self, m: &mut M, players: Option<&Players>) -> Result<(), M::Error> {
+        entries!(m, "league": self.league, "league_label": self.league_label, "franchises": self.franchises,
             "user": self.user, "homes": self.homes, "max_overseas": self.max_overseas, "mega_every": self.mega_every,
             "seed": self.seed, "start_season": self.start_season, "year": self.year, "real_i": self.real_i,
-            "season_no": self.season_no, "season_label": self.season_label, "name": self.name});
+            "season_no": self.season_no, "season_label": self.season_label, "name": self.name);
         if let Some(p) = players {
-            v["players"] = players_json(p);
+            entries!(m, "players": p);
         }
-        v["squads"] = json!(self.squads);
-        v["free"] = json!(self.free);
-        v["history"] = json!(self.history);
-        v["stats"] = json!(self.stats);
-        v["news"] = json!(self.news);
-        v["phase"] = json!(self.phase);
-        v["auction_kind"] = json!(self.auction_kind);
-        v["knowledge"] = knowledge_name(self.realistic).into();
-        v
+        entries!(m, "squads": self.squads, "free": self.free, "history": self.history, "stats": self.stats,
+            "news": self.news, "phase": self.phase, "auction_kind": self.auction_kind,
+            "knowledge": knowledge_name(self.realistic));
+        Ok(())
     }
 
     pub(crate) fn from_json(v: &Value) -> Result<Club, String> {
@@ -1123,7 +1127,7 @@ impl Career {
     }
 
     pub fn to_json(&self) -> Value {
-        self.club.to_json(Some(&self.players))
+        json!(self)
     }
 
     pub fn from_json(v: &Value) -> Result<Career, String> {
@@ -1131,6 +1135,15 @@ impl Career {
             club: Club::from_json(v)?,
             players: players_of(&v["players"]),
         })
+    }
+}
+
+/// The saved career.
+impl Serialize for Career {
+    fn serialize<S: Serializer>(&self, to: S) -> Result<S::Ok, S::Error> {
+        let mut m = to.serialize_map(None)?;
+        self.club.save(&mut m, Some(&self.players))?;
+        m.end()
     }
 }
 

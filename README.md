@@ -1062,7 +1062,9 @@ are identical, 6-17 times faster than Python (phase 4); and competitions in full
 statistics and records, historical teams, the text scorecard and match report (phase 5); and captaining: every
 question a person is asked and every answer, ball by ball, one side or both (phase 6); and Test matches: series,
 tournaments, the World Test Championship and captaining them (phase 7); and first-class seasons, drafts, auctions and
-careers in leagues, state cricket and Tests (phase 8). It matches the engine of the `main` commit named in
+careers in leagues, state cricket and Tests (phase 8). A career as one player ran 3.7 times as
+fast as in Python when measured (single matches 8-18 times): scorecards are shared, not copied, and the saved career is
+written directly. It matches the engine of the `main` commit named in
 `rust/SYNCED_WITH`: also Tests ball by ball, a declaration after any ball, super overs fitted to real ones,
 every shot's result worked out while the bowler runs in, umpire reviews, and playing as one player: in a match, with a
 player of your own, and for a career, with a full international year and a start in any season from 2015-16, in nine

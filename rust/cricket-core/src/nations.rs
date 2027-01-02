@@ -5,6 +5,7 @@
 
 use crate::aging::{self, Ref, SIDES, typical};
 use crate::captain::sort_by_key_f;
+use crate::career::FormOut;
 use crate::data::{BaselineRates, Data, Fmt, METRICS, Mode, Player, scale_indexes};
 use crate::pathway;
 use crate::player_career::group_of;
@@ -16,7 +17,9 @@ use crate::test_career;
 use crate::test_selection;
 use crate::tournament::{int, list, s};
 use indexmap::IndexMap;
-use serde_json::{Map, Value, json};
+use serde::ser::SerializeMap;
+use serde::{Serialize, Serializer};
+use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, OnceLock};
 
@@ -236,21 +239,6 @@ struct Rec {
 }
 
 impl Rec {
-    fn to_json(&self) -> Value {
-        let form: Map<String, Value> = self
-            .form
-            .iter()
-            .map(|(f, x)| {
-                let side = |x: [f64; 2]| json!({"runs": x[0], "wkt": x[1]});
-                (f.name().into(), json!({"bat": side(x[0]), "bowl": side(x[1])}))
-            })
-            .collect();
-        let caps: Map<String, Value> = self.caps.iter().map(|(f, n)| (f.name().into(), (*n).into())).collect();
-        json!({"src": self.src, "first": self.first, "name": self.name, "nation": self.nation, "born": self.born,
-               "fmts": self.fmts.iter().map(|f| f.name()).collect::<Vec<_>>(), "form": form, "caps": caps,
-               "last": self.last})
-    }
-
     fn from_json(v: &Value) -> Rec {
         let by = |k: &str| v[k].as_object().into_iter().flatten();
         let of = |x: &Value, side: &str| ["runs", "wkt"].map(|m| x[side][m].as_f64().unwrap_or(0.0));
@@ -273,7 +261,21 @@ impl Rec {
     }
 }
 
-#[derive(Clone, Debug)]
+/// As he is kept in a saved career.
+impl Serialize for Rec {
+    fn serialize<S: Serializer>(&self, to: S) -> Result<S::Ok, S::Error> {
+        let form: IndexMap<&str, _> = self.form.iter().map(|(f, x)| (f.name(), FormOut(Some(*x)))).collect();
+        let caps: IndexMap<&str, i64> = self.caps.iter().map(|(f, n)| (f.name(), *n)).collect();
+        let fmts: Vec<&str> = self.fmts.iter().map(|f| f.name()).collect();
+        let mut m = to.serialize_map(None)?;
+        entries!(m, "src": self.src, "first": self.first, "name": self.name, "nation": self.nation,
+            "born": self.born, "fmts": fmts, "form": form, "caps": caps, "last": self.last);
+        m.end()
+    }
+}
+
+/// In a saved career, its fields in this order.
+#[derive(Clone, Debug, Serialize)]
 pub struct Nations {
     seed: i64,
     pub(crate) year: i64,
@@ -525,8 +527,7 @@ impl Nations {
 
     // ---------------------------------------------------------------- storage
     pub(crate) fn to_json(&self) -> Value {
-        let players: Map<String, Value> = self.players.iter().map(|(p, r)| (p.clone(), r.to_json())).collect();
-        json!({"seed": self.seed, "year": self.year, "players": players, "squads": self.squads, "data": self.data})
+        json!(self)
     }
 
     pub(crate) fn from_json(v: &Value) -> Nations {

@@ -1,14 +1,18 @@
 //! Test tournaments and the World Test Championship (engine/test_tournament.py): every league Test at the first
 //! side's home, the Championship's points, a drawn knockout to the side that led on first innings.
 
-use crate::control::{Desk, Run};
+use crate::control::{Card, Desk, Run};
 use crate::data::{Data, Fmt};
 use crate::py;
 use crate::pyrand::PyRandom;
 use crate::test_series::{ORDINALS, home_grounds, match_args, nation_of, simulate, summary_card, test_stats};
-use crate::tournament::{Runner, desk_of, int, list, match_seed, name, obj, s, strings, team_spec, truthy, wins};
+use crate::tournament::{
+    Runner, desk_of, given, int, list, match_seed, name, obj, s, strings, team_spec, truthy, values, wins,
+};
 use indexmap::IndexMap;
 use serde_json::{Map, Value, json};
+use std::borrow::Borrow;
+use std::sync::Arc;
 
 const WIN: i64 = 12;
 const TIE: i64 = 6;
@@ -19,7 +23,7 @@ const WTC_SERIES: usize = 3;
 const WTC_FINAL: &str = "Lord's";
 
 /// `test_table`: the table of a Test league. "nrr" holds the runs-per-wicket ratio.
-pub fn test_table(cards: &[Value], teams: &[String]) -> Vec<Value> {
+pub fn test_table<C: Borrow<Value>>(cards: &[C], teams: &[String]) -> Vec<Value> {
     #[derive(Default)]
     struct Row {
         played: i64,
@@ -33,7 +37,7 @@ pub fn test_table(cards: &[Value], teams: &[String]) -> Vec<Value> {
         gave: (i64, i64),
     }
     let mut rows: IndexMap<String, Row> = teams.iter().map(|t| (t.clone(), Row::default())).collect();
-    for c in cards {
+    for c in values(cards) {
         let names: Vec<String> = list(&c["teams"]).iter().map(s).collect();
         if !names.iter().all(|n| rows.contains_key(n)) {
             continue;
@@ -213,7 +217,7 @@ impl Runner<'_> {
         stage: &str,
         knockout: bool,
         higher: Option<&str>,
-    ) -> Result<Value, String> {
+    ) -> Result<Card, String> {
         let no = self.cards.len() + 1;
         let (venue, host) = self.ground(a, knockout);
         if let Some(card) = self.resumed(no) {
@@ -255,6 +259,7 @@ impl Runner<'_> {
         card["match_no"] = no.into();
         card["stage"] = stage.into();
         card["knockout"] = knockout.into();
+        let card = Arc::new(card);
         self.cards.push(card.clone());
         self.desk.match_played(&card).await;
         Ok(card)
@@ -407,9 +412,9 @@ async fn wtc(data: &Data, args: &Value, desk: Desk) -> Result<Value, String> {
                 "final_venue": c["venue"]},
         "teams": names, "tables": {"League": table}, "knockouts": ko, "super_league": {},
         "winner": res["winner"], "runner_up": res["loser"], "player_of_series": stats["mvp"]["official"][0],
-        "fixtures": run.cards.iter().map(summary_card).collect::<Vec<_>>()}),
+        "fixtures": values(&run.cards).map(summary_card).collect::<Vec<_>>()}),
     );
-    out.insert("matches".into(), Value::Array(std::mem::take(&mut run.cards)));
+    out.insert("matches".into(), given(std::mem::take(&mut run.cards)));
     out.extend(stats);
     Ok(Value::Object(out))
 }

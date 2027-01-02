@@ -7,9 +7,10 @@ use crate::data::{Data, Fmt};
 use crate::leagues::FIRST_CLASS;
 use crate::py;
 use crate::test_series::{summary_card, test_stats};
-use crate::tournament::{Runner, desk_of, int, list, name, obj, s, strings, team_spec, truthy};
+use crate::tournament::{Runner, desk_of, given, int, list, name, obj, s, strings, team_spec, truthy, values};
 use indexmap::IndexMap;
 use serde_json::{Map, Value, json};
+use std::sync::Arc;
 
 /// The minimum day's overs in all three competitions.
 const DAY_OVERS: i64 = 96;
@@ -298,7 +299,7 @@ async fn play(data: &Data, args: &Value, desk: Desk) -> Result<Value, String> {
     }
     let mut tables: Vec<Vec<Value>> = Vec::new();
     for d in &divs {
-        let cards: Vec<&Value> = run.cards.iter().filter(|c| c["stage"] == d.as_str()).collect();
+        let cards: Vec<&Value> = values(&run.cards).filter(|c| c["stage"] == d.as_str()).collect();
         tables.push(fc_table(&cards, &strings(season["divisions"].get(d)), &r));
     }
     let side = |k: usize, i: usize| tables[k].get(i).map_or(Value::Null, |x| x["team"].clone());
@@ -309,7 +310,7 @@ async fn play(data: &Data, args: &Value, desk: Desk) -> Result<Value, String> {
         let t = run.tests.as_mut().expect("a runner of Tests");
         t.match_kw.insert("days".into(), r["final"]["days"].clone());
         run.play(&by_name[&f1], &by_name[&f2], "Final", false, None).await?;
-        let c = run.cards.last_mut().expect("the final");
+        let c = Arc::make_mut(run.cards.last_mut().expect("the final"));
         if !truthy(c["result"].get("winner")) {
             let (mut w, mut why) = (&f1, "as the side on top of the table".to_string());
             if r["final"]["draw"] == "bonus" {
@@ -369,9 +370,9 @@ async fn play(data: &Data, args: &Value, desk: Desk) -> Result<Value, String> {
                         "promoted": promoted, "relegated": relegated, "real": real},
         "teams": teams, "tables": by_division, "knockouts": knockouts, "super_league": {},
         "winner": winner, "runner_up": runner_up, "player_of_series": stats["mvp"]["official"][0],
-        "fixtures": run.cards.iter().map(summary_card).collect::<Vec<_>>()}),
+        "fixtures": values(&run.cards).map(summary_card).collect::<Vec<_>>()}),
     );
-    out.insert("matches".into(), Value::Array(std::mem::take(&mut run.cards)));
+    out.insert("matches".into(), given(std::mem::take(&mut run.cards)));
     out.extend(stats);
     Ok(Value::Object(out))
 }

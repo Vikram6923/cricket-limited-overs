@@ -11,7 +11,7 @@
 //! Teams and options are JSON values shaped as Python's arguments (`play_series` and `play_tournament`'s keyword
 //! arguments).
 
-use crate::control::{Desk, Run};
+use crate::control::{Card, Desk, Run};
 use crate::data::{Data, Fmt};
 use crate::r#match::{Match, MatchSpec};
 use crate::py;
@@ -20,7 +20,9 @@ use crate::test_series::{self, test_stats};
 use crate::test_tournament::{self, Tests, test_table};
 use indexmap::IndexMap;
 use serde_json::{Map, Value, json};
+use std::borrow::Borrow;
 use std::collections::HashSet;
+use std::sync::Arc;
 
 // ------------------------------------------------------------------------------------------------ helpers
 
@@ -72,10 +74,20 @@ pub(crate) fn int(v: &Value) -> i64 {
     v.as_i64().unwrap_or(0)
 }
 
+/// The scorecards, whether they are shared or not.
+pub(crate) fn values<C: Borrow<Value>>(cards: &[C]) -> impl Iterator<Item = &Value> {
+    cards.iter().map(|c| c.borrow())
+}
+
+/// A run's scorecards for its result: those that nobody else holds as they are, a copy of the others.
+pub(crate) fn given(cards: Vec<Card>) -> Value {
+    cards.into_iter().map(Arc::unwrap_or_clone).collect()
+}
+
 /// `_wins`: matches won per team, in the order of their first win.
-pub fn wins(cards: &[Value]) -> IndexMap<String, i64> {
+pub fn wins<C: Borrow<Value>>(cards: &[C]) -> IndexMap<String, i64> {
     let mut w = IndexMap::new();
-    for c in cards {
+    for c in values(cards) {
         if let Some(t) = c["result"]
             .get("winner")
             .and_then(Value::as_str)
@@ -129,7 +141,7 @@ pub struct Runner<'d> {
     /// a prepared pitch for every match
     pitch: Option<Value>,
     pub(crate) desk: Desk,
-    pub cards: Vec<Value>,
+    pub cards: Vec<Card>,
     /// what Tests need besides
     pub(crate) tests: Option<Tests>,
 }
@@ -212,7 +224,7 @@ impl<'d> Runner<'d> {
     }
 
     /// The card of match `no` if it is already played (`played`), taken as it is.
-    pub(crate) fn resumed(&mut self, no: usize) -> Option<Value> {
+    pub(crate) fn resumed(&mut self, no: usize) -> Option<Card> {
         let card = self.desk.resumed()?.cards.as_ref()?.get(&(no as i64))?.clone();
         self.cards.push(card.clone());
         Some(card)
@@ -240,7 +252,7 @@ impl<'d> Runner<'d> {
         stage: &str,
         knockout: bool,
         higher: Option<&str>,
-    ) -> Result<Value, String> {
+    ) -> Result<Card, String> {
         if self.tests.is_some() {
             return self.play_test(a, b, stage, knockout, higher).await;
         }
@@ -283,6 +295,7 @@ impl<'d> Runner<'d> {
         card["match_no"] = no.into();
         card["stage"] = stage.into();
         card["knockout"] = knockout.into();
+        let card = Arc::new(card);
         self.cards.push(card.clone());
         self.desk.match_played(&card).await;
         Ok(card)
@@ -292,7 +305,7 @@ impl<'d> Runner<'d> {
 // ------------------------------------------------------------------------------------------------ tables
 
 /// `points_table`: points and net run rate (ICC method), ordered by points, wins, NRR, name.
-pub fn points_table(cards: &[Value], teams: &[String], win_points: i64) -> Vec<Value> {
+pub fn points_table<C: Borrow<Value>>(cards: &[C], teams: &[String], win_points: i64) -> Vec<Value> {
     #[derive(Default)]
     struct Row {
         played: i64,
@@ -307,7 +320,7 @@ pub fn points_table(cards: &[Value], teams: &[String], win_points: i64) -> Vec<V
         balls_against: i64,
     }
     let mut rows: IndexMap<String, Row> = teams.iter().map(|t| (t.clone(), Row::default())).collect();
-    for c in cards {
+    for c in values(cards) {
         let names: Vec<String> = match c.get("teams").and_then(Value::as_array).filter(|a| !a.is_empty()) {
             Some(a) => a.iter().map(|x| x.as_str().unwrap_or_default().to_string()).collect(),
             None => c["innings"]
@@ -329,7 +342,7 @@ pub fn points_table(cards: &[Value], teams: &[String], win_points: i64) -> Vec<V
         let res = &c["result"];
         let nr = res["type"] == "no_result";
         let dls = truthy(res.get("dls"));
-        let inns = c["innings"].as_array().cloned().unwrap_or_default();
+        let inns = list(&c["innings"]);
         if !nr {
             for (k, inn) in inns.iter().enumerate() {
                 let mut balls = if int(&inn["wickets"]) >= 10 {
@@ -497,9 +510,9 @@ async fn series(data: &Data, args: &Value, desk: Desk) -> Result<Value, String> 
     let mut out = obj(
         &json!({"kind": "series", "format": fmt.name(), "competition": run.comp, "year": run.year,
               "seed": run.seed, "teams": [na, nb], "score": score, "result": text, "winner": winner,
-              "player_of_series": pos, "fixtures": run.cards.iter().map(summary_card).collect::<Vec<_>>()}),
+              "player_of_series": pos, "fixtures": values(&run.cards).map(summary_card).collect::<Vec<_>>()}),
     );
-    out.insert("matches".into(), Value::Array(std::mem::take(&mut run.cards)));
+    out.insert("matches".into(), given(std::mem::take(&mut run.cards)));
     out.insert("best_of".into(), if best_of { Value::from(n) } else { Value::Null });
     out.extend(stats);
     Ok(Value::Object(out))
@@ -689,12 +702,12 @@ fn match_days<'a>(fixtures: Vec<(&'a String, &'a String, String)>) -> Vec<(&'a S
 }
 
 /// `_tables`
-fn make_tables(fmt: Fmt, cards: &[Value], labels: &[String], lists: &[Vec<String>], win_points: i64) -> Tables {
+fn make_tables(fmt: Fmt, cards: &[Card], labels: &[String], lists: &[Vec<String>], win_points: i64) -> Tables {
     labels
         .iter()
         .zip(lists)
         .map(|(label, names)| {
-            let cs: Vec<Value> = cards
+            let cs: Vec<Card> = cards
                 .iter()
                 .filter(|c| {
                     c["teams"]
@@ -1208,9 +1221,9 @@ async fn tournament(data: &Data, args: &Value, desk: Desk) -> Result<Value, Stri
                            "advance": advance.cloned().unwrap_or(Value::Null)},
               "teams": names, "tables": tables_json(&tabs), "knockouts": ko, "super_league": res.super_league,
               "winner": res.champion, "runner_up": res.runner_up, "player_of_series": pos,
-              "fixtures": run.cards.iter().map(line).collect::<Vec<_>>()}),
+              "fixtures": values(&run.cards).map(line).collect::<Vec<_>>()}),
     );
-    out.insert("matches".into(), Value::Array(std::mem::take(&mut run.cards)));
+    out.insert("matches".into(), given(std::mem::take(&mut run.cards)));
     out.extend(stats);
     if let Some(po) = plate_out {
         // the lowest side of all groups, by points, then NRR, then name
@@ -1367,7 +1380,7 @@ fn round_opt(num: f64, den: f64, nd: u32) -> Value {
 }
 
 /// `tournament_stats`: batting, bowling and fielding tables, records and MVP rankings (super overs excluded).
-pub fn tournament_stats(cards: &[Value], team_wins: &IndexMap<String, i64>) -> Map<String, Value> {
+pub fn tournament_stats<C: Borrow<Value>>(cards: &[C], team_wins: &IndexMap<String, i64>) -> Map<String, Value> {
     #[derive(Default)]
     struct Bat {
         inns: i64,
@@ -1402,7 +1415,7 @@ pub fn tournament_stats(cards: &[Value], team_wins: &IndexMap<String, i64>) -> M
     let mut field: IndexMap<Key, [i64; 3]> = IndexMap::new();
     let mut name_of: IndexMap<String, Value> = IndexMap::new();
     let mut apps: IndexMap<Key, i64> = IndexMap::new();
-    for c in cards {
+    for c in values(cards) {
         for (team, xi) in match_players(c) {
             for (pid, name) in xi {
                 *apps.entry((pid.clone(), team.clone())).or_insert(0) += 1;
@@ -1537,10 +1550,10 @@ pub(crate) fn with_tag(tag: &Map<String, Value>, rest: Value) -> Value {
 }
 
 /// `records`: the tournament's records, the top n of each.
-pub fn records(cards: &[Value], n: usize) -> Value {
+pub fn records<C: Borrow<Value>>(cards: &[C], n: usize) -> Value {
     let (mut inns, mut scores, mut figs, mut fifty, mut hundred) = (vec![], vec![], vec![], vec![], vec![]);
     let (mut runs_wins, mut wkt_wins, mut supers) = (vec![], vec![], vec![]);
-    for c in cards {
+    for c in values(cards) {
         let mut tag = Map::new();
         tag.insert("match_no".into(), c["match_no"].clone());
         tag.insert("stage".into(), c["stage"].clone());
@@ -1620,9 +1633,9 @@ pub fn records(cards: &[Value], n: usize) -> Value {
 }
 
 /// `turnout`: (player, team) -> the matches he played, how many of those his side won, and his player of the match awards.
-pub fn turnout(cards: &[Value]) -> IndexMap<(String, String), [i64; 3]> {
+pub fn turnout<C: Borrow<Value>>(cards: &[C]) -> IndexMap<(String, String), [i64; 3]> {
     let mut out: IndexMap<(String, String), [i64; 3]> = IndexMap::new();
-    for c in cards {
+    for c in values(cards) {
         let (pom, winner) = (&c["player_of_match"], &c["result"]["winner"]);
         for (team, men) in match_players(c) {
             let ids: HashSet<String> = men.into_iter().map(|m| m.0).collect();
@@ -1642,15 +1655,14 @@ pub fn turnout(cards: &[Value]) -> IndexMap<(String, String), [i64; 3]> {
 type Ranked = (f64, f64, Map<String, Value>);
 
 /// `mvp`: the official ranking (win probability added) and the balanced points ranking.
-pub fn mvp(
-    cards: &[Value],
+pub fn mvp<C: Borrow<Value>>(
+    cards: &[C],
     batting: &[Value],
     bowling: &[Value],
     fielding: &[Value],
     team_wins: &IndexMap<String, i64>,
 ) -> Value {
-    let all: Vec<&Value> = cards
-        .iter()
+    let all: Vec<&Value> = values(cards)
         .flat_map(|c| c["innings"].as_array().into_iter().flatten())
         .collect();
     let runs: i64 = all.iter().map(|i| int(&i["runs"])).sum();
@@ -1708,7 +1720,7 @@ pub fn mvp(
         p.catches = int(&f["catches"]) + int(&f["stumpings"]);
         p.field = Num::I(5 * p.catches);
     }
-    for c in cards {
+    for c in values(cards) {
         for (t, xi) in match_players(c) {
             for (pid, _) in xi {
                 let impact = impact_of(c, &pid, &t).unwrap_or(0.0);

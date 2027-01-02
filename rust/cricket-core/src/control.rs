@@ -213,15 +213,19 @@ pub struct Answer {
     pub skip: Option<String>,
 }
 
+/// The scorecard of a match that is over. Many hold it at once (the run, a career, the pages), and it is long: it is
+/// shared, not copied.
+pub type Card = Arc<Value>;
+
 #[derive(Default)]
 struct Inner {
     controllers: IndexMap<String, Controller>,
     asked: Vec<Question>,
     answers: Option<Vec<Value>>,
     context: Value,
-    last_card: Option<Value>,
+    last_card: Option<Card>,
     report: bool,
-    played: Option<Value>,
+    played: Option<Card>,
     career: Option<Arc<Resumed>>,
     next: Option<Value>,
 }
@@ -231,7 +235,7 @@ struct Inner {
 pub struct Resumed {
     /// a career's competition goes on from the last match of his side: match number -> the card of a match already
     /// played. None: a run like any other
-    pub cards: Option<IndexMap<i64, Value>>,
+    pub cards: Option<IndexMap<i64, Card>>,
     /// the players its squads name by their place here ({"nth", "id"})
     pub men: Vec<Player>,
     /// those of them (by place) who are with their country on the day of the next match: not in its XIs
@@ -362,7 +366,7 @@ impl Desk {
     pub(crate) fn set_last_card(&self, card: &Value) {
         let mut d = self.lock();
         if !d.controllers.is_empty() {
-            d.last_card = Some(card.clone());
+            d.last_card = Some(Arc::new(card.clone()));
         }
     }
 
@@ -403,7 +407,7 @@ impl Desk {
     }
 
     /// A match is over: stop here once if the caller wants to hear of every match.
-    pub(crate) async fn match_played(&self, card: &Value) {
+    pub(crate) async fn match_played(&self, card: &Card) {
         {
             let mut d = self.lock();
             if !d.report {
@@ -450,7 +454,7 @@ pub enum Step<T> {
     /// answers to these questions, in this order
     Ask(Vec<Question>),
     /// nothing: a match of the competition is over (`report_matches`); step on with no answers
-    Played(Value),
+    Played(Card),
     /// nothing: this match comes next (`resume`: a career's competition, which may be left here)
     Next(Value),
     Done(T),
@@ -512,7 +516,7 @@ impl<'d, T> Run<'d, T> {
     }
 
     /// The scorecard of the match just finished, while its result waits (`Controller.last_card`).
-    pub fn last_card(&self) -> Option<Value> {
+    pub fn last_card(&self) -> Option<Card> {
         self.desk.lock().last_card.clone()
     }
 

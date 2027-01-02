@@ -1,8 +1,9 @@
 //! Records over a set of Tests, read from the scorecards (engine/test_records.py).
 
-use crate::tournament::{int, list, obj, records, s, top, truthy, with_tag};
+use crate::tournament::{int, list, obj, records, s, top, truthy, values, with_tag};
 use indexmap::IndexMap;
 use serde_json::{Map, Value, json};
+use std::borrow::Borrow;
 use std::collections::BTreeMap;
 
 /// The limited-overs records that also mean something in a Test.
@@ -23,13 +24,13 @@ fn first(xs: Vec<Value>, n: usize) -> Value {
 }
 
 /// `test_records`
-pub fn test_records(cards: &[Value], n: usize) -> Value {
+pub fn test_records<C: Borrow<Value>>(cards: &[C], n: usize) -> Value {
     let (mut scores, mut chases, mut hat, mut carried, mut twin) = (vec![], vec![], vec![], vec![], vec![]);
     let mut match_figs: Vec<Value> = vec![];
     let mut pships: BTreeMap<i64, Value> = BTreeMap::new();
     let (mut by_innings, mut by_wickets) = (vec![], vec![]);
     let g = |v: &Value, k: &str| int(&v[k]);
-    for c in cards {
+    for c in values(cards) {
         let mut tag = Map::new();
         tag.insert("match_no".into(), c["match_no"].clone());
         tag.insert("stage".into(), c["stage"].clone());

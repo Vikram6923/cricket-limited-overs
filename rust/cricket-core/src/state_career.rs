@@ -14,6 +14,8 @@ use crate::pyrand::PyRandom;
 use crate::selection::value_parts;
 use crate::tournament::{int, list, match_count, s, strings, truthy};
 use indexmap::{IndexMap, IndexSet};
+use serde::ser::SerializeMap;
+use serde::{Serialize, Serializer};
 use serde_json::{Map, Value, json};
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
@@ -199,6 +201,30 @@ pub struct StateCareer {
     pub home: Option<Home>,
     /// the other national sides of a player's career that is over, for the next one in this world (nations.rs)
     pub(crate) nations: Option<Value>,
+}
+
+/// The saved career.
+impl Serialize for StateCareer {
+    fn serialize<S: Serializer>(&self, to: S) -> Result<S::Ok, S::Error> {
+        /// The IPL alongside: its players are the career's.
+        struct Ipl<'a>(&'a Club);
+        impl Serialize for Ipl<'_> {
+            fn serialize<S: Serializer>(&self, to: S) -> Result<S::Ok, S::Error> {
+                let mut m = to.serialize_map(None)?;
+                self.0.save(&mut m, None)?;
+                m.end()
+            }
+        }
+        let mut m = to.serialize_map(None)?;
+        self.club.save(&mut m, Some(&self.players))?;
+        entries!(m, "kind": if self.home.is_some() { "home" } else { "state" }, "format": self.format,
+            "groups": self.groups, "plate": self.plate);
+        if let Some(h) = &self.home {
+            h.save(&mut m)?;
+        }
+        entries!(m, "scout": self.scout, "ipl": self.ipl.as_ref().map(Ipl));
+        m.end()
+    }
 }
 
 /// An IPL season about to be played (`play_ipl`), with what its auction brought.
@@ -1061,18 +1087,7 @@ impl StateCareer {
 
     // ---------------------------------------------------------------- storage
     pub fn to_json(&self) -> Value {
-        let mut v = self.club.to_json(Some(&self.players));
-        v["kind"] = "state".into();
-        v["format"] = self.format.clone();
-        v["groups"] = json!(self.groups);
-        v["plate"] = json!(self.plate);
-        if let Some(h) = &self.home {
-            v["kind"] = "home".into();
-            h.save(&mut v);
-        }
-        v["scout"] = json!(self.scout);
-        v["ipl"] = json!(self.ipl.as_ref().map(|c| c.to_json(None)));
-        v
+        json!(self)
     }
 
     pub fn from_json(v: &Value) -> Result<StateCareer, String> {
