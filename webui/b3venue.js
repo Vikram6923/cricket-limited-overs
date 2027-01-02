@@ -167,11 +167,11 @@ const B3VENUE = (() => {
               const l=x+j*w, amt=brick?.85:1.95;
               slab(l,y,5.3,.85,5.45,3,clad);
               for(let k=0;k<5;k++)front(l-.1,top-amt-.35+k*.09,5.32,1.05,.055,brass);
-              const arch=t=>point(l+.4+t*w,top-.35-amt*(1-Math.sin(Math.PI*t)),5.25);
+              const arch=(t,z=5.25)=>point(l+.4+t*w,top-.35-amt*(1-Math.sin(Math.PI*t)),z);
               for(let k=0;k<12;k++){
                 const a=arch(k/12),b=arch((k+1)/12);
                 face(a,b,[b[0],top,b[2]],[a[0],top,a[2]],...clad);
-                spar(a,b,.18,brick?white:brass);
+                spar(arch(k/12,5.31),arch((k+1)/12,5.31),.18,brick?white:brass);      // clear of the wall: in its plane the two flickered
               }
               if(brick)for(let k=1;k<10;k++)front(l+k*w/10,y+.6,5.25,.06,.98,white);
             }
@@ -249,7 +249,7 @@ const B3VENUE = (() => {
       const x = -W+i*span;
       const p = point(x,27.4,12);
       spar(point(x,26.8,1),p,0.36,steel);
-      spar(point(x,26.7,-8),p,0.3,stone);
+      spar(point(x,26.7,-8),point(x,26.8,1),0.3,stone);
       if (i%2===1 && i<style.bays) {
         const mast = point(x,35,-3);
         spar(point(x,26,-3),mast,0.26,white);
@@ -279,7 +279,7 @@ const B3VENUE = (() => {
       frontSide(s*W,12,3,14.8,30,under);
       const end = (r,y) => [s*r*Math.sin(0.48),y,-r*Math.cos(0.48)];
       face(point(s*W,12,3),point(s*W,26,3),end(R+44,27),end(R+25,12),...under);
-      for (const y of [14,18,23]) spar(point(s*W,y,3),end(R+25+(y-14)*1.9,y),0.4,stone);
+      for (const y of [14,18,23]) spar(point(s*W,y,3.4),end(R+24.6+(y-14)*1.9,y),0.4,stone);      // in front of the wall, not in it
     }
     // Seat rows follow the same slope and angular opening as the two
     // concrete bowls. All bays share the pavilion's baked structural batch.
@@ -312,9 +312,9 @@ const B3VENUE = (() => {
         }
         const gate=.34;
         panel(.392,0,.216,2.75,gate,stone,-.21);
-        panel(.407,0,.186,2.53,gate,dark,-.24);
-        panel(.43,2.16,.14,.13,gate,white,-.27);
-        panel(.46,2.8,.08,.35,gate,teal,-.3);
+        panel(.407,0,.186,2.53,gate,dark,-.36);
+        panel(.43,2.16,.14,.13,gate,white,-.44);
+        panel(.46,2.8,.08,.35,gate,teal,-.44);
         for(const u of [.392,.608]){
           face(at(u,gate),at(u,gate,2.75),at(u,gate+.26,.45),at(u,gate+.26),...under);
           spar(at(u,gate,2.8),at(u,gate+.26,.5),.12,steel);
@@ -333,8 +333,9 @@ const B3VENUE = (() => {
           panel(0,1.94,1,5.91,1,dark,5.65);
           for(let j=0;j<5;j++)panel(0,2.25+j*.97,1,.57,1,under,5.25);
           for(let j=0;j<6;j++){
-            const u=j/6;
-            panel(u,1.92,.013,5.86,1,steel,4.95);
+            // the slats are flat across the bay, so they stand inside its curve: the posts keep 30 cm before them
+            const u=j/6, bulge=(r+depth+5.25)*(1-Math.cos(arc/2)/Math.cos(arc*(u+.0065-.5)));
+            panel(u,1.92,.013,5.86,1,steel,4.95-bulge);
             spar(at(u,1,7.82,5),at(u,1,4.95,-8),.19,under);
           }
           // Cantilever edge, diagonal bracing and soffit lamps.

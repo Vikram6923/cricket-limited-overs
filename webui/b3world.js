@@ -268,16 +268,21 @@ const B3WORLD=(()=>{
     function block(p,w,d,h,c,office,house){
       const x=w/2,z=d/2;
       footprint(p,w,d,Math.min(h,52));
-      city.box(p,0,-.26,0,w,h+.26,d,c);
+      // The depth buffer tells surfaces some 7 cm apart at 330 m. A wall a hand's breadth behind the glass came through
+      // it in turn with each move of the camera, and the lit rooms blinked: an office has no wall but its glass, and a
+      // house's windows stand well clear of theirs.
+      if(!office)city.box(p,0,-.26,0,w,h+.26,d,c);
+      const proud=office?0:.2;
       const walls=[[[-x,z],[x,z]],[[x,z],[x,-z]],[[x,-z],[-x,-z]],[[-x,-z],[-x,z]]];
       let side=0;
       for(const [[l,t],[u,v]] of walls){
         const k=[.99,.57,.67,.85][side++], repeat=Math.max(2,Math.round(Math.hypot(l-u,t-v)/(office?1.9:3.2)));
         const cols=house?3:repeat,rows=Math.max(1,Math.round(h/3.4));
         const a=rng(),b=rng(),X=a+cols/32,Y=b+rows/32;
-        const point=(f,y)=>p((l+(u-l)*f)*1.006,y,(t+(v-t)*f)*1.006);
+        const X1=l===u?Math.sign(l)*proud:0,Z1=t===v?Math.sign(t)*proud:0;
+        const point=(f,y)=>p(l+(u-l)*f+X1,y,t+(v-t)*f+Z1);
         if(office){
-          windows.face(point(0,.9),point(1,.9),point(1,h-.28),point(0,h-.28),c,k,
+          windows.face(point(0,-.26),point(1,-.26),point(1,h),point(0,h),c,k,
             [[a,b],[X,b],[X,Y],[a,Y]]);
         }else for(let i=0;i<cols;i++){
           const a=(i+.24)/cols,b=(i+.78)/cols;

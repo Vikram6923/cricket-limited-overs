@@ -1417,7 +1417,7 @@ const BAT3D = (() => {
         <div class="b3-howbat"><b>Batting</b>
         <p><b>Swipe</b> across the ball as it reaches you, in the direction you want to hit it: up is straight back past the bowler, right and left go square. A mouse drag works the same.</p>
         <p><b>Tap</b> to defend. <b>Don’t touch</b> to leave it (not if it is hitting the stumps). <b>Loft</b> hits it in the air: more sixes, more catches.</p>
-        <p><b>Footwork</b> is yours if you want it: as the bowler runs in or the ball comes, the pad on the left (or a key) sends you <b>Out</b> down the pitch, <b>Front</b> or <b>Back</b>, or across (<b>&#9664;</b> <b>&#9654;</b>). Left alone, the length picks your foot. Going out early gets you further: it turns a spinner’s length ball into a half-volley, but miss it and you can be stumped. Moving across opens up the other side: away to leg for the inside-out drive and the cut, across to off for the scoop and the paddle.</p>
+        <p><b>Footwork</b> is yours if you want it: as the bowler runs in or the ball comes, a key or the footwork buttons (turn them on below) send you <b>Out</b> down the pitch, <b>Front</b> or <b>Back</b>, or across (<b>&#9664;</b> <b>&#9654;</b>). Left alone, the length picks your foot. Going out early gets you further: it turns a spinner’s length ball into a half-volley, but miss it and you can be stumped. Moving across opens up the other side: away to leg for the inside-out drive and the cut, across to off for the scoop and the paddle.</p>
         <p>Keys: arrows to hit, two together for the diagonals (<kbd>↑</kbd><kbd>→</kbd> is a drive through the off side, <kbd>↓</kbd> goes behind: the scoop and the ramp); <kbd>W</kbd> front, <kbd>S</kbd> back, <kbd>E</kbd> out, <kbd>A</kbd> <kbd>D</kbd> across; <kbd>Space</kbd> to defend, <kbd>L</kbd> for loft (or hold <kbd>Shift</kbd>), <kbd>N</kbd> for night, <kbd>F</kbd> for full screen. Between balls, tap the view (or press <kbd>Space</kbd>) to bowl the next one.</p>
         <p>The shot follows the ball, your feet and your swipe: drives to a full ball, cuts and pulls to a short one, the sweep and the reverse sweep to a spinner, a flick off the pads, the helicopter to a yorker. Behind you: the scoop over the keeper, the paddle, the ramp over the slips to a short one. These are riskier, and want the right ball.</p>
         <p>Timing matters most, then playing with the line. Your batter’s rating and how settled they are widen the timing window.</p>
@@ -1444,6 +1444,7 @@ const BAT3D = (() => {
         </select></label>
         <label class="b3-opt b3-rpc"><input type="checkbox"> Replays of sixes, fours and wickets</label>
         <label class="b3-opt b3-mapc"><input type="checkbox"> Field map: where the fielders are and where the ball goes</label>
+        <label class="b3-opt b3-feetc"><input type="checkbox"> Footwork buttons: move the batter’s feet yourself (out, front, back, across)</label>
         <label class="b3-opt b3-shc"><input type="checkbox"> Celebration shots of fifties, hundreds, partnerships and wickets</label>
         <label class="b3-gfx">Graphics <select><option value="auto">Auto · adapt between balls</option><option value="fast">Fast · save power</option><option value="balanced">Balanced · soft shadows</option><option value="sharp">Sharp · high detail</option></select></label>
         <p class="muted small">Choose Fast if the ball stutters on a slow phone or laptop.</p>
@@ -3421,6 +3422,9 @@ const BAT3D = (() => {
     const mp = pn.querySelector('.b3-mapc input');
     const mapOn = () => { S.wrap.classList.toggle('b3-nomap', !mp.checked); lsPut('bat3d.map', +mp.checked); };
     mp.checked = !!lsGetN('bat3d.map', 1); mapOn(); mp.onchange = mapOn;
+    const ft = pn.querySelector('.b3-feetc input');              // off unless asked for: the length picks the foot, the keys still work
+    const feetOn = () => S.wrap.classList.toggle('b3-nopad', !ft.checked);
+    ft.checked = !!lsGetN('bat3d.feet', 0); feetOn(); ft.onchange = () => { feetOn(); lsPut('bat3d.feet', +ft.checked); };
     const shots = pn.querySelector('.b3-shc input');
     S.shotsOn = shots.checked = !!lsGetN('bat3d.shots', 1);
     shots.onchange = () => { S.shotsOn = shots.checked; lsPut('bat3d.shots', +S.shotsOn); };

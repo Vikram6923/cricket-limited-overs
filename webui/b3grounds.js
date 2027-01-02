@@ -313,7 +313,8 @@ const B3GROUNDS = (() => {
         for(let k=0;k<rows;k++){
           const n=Math.round((r+k*.89)*rad*arc/.66);
           const x=a+arc*.085;
-          face(pt(a,k,.05),pt(x,k,.05),pt(x,k+1,.05),pt(a,k+1,.05),k%3?steel:white);
+          // the seats' slab is flat from a to b, so it stands up to 11 cm inside the curve at x: 5 cm was inside it
+          face(pt(a,k,.1),pt(x,k,.24),pt(x,k+1,.24),pt(a,k+1,.1),k%3?steel:white);
           if(k%3===0)beam(pt(x,k),pt(x,k,.85),.08,white);
           if(k%2===0)edge(x,b,r+k*.89,y+k*step,.21,base);
           for(let i=0;i<n;i++){
@@ -355,9 +356,10 @@ const B3GROUNDS = (() => {
           if(roof==='halo'){
             const left=a+arc*(l+.012),right=a+arc*(u-.012),radius=back-reach;
             if(k===2)lamps.push(at((left+right)/2,radius,h-.3));
-            edge(left,right,radius,h-.62,.65,'#edeed7','lamp');
-            edge(left,right,radius-.02,h-.36,.07,steel,'#acc6ee');
-            face(at(left,radius,h),at(right,radius,h),at(right,radius+3,h+.22),at(left,radius+3,h+.22),
+            // in front of the white beam along the roof's edge (17 cm each way): inside it the lights flickered
+            edge(left,right,radius-.25,h-.62,.65,'#edeed7','lamp');
+            edge(left,right,radius-.33,h-.36,.07,steel,'#acc6ee');
+            face(at(left,radius,h-.2),at(right,radius,h-.2),at(right,radius+3,h+.04),at(left,radius+3,h+.04),
               '#e2e3d8','#d2e3ff',null,[1,1,.05,.05]);
           }
         }
@@ -393,7 +395,7 @@ const B3GROUNDS = (() => {
           }
         }
         face(p(-half,y,0),p(half,y,0),p(half,y,3.5),p(-half,y,3.5),steel);
-        rectangle(p,-half,y-.19,w,.26,3.51,ink);
+        rectangle(p,-half,y-.19,w,.19,3.51,ink);
         rectangle(p,-half,y,w,.42,3.51,heritage?white:tile?gold:style.band);
         rectangle(p,-half,y+.42,w,.12,3.53,steel);
         rectangle(p,-half,y+1.21,w,.1,3.52,white);
@@ -608,7 +610,7 @@ const B3GROUNDS = (() => {
       }
       rectangle(p,-width/2-.45,y-.43,width+.9,.14,.19,slate);
       if(heritage){
-        rectangle(p,-width/2-.75,y+h+.25,width+1.5,.48,0,'#c4b891');
+        rectangle(p,-width/2-.75,y+h+.25,width+1.5,.48,.13,'#c4b891');
         rectangle(p,-width/2-.75,y+h+.48,width+1.5,.27,.24,'#475546');
         for(let j=0;j<3;j++){
           const u=y+h*[.195,.418,.74][j];
