@@ -196,7 +196,9 @@ def _lot(pid: str, p, fmt: str, base: dict, team: str, overseas: bool, capped: b
     return Lot(pid, p.name, team, role, bat + bowl, bat, bowl, p.keeper, bowler, overseas, capped, p, ref=dict(p.ref))
 
 
+@lru_cache(maxsize=1)
 def league_data() -> dict:
+    """Read once and shared by everyone: copy a season before changing it."""
     return json.loads((DATA / "league_seasons.json").read_text(encoding="utf-8"))
 
 

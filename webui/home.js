@@ -28,7 +28,7 @@ const MODES = {
   league: {t: 'League season', s: 'Any IPL, BBL, PSL… season with the real squads', g: 'Seasons and careers', c: '#f6c453', feat: true},
   domestic: {t: 'Mushtaq Ali Trophy', s: "India's 38 states: a real season's groups, format and squads", g: 'Seasons and careers', c: '#ff9f43'},
   firstclass: {t: 'First-class season', s: 'County Championship, Sheffield Shield or Plunket Shield: four-day cricket, real squads', g: 'Seasons and careers', c: '#9bc4e2'},
-  career: {t: 'Career', s: 'Run a franchise or a state for years: ageing, auctions, trophies', g: 'Seasons and careers', c: '#b26bff', feat: true},
+  career: {t: 'Career', s: 'Be one player from the age of 16, or run a franchise or a state for years', g: 'Seasons and careers', c: '#b26bff', feat: true},
   auction: {t: 'Auction', s: 'Bid live with retentions and Right to Match', g: 'Seasons and careers', c: '#ff4061'},
   draft: {t: 'Fantasy draft', s: 'Snake draft from any era, then a league', g: 'Seasons and careers', c: '#39c5cf'},
   classic: {t: 'Classic series', s: 'Any nation, any era, T20, ODI or Test: Australia 2003–07 v India 2011', g: 'History', c: '#f6c453'},
@@ -115,8 +115,9 @@ function openSheet(html) {
   for (const el of document.querySelectorAll('body > header, body > main, #tabbar')) el.inert = true;
   if (typeof coachHide === 'function') coachHide(false);
   sheetRescue();
-  $('bsheet-in').innerHTML = html; $('bsheet').scrollTop = 0;
+  $('bsheet-in').innerHTML = html; $('bsheet').scrollTop = 0; $('bsheet').classList.remove('about');
   $('bsheet').classList.add('on'); $('sheet-dim').classList.add('on');
+  backGuard();
   queueMicrotask(() => {
     if (!sheetOpen()) return;
     $('bsheet').setAttribute('aria-label', $('bsheet-in').querySelector('h2,h3')?.textContent || 'Match options');
@@ -289,7 +290,7 @@ const DOORS = [
   {t: 'Seasons & careers', ic: 'league', modes: ['league', 'domestic', 'firstclass', 'career']},
   {t: 'Auction & draft', ic: 'auction', modes: ['auction', 'draft']},
   {t: 'What-if sandbox', ic: 'classic', modes: ['series', 'tournament', 'wtc', 'classic', 'classic_t', 'builder']}];
-const DOOR_LINE = {league: 'Any season of 11 leagues, real squads.', career: 'Run a franchise or a state, year after year.',
+const DOOR_LINE = {league: 'Any season of 11 leagues, real squads.', career: 'Be one player from the age of 16, or run a team year after year.',
   domestic: "India's domestic T20: captain a state.",
   firstclass: 'Four-day cricket: a county or a state.',
   auction: 'Bid for a squad, then play.', draft: 'Pick players in turns, then a league.',
@@ -333,7 +334,7 @@ function picker(sel, render, cls) {
   box.className = 'picker ' + cls;
   sel.after(box); sel.classList.add('picked');
   const draw = () => {
-    box.innerHTML = [...sel.options].filter(o => !o.disabled).map(o => `<button type="button" class="${o.value === sel.value ? 'on' : ''}" data-v="${esc(o.value)}">${render(o)}</button>`).join('');
+    box.innerHTML = [...sel.options].filter(o => !o.disabled).map(o => `<button type="button" aria-pressed="${o.value === sel.value}" class="${o.value === sel.value ? 'on' : ''}" data-v="${esc(o.value)}">${render(o)}</button>`).join('');
     box.querySelectorAll('button').forEach(b => b.onclick = () => {
       sel.value = b.dataset.v === sel.value && sel.dataset.toggle !== undefined ? sel.options[0].value : b.dataset.v;
       sel.dispatchEvent(new Event('change')); draw();

@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Credits and licences: Limited Overs</title>
+<style>body{font:16px/1.6 system-ui,sans-serif;max-width:42rem;margin:2rem auto;padding:0 1rem;color:#1b2230;background:#fff}h1{font-size:1.6rem}h2{font-size:1.1rem;margin-top:1.6rem}</style>
+</head>
+<body>
+<!-- Shown in the app too (webui/about.js). Keep it in step with the README's "Data, credits and licences".
+     A section with data-share-alike is left out of a build without those files (scripts/build_web.py). -->
+<main>
+<h2>Credits and licences</h2>
+<p>Limited Overs is an independent game. No cricket board, league, club, player or broadcaster has made, approved or sponsored it.</p>
+<h3>Figures</h3>
+<ul>
+<li>Contains information from <a href="https://cricsheet.org">Cricsheet</a>, made available under the
+<a href="https://opendatacommons.org/licenses/by/1-0/">Open Data Commons Attribution Licence</a>.</li>
+<li>Player details and earlier career totals: <a href="https://en.wikipedia.org">Wikipedia</a>
+(<a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>) and <a href="https://www.wikidata.org">Wikidata</a> (CC0).
+The parts of the data made from Wikipedia stay under that licence.</li>
+<li>Test career totals were first collected by Jamie (<a href="https://github.com/Jamee999/cricket">Test match cricket simulator</a>),
+whose program was the model for the match engine.</li>
+<li>Lengths, lines and shot directions: tables of counts made from <a href="https://github.com/alittlefitness/HawkeyeStats">HawkeyeStats</a>.</li>
+</ul>
+<h3>People in the 3D view</h3>
+<ul>
+<li>Bodies, skins, hair and clothes: <a href="http://www.makehumancommunity.org">MakeHuman</a>, and the Human Base Meshes of
+<a href="https://www.blender.org/download/demo-files/">Blender Studio</a> (CC0).</li>
+<li>Faces: changed from <a href="https://sketchfab.com/3d-models/head-lee-perry-smith-4d07eb2030db4406bc7eee971d1d3a97">Infinite, 3D Head Scan</a>
+by Lee Perry-Smith / Infinite-Realities (<a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a>) and
+<a href="https://huggingface.co/datasets/digitalrealitylab/HSRD-100">HSRD-100</a> by Digital Reality Lab, 2025
+(<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>). The faces are blends, not likenesses of the people scanned.</li>
+<li>Running, throwing and celebrating: made from data obtained from <a href="http://mocap.cs.cmu.edu">mocap.cs.cmu.edu</a>. The
+database was created with funding from NSF EIA-0196217.</li>
+</ul>
+<section data-share-alike>
+<h3>Batting strokes and appeals</h3>
+<p>Tracked from films of club cricket by <a href="https://commons.wikimedia.org/wiki/User:Acabashi">Acabashi</a> on Wikimedia Commons,
+then cropped, filtered and fitted to the game's players. The strokes (<code>ui/b3capture.js</code>, which lists each film) and the
+appeals (<code>ui/b3appeal.json</code>) are under <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>.</p>
+<h3>Bat and crowd sounds</h3>
+<p>Cut, cleaned and mixed from: films of club cricket by <a href="https://commons.wikimedia.org/wiki/User:Acabashi">Acabashi</a>
+(<a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>);
+<a href="https://commons.wikimedia.org/wiki/File:WWS_FootballAustriavs.Sweden.ogg">Football, Austria v Sweden</a> by Work With Sounds / Torsten
+Nilsson (<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>);
+<a href="https://commons.wikimedia.org/wiki/File:2011-03-30_-_India_v_Pakistan.ogv">a World Cup crowd, 30 March 2011</a> by Veronica Lee
+(<a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a>); applause by thore and a crowd's "ohhh" by starlite (public
+domain). The files in <code>ui/sounds/</code> are under <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>.</p>
+</section>
+<h3>Voices</h3>
+<p>The commentary is spoken by computer voices made with Google's text to speech. No real commentator's voice is used.</p>
+<h3>Sky and ground</h3>
+<p><a href="https://polyhaven.com">Poly Haven</a> (CC0): sky by Greg Zaal and Jarod Guest, surfaces by Rob Tuytel and Charlotte Baglioni.</p>
+<h3>Software</h3>
+<p><a href="https://threejs.org">three.js</a>, © 2010-2026 three.js authors, and this game's own code, © 2026 Vikram6923, both under the MIT licence:</p>
+<p class="small">Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation
+files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so,
+subject to the following conditions: The above copyright notice and this permission notice shall be included in all copies or substantial
+portions of the Software. THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO
+THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS
+BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
+CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.</p>
+<p>The texture reader is <a href="https://github.com/BinomialLLC/basis_universal">Basis Universal</a> by Binomial LLC, under the
+<a href="https://www.apache.org/licenses/LICENSE-2.0">Apache Licence 2.0</a>. The engine is written in Rust with the libraries serde,
+serde_json, indexmap, crc32fast, sha2 and libm, all free under the MIT licence.</p>
+</main>
+</body>
+</html>

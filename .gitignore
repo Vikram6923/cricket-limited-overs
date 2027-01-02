@@ -21,6 +21,9 @@ Thumbs.db
 # Generated tournament / series output
 results/
 
+# Store pictures, taken from the game (scripts/build_store_pictures.py)
+docs/store/pictures/
+
 # User-saved teams from the UI (presets live in data/teams_default.json)
 data/teams.json
 # players' looks set in a player creator (engine/look.py); without it each look is made from the player's id

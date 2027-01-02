@@ -64,7 +64,7 @@ function drawSavedTeams() {
   });
   $('b-teams').querySelectorAll('[data-del]').forEach(b => b.onclick = async () => {
     const t = META.teams[+b.dataset.del];
-    if (!confirm(`Delete the team “${t.name}”?`)) return;
+    if (!await ask(`Delete the team “${t.name}”?`, {ok: 'Delete', danger: true})) return;
     const res = await api('/api/team/delete', {name: t.name});
     META.teams = res.teams; fillTeams(); toast(`Deleted “${t.name}”.`);
   });

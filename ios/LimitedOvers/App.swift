@@ -66,10 +66,13 @@ final class Pages: UIViewController, WKNavigationDelegate, WKUIDelegate {
 
     // MARK: the pages
 
-    /// Nothing leads out of the game.
+    /// Nothing but a tapped link leads out of the game: the credits and the privacy contact open in the browser or mail app.
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
                  decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
         let s = action.request.url?.scheme
+        if action.navigationType == .linkActivated, let url = action.request.url, ["https", "http", "mailto"].contains(s) {
+            UIApplication.shared.open(url)
+        }
         decisionHandler(s == Site.scheme || s == "about" || s == "blob" ? .allow : .cancel)
     }
 
@@ -144,6 +147,7 @@ final class Site: NSObject, WKURLSchemeHandler {
         "html": "text/html; charset=utf-8", "css": "text/css; charset=utf-8", "js": "text/javascript; charset=utf-8",
         "json": "application/json; charset=utf-8", "wasm": "application/wasm", "png": "image/png", "jpg": "image/jpeg",
         "svg": "image/svg+xml", "ktx2": "image/ktx2", "webp": "image/webp", "mp3": "audio/mpeg", "wav": "audio/wav",
+        "webmanifest": "application/manifest+json",
     ]
     private let folder = Bundle.main.resourceURL!.appendingPathComponent("web", isDirectory: true)
     private let reading = DispatchQueue(label: "files", qos: .userInitiated, attributes: .concurrent)

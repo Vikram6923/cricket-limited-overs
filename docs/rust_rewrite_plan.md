@@ -971,7 +971,7 @@ nothing the game uses. The site is not copied: its folder `dist/web` is the app'
 - The pages are at `https://appassets.androidplatform.net/`, a name Google keeps for this; every request is answered from
   the assets. **The name must never change:** what a person saved is kept by it. The service worker is left out.
 - Full screen turns the phone (a page in a WebView cannot); `confirm` and `prompt` are the app's dialogs; Back closes a
-  sheet, then goes to the home page, then leaves the app with the match waiting (`appBack` in `webui/offline/page.js`).
+  sheet, then goes to the home page, then leaves the app with the match waiting (`appBack` in `webui/app.js`).
 - If Android ends the page's process, the page is opened again, once; a match goes on from its answers.
 - Android 8 or newer (API 26) with Chrome 111 or newer as its WebView (`color-mix` in the styles); it targets API 36, as the
   Play Store asks since August 2026, and compiles against 37, which Android Studio's setup brings. Gradle plugin 9.5.0,
@@ -1354,3 +1354,15 @@ Python suite: 73 of 73.
 on a dry pitch; a career begun in the West Indies in 2018-19, with the sides' names of then, played on into 2019-20 and there again after a
 reload, its best players and its wages in US dollars; and a captained T20 in the 3D view at the Wankhede, one ball faced by hand and an over
 simulated. Not seen there: rain and the breaks in 3D. The Android and iPhone apps were not built again.
+
+### The finishing touches and the stores (2027-01-02)
+
+Two branches are merged: `app-release-polish` (43a765d, on top of `main` 5181271, not in `main` yet) and `store-release`
+(e7e10ba). No Rust changed.
+
+- `engine/auction.py` now reads the league seasons once; Rust already did (`aging.rs`). No result changes, so
+  `rust/SYNCED_WITH` stays at 5181271.
+- `server/core.py`, `server/runs.py`: versioned addresses and headers, for the Flask site only.
+- `appBack` is in `webui/app.js` for every build, for the browser's Back too; the one in `webui/offline/page.js` is gone.
+- The web manifest's type is known to `scripts/serve_web.py`, `Site.java` and `App.swift`.
+- The page's new description promised real players and leagues; `scripts/app_names.py` rewrites it in a build with made-up names.

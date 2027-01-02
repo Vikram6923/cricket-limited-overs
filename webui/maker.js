@@ -98,7 +98,7 @@ async function mkLoad() {
     const p = MK.list.find(x => x.id === el.dataset.id);
     el.querySelector('[data-a=edit]').onclick = () => mkEdit(p);
     el.querySelector('[data-a=del]').onclick = async () => {
-      if (!confirm(`Delete ${p.name}? This cannot be undone.`)) return;
+      if (!await ask(`Delete ${p.name}?`, {text: 'This cannot be undone.', ok: 'Delete', danger: true})) return;
       try { await api('/api/mine/delete', {id: p.id}); await mkLoad(); if (MK.id === p.id) mkEdit(null); } catch (e) { toast(e.message, true); }
     };
   });
@@ -120,7 +120,7 @@ async function mkSave() {
     await mkLoad();
     mkEdit(MK.list.find(x => x.id === d.id));
     $('mk-msg').textContent = 'Saved. He is at the top of “Play as” for any side you pick.';
-  } catch (e) { $('mk-msg').textContent = e.message; }
+  } catch (e) { $('mk-msg').textContent = e.message; toast(e.message, true); }
 }
 function initMaker() {
   $('b-mine').onclick = openMaker;

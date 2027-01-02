@@ -49,6 +49,39 @@ document.addEventListener('mouseout', e => {
 });
 document.addEventListener('scroll', () => hidePop(true), true);
 
+/* The browser's Back (a phone's Back button or swipe) is a step back in the game, not out of it. The history holds one
+   entry for each step there is to go back (BACK.at of them), and when Back takes one off, the game goes one step back
+   itself. They are added as the person goes in, not as he comes back: a browser skips an entry added without a tap. */
+const BACK = {at: (history.state && history.state.lo) || 0, own: false};      // own: the game is moving in the history itself
+function appBack() {
+  const box = document.querySelector('dialog[open]');
+  if (box) { box.close(); return true; }
+  if (sheetOpen()) { closeSheet(); return true; }
+  if (document.body.classList.contains('b3-maxed')) { document.querySelector('.b3-max .b3-full')?.click(); return true; }
+  if (document.body.dataset.view === 'v-home') return false;
+  const back = wayBack();
+  if (back) back.click(); else navTo('home');
+  return true;
+}
+const wayBack = () => [...document.querySelectorAll('.view.on .crumb,#lk-back')].find(b => b.offsetWidth);      // the screen's own way back
+function backSteps() {
+  const c = document.body.dataset.view === 'v-home' ? null : wayBack();
+  return (document.body.dataset.view === 'v-home' ? 0 : c && c.dataset.nav !== 'home' ? 2 : 1) + (sheetOpen() ? 1 : 0);
+}
+function backGuard() {
+  if (BACK.own) return;                                              // looked at again when it has got there
+  const n = backSteps();
+  while (BACK.at < n) history.pushState({lo: ++BACK.at}, '');
+  if (BACK.at > n) { BACK.own = true; history.go(n - BACK.at); }
+}
+window.addEventListener('popstate', () => {
+  const was = BACK.at;
+  BACK.at = (history.state && history.state.lo) || 0;
+  if (BACK.own) BACK.own = false;
+  else if (BACK.at < was) appBack();
+  setTimeout(backGuard, 0);
+});
+
 async function startUI() {
   try {
     await init();

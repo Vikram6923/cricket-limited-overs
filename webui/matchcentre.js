@@ -203,7 +203,7 @@ function winProbHTML(c, small) {
   const seq = [];
   inns.forEach((inn, k) => inn.overs_log.forEach(o => { if (o.win_prob !== null && o.win_prob !== undefined) seq.push({k, o, p: k === 0 ? o.win_prob : 1 - o.win_prob}); }));
   if (seq.length < 2) return '';
-  const W = 460, H = small ? 190 : 240, P = {l: 34, r: 10, t: 12, b: 24}, n1 = inns[0].overs_log.length;
+  const W = chartW(460, small ? '' : 'grid'), H = small ? 190 : 240, P = {l: 34, r: 10, t: 12, b: 24}, n1 = inns[0].overs_log.length;
   const X = j => P.l + (W - P.l - P.r) * j / seq.length, Y = p => H - P.b - (H - P.t - P.b) * p;
   const pts = [[0, .5], ...seq.map((s, j) => [j + 1, s.p])];
   const [ca, cb] = TEAM_COL, gid = 'wpg' + (++WP_N);   // own id: a gradient inside a hidden copy draws nothing
@@ -270,7 +270,7 @@ function legend(inns) {
 function chartsHTML(c) {
   const inns = c.innings.filter(i => i.overs_log && i.overs_log.length).slice(0, 2);
   if (!inns.length) return '';
-  const W = 560, H = 240, P = {l: 44, r: 12, t: 12, b: 34}, maxOv = inns[0].max_overs || c.overs || 20;
+  const W = chartW(560, 'grid'), H = 240, P = {l: 44, r: 12, t: 12, b: 34}, maxOv = inns[0].max_overs || c.overs || 20;
   // worm
   const top = niceMax(Math.max(...inns.map(i => i.runs)));
   let f = svgFrame(W, H, P, maxOv, top.max, top.step, 'Overs', 'Runs');
@@ -306,7 +306,8 @@ function partnershipChart(inn, k, inns) {
   const ps = (inn.partnerships || []).filter(p => p.runs || p.balls);
   if (!ps.length) return '';
   const side = Math.max(10, ...inns.flatMap(i => (i.partnerships || []).flatMap(p => p.split)));
-  const W = 560, row = 22, top = 8, H = top + ps.length * row + 8, lab = 34, tot = 62, nameW = 112;
+  // a phone: the names on a line of their own over the bars, which then have the whole width
+  const W = chartW(560, 'grid'), thin = W < 470, row = thin ? 36 : 22, top = 8, H = top + ps.length * row + 8, lab = 34, tot = 62, nameW = thin ? 0 : 112, by = thin ? 19 : 3, bh = thin ? 9 : row - 7;
   const cx = (lab + W - tot) / 2, half = (W - tot - lab) / 2 - nameW, X = v => half * v / side;
   let g = `<line x1="${cx}" x2="${cx}" y1="${top - 2}" y2="${H - 6}" class="grid"/>`;
   ps.forEach((p, j) => {
@@ -314,10 +315,10 @@ function partnershipChart(inn, k, inns) {
     const tip = `${ORD(p.wkt)} wicket: ${p.runs} (${p.balls}b)${p.unbroken ? ' unbroken' : ''} - ${na} ${a}, ${nb} ${b}`;
     g += `<g><title>${esc(tip)}</title>
       <text x="4" y="${y + 14}" class="ax">${ORD(p.wkt)}</text>
-      <rect x="${(cx - X(a)).toFixed(1)}" y="${y + 3}" width="${X(a).toFixed(1)}" height="${row - 7}" fill="${TEAM_COL[k]}" opacity=".95"/>
-      <rect x="${cx}" y="${y + 3}" width="${X(b).toFixed(1)}" height="${row - 7}" fill="${TEAM_COL[k]}" opacity=".55"/>
-      <text x="${(cx - X(a) - 4).toFixed(1)}" y="${y + 14}" text-anchor="end">${esc(na)} ${a}</text>
-      <text x="${(cx + X(b) + 4).toFixed(1)}" y="${y + 14}">${b} ${esc(nb)}</text>
+      <rect x="${(cx - X(a)).toFixed(1)}" y="${y + by}" width="${X(a).toFixed(1)}" height="${bh}" fill="${TEAM_COL[k]}" opacity=".95"/>
+      <rect x="${cx}" y="${y + by}" width="${X(b).toFixed(1)}" height="${bh}" fill="${TEAM_COL[k]}" opacity=".55"/>
+      <text x="${(cx - (thin ? 0 : X(a)) - 4).toFixed(1)}" y="${y + 14}" text-anchor="end">${esc(na)} ${a}</text>
+      <text x="${(cx + (thin ? 0 : X(b)) + 4).toFixed(1)}" y="${y + 14}">${b} ${esc(nb)}</text>
       <text x="${W - 2}" y="${y + 14}" text-anchor="end" class="ax">${p.runs}${p.unbroken ? '*' : ''} (${p.balls})</text></g>`;
   });
   return `<div class="chart-box"><h4>Partnerships · ${esc(inn.label ? dnt(inn.label) : dn(inn.team))}</h4><svg viewBox="0 0 ${W} ${H}" class="chart">${g}</svg></div>`;

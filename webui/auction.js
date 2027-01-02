@@ -33,7 +33,7 @@ function nameBoxes(k, box, changed) {
   box.innerHTML = '';
   for (let i = 0; i < k; i++) {
     const inp = document.createElement('input');
-    inp.type = 'text'; inp.maxLength = 40; inp.style.marginBottom = '4px';
+    inp.type = 'text'; inp.maxLength = 40; inp.style.marginBottom = '4px'; inp.setAttribute('aria-label', `Name of team ${i + 1}`);
     inp.value = old[i] !== undefined ? old[i] : (META.draft_teams[i] || `Team ${i + 1}`);
     inp.oninput = changed; box.appendChild(inp);
   }
@@ -270,7 +270,7 @@ function retainHTML(q, st) {
     <p class="muted small" style="margin:4px 0 8px">Keep up to 6 players from your last squad: at most 5 capped (₹18, 14, 11, 18 and 14 cr in turn) and 2 uncapped (₹4 cr each).
     Each slot you don't use is a Right to Match card for the auction. Ticked: the computer's choice (players expected to fetch more than their slot costs).</p>
     <table class="mini au-list pick2"><tr><th></th><th class="nm">Player</th><th>Role</th><th></th><th>Expected price</th></tr>
-    ${q.candidates.map(c => `<tr><td><input type="checkbox" class="au-ret" value="${esc(c.id)}" data-capped="${c.capped ? 1 : 0}" ${sug.has(c.id) ? 'checked' : ''}></td>
+    ${q.candidates.map(c => `<tr><td><input type="checkbox" class="au-ret" aria-label="Keep ${esc(c.name)}" value="${esc(c.id)}" data-capped="${c.capped ? 1 : 0}" ${sug.has(c.id) ? 'checked' : ''}></td>
       <td class="nm">${esc(c.name)}${osTag(c)}</td><td>${esc(c.role)}</td><td>${c.capped ? 'capped' : 'uncapped'}</td><td>${cr(c.est)}</td></tr>`).join('')}</table>
     <div class="au-act"><button class="btn go" data-a="retain">Confirm retentions</button><span class="muted small" id="au-ret-cost"></span></div>`;
 }

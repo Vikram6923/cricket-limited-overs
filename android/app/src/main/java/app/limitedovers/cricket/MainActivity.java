@@ -2,6 +2,8 @@ package app.limitedovers.cricket;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.ActivityNotFoundException;
+import android.content.Intent;
 import android.content.pm.ActivityInfo;
 import android.content.pm.ApplicationInfo;
 import android.graphics.Insets;
@@ -28,6 +30,7 @@ import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import android.widget.Toast;
 import android.window.OnBackInvokedDispatcher;
 
 import java.io.ByteArrayInputStream;
@@ -115,7 +118,7 @@ public final class MainActivity extends Activity {
 
     // ------------------------------------------------------------------ Back
 
-    /** Out of full screen, else a step back in the pages (appBack in webui/offline/page.js), else out of the app. */
+    /** Out of full screen, else a step back in the pages (appBack in webui/app.js), else out of the app. */
     private void back() {
         if (full != null) leaveFull();
         else if (web == null) finish();
@@ -230,7 +233,17 @@ public final class MainActivity extends Activity {
 
         @Override
         public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
-            return !Site.HOST.equals(request.getUrl().getHost());       // nothing leads out of the game
+            Uri url = request.getUrl();
+            if (Site.HOST.equals(url.getHost())) return false;
+            // a tapped link (the credits, the privacy contact) opens in the phone's browser or mail app, never in the game
+            if (request.hasGesture() && ("https".equals(url.getScheme()) || "http".equals(url.getScheme()) || "mailto".equals(url.getScheme()))) {
+                try {
+                    startActivity(new Intent("mailto".equals(url.getScheme()) ? Intent.ACTION_SENDTO : Intent.ACTION_VIEW, url));
+                } catch (ActivityNotFoundException e) {
+                    Toast.makeText(MainActivity.this, R.string.no_browser, Toast.LENGTH_SHORT).show();
+                }
+            }
+            return true;
         }
 
         /** Android ended the page's process (memory, or a crash): the app must not end with it. */

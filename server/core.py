@@ -160,6 +160,7 @@ def league_format_error(n_teams: int, rounds: int, groups: int, ko: str) -> str 
 # ES modules (webui/vendor/three) are refused unless served as JavaScript; some Windows set-ups map .js to text/plain
 mimetypes.add_type("text/javascript", ".js")
 mimetypes.add_type("image/webp", ".webp")
+mimetypes.add_type("application/manifest+json", ".webmanifest")
 app = Flask(__name__, static_folder=None)
 # MULTI (set by --public): every browser is its own visitor. Otherwise everyone shares LOCAL (one person, maybe
 # with a phone on the same Wi-Fi), with the folders above.
@@ -298,8 +299,11 @@ def _before():
 
 @app.after_request
 def _after(resp):
-    if g.get("new_vid"):
+    if g.get("new_vid") and not resp.cache_control.public:       # never on a file that caches on the way may give to others
         resp.set_cookie("vid", g.new_vid, max_age=400 * 86400, httponly=True, samesite="Lax", secure=request.is_secure)
+    resp.headers["X-Content-Type-Options"] = "nosniff"
+    resp.headers["X-Frame-Options"] = "SAMEORIGIN"                 # no other site may show the game inside its own page
+    resp.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
     return _gzip(resp)
 
 

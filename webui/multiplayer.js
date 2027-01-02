@@ -125,7 +125,7 @@ async function mpJoin(code, name) {
 }
 
 async function mpLeave() {
-  if (MP.you === 0 && !confirm('Close the room? The other player will be sent back to the start.')) return;
+  if (MP.you === 0 && !await ask('Close the room?', {text: 'The other player will be sent back to the start.', ok: 'Close it', danger: true})) return;
   try { if (MP.you !== 'spectator') await api('/api/mp/lobby', {token: MP.token, leave: true}); } catch (e) { /* gone already */ }
   clearTimeout(POLL_T); mpForget(); showView('v-home');
 }
@@ -468,7 +468,7 @@ async function mpDraft(st) {
     + (i === 0 ? '<button class="btn sec" id="dr-redo">New draft</button>' : '')
     + `<button class="btn sec" id="dr-leave">${i === 0 ? 'Close the room' : i === 'spectator' ? 'Stop watching' : 'Leave'}</button>`;
   if ($('dr-take')) $('dr-take').onclick = () => mpDraftSend({take: true});
-  if ($('dr-redo')) $('dr-redo').onclick = () => { if (confirm('Throw these squads away and go back to the room settings?')) mpDraftSend({redo: true}); };
+  if ($('dr-redo')) $('dr-redo').onclick = async () => { if (await ask('Throw these squads away?', {text: 'You both go back to the room settings.', ok: 'Throw away', danger: true})) mpDraftSend({redo: true}); };
   $('dr-leave').onclick = mpLeave;
   $('dr-msg').textContent = d.done && me ? (myReady ? (d.ready[1 - i] ? 'Starting…' : `Waiting for ${other} to be ready.`)
     : d.ready[1 - i] ? `${other} is ready to play.` : '') : myAuto ? 'The computer is drafting for you.' : '';
@@ -531,7 +531,7 @@ function mpAuctionBar(st) {
     + (i === 0 ? '<button class="btn sec" id="au-redo" style="width:auto">New auction</button>' : '')
     + `<button class="btn sec" id="au-leave" style="width:auto">${i === 0 ? 'Close the room' : i === 'spectator' ? 'Stop watching' : 'Leave'}</button>`;
   if ($('au-take')) $('au-take').onclick = () => mpAuctionSend({take: true});
-  if ($('au-redo')) $('au-redo').onclick = () => { if (confirm('Throw this auction away and go back to the room settings?')) mpAuctionSend({redo: true}); };
+  if ($('au-redo')) $('au-redo').onclick = async () => { if (await ask('Throw this auction away?', {text: 'You both go back to the room settings.', ok: 'Throw away', danger: true})) mpAuctionSend({redo: true}); };
   $('au-leave').onclick = mpLeave;
 }
 

@@ -43,7 +43,7 @@ async function pcDrawList(list) {
     const c = list.find(x => x.id === el.dataset.id);
     el.querySelector('[data-a=open]').onclick = () => pcOpen(c.id);
     el.querySelector('[data-a=del]').onclick = async () => {
-      if (!confirm(`Delete the career of ${c.name}? This cannot be undone.`)) return;
+      if (!await ask(`Delete the career of ${c.name}?`, {text: 'This cannot be undone.', ok: 'Delete', danger: true})) return;
       try { pcDrawList((await api('/api/pc/delete', {id: c.id})).careers); } catch (e) { toast(e.message, true); }
     };
   });
@@ -54,7 +54,9 @@ async function pcNew(world) {
   PCR.world = typeof world === 'string' ? world : null;           // a retired player's world, to start again in
   showView('v-pcnew');
   $('pn-msg').textContent = '';
+  $('pn-go').disabled = $('pn-look').disabled = true;             // until the countries and seasons are here
   try { await mkOpts(); PCR.opts = await api('/api/pc' + (PCR.world ? '?world=' + encodeURIComponent(PCR.world) : '')); } catch (e) { $('pn-msg').textContent = e.message; return; }
+  $('pn-go').disabled = $('pn-look').disabled = false;
   if (!PCR.form) PCR.form = makerForm($('pn-form'), {}, {career: true});
   const old = PCR.world && PCR.s && PCR.s.nation;                 // the same world: the same country
   fillSelect($('pn-nation'), PCR.opts.nations.map(n => ({v: n.id, t: n.id})), true);
@@ -101,13 +103,16 @@ async function pcWait(words, fn) {
   try { return await fn(); } finally { clearTimeout(t); box.remove(); }
 }
 async function pcStart() {
-  $('pn-msg').textContent = ''; $('pn-go').disabled = true;
+  $('pn-msg').textContent = '';
+  const name = $('pn-form').querySelector('input[type=text]');
+  if (name && !name.value.trim()) { toast('Give him a name first.', true); name.focus(); return; }
+  $('pn-go').disabled = true;
   try {
     const d = await pcWait('Setting up his world', () => api('/api/pc/new', {...PCR.form.value(), nation: $('pn-nation').value, state: $('pn-state').value,
       pace: $('pn-pace').value, difficulty: $('pn-hard').value, skip: $('pn-skip').checked && PCR.opts.skip, world: PCR.world,
       season: $('pn-year').value}));
     PCR.form = null; pcShow(d);
-  } catch (e) { $('pn-msg').textContent = e.message; }
+  } catch (e) { $('pn-msg').textContent = e.message; toast(e.message, true); }      // the line itself can be below the screen
   $('pn-go').disabled = false;
 }
 
@@ -177,8 +182,8 @@ function pcTodo(last) {
     el.innerHTML = `${lastHtml}${said}<h3>${esc(r.title)}</h3>${t.step === 'auction' ? '<div id="pc-lot"></div>' : ''}<p class="pc-say" id="pc-say">${esc(r.text)}</p>
       ${r.places ? pcPlaces(r.places) : ''}${r.legs ? pcTour(r) : ''}${r.squad ? pcSquad(r) : ''}${t.step === 'end' ? pcReview(r) : ''}<div class="pc-act"><button class="btn go" id="pc-go">${r.must_stop ? 'End his career' : t.step === 'end' ? 'Next season' : 'Go on'}</button>
       ${r.may_go ? '<button class="btn sec" id="pc-abroad">Play abroad</button>' : ''}${r.may_stop && !r.must_stop ? '<button class="btn sec quiet" id="pc-stop">Retire</button>' : ''}</div>`;
-    if ($('pc-abroad')) $('pc-abroad').onclick = () => { if (confirm('Leave Indian cricket for the leagues abroad? You give up your state, the IPL and India, and cannot come back.')) pcAnswer({abroad: true}); };
-    if ($('pc-stop')) $('pc-stop').onclick = () => { if (confirm(`End ${s.name}'s career now? He cannot come back.`)) pcAnswer({retire: true}); };
+    if ($('pc-abroad')) $('pc-abroad').onclick = async () => { if (await ask('Leave Indian cricket for the leagues abroad?', {text: 'You give up your state, the IPL and India, and cannot come back.', ok: 'Play abroad', danger: true})) pcAnswer({abroad: true}); };
+    if ($('pc-stop')) $('pc-stop').onclick = async () => { if (await ask(`End ${s.name}'s career now?`, {text: 'He cannot come back.', ok: 'Retire', danger: true})) pcAnswer({retire: true}); };
     $('pc-go').onclick = () => pcAnswer(r.legs ? {rest: [...el.querySelectorAll('[data-rest]:checked')].map(x => x.dataset.rest)} : {});
     if (t.step === 'auction' && r.lot) pcLot(r);
   } else pcOver(el);

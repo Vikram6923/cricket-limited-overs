@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import json
+import re
 import sys
 import tempfile
 import time
@@ -217,6 +218,35 @@ def test_password():
         assert cl.get("/api/meta", headers={"Authorization": "Basic " + bad}).status_code == 401
         ok = base64.b64encode(b"friend:open sesame").decode()
         assert cl.get("/api/meta", headers={"Authorization": "Basic " + ok}).status_code == 200
+
+
+def test_the_page_to_share():
+    """A link's preview has the picture's whole address; the icons the manifest names are there at their sizes; no other
+    site may put the page in a frame; and the page asks its questions in its own box, not in the browser's."""
+    ui = ROOT / "webui"
+    with Public():
+        cl = web_ui.app.test_client()
+        r = cl.get("/", base_url="https://cricket.example")
+        assert r.status_code == 200 and 'content="https://cricket.example/ui/icons/share.png"' in r.text
+        assert r.headers["X-Frame-Options"] == "SAMEORIGIN" and r.headers["X-Content-Type-Options"] == "nosniff"
+        again = {"If-None-Match": r.headers["ETag"]}
+        assert cl.get("/", base_url="https://cricket.example", headers=again).status_code == 304
+        assert cl.get("/", base_url="https://other.example", headers=again).status_code == 200     # its own address in it
+        scripts = re.findall(r'(?:src|href)="(/ui/[^"]+\.(?:js|css)[^"]*)"', r.text)
+        assert len(scripts) > 50 and all("?v=" in s for s in scripts), scripts
+        kept = cl.get(scripts[0]).headers["Cache-Control"]
+        assert "max-age=31536000" in kept and "immutable" in kept and "public" in kept, kept
+        new = web_ui.app.test_client()                                   # a cache on the way must not hand out his cookie
+        assert "Set-Cookie" not in new.get(scripts[0]).headers and "Set-Cookie" in new.get("/").headers
+        for old in (scripts[0].split("?")[0], scripts[0] + "0"):        # no version, or not this file's: asked about each time
+            assert "no-cache" in cl.get(old).headers["Cache-Control"], old
+        m = cl.get("/ui/app.webmanifest")
+        assert m.mimetype == "application/manifest+json"
+        for i in json.loads(m.data)["icons"]:
+            png = cl.get(i["src"]).data
+            assert png[:8] == b"\x89PNG\r\n\x1a\n" and f"{int.from_bytes(png[16:20], 'big')}x{int.from_bytes(png[20:24], 'big')}" == i["sizes"]
+    asks = [f"{p.name}: {x}" for p in ui.glob("*.js") for x in re.findall(r"(?<![\w.])(?:confirm|prompt|alert)\(", p.read_text(encoding="utf-8"))]
+    assert not asks, asks
 
 
 def test_local_mode_unchanged():

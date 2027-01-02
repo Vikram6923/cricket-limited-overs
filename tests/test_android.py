@@ -72,7 +72,7 @@ def test_one_name_for_the_app():
     gradle = (ROOT / "android" / "app" / "build.gradle").read_text(encoding="utf-8")
     package = re.search(r"namespace = '([^']+)'", gradle).group(1)
     assert all(f"package {package};" in p.read_text(encoding="utf-8") for p in JAVA.glob("*.java"))
-    assert "window.appBack" in (ROOT / "webui" / "offline" / "page.js").read_text(encoding="utf-8")
+    assert "\nfunction appBack() {" in (ROOT / "webui" / "app.js").read_text(encoding="utf-8")
 
 
 def main() -> None:
