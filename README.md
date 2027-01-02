@@ -1138,9 +1138,12 @@ After a change to the game, do 1 and Run again: the pages, the engine and the da
 `docs/store/listing.md` has the texts. Two switches of the build are for the stores:
 
 ```
-python scripts/build_web.py --names made-up      clubs, leagues and players get made-up names (scripts/app_names.py)
+python scripts/build_web.py --names made-up      made-up clubs and leagues, altered player names (scripts/app_names.py)
 python scripts/build_web.py --no-share-alike     without the CC BY-SA recordings and strokes (for the App Store)
 ```
+
+With altered names you can still tell who a player is meant to be: V Kohli is V Kohri. In the apps and on the website without a server,
+*Player names* on the home page lets you call any player what you like; the names stay on the device (`webui/offline/names.js`).
 
 A release build of the Android app refuses a site with real names. Privacy and credits are in the app under "About" on the home page,
 from `webui/privacy.html` and `webui/credits.html`. `python tests/test_app_names.py` checks the names.

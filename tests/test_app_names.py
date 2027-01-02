@@ -1,4 +1,4 @@
-"""The made-up names of an app store build (scripts/app_names.py): none real is left, and the same name everywhere."""
+"""The names of an app store build (scripts/app_names.py): none real is left, and the same name everywhere."""
 import json
 import re
 import sys
@@ -35,11 +35,24 @@ def test_players():
     real = {n.casefold() for f in ("t20", "odi", "test") for r in read(f"ratings_{f}.json")["players"].values()
             for n in (r["name"], r.get("full_name")) if n}
     assert not {n.casefold() for pair in new.values() for n in pair} & real
-    assert len({n for n, _ in new.values()}) == len(new)
+    assert [new[p][0] for p in ("ba607b88", "a343262c", "e087956b", "8a75e999")] == ["V Kohri", "JE Rooth", "BA Stakes", "Babur Azem"]
+    assert new["ba607b88"][1] == "Virot Kohri"
+    known = {w for r in real for w in r.split()} | {w.casefold() for w in A.STARS.values()}
+    changed = {w for pair in new.values() for n in pair for w in n.split() if w.casefold() not in known}
+    assert len(changed) > 5000 and not [w for w in changed if A.NOT_A_NAME.search(w.lower())]
     for f in ("t20", "odi", "test"):
         d = A.data(f"ratings_{f}.json", read(f"ratings_{f}.json"), new)
         for pid, r in d["players"].items():
             assert r["name"] == new[pid][0] and "cricinfo_id" not in r and (not r.get("dob") or r["dob"].endswith("-07-01")), pid
+
+
+def test_altered_words():
+    taken = {"kohli", "sharma", "haq"}
+    assert A.alter("Kohli", taken) == "Kohri" and A.alter("Kohli", taken | {"kohri"}) not in ("Kohli", "Kohri")
+    for w in ("Inzamam-ul-Haq", "O'Brien", "Lee", "Fry", "Morné"):
+        new = A.alter(w, {w.casefold()})
+        assert new != w and new[0] == w[0] and abs(len(new) - len(w)) <= 1, (w, new)
+    assert not A._is_word("RG") and not A._is_word("de") and not A._is_word("V.") and A._is_word("Ali")
 
 
 def test_text():

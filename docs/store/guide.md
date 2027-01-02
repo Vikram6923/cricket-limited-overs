@@ -7,7 +7,8 @@ licences an hour with a lawyer is cheaper than a takedown. The texts to paste in
 
 | Problem | How bad | State |
 |---|---|---|
-| Real club, league and player names | The likeliest reason to be refused or taken down | Solved by a switch: `--names made-up` |
+| Real club and league names | The likeliest reason to be refused or taken down | Solved by a switch: `--names made-up` |
+| Player names | Smaller, but it stays | Altered so that you can still tell who it is (V Kohri), by the same switch. **Decide** with a lawyer, see 1 |
 | Share-alike recordings and strokes on the App Store | Breaks the licence's wording | Solved by a switch: `--no-share-alike`, at a loss of sound and movement |
 | No privacy policy or credits in the app | Both stores refuse without the first | Added: home page > About, privacy and credits |
 | Apple's privacy manifest | The upload is refused without one where it is needed | Added: `ios/LimitedOvers/PrivacyInfo.xcprivacy` |
@@ -30,17 +31,26 @@ interim order, in India only, about players and not about clubs' trade marks.
 ([scripts/app_names.py](../../scripts/app_names.py)):
 
 - 125 clubs and every league: Chennai Super Kings is Chennai Breakers, the IPL is the ITL. Clubs also swap colours.
-- 11,136 players: V Kohli is A Ghosh. Nobody gets the name of a real player in the data.
+- 11,136 players: a letter or two of each name changes. V Kohli is V Kohri, JE Root is JE Rooth, BA Stokes is BA Stakes. The same word
+  always changes the same way, and nobody gets the name of a real player in the data. (Until 2 January 2027 they had wholly different
+  names, A Ghosh for V Kohli; you could not tell who you were playing with.)
+- Home page > **Player names**: anyone can call any player what they like, on their own device. Names are kept there only, and
+  nothing in the app, the listing or the pictures offers or hints at the real ones.
 - Countries, states and counties stay. So do most grounds; the few named after a sponsor, a politician or a protected name change.
 - The build stops if one real club or league name is left anywhere in the app. An Android release cannot be made from a build with real
   names, unless you say `-PrealNames`.
 - The website and the Python game keep the real names.
 
-**What is left.** The figures are still real players'. Somebody who knows the numbers can tell who A Ghosh is. In the United States, college
+**What is left.** The altered names are meant to be recognised, and the figures are the real players'. So the app does point at real
+people without their leave, and "any likeness is chance" would not be true: the app's About page says the names are altered and that no player has
+approved the game. The large cricket games pay for the names
+([Real Cricket](https://animationxpress.com/?p=1617756), [World Cricket Championship](https://www.pocketgamer.biz/winners-alliance-and-nextwave-partner-to-bring-real-cricketers-to-wcc-games)),
+and the players' association has complained of [companies in India that do not](https://www.espncricinfo.com/ci/content/story/1502023.html).
+A complaint would reach the company whose account the app is on. In the United States, college
 players sued EA over games with their real figures and no names, and EA paid to settle. Nobody has shown that for cricket, and the risk is much smaller than with names.
 
-**Decide:** go with made-up names, or ask for rights. My advice is made-up names. Do not add a file or a hint that brings the real names back:
-Apple treats a hidden feature as [misleading (2.3.1)](https://developer.apple.com/app-store/review/guidelines/#2.3.1).
+**Decide:** the altered names, or a licence from the players' association. Ask a lawyer about the altered names before the release. Clubs and leagues
+stay made-up either way. Do not add a file or a hint that brings the real names back; the names editor is open to see and has none. Apple treats a hidden feature as [misleading (2.3.1)](https://developer.apple.com/app-store/review/guidelines/#2.3.1).
 
 ## 2. Licences of what is inside
 

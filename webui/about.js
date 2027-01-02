@@ -2,8 +2,9 @@
 /* About, privacy and credits, which the app stores ask for inside the app: one page each (privacy.html, credits.html), also
    to be linked to from outside, shown here in the sheet. */
 const ABOUT_NAMES = 'real';             // scripts/build_web.py --names made-up writes 'made-up' here
-const ABOUT_MADE_UP = `<p>The clubs, competitions and players in this game have made-up names. Any likeness to a real club's or person's name is
-  chance. How well they play is worked out from public records of past matches.</p>`;
+const ABOUT_MADE_UP = `<p>The clubs and competitions in this game have made-up names, and the players' names are altered. How well they play is
+  worked out from public records of past matches. No player has approved this game or is connected with it. You can rename any player
+  under <b>Player names</b> on the home page.</p>`;
 
 async function openAbout(what) {
   const back = what ? `<button class="lnk" data-about="">‹ About</button>` : '';

@@ -1,6 +1,7 @@
 # Texts for the stores
 
-Nothing here names a real club, league or player, and nothing in the pictures may either.
+Nothing here names a real club, league or player, and nothing in the pictures may either. In the pictures, leave out well-known players even
+under their altered names: the pictures are what most people and the reviewers see.
 
 | | |
 |---|---|
@@ -34,7 +35,8 @@ Nothing here names a real club, league or player, and nothing in the pictures ma
 > • Everything works without the internet
 > • No ads, no purchases, no account, and nothing about you is collected
 >
-> The clubs, competitions and players have made-up names. An independent game, not connected with any board, league or club.
+> The clubs and competitions have made-up names, and the players' names are altered; you can rename any player. An independent game, not
+> connected with or approved by any player, board, league or club.
 
 ## Google: the forms
 

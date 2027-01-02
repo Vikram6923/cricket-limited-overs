@@ -1,9 +1,9 @@
 'use strict';
-/* The engine in the worker: cricket.wasm (rust/cricket-wasm) and the data files it reads. openEngine() gives
-   {message(text) -> text}. (scripts/offline_bridge.py serves another engine.js in its place, for trying the pages
+/* The engine in the worker: cricket.wasm (rust/cricket-wasm) and the data files it reads. openEngine(change) gives
+   {message(text) -> text}; change(name, bytes) has each data file before the engine does. (scripts/offline_bridge.py serves another engine.js in its place, for trying the pages
    without WebAssembly.) */
 
-async function openEngine() {
+async function openEngine(change = (name, bytes) => bytes) {
   const bytes = async u => { const r = await fetch(u); if (!r.ok) throw new Error(`${u}: ${r.status}`); return r.arrayBuffer(); };
   // what every run needs, fetched side by side; the rest when it is first read
   const files = new Map();
@@ -21,7 +21,7 @@ async function openEngine() {
   let e, file = null, said = '';
   const text = (p, n) => new TextDecoder().decode(new Uint8Array(e.memory.buffer, p, n));
   const host = {
-    size: (p, n) => (file = now(text(p, n))) ? file.length : -1,
+    size: (p, n) => { const name = text(p, n), had = now(name); file = had && change(name, had); return file ? file.length : -1; },
     read: to => { new Uint8Array(e.memory.buffer).set(file, to); file = null; },
     log: (p, n) => { said = text(p, n); console.error(said); }};
   e = (await WebAssembly.instantiate(code, {host})).instance.exports;

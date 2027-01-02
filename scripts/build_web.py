@@ -3,7 +3,8 @@ WebAssembly and the data it reads, in one folder any static host or phone shell 
 
     python scripts/build_web.py [--out dist/web] [--no-wasm] [--names made-up] [--no-share-alike]
 
-    index.html, ui/        webui/, with webui/offline/page.js first: /api/ calls go to the engine in a web worker
+    index.html, ui/        webui/, with webui/offline/page.js first: /api/ calls go to the engine in a web worker, and
+                           webui/offline/names.js last: the player names editor
     cricket.wasm           rust/cricket-wasm (needs: rustup target add wasm32-unknown-unknown)
     sw.js                  webui/offline/sw.js with the list of all of this: it keeps the site for when there is no
                            network (https or localhost only)
@@ -11,7 +12,7 @@ WebAssembly and the data it reads, in one folder any static host or phone shell 
                            at the start
     build.json             which names it was built with
 
---names made-up: clubs, competitions and players get made-up names, as an app store needs (scripts/app_names.py).
+--names made-up: clubs and competitions get made-up names and players altered ones, for an app store (scripts/app_names.py).
 --no-share-alike: without the recordings and captured strokes under CC BY-SA, whose terms an App Store copy may break
 (docs/store/guide.md). The game then makes the sounds and the strokes itself, as it does where a file is missing.
 --no-wasm: only the pages and data, to try them with scripts/offline_bridge.py.
@@ -104,6 +105,10 @@ def write_pages(out: Path, made_up: bool = False, share_alike: bool = True) -> N
     if page.count(first) != 1:
         raise SystemExit("webui/index.html: the first script has changed; update scripts/build_web.py")
     page = page.replace(first, '<script src="/ui/offline/page.js"></script>\n' + first)
+    last = '<script src="/ui/app.js"></script>'
+    if page.count(last) != 1:
+        raise SystemExit("webui/index.html: the last script has changed; update scripts/build_web.py")
+    page = page.replace(last, last + '\n<script src="/ui/offline/names.js"></script>')
     if not share_alike:
         tag = '<script src="/ui/b3capture.js"></script>'
         if page.count(tag) != 1:

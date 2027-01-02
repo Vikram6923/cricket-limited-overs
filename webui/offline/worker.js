@@ -48,6 +48,34 @@ function memoryStore() {
     }};
 }
 
+/* ───────────── the names a person gave to players (names.js): {id: {name, was}}, kept under a key of its own ───────────── */
+const NAMES = 'player_names';
+let names = {};
+// "id", at most a few plain fields, "name"
+const ID_NAME = /"id":"([^"]+)"((?:,"(?!id"|name")\w+":(?:"[^"]*"|null|true|false|-?[\d.]+)){0,3}),"name":"(?:[^"\\]|\\.)*"/g;
+const named = t => Object.keys(names).length === 0 || !t ? t : t.replace(ID_NAME, (all, id, between) =>
+  Object.hasOwn(names, id) ? `"id":"${id}"${between},"name":${JSON.stringify(names[id].name)}` : all);
+/* A data file before the engine reads it. The full name follows some way behind, before the next player's id. */
+function renamed(file, bytes) {
+  if (!Object.keys(names).length || !/^(ratings_(t20|odi|test)|raw_stats\/test_careers|teams_default)\.json$/.test(file)) return bytes;
+  const text = named(new TextDecoder().decode(bytes)).replace(/"id":"([^"]+)"(?:(?!"id":")[^])*?"full_name":"((?:[^"\\]|\\.)*)"/g, (all, id, full) =>
+    Object.hasOwn(names, id) && names[id].name !== names[id].was ? all.slice(0, all.length - full.length - 1) + JSON.stringify(names[id].name).slice(1) : all);
+  return new TextEncoder().encode(text);
+}
+async function rename({method, body}) {
+  if (method === 'POST') {
+    const d = JSON.parse(body), tidy = s => String(s || '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim();
+    const was = names[d.id] ? names[d.id].was : tidy(d.was), name = tidy(d.name) || was;
+    if (!d.id || !was) return {status: 400, body: JSON.stringify({error: 'There is no such player.'})};
+    if ([...name].length > 30) return {status: 400, body: JSON.stringify({error: 'Give the player a name of at most 30 characters.'})};
+    const next = {...names, [d.id]: {name, was}};
+    await store.change([['put', NAMES, JSON.stringify(next)]]);
+    names = next;
+    engine = null; more = false;               // the next call starts one that reads the new names; a run goes on from what is kept
+  }
+  return {status: 200, body: JSON.stringify({names})};
+}
+
 /* ───────────── the engine and its messages, one at a time ───────────── */
 let store = null, engine = null, more = false, working = false, queue = Promise.resolve();
 
@@ -57,11 +85,14 @@ async function send(m) {
   more = r.more;
   return r;
 }
+async function openKept() {
+  store = await openStore().catch(() => memoryStore());
+  names = JSON.parse(await store.get(NAMES) || '{}');
+}
 async function start() {
-  store = store || await openStore().catch(() => memoryStore());
-  engine = await openEngine();
-  const keys = await store.keys(), texts = {};
-  for (const k of keys.filter(isSmall)) texts[k] = await store.get(k);
+  engine = await openEngine(renamed);
+  const keys = (await store.keys()).filter(k => k !== NAMES), texts = {};
+  for (const k of keys.filter(isSmall)) texts[k] = named(await store.get(k));
   await send({op: 'start', keys, texts});
 }
 /* A crash inside the engine leaves it unusable: a new one starts, without the run that broke it. */
@@ -71,11 +102,14 @@ async function broken(err) {
   return {status: 500, body: JSON.stringify({error: 'Something went wrong inside the simulator, so this could not be finished. Nothing you saved is affected.', detail: err.message})};
 }
 async function answer({method, url, body}) {
+  if (!store) await openKept();
+  if (url === '/api/names') return rename({method, body});
   if (!engine) await start();
   for (;;) {
     const r = await send({op: 'call', method, url, body: body || ''});
     if (r.status) return r;
-    await send({op: 'text', key: r.body, text: await store.get(r.body)});
+    const t = await store.get(r.body);           // a career goes on with the new names; a scorecard stays as it was
+    await send({op: 'text', key: r.body, text: /\/(career|player)\.json$/.test(r.body) ? named(t) : t});
   }
 }
 const next = f => (queue = queue.then(f, f));

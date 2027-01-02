@@ -6,18 +6,19 @@ everywhere and no club's or league's real name is left in the package. Nothing i
 
     clubs, competitions   the tables below. Countries, states, counties and cities keep their names.
     club colours          each club of TEAM_ID (webui/teams.js) gets those of the next club there
-    players               a first name and a surname that are both common in the player's country, never together the
-                          name of a player in the data. The same player gets the same name in every build.
+    players               the real name with a letter or two changed, so that you can tell who it is meant to be: V Kohli is
+                          V Kohri. A word is changed the same way everywhere (every Sharma is a Sherma), and never into
+                          one that is part of a real player's name in the data
     grounds               the few that carry a sponsor's, a board's or a politician's name, or a protected one
 
-What stays: the figures are still the real players' figures.
+What stays: the figures are still the real players' figures, and the names still point at them (docs/store/guide.md, 1).
 """
 from __future__ import annotations
 
 import hashlib
 import json
 import re
-from collections import Counter, defaultdict
+from collections import Counter
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -119,13 +120,30 @@ BRANDS = ("Super Kings", "Knight Riders", "Royal Challengers", "Sunrisers", "Dar
 FACTS = ("Jim Laker", "Brian Lara", "Muttiah Muralitharan", "Rohit Sharma", "Yuvraj Singh")      # webui/matchday.js: left out
 REMARKS = {"Kohli 27": "Verma 27", "Kepler Wessels": "one man in the data"}                     # in comments only
 
-# surnames and first names that make people think of one man, though others have them too
-FAMOUS = set("""Kohli Tendulkar Dhoni Bumrah Dravid Ganguly Gavaskar Kapil Sehwag Yuvraj Ashwin Jadeja Pant Jaiswal Gill Pandya Shami Siraj Kumble
-    Sachin Virat Rohit Rishabh Jasprit Hardik Ravindra Shubman Warne Bradman Ponting McGrath Gilchrist Maxwell Starc Cummins Warner Lillee
-    Botham Flintoff Stokes Broad Root Buttler Pietersen Gooch Gower Boycott Trueman Grace Lara Gayle Sobers Ambrose Walsh Richards Marshall
-    Holding Garner Pollard Narine Bravo Russell Imran Wasim Waqar Afridi Babar Shaheen Inzamam Miandad Akhtar Kallis Steyn Rabada Donald
-    Villiers Amla Hadlee McCullum Williamson Boult Southee Jayasuriya Sangakkara Jayawardene Malinga Muralitharan Ranatunga Shakib
-    Tamim Mushfiqur Mustafizur Rashid Nabi Flower Streak""".split())
+# the best-known names, changed by hand: a rule would hit some of them badly. The others: alter()
+STARS = dict(x.split(":") for x in """Kohli:Kohri Virat:Virot Tendulkar:Tandulker Sachin:Sachen Dhoni:Dhonu Bumrah:Bumrar Jasprit:Jaspret
+    Dravid:Drovid Ganguly:Gangoly Gavaskar:Gavasker Kapil:Kapol Sehwag:Sehwak Yuvraj:Yuvrej Ashwin:Ashwen Jadeja:Jadega Ravindra:Ravindro
+    Pant:Panth Rishabh:Rishobh Jaiswal:Jaiswol Gill:Gell Shubman:Shubmen Pandya:Pandyo Hardik:Hardek Shami:Shemi Siraj:Siroj Kumble:Kumbla
+    Rohit:Rohet Sharma:Sherma Yadav:Yadov Rahul:Rahol Iyer:Iyar Kishan:Kishun Samson:Samsen
+    Warne:Warna Bradman:Bradmen Ponting:Pontang McGrath:McGroth Gilchrist:Gilchrest Maxwell:Maxwoll Starc:Sterc Cummins:Cummens
+    Warner:Warnor Lillee:Lilleo Smith:Smeth Hazlewood:Hezlewood Labuschagne:Labuschogne Head:Heed Clarke:Clerke Latham:Lathum
+    Botham:Bothem Flintoff:Flintaff Stokes:Stakes Broad:Broard Root:Rooth Buttler:Battler Pietersen:Peetersen Gooch:Goosh Gower:Gowar
+    Boycott:Boycatt Trueman:Truemen Grace:Grase Anderson:Andersen Archer:Archar Brook:Broak Bairstow:Bairstaw Cook:Coak
+    Lara:Laro Gayle:Goyle Sobers:Sobars Ambrose:Ambrase Walsh:Walshe Richards:Richerds Marshall:Marsholl Holding:Holdeng Garner:Garnor
+    Pollard:Pollerd Narine:Narene Bravo:Brava Russell:Russill
+    Imran:Imren Wasim:Wasem Waqar:Waqer Afridi:Afredi Babar:Babur Azam:Azem Shaheen:Shaheem Inzamam:Inzamem Miandad:Mianded Akhtar:Akhtor
+    Rizwan:Rizwen Kallis:Kallas Steyn:Stayn Rabada:Rabado Donald:Donold Villiers:Villiars Amla:Amlo Klaasen:Kloosen
+    Hadlee:Hodlee McCullum:McCullam Williamson:Williamsen Boult:Boalt Southee:Southea
+    Jayasuriya:Jayasureya Sangakkara:Sangakkera Jayawardene:Jayawardone Malinga:Malingo Muralitharan:Muralitheran Ranatunga:Ranatonga
+    Shakib:Shakeb Tamim:Tamem Mushfiqur:Mushfequr Mustafizur:Mustafezur Rashid:Rashed Nabi:Nabu Flower:Flover Streak:Streek""".split())
+COMMON = 12                                       # a word this many players have, or a short one (Joe, Pat), is left as it is if
+                                                  # another of the name changes
+SWAP = {"a": "eou", "e": "aio", "i": "eau", "o": "aue", "u": "oai",
+        "l": "r", "r": "l", "m": "n", "n": "m", "d": "t", "t": "d", "b": "p", "p": "b", "k": "g", "g": "k", "v": "w", "w": "v", "s": "z", "z": "s"}
+NOT_A_NAME = re.compile("""cock|cunt|dick|fuck|fuk|shit|piss|slut|whor|rape|anal|anus|arse|ass$|tit$|tits|cum|fag|gay|homo|nig[ge]r|negr|paki|coon|
+    kike|jew|spic|chink|porn|sex|poo|turd|wank|twat|boob|peni|vagin|semen|lund|chut|gand|bhos|rand[iy]|madar|haram|kutt|suar|tatti|laud|lod[aeu]$|
+    hijr|kafir|kunt|dik|puta|puke|nazi|hitl|satan|devil|dead|kill|bitch|bastard|hell$|slave|dalit|chamar""".replace("\n", "").replace(" ", ""))
+
 
 WORDS = {                                         # what the pages and the engine promise, where it would no longer be true
     "with real players and real leagues": "with leagues from around the world",
@@ -134,11 +152,6 @@ WORDS = {                                         # what the pages and the engin
     "real debutants, then made-up youngsters, arrive": "young players arrive", "’ real records": "’ records",
     "Real winner:": "That season's winner:", "Real champions:": "That season's champions:", "`real ${esc(": "`that season, ${esc(",
 }
-
-LEAGUE_NATION = {"sma": "India", "ipl": "India", "ntb": "England", "cch": "England", "bbl": "Australia", "ssh": "Australia",
-                 "ssm": "New Zealand", "pks": "New Zealand", "cpl": "West Indies", "psl": "Pakistan", "bpl": "Bangladesh",
-                 "lpl": "Sri Lanka", "sat": "South Africa", "ilt": "United Arab Emirates", "mlc": "United States of America"}
-
 
 def ground_key(name: str) -> str:
     """conditions.rs: venue_key"""
@@ -169,63 +182,77 @@ def text(s: str) -> str:
     return find.sub(lambda m: _NEW[m[0]], s) if find else s
 
 
-def _parts(name: str) -> tuple[str, str]:
-    name = re.sub(r"\s*\(\d+\)$|,? (?:jnr|snr|Jr|Sr|junior|senior)\.?$", "", name.strip())
-    first, _, rest = name.partition(" ")
-    return (first, rest) if rest else ("", first)
+def _changed(part: str):
+    """`part` with one letter changed, every way that can still be said aloud, the best first: late in the word, so it
+    begins like the real one."""
+    vowel = lambda i: 0 <= i < len(low) and low[i] in "aeiouy"                                          # noqa: E731
+    low, ways = part.lower(), []
+    for i in range(1, len(low)):
+        for to in SWAP.get(low[i], ""):
+            if low[i] in "aeiou":
+                good = not vowel(i - 1) and not vowel(i + 1) and not (low[i] == "e" and i == len(low) - 1)      # Lance
+            else:
+                good = vowel(i - 1) and vowel(i + 1)
+            order = hashlib.sha256(f"{part} {i} {to}".encode()).hexdigest()
+            ways.append((not good, 2 * i < len(low) - 1, order, part[:i] + to + part[i + 1:]))
+    yield from (w[-1] for w in sorted(ways) if not w[0])
+    yield from (part + x for x in "eaoh" if part[-1].lower() != x)
+    yield from (w[-1] for w in sorted(ways) if w[0])
+
+
+def alter(word: str, taken: set[str]) -> str:
+    """Another spelling of one word of a name (the longest part of Inzamam-ul-Haq), not among `taken` (in small letters)."""
+    parts = re.split(r"(['-])", word)
+    at = max(range(len(parts)), key=lambda i: len(parts[i]))
+    options = [STARS[parts[at]]] if parts[at] in STARS else []
+    for x in (*options, *_changed(parts[at])):
+        new = "".join((*parts[:at], x, *parts[at + 1:]))
+        if new.casefold() not in taken and not NOT_A_NAME.search(x.lower()):
+            return new
+        if options and NOT_A_NAME.search(parts[at].lower()) and new.casefold() not in taken:
+            return new                                                                                  # Cummins
+    raise SystemExit(f"no other spelling found for {word}")
+
+
+def _is_word(w: str) -> bool:
+    """A part of a name that can be changed: not initials (RG, V.), not a particle (de, van, ul, Jr)."""
+    return len(w) > 2 and w[0].isupper() and not w.isupper() and w not in ("Jnr", "Snr", "Van", "Der", "Den", "Bin", "Mac", "Saif-Ul")
 
 
 def players(data: Path | None = None) -> dict[str, tuple[str, str]]:
-    """Each player's made-up (short name, full name), by id."""
+    """Each player's (short name, full name) in the app, by id."""
     data = data or ROOT / "data"
-    who: dict[str, dict] = {}
+    who: dict[str, list] = {}
     for f in ("ratings_t20", "ratings_odi", "ratings_test", "raw_stats/test_careers"):
         d = json.loads((data / f"{f}.json").read_text(encoding="utf-8"))
         for pid, r in d.get("players", d).items():
-            w = who.setdefault(pid, {"names": set(), "nation": None, "full": None})
-            w["names"] |= {n for n in (r["name"], r.get("full_name")) if n}
-            w["name"], w["full"] = w.get("name") or r["name"], w["full"] or r.get("full_name")
-            team = r.get("nation") or r.get("team") or ""
-            nation = LEAGUE_NATION.get(team.split(":")[1]) if team.startswith("league:") else team
-            if nation and (not w["nation"] or not team.startswith("league:")):
-                w["nation"] = nation
-    real = {n.casefold() for w in who.values() for n in w["names"]}
-    firsts, lasts = defaultdict(Counter), defaultdict(Counter)
-    for w in who.values():
-        for pool in (w["nation"], None):
-            lasts[pool][_parts(w["name"])[1]] += 1
-            given = _parts(w["full"] or w["name"])[0]
-            if len(given) > 2 and not given.isupper():
-                firsts[pool][given] += 1
+            w = who.setdefault(pid, [r["name"], None])
+            w[1] = w[1] or r.get("full_name")
+    clean = lambda n: [w for w in re.sub(r"\s*\(\d+\)$", "", n.strip()).split() if w]                 # noqa: E731
+    held = Counter(w for short, full in who.values() for w in {*clean(short), *clean(full or "")})
+    taken, new = {w.casefold() for w in held}, {}
+    for w in sorted(held, key=lambda w: (w not in STARS, -held[w], w)):                                 # the well known choose first
+        if _is_word(w):
+            new[w] = alter(w, taken)
+            taken.add(new[w].casefold())
 
-    def common(c: Counter, all_of: Counter) -> list[str]:
-        """Those several players have, as many as the country can give: nobody is known by one of them alone."""
-        c, all_of = ({n: k for n, k in x.items() if not FAMOUS & set(re.split(r"[ -]", n))} for x in (c, all_of))
-        for least in (6, 5, 4, 3):
-            some = sorted(n for n, k in c.items() if k >= least)
-            if len(some) >= 40:
-                return some
-        some = sorted(n for n, k in c.items() if k > 1)
-        return some if len(some) >= 25 else sorted(set(some) | {n for n in c if all_of[n] > 1}) if len(c) >= 25 else \
-            sorted(n for n, k in all_of.items() if k > 2)
+    def change(words: list[str], settled: dict[str, bool]) -> dict[str, bool]:
+        """Which words change: all but the very common and the short ones; of those the last, if nothing else does."""
+        can = [w for w in words if _is_word(w)]
+        out = {w: settled.get(w, w in STARS or held[w] < COMMON and len(w) > 4) for w in can}
+        if can and not any(out.values()):
+            out[can[-1]] = True
+        return settled | out
 
-    pools = {n: (common(firsts[n], firsts[None]), common(lasts[n], lasts[None])) for n in {w["nation"] for w in who.values()}}
-    out, used = {}, set()
-    for pid in sorted(who):
-        w = who[pid]
-        first, last = pools[w["nation"]]
-        old_first, old_last = _parts(w["name"])
-        for n in range(10_000):
-            h = int(hashlib.sha256(f"{pid} {n}".encode()).hexdigest(), 16)
-            g, s = first[h % len(first)], last[(h >> 64) % len(last)]
-            short = g if not old_first.isupper() else g[0] + ("ABCDEGHJKLMNPRSTVW"[(h >> 128) % 18] if len(old_first) > 1 else "")
-            name, full = f"{short} {s}", f"{g} {s}"
-            if s != old_last and not {name.casefold(), full.casefold()} & real and (name not in used or n > 200):
-                break
-        else:
-            raise SystemExit(f"no made-up name found for {pid}")
-        used.add(name)
-        out[pid] = (name, full)
+    out = {}
+    for pid, (short, full) in who.items():
+        a, b = clean(short), clean(full or short)
+        which = change(a, {})
+        both = change(b, which)
+        name, whole = (" ".join(new[w] if s.get(w) else w for w in ws) for ws, s in ((a, which), (b, both)))
+        if name == " ".join(a):                    # only initials and particles, or two letters: Xu, D Oh
+            name += "e" if name[-1] not in "aeiouy" else "h"
+        out[pid] = (name, whole if whole != " ".join(b) else name)
     return out
 
 

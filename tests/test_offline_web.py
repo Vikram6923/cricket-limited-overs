@@ -70,7 +70,7 @@ def test_the_page_loads_the_worker_first():
         build_web.write_pages(Path(d))
         page = (Path(d) / "index.html").read_text(encoding="utf-8")
         scripts = [x.split('"')[0] for x in page.split('<script src="')[1:]]
-        assert scripts[0] == "/ui/offline/page.js"
+        assert scripts[0] == "/ui/offline/page.js" and scripts[-1] == "/ui/offline/names.js"
         assert all((Path(d) / s.lstrip("/")).exists() for s in scripts)
     assert "offline" not in (ROOT / "webui" / "index.html").read_text(encoding="utf-8"), "the server's page has none"
 
